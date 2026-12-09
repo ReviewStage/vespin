@@ -6,9 +6,11 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
-import { EXPERIMENT } from "@repo/settings";
+import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppRow,
+} from "@repo/features/slack-manager-app-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -121,13 +123,6 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
       userId,
     });
 
-    yield* setWorkspaceExperiment({
-      organizationId: workspaceId,
-      experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-      on: true,
-      by: userId,
-    });
-
     yield* saveSlackConfigToken(ring, {
       organizationId: workspaceId,
       userId,
@@ -159,19 +154,44 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
         return { status: response.status, text: yield* Effect.promise(() => response.text()) };
       });
 
-    return { workspaceId, agentId: agent.id, create };
+    const list = () =>
+      Effect.gen(function* () {
+        const url = new URL("/api/workspaces/slack-manager-app", ORIGIN);
+        url.searchParams.set("workspaceId", workspaceId);
+
+        const response = yield* hostedAnswer(
+          { slackManagerApp: procedures },
+          services,
+          new Request(url, { headers: { authorization: `Bearer ${userId}` } }),
+        );
+
+        return JSON.parse(yield* Effect.promise(() => response.text()));
+      });
+
+    return { workspaceId, agentId: agent.id, create, list };
   });
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   it.effect(
-    "creates it from its manifest on the member's config token once, keeping its secrets sealed and out of the answer",
+    "creates it from its manifest on the member's config token once, listing its state, keeping its secrets sealed and out of the answer",
     () =>
       Effect.gen(function* () {
         const slack = slackApi();
         const manager = yield* openManagerWithToken(slack.layer);
-
+        const before = yield* manager.list();
         const first = yield* manager.create();
         const second = yield* manager.create();
+        const after = yield* manager.list();
+
+        assert.deepEqual(
+          [before, after].map(({ managers }) =>
+            managers.map(({ agentId, state }: SlackManagerAppRow) => [agentId, state]),
+          ),
+          [
+            [[manager.agentId, SLACK_MANAGER_APP_ROW_STATE.NONE]],
+            [[manager.agentId, SLACK_MANAGER_APP_ROW_STATE.CREATED]],
+          ],
+        );
 
         assert.deepEqual(
           [first, second].map(({ status, text }) => [status, JSON.parse(text)]),

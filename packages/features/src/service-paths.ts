@@ -194,6 +194,7 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SLACK_BOT_CHANNEL: "/api/workspaces/slack-bot/channel",
   SLACK_CONFIG_TOKEN: "/api/workspaces/slack-config-token",
   SLACK_CONFIG_TOKEN_REMOVE: "/api/workspaces/slack-config-token/remove",
+  SLACK_MANAGER_APP_LIST: "/api/workspaces/slack-manager-app",
   SLACK_MANAGER_APP_CREATE: "/api/workspaces/slack-manager-app/create",
   SLACK_MANAGER_APP_INSTALL_URL: "/api/workspaces/slack-manager-app/install-url",
   SENTRY_INSTALLED: "/api/triggers/sentry/installed",

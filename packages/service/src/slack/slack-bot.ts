@@ -17,7 +17,6 @@ import {
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
 import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireRecord } from "@repo/wire";
 import {
   Config,
@@ -35,7 +34,6 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { readAccountPerson } from "../accounts/account-person.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { SlackApp } from "./slack-app.js";
@@ -1033,10 +1031,6 @@ export const slackBotFromEnvironment: Layer.Layer<
 
     const forAgent: SlackBotService["forAgent"] = (agent) =>
       Effect.gen(function* () {
-        if (!(yield* experimentOnIn(agent.organizationId, EXPERIMENT.MANAGER_SLACK_APPS))) {
-          return yield* sharedBotFor(forWorkspace, agent);
-        }
-
         const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(

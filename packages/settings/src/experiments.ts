@@ -6,7 +6,6 @@ export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
-  MANAGER_SLACK_APPS: "manager-slack-apps",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -74,15 +73,6 @@ export const EXPERIMENTS = [
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-08",
-  },
-  {
-    key: EXPERIMENT.MANAGER_SLACK_APPS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: false,
-    name: "Managers in Slack",
-    detail: "Give each Manager its own Slack app, created from your Slack app configuration token.",
-    owner: "Charles",
-    since: "2026-12-07",
   },
   {
     key: EXPERIMENT.TURN_CHANGES,

@@ -40,6 +40,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
 import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
+import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -365,6 +366,9 @@ function GeneralSection({
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
+        {agent.workspaceId === undefined ? null : (
+          <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
+        )}
       </SettingsSection>
       {archive === undefined && deletion === undefined ? null : (
         <SettingsSection>

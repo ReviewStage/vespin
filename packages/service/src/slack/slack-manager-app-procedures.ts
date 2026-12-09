@@ -5,15 +5,19 @@ import {
   createSlackManagerApp,
   type SlackManagerApp,
   slackManagerAppOfAgent,
+  slackManagerAppStandings,
 } from "@repo/database/models/slack-manager-app-store";
 import {
   SLACK_MANAGER_APP_FAILURE,
+  SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppCreateAnswer,
   type SlackManagerAppFailure,
   type SlackManagerAppInstallUrlAnswer,
+  type SlackManagerAppListAnswer,
 } from "@repo/features/slack-manager-app-wire";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
 import {
   HOSTED_REFUSAL,
@@ -279,6 +283,21 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
     .use(keyRingMiddleware);
 
   return {
+    list: held.list.effect(function* ({ context, input }) {
+      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+
+      const standings = yield* hostedStoreOrUnavailable(
+        slackManagerAppStandings(context.userId, organizationId),
+      );
+
+      return {
+        managers: standings.map(({ agentId, title, state }) => ({
+          agentId,
+          title,
+          state: state ?? SLACK_MANAGER_APP_ROW_STATE.NONE,
+        })),
+      } satisfies SlackManagerAppListAnswer;
+    }),
     create: held.create.effect(function* ({ context, input }) {
       const agent = yield* workspaceManager(context.userId, input.workspaceId, input.agentId);
 

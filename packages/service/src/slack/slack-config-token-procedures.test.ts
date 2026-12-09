@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
@@ -95,45 +93,30 @@ const openSlackMember = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("the Slack config token procedures", (it) => {
-  it.effect(
-    "refuse while the workspace's experiment is off, then save, read, and remove without answering the tokens",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* openSlackMember;
-        const refused = yield* member.save();
+  it.effect("save, read, and remove a member's token without answering the tokens", () =>
+    Effect.gen(function* () {
+      const member = yield* openSlackMember;
+      const before = yield* member.read();
+      const saved = yield* member.save();
+      const read = yield* member.read();
+      const removed = yield* member.remove();
+      const after = yield* member.read();
 
-        yield* setWorkspaceExperiment({
-          organizationId: member.workspaceId,
-          experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-          on: true,
-          by: member.userId,
-        });
-
-        const before = yield* member.read();
-        const saved = yield* member.save();
-        const read = yield* member.read();
-        const removed = yield* member.remove();
-        const after = yield* member.read();
-
-        assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-        assert.deepEqual(
-          [before, saved, read, removed, after].map(({ status, text }) => [
-            status,
-            JSON.parse(text),
-          ]),
-          [
-            [HOSTED_HTTP_STATUS.OK, { saved: false }],
-            [HOSTED_HTTP_STATUS.OK, { saved: true }],
-            [HOSTED_HTTP_STATUS.OK, { saved: true }],
-            [HOSTED_HTTP_STATUS.OK, { saved: false }],
-            [HOSTED_HTTP_STATUS.OK, { saved: false }],
-          ],
-        );
-        assert.ok(
-          ![saved, read].some(
-            ({ text }) => text.includes(ACCESS_TOKEN) || text.includes(REFRESH_TOKEN),
-          ),
-        );
-      }),
+      assert.deepEqual(
+        [before, saved, read, removed, after].map(({ status, text }) => [status, JSON.parse(text)]),
+        [
+          [HOSTED_HTTP_STATUS.OK, { saved: false }],
+          [HOSTED_HTTP_STATUS.OK, { saved: true }],
+          [HOSTED_HTTP_STATUS.OK, { saved: true }],
+          [HOSTED_HTTP_STATUS.OK, { saved: false }],
+          [HOSTED_HTTP_STATUS.OK, { saved: false }],
+        ],
+      );
+      assert.ok(
+        ![saved, read].some(
+          ({ text }) => text.includes(ACCESS_TOKEN) || text.includes(REFRESH_TOKEN),
+        ),
+      );
+    }),
   );
 });

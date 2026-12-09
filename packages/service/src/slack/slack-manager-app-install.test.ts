@@ -8,7 +8,6 @@ import {
   createSlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -16,7 +15,6 @@ import {
   type IntegrationLandingStatus,
   integrationLandingPath,
 } from "@repo/features/integration-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -131,13 +129,6 @@ const managerInstall = (installedTeam: string) =>
       teamId: TEAM_ID,
       teamName: "Team",
       userId,
-    });
-
-    yield* setWorkspaceExperiment({
-      organizationId: workspaceId,
-      experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-      on: true,
-      by: userId,
     });
 
     yield* saveSlackConfigToken(ring, {

@@ -30,12 +30,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.MANAGER_SLACK_APPS]: {
-    on: (workspace: string) =>
-      `Lets members of ${workspace} give each Manager its own Slack app, created and installed in their own Slack.`,
-    off: (workspace: string) =>
-      `Stops Managers in ${workspace} from using their own Slack apps, so they post through the shared Slack bot again. Their apps stay in Slack.`,
-  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

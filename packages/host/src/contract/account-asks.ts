@@ -41,6 +41,11 @@ import {
   slackConfigTokenAnswerViewSchema,
   slackConfigTokenParamsSchema,
   slackConfigTokenSaveParamsSchema,
+  slackManagerAppCreateAnswerViewSchema,
+  slackManagerAppInstallUrlAnswerViewSchema,
+  slackManagerAppListAnswerViewSchema,
+  slackManagerAppListParamsSchema,
+  slackManagerAppParamsSchema,
   soundAddAnswerViewSchema,
   soundAddParamsSchema,
   soundChoiceAnswerViewSchema,
@@ -64,6 +69,7 @@ import {
   laterWrittenViewSchema,
 } from "@repo/features/later-view";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { slackManagerAppInstallOpenedSchema } from "@repo/features/slack-manager-app-wire";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
@@ -223,6 +229,32 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
+  }),
+  SLACK_MANAGER_APP_LIST: hostAct({
+    input: slackManagerAppListParamsSchema,
+    output: slackManagerAppListAnswerViewSchema,
+    refusal: "Could not read your Managers' Slack apps on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  SLACK_MANAGER_APP_CREATE: hostAct({
+    input: slackManagerAppParamsSchema,
+    output: slackManagerAppCreateAnswerViewSchema,
+    refusal: "Could not create this Manager's Slack app on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  SLACK_MANAGER_APP_INSTALL_URL: hostAct({
+    input: slackManagerAppParamsSchema,
+    output: slackManagerAppInstallUrlAnswerViewSchema,
+    portOutput: slackManagerAppInstallOpenedSchema,
+    refusal: "Could not open Slack to install this Manager's app on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+    byHand: true,
   }),
   ALLOWED_COMMANDS_WRITE: hostAct({
     input: allowedCommandWriteParamsSchema,

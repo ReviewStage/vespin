@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 import { isGitHubAddress } from "../acts.js";
-import { WORKSPACE_ACT_KIND, WORKSPACE_ACTS } from "../contract/index.js";
+import {
+  ACCOUNT_ASK_ACT_KIND,
+  ACCOUNT_ASK_ACTS,
+  WORKSPACE_ACT_KIND,
+  WORKSPACE_ACTS,
+} from "../contract/index.js";
 import type { HostActTable } from "../host-acts.js";
 import { actPort } from "./base.js";
 import { declaredAnswer } from "./declared-acts.js";
@@ -36,6 +41,7 @@ type ConnectActs = Pick<
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SLACK_BOT_INSTALL"
+  | "SLACK_MANAGER_APP_INSTALL_URL"
   | "WORKSPACE_BILLING_SETUP"
   | "WORKSPACE_BILLING_PORTAL"
 >;
@@ -109,6 +115,25 @@ export function workspaceProcedures(
 
       if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
       yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
+    }),
+    [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: actPort[
+      ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL
+    ].effect(function* ({ input, errors }) {
+      const answer = yield* declaredAnswer(
+        ACCOUNT_ASK_ACTS.SLACK_MANAGER_APP_INSTALL_URL,
+        acts.SLACK_MANAGER_APP_INSTALL_URL,
+        input,
+      );
+
+      if (!("url" in answer)) return yield* Effect.fail(errors.REFUSED());
+      const { url, ...refused } = answer;
+
+      if (url === null) return refused;
+
+      if (!isSlackAddress(url)) return yield* Effect.fail(errors.REFUSED());
+      yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
+
+      return {};
     }),
   };
 }

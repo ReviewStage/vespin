@@ -14,11 +14,9 @@ import {
   createSlackManagerApp,
   installSlackManagerApp,
 } from "@repo/database/models/slack-manager-app-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ConfigProvider,
   DateTime,
@@ -187,28 +185,13 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           scopes: ["chat:write"],
         });
 
-        const experimentOff = yield* forAgent(manager);
-        yield* experimentOff.reply("C0001", "1.0", { ...CONTENT, sender });
-
-        yield* setWorkspaceExperiment({
-          organizationId: workspace,
-          experiment: EXPERIMENT.MANAGER_SLACK_APPS,
-          on: true,
-          by: owner,
-        });
-
         const own = yield* forAgent(manager);
         yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
 
-        assert.deepEqual(bearers, [
-          "Bearer xoxb-shared",
-          "Bearer xoxb-shared",
-          "Bearer xoxb-manager",
-        ]);
+        assert.deepEqual(bearers, ["Bearer xoxb-shared", "Bearer xoxb-manager"]);
         assert.deepEqual(
           bodies.map((body) => [body.get("username"), body.get("icon_url")]),
           [
-            ["Someone else", "https://app.test/face.png"],
             ["Someone else", "https://app.test/face.png"],
             [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=2"],
           ],

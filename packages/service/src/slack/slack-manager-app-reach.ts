@@ -6,10 +6,8 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -27,15 +25,11 @@ export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function
   workspaceId: string,
   agentId: string,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
-
-  if (!(yield* experimentOnIn(workspace.id, EXPERIMENT.MANAGER_SLACK_APPS))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
+  const { id: organizationId } = yield* answeredWorkspace(userId, workspaceId);
 
   const agent = Option.filter(
     yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId)),
-    (found) => found.organizationId === workspace.id && found.kind === AGENT_KIND.MANAGER,
+    (found) => found.organizationId === organizationId && found.kind === AGENT_KIND.MANAGER,
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
