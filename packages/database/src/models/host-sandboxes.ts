@@ -156,6 +156,7 @@ const setArch = SqlSchema.void({
 const HostMachineSchema = Schema.Struct({
   arch: Schema.Literals(Object.values(DEVICE_ARCH)),
   runsVms: Schema.Boolean,
+  refusesVms: Schema.Boolean,
   vmsUnavailable: readingUnknownAs(
     Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
     null,
@@ -174,6 +175,7 @@ const findMachine = SqlSchema.findOneOption({
         .select({
           arch: device.arch,
           runsVms: sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`,
+          refusesVms: sql<boolean>`${device.vmsUnavailable} is not null`,
           vmsUnavailable: device.vmsUnavailable,
           lastSeenAt: device.lastSeenAt,
         })
