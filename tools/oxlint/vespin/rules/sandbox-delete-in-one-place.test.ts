@@ -43,11 +43,12 @@ tester.run("sandbox-delete-in-one-place", sandboxDeleteInOnePlaceRule, {
     },
     {
       ...service(
-        `function f(own: SandboxService) { return own.delete(name); }\n(yield* Sandbox).delete(name);`,
+        `function f(own: SandboxService) { return own.delete(name); }\n(yield* Sandbox).delete(name);\n(yield* Sandbox).deleteSnapshot(snapshotId);`,
       ),
       errors: [
         { messageId: "deleteOutsideOwner", data: { name: "delete" } },
         { messageId: "deleteOutsideOwner", data: { name: "delete" } },
+        { messageId: "deleteOutsideOwner", data: { name: "deleteSnapshot" } },
       ],
     },
     {

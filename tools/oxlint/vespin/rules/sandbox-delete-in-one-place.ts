@@ -6,6 +6,8 @@ import { DELETE_HELPERS, isExemptFile } from "../shared/sandbox-delete-guard.ts"
 
 const SANDBOX_MODULE = "@repo/sandbox";
 
+const SANDBOX_DELETES: ReadonlySet<string> = new Set(["delete", "deleteSnapshot"]);
+
 function calleeName(callee: ESTree.Expression | ESTree.Super): string | undefined {
   if (callee.type === "Identifier") return callee.name;
   if (callee.type === "MemberExpression" && callee.property.type === "Identifier") {
@@ -19,11 +21,11 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
     type: "problem",
     docs: {
       description:
-        "Require an agent's sandbox to be deleted in session-sandboxes.ts alone, never by a delete written anywhere else.",
+        "Require an agent's sandbox or snapshot to be deleted in session-sandboxes.ts alone, never by a delete written anywhere else.",
     },
     messages: {
       deleteOutsideOwner:
-        "`{{name}}` deletes a sandbox outside the files that own deleting one. Delete an agent's sandbox through `packages/service/src/agents/session-sandboxes.ts`; a file that must delete one goes in `tools/oxlint/vespin/sandbox-deletes.json` with its reason.",
+        "`{{name}}` deletes a sandbox or a snapshot outside the files that own deleting one. Delete an agent's sandbox through `packages/service/src/agents/session-sandboxes.ts`; a file that must delete one goes in `tools/oxlint/vespin/sandbox-deletes.json` with its reason.",
     },
   },
   createOnce(context) {
@@ -88,7 +90,7 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
         if (name === undefined) return;
         const sandboxDelete =
           callee.type === "MemberExpression" &&
-          name === "delete" &&
+          SANDBOX_DELETES.has(name) &&
           ((callee.object.type === "Identifier" && bindings.has(callee.object.name)) ||
             isYieldedService(callee.object));
         if (!sandboxDelete && !DELETE_HELPERS.has(name)) return;

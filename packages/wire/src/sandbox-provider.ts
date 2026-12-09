@@ -23,6 +23,13 @@ export function sandboxProviderOf(word: string | undefined): SandboxProviderKey 
   return SANDBOX_PROVIDER_KEYS.find((key) => key === word?.trim());
 }
 
+export const SANDBOX_RECORD_KIND = {
+  SANDBOX: "sandbox",
+  SNAPSHOT: "snapshot",
+} as const;
+
+export type SandboxRecordKind = (typeof SANDBOX_RECORD_KIND)[keyof typeof SANDBOX_RECORD_KIND];
+
 export const DEVICE_ARCH = {
   ARM64: "arm64",
   X64: "x64",

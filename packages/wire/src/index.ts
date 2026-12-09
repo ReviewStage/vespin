@@ -73,7 +73,9 @@ export {
   type DeviceArch,
   SANDBOX_PROVIDER,
   SANDBOX_PROVIDER_KEYS,
+  SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
+  type SandboxRecordKind,
   StoredSandboxProviderSchema,
   sandboxProviderOf,
 } from "./sandbox-provider.js";

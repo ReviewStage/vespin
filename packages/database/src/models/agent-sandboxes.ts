@@ -2,12 +2,14 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
   isNull,
   lt,
   lte,
+  notExists,
   or,
   type SQL,
   type SQLWrapper,
@@ -15,7 +17,12 @@ import {
 } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  type StoreFailure,
+} from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import {
   AGENT_SANDBOX_STATE,
@@ -110,22 +117,51 @@ const ReleaseRowSchema = Schema.Struct({
 
 export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
 
+const sessionsNaming = (db: DatabaseClient, placed?: SQL) =>
+  db
+    .select({ sessionId: agentSessionSandboxTable.sessionId })
+    .from(agentSessionSandboxTable)
+    .where(and(eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName), placed));
+
 const findReleasable = SqlSchema.findAll({
-  Request: Schema.Struct({ usedBy: Schema.Date, limit: Schema.Int, releasing: Schema.Boolean }),
+  Request: Schema.Struct({
+    namespace: Schema.String,
+    providers: Schema.Array(Schema.String),
+    usedBy: Schema.Date,
+    limit: Schema.Int,
+    releasing: Schema.Boolean,
+  }),
   Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ usedBy, limit, releasing }) =>
+  execute: ({ namespace, providers, usedBy, limit, releasing }) =>
     Database.use((db) =>
       db
         .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
         .from(agentSandboxTable)
         .where(
-          releasing
-            ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
-            : and(
-                eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
-                lte(agentSandboxTable.usedAt, usedBy),
-                notBootingSince(usedBy),
+          and(
+            releasing
+              ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
+              : and(
+                  eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+                  lte(agentSandboxTable.usedAt, usedBy),
+                  notBootingSince(usedBy),
+                ),
+            or(
+              exists(
+                sessionsNaming(
+                  db,
+                  and(
+                    eq(agentSessionSandboxTable.namespace, namespace),
+                    inArray(agentSessionSandboxTable.provider, [...providers]),
+                  ),
+                ),
               ),
+              and(
+                notExists(sessionsNaming(db)),
+                sql`starts_with(${agentSandboxTable.sandboxName}, ${namespace})`,
+              ),
+            ),
+          ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))
         .limit(limit),
@@ -435,7 +471,13 @@ export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): Sandb
   return markAgentUnused({ agentId, usedAt });
 }
 
+export interface SandboxReleaseScope {
+  readonly namespace: string;
+  readonly providers: readonly string[];
+}
+
 export function releasableAgentSandboxes(
+  scope: SandboxReleaseScope,
   usedBy: Date,
   limit: number,
 ): SandboxUseEffect<
@@ -443,8 +485,8 @@ export function releasableAgentSandboxes(
 > {
   return Effect.map(
     Effect.all([
-      findReleasable({ usedBy, limit, releasing: false }),
-      findReleasable({ usedBy, limit, releasing: true }),
+      findReleasable({ ...scope, usedBy, limit, releasing: false }),
+      findReleasable({ ...scope, usedBy, limit, releasing: true }),
     ]),
     ([due, releasing]) => [...due, ...releasing],
   );

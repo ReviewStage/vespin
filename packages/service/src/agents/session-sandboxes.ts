@@ -328,8 +328,13 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     now: number,
   ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | SandboxRegistry> {
     const releases = yield* SandboxReleases;
+    const registry = yield* SandboxRegistry;
     const usedBy = unusedSince(now);
-    const rows = yield* releasableAgentSandboxes(usedBy, SANDBOX_RELEASE.SWEEP_LIMIT);
+    const rows = yield* releasableAgentSandboxes(
+      { namespace: registry.namespace, providers: registry.cloudProviders },
+      usedBy,
+      SANDBOX_RELEASE.SWEEP_LIMIT,
+    );
 
     const sent = yield* Effect.forEach(
       rows,
