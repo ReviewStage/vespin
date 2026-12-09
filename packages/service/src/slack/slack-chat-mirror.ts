@@ -54,7 +54,11 @@ export function postChatReplyToSlack(
 
     const opener =
       "manager" in author
-        ? [slackOpenInBlock(yield* agentLink(manager.userId, manager.organizationId, manager.id))]
+        ? yield* agentLink(manager.userId, manager.organizationId, manager.id).pipe(
+            Effect.map((link) => [slackOpenInBlock(link)]),
+            Effect.tapError(logStoreFailure),
+            Effect.orElseSucceed(() => []),
+          )
         : [];
 
     const posted = yield* bot.reply(thread.value.channelId, thread.value.threadTs, {
