@@ -13,12 +13,14 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Effect, Layer, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, Layer, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { reporterLayer } from "./effect/seams.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
+const OTHER_REQUEST_ID = "5f1d2e3c-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const DEFAULT_GROUP = "ubuntu";
@@ -56,7 +58,16 @@ const bodyOf = (request: IncomingMessage) =>
     });
   });
 
-const fakeSmolvm = (socket: string, machines: Map<string, string>) =>
+interface FakeSmolvmOptions {
+  readonly drainHeld?: () => void;
+  readonly createAnswerLost?: boolean;
+}
+
+const fakeSmolvm = (
+  socket: string,
+  machines: Map<string, string>,
+  options: FakeSmolvmOptions = {},
+) =>
   Effect.acquireRelease(
     Effect.callback<{ readonly calls: SmolvmCall[]; readonly server: Server }>((resume) => {
       const calls: SmolvmCall[] = [];
@@ -76,6 +87,10 @@ const fakeSmolvm = (socket: string, machines: Map<string, string>) =>
 
         const missing = () => answer(404, { error: "machine not found", code: "NOT_FOUND" });
 
+        if (url.pathname === "/drain" && method === "POST" && options.drainHeld !== undefined) {
+          return options.drainHeld();
+        }
+
         if (url.pathname === "/drain" && method === "POST") {
           for (const [machine, state] of machines) {
             if (state === "running") machines.set(machine, "stopped");
@@ -89,6 +104,8 @@ const fakeSmolvm = (socket: string, machines: Map<string, string>) =>
         if (url.pathname === MACHINES && method === "POST") {
           const { name: made } = decodeNamed(body);
           machines.set(made, "created");
+
+          if (options.createAnswerLost === true) return response.destroy();
 
           return answer(200, { name: made, state: "created" });
         }
@@ -123,6 +140,7 @@ const fakeSmolvm = (socket: string, machines: Map<string, string>) =>
     ({ server }) =>
       Effect.callback<void>((resume) => {
         server.close(() => resume(Effect.void));
+        server.closeAllConnections();
       }),
   );
 
@@ -181,6 +199,91 @@ const answering = (
       ),
     ),
   );
+
+interface Queued {
+  readonly id: string;
+  readonly kind: SandboxRequestKind;
+  readonly args: ClaimedSandboxRequest["args"];
+}
+
+interface HostingOptions extends FakeSmolvmOptions {
+  readonly unsavedAnswers?: number;
+}
+
+const CREATE_ARGS = {
+  image: DIGEST,
+  vcpus: 2,
+  memoryMib: 2048,
+  user: "agent",
+  homeFolders: [],
+  tags: {},
+  branchable: false,
+} satisfies ClaimedSandboxRequest["args"];
+
+const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
+  Effect.gen(function* () {
+    const folder = yield* temporaryDirectoryScoped();
+    const socket = path.join(folder, "s.sock");
+    const machines = new Map<string, string>();
+    yield* fakeSmolvm(socket, machines, options);
+    const settled = yield* Deferred.make<void>();
+    const firstAnswer = yield* Deferred.make<void>();
+    const events: string[] = [];
+    const claimed = new Set<string>();
+    const saved = new Set<string>();
+    let unsaved = options.unsavedAnswers ?? 0;
+    const byId = new Map(queued.map((request) => [request.id, request]));
+
+    const client = {
+      sandboxRequests: () =>
+        Effect.succeed(
+          queued.flatMap(({ id, kind }) =>
+            claimed.has(id) ? [] : [{ id, kind, sandboxName: SANDBOX }],
+          ),
+        ),
+      claimSandboxRequest: (_deviceId: string, id: string) =>
+        Effect.sync(() => {
+          const request = byId.get(id);
+
+          if (request === undefined) return undefined;
+          claimed.add(id);
+          events.push(`claim ${request.kind}`);
+
+          return { ...request, sandboxName: SANDBOX };
+        }),
+      answerSandboxRequest: (_deviceId: string, id: string) =>
+        Effect.gen(function* () {
+          events.push(`answer ${byId.get(id)?.kind}`);
+          yield* Deferred.succeed(firstAnswer, undefined);
+          const kept = unsaved === 0;
+          unsaved = Math.max(0, unsaved - 1);
+
+          if (kept) saved.add(id);
+
+          if (saved.size === queued.length) yield* Deferred.succeed(settled, undefined);
+
+          return kept;
+        }),
+    };
+
+    const composer = yield* composeSandboxRequests({
+      deviceId: DEVICE_ID,
+      client,
+      socket,
+      arch: DEVICE_ARCH.ARM64,
+      switchedOn: Stream.make(true),
+    });
+
+    yield* Effect.forkScoped(composer.lifetime);
+
+    return { events, machines, settled, firstAnswer };
+  });
+
+const hostLayer = Layer.mergeAll(
+  NodeFileSystem.layer,
+  reporterLayer(() => undefined),
+  recordingHttpClient(() => jsonResponse({}, 500)).layer,
+);
 
 const done = (answer: Extract<SandboxOutcome, { outcome: "done" }>["answer"]) => ({
   outcome: SANDBOX_OUTCOME.DONE,
@@ -321,5 +424,67 @@ describe("composeSandboxRequests", () => {
         "left-stopped": "stopped",
       });
     }),
+  );
+
+  it.effect("answers one VM's requests in the order they were queued", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting([
+        { id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS },
+        { id: OTHER_REQUEST_ID, kind: SANDBOX_REQUEST_KIND.DELETE, args: {} },
+      ]);
+
+      yield* Deferred.await(host.settled);
+
+      expect(host.events).toEqual([
+        "claim create",
+        "answer create",
+        "claim delete",
+        "answer delete",
+      ]);
+      expect(host.machines.has(SANDBOX)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("takes requests once a drain that never answers runs out of time", () =>
+    Effect.gen(function* () {
+      const drain = Promise.withResolvers<void>();
+
+      const host = yield* hosting([{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} }], {
+        drainHeld: drain.resolve,
+      });
+
+      yield* Effect.promise(() => drain.promise);
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* Deferred.await(host.settled);
+
+      expect(host.events).toEqual(["claim get", "answer get"]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("sends an answer again when the service did not keep it", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting([{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} }], {
+        unsavedAnswers: 1,
+      });
+
+      yield* Deferred.await(host.firstAnswer);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Deferred.await(host.settled);
+
+      expect(host.events).toEqual(["claim get", "answer get", "answer get"]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("deletes a VM smolvm made when the create's answer was lost", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting(
+        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        { createAnswerLost: true },
+      );
+
+      yield* Deferred.await(host.settled);
+
+      expect(host.machines.has(SANDBOX)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });
