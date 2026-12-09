@@ -18,6 +18,7 @@ const HTTP_METHOD = {
 
 const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
+  CREATE: Duration.minutes(10),
   DRAIN: Duration.minutes(5),
 } as const;
 
@@ -218,8 +219,13 @@ export const smolvmCreate = (
   socket: string,
   create: SmolvmCreate,
 ): Effect.Effect<void, SmolvmFailure> =>
-  Effect.flatMap(sent(socket, HTTP_METHOD.POST, SMOLVM_PATH.MACHINES, create), (answer) =>
-    answer.status === HTTP.OK ? Effect.void : Effect.fail(refusedBy(answer)),
+  Effect.asVoid(
+    okBody(socket, {
+      method: HTTP_METHOD.POST,
+      path: SMOLVM_PATH.MACHINES,
+      body: create,
+      deadline: SMOLVM_DEADLINE.CREATE,
+    }),
   );
 
 export const smolvmStart = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
