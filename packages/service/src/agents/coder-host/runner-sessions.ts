@@ -1255,7 +1255,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         },
         (cutSteps) => switchedWords(switched, agent.model, cutSteps),
         sent.line.uuid,
-      );
+      ).pipe(Effect.tapError(logStoreFailure));
 
     const restartReplay = (agent: Agent, beside: number, sending: string) =>
       restartReplayOf(

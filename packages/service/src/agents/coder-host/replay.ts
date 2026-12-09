@@ -1163,7 +1163,7 @@ export const switchReplayOf = (
 
     const fitted = yield* fitReplay(
       steps,
-      undefined,
+      own.carried,
       replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
       () => Effect.succeed(Option.none()),
     );
@@ -1172,6 +1172,7 @@ export const switchReplayOf = (
       replayText({
         agentId: agent.id,
         preamble: preambleOf(cutSteps),
+        ...(held.summary === undefined ? undefined : { summary: held.summary }),
         steps: held.kept,
         totalSteps,
       });
@@ -1184,7 +1185,7 @@ export const switchReplayOf = (
       windowTokens,
     );
 
-    const cut = steps.length - held.kept.length;
+    const cut = (held.summary === undefined ? totalSteps : steps.length) - held.kept.length;
 
     return textOf(held, cut === 0 ? undefined : cut);
   });
