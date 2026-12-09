@@ -118,6 +118,7 @@ const REASON = {
   UNDECODED: "the files did not decompress within the request's 64 MiB",
   STDIN_UNAPPLIED: "smolvm did not apply the write",
   PAUSE_HELD: "smolvm kept the VM paused through every resume",
+  PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
 } as const;
 
 const RESUME_HELD = {
@@ -819,9 +820,22 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       }),
     );
 
+  const putAwayAfterFailedPause = (name: string) =>
+    Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure> => {
+      if (isRunning(now)) return smolvmStop(socket, name);
+
+      return now.state === SMOLVM_MACHINE_STATE.PAUSED || now.state === SMOLVM_MACHINE_STATE.STOPPED
+        ? Effect.void
+        : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
+    });
+
   const paused = (name: string) =>
     standing(name).pipe(
-      Effect.flatMap((machine) => (isRunning(machine) ? smolvmPause(socket, name) : Effect.void)),
+      Effect.flatMap((machine) =>
+        isRunning(machine)
+          ? smolvmPause(socket, name).pipe(Effect.catch(() => putAwayAfterFailedPause(name)))
+          : Effect.void,
+      ),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
         outcome: SANDBOX_OUTCOME.DONE,
