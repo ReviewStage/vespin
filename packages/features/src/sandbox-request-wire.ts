@@ -150,6 +150,7 @@ export const sandboxRequestSchema = EffectSchema.Union([
     tags: environmentSchema,
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,
+    env: EffectSchema.optionalKey(environmentSchema),
   }),
   request(SANDBOX_REQUEST_KIND.START, nothing),
   request(SANDBOX_REQUEST_KIND.STOP, nothing),
