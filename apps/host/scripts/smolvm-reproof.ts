@@ -40,6 +40,8 @@ const SMOLVM_STATE = {
   SEED_BUILDER_PREFIX: "image-seed-",
 } as const;
 
+const BASELINE_POINT = "0";
+
 const OUTSIDE_STORES = [
   ["Library", "Caches", "smolvm"],
   ["Library", "Application Support", "smolvm"],
@@ -195,10 +197,10 @@ interface DiskPoint {
   readonly point: string;
   readonly label: string;
   readonly rootfs: number;
-  readonly seeds: number;
-  readonly vms: number;
-  readonly pausedRam: number;
-  readonly rest: number;
+  readonly seeds: number | undefined;
+  readonly vms: number | undefined;
+  readonly pausedRam: number | undefined;
+  readonly rest: number | undefined;
   readonly outside: number;
   readonly used: number;
   readonly avail: number;
@@ -438,7 +440,7 @@ const sizedIn = (
   label: (entry: string) => string | undefined,
 ) =>
   folder === undefined
-    ? 0
+    ? undefined
     : sum(
         entries(folder).flatMap((entry) => {
           const item = label(entry);
@@ -487,13 +489,34 @@ const measured = async (run: Run, point: string, label: string) => {
     return hash === undefined ? undefined : `paused-ram ${names.get(hash) ?? `unknown ${hash}`}`;
   });
 
-  const rest = kib(state) - rootfs - seeds - vms - pausedRam;
-  diskLine(point, "rest-of-smolvm", `${rest} KiB`);
+  const rest =
+    seeds === undefined || vms === undefined || pausedRam === undefined
+      ? undefined
+      : kib(state) - rootfs - seeds - vms - pausedRam;
+
+  diskLine(point, "rest-of-smolvm", rest === undefined ? "unknown" : `${rest} KiB`);
+
+  if (cache === undefined) {
+    const where = `no ${SMOLVM_STATE.VMS} folder in ${SMOLVM_STATE.CACHES.map((parts) => join(state, SMOLVM_STATE.MACHINES, ...parts)).join(" or ")}`;
+    diskLine(point, "vm-storage", `unknown: ${where}`);
+
+    if (point !== BASELINE_POINT) {
+      report(
+        run,
+        OUTCOME.FAIL,
+        "vm-storage",
+        `— point ${point}: smolvm's cache was not found (${where}), so seeds, VMs and paused RAM are unknown`,
+      );
+    }
+  }
+
   const outside = outsideKib(point);
   const { used, avail } = dfKib(state);
   diskLine(point, "df", `Used ${used} KiB, Avail ${avail} KiB`);
   run.disk.push({ point, label, rootfs, seeds, vms, pausedRam, rest, outside, used, avail });
 };
+
+const knownKib = (size: number | undefined) => (size === undefined ? "unknown" : String(size));
 
 const diskTable = (run: Run) => {
   heading("Disk summary (KiB; df is the true cost, du counts APFS clones in full)");
@@ -503,7 +526,7 @@ const diskTable = (run: Run) => {
     const delta = baseline === undefined ? 0 : each.used - baseline.used;
 
     process.stdout.write(
-      `${OUTCOME.INFO} disk-summary ${each.point} rootfs=${each.rootfs} seeds=${each.seeds} vms=${each.vms} paused-ram=${each.pausedRam} rest=${each.rest} outside=${each.outside} df-used=${each.used} df-avail=${each.avail} used-since-baseline=${delta >= 0 ? "+" : ""}${delta} (${each.label})\n`,
+      `${OUTCOME.INFO} disk-summary ${each.point} rootfs=${each.rootfs} seeds=${knownKib(each.seeds)} vms=${knownKib(each.vms)} paused-ram=${knownKib(each.pausedRam)} rest=${knownKib(each.rest)} outside=${each.outside} df-used=${each.used} df-avail=${each.avail} used-since-baseline=${delta >= 0 ? "+" : ""}${delta} (${each.label})\n`,
     );
   }
 };
@@ -1361,7 +1384,7 @@ const guarded = <A>(run: Run, name: string, work: () => Promise<A>) =>
 
 const steps = async (run: Run) => {
   await preflight(run);
-  await measured(run, "0", "baseline");
+  await measured(run, BASELINE_POINT, "baseline");
   const vm = await firstVm(run);
   await guarded(run, "network rules", () => networkRules(run, vm));
   const token = await guarded(run, "pause and resume", () => pauseResume(run, vm));
