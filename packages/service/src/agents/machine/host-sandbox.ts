@@ -311,9 +311,13 @@ function shellLine(command: string, args: readonly string[]): readonly [string, 
   return [command, ...args];
 }
 
-function unconditional(rules: readonly HeaderRule[] | undefined): readonly HeaderRule[] {
-  return (rules ?? []).filter(
-    (rule) => rule.headers === undefined || Object.keys(rule.headers).length === 0,
+const GITHUB_CONFIG_HOSTS: ReadonlySet<string> = new Set(Object.values(GITHUB_HOST));
+
+function writtenAsGithubConfig(policy: NetworkPolicy): boolean {
+  return Object.entries(policy.hosts).every(
+    ([host, rules]) =>
+      GITHUB_CONFIG_HOSTS.has(host) &&
+      rules.every((rule) => rule.headers === undefined || Object.keys(rule.headers).length === 0),
   );
 }
 
@@ -364,8 +368,8 @@ function ghHostsOf(rules: readonly HeaderRule[]): string | undefined {
 
 function githubFilesOf(policy: NetworkPolicy) {
   const kept = [
-    [GITHUB_CONFIG.GITCONFIG, gitConfigOf(unconditional(policy.hosts[GITHUB_HOST.GIT]))],
-    [GITHUB_CONFIG.GH_HOSTS, ghHostsOf(unconditional(policy.hosts[GITHUB_HOST.API]))],
+    [GITHUB_CONFIG.GITCONFIG, gitConfigOf(policy.hosts[GITHUB_HOST.GIT] ?? [])],
+    [GITHUB_CONFIG.GH_HOSTS, ghHostsOf(policy.hosts[GITHUB_HOST.API] ?? [])],
   ] as const;
 
   const encoder = new TextEncoder();
@@ -858,6 +862,12 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
 
   const githubConfigured = (target: SandboxTarget, policy: NetworkPolicy) =>
     Effect.gen(function* () {
+      if (!writtenAsGithubConfig(policy)) {
+        return yield* Effect.fail(
+          unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP),
+        );
+      }
+
       const { written: kept, removed } = githubFilesOf(policy);
       const agent = DEFAULT_USER.name;
 
