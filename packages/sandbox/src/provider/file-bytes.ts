@@ -53,7 +53,7 @@ async function eachAtMost<A>(
   items: readonly A[],
   atOnce: number,
   signal: AbortSignal,
-  act: (item: A) => Promise<unknown>,
+  act: (item: A) => Promise<void>,
 ): Promise<void> {
   let next = 0;
   let failed = false;
@@ -149,9 +149,9 @@ export const instaboxFileBytes: SandboxFileBytes = {
   write: async (instance, files, signal) => {
     const sandbox = nativeOf(instance, isInstaboxSandbox);
 
-    await eachAtMost(lastOfEachPath(files), INSTABOX_WRITES_AT_ONCE, signal, (file) =>
-      sandbox.files.write(file.path, file.contents, { mode: file.mode, signal }),
-    );
+    await eachAtMost(lastOfEachPath(files), INSTABOX_WRITES_AT_ONCE, signal, async (file) => {
+      await sandbox.files.write(file.path, file.contents, { mode: file.mode, signal });
+    });
   },
   read: (instance, path, maxBytes, signal) =>
     unlessMissing(

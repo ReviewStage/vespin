@@ -326,6 +326,7 @@ it.effect(
       const box = runningBox();
       vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
       vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+
       async function* cutShortAfterTheBound() {
         yield Buffer.from([9, 8]);
         yield Buffer.from([7, 6, 5]);
