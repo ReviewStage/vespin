@@ -296,11 +296,23 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
     );
 
-  return { stored, standing, asked, found, rowOf };
+  const held = (target: SandboxTarget) => (row: HostSandboxRow) =>
+    Predicate.isString(target) || target.running === runningOf(row);
+
+  const foundTarget = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.map(found(call, nameOf(target)), Option.filter(held(target)));
+
+  const targetRow = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.flatMap(foundTarget(call, target), (row) =>
+      Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
+    );
+
+  return { stored, ring, standing, asked, found, rowOf, foundTarget, targetRow };
 }
 
 export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
-  const { stored, standing, asked, found, rowOf } = hostChannel(needs);
+  const { stored, ring, standing, asked, found, rowOf, foundTarget, targetRow } =
+    hostChannel(needs);
 
   const started = (call: SandboxCall, row: HostSandboxRow) =>
     Effect.gen(function* () {
@@ -311,14 +323,22 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return { ...row, desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at };
     });
 
-  const stopped = (call: SandboxCall, name: string) =>
+  const stopped = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
-      const row = yield* found(call, name);
+      const row = yield* foundTarget(call, target);
 
       if (Option.isNone(row)) return;
-      yield* stored(call)(markHostSandboxWanted(name, HOST_SANDBOX_STATE.STOPPED));
       yield* asked(call, row.value, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} });
+      yield* stored(call)(markHostSandboxWanted(row.value.name, HOST_SANDBOX_STATE.STOPPED));
     });
+
+  const discarded = (call: SandboxCall, row: RequestRow) =>
+    Effect.ignore(
+      Effect.andThen(
+        asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }),
+        stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)),
+      ),
+    );
 
   const deleted = (call: SandboxCall, name: string) =>
     Effect.gen(function* () {
@@ -379,6 +399,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
 
       if (!IMAGE_DIGEST.test(image)) return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
       const { userId, deviceId, organizationId } = agent.value;
+      yield* ring(call);
       const machine = yield* standing(call, userId, deviceId);
       const vcpus = ask.vcpus ?? HOST_SANDBOX.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
@@ -418,16 +439,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
           },
         },
         HOST_SANDBOX.CREATE_WAIT,
-      ).pipe(
-        Effect.tapError(() =>
-          Effect.ignore(
-            Effect.andThen(
-              asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }),
-              stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)),
-            ),
-          ),
-        ),
-      );
+      ).pipe(Effect.tapError(() => discarded(call, row)));
 
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
 
@@ -465,7 +477,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
         yield* Effect.tryPromise({
           try: () => onCreate({ ...opened, driveKept: false }),
           catch: () => unavailable(call, SAID.FAILED),
-        });
+        }).pipe(Effect.tapError(() => discarded(call, row)));
       }
 
       return opened;
@@ -481,7 +493,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
     },
   ) =>
     Effect.gen(function* () {
-      const row = yield* rowOf(SANDBOX_CALL.RUN, nameOf(target));
+      const row = yield* targetRow(SANDBOX_CALL.RUN, target);
       const limit = HOST_SANDBOX.RUN_LIMIT;
 
       const read = yield* asked(
@@ -491,7 +503,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
           kind: SANDBOX_REQUEST_KIND.RUN,
           args: {
             command: [...shellLine(ask.command, ask.args)],
-            user: HOST_SANDBOX.ROOT,
+            user: DEFAULT_USER.name,
             env: { ...ask.env },
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Duration.toMillis(limit),
@@ -506,7 +518,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
   const written = (target: SandboxTarget, files: readonly SandboxFile[]) =>
     Effect.gen(function* () {
       const call = SANDBOX_CALL.FS_WRITE;
-      const row = yield* rowOf(call, nameOf(target));
+      const row = yield* targetRow(call, target);
 
       for (const file of files) {
         if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILE_DECODED_BYTES) {
@@ -530,7 +542,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
 
   const exited = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
     Effect.gen(function* () {
-      const row = yield* found(SANDBOX_CALL.CMD, nameOf(target));
+      const row = yield* foundTarget(SANDBOX_CALL.CMD, target);
 
       if (Option.isNone(row)) return COMMAND_GONE;
 
@@ -561,16 +573,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
     getOrCreate: (ask, onCreate) => openedOrCreated(ask, onCreate),
     delete: (name) => stopped(SANDBOX_CALL.DELETE, name),
     deleteDrive: (name) => deleted(SANDBOX_CALL.DRIVE, name),
-    stop: (target) => stopped(SANDBOX_CALL.STOP, nameOf(target)),
+    stop: (target) => stopped(SANDBOX_CALL.STOP, target),
     updateTags: (name, tags) =>
       Effect.asVoid(stored(SANDBOX_CALL.TAGS)(retagHostSandbox(name, tags))),
     updatePorts: () => Effect.fail(unsupported(SANDBOX_CALL.PORTS, SANDBOX_CAPABILITY.PORTS)),
     run: (target, ask) => ran(target, ask),
     start: (target, ask) =>
       Effect.gen(function* () {
-        const row = yield* rowOf(SANDBOX_CALL.CMD, nameOf(target));
+        const row = yield* targetRow(SANDBOX_CALL.CMD, target);
         const commandId = randomUUID();
-        const user = "user" in ask ? ask.user : HOST_SANDBOX.ROOT;
+        const user = "user" in ask ? ask.user : ask.sudo ? HOST_SANDBOX.ROOT : DEFAULT_USER.name;
 
         yield* asked(SANDBOX_CALL.CMD, row, {
           kind: SANDBOX_REQUEST_KIND.START_COMMAND,
@@ -587,7 +599,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       }),
     writeStdin: (target, commandId, text) =>
       Effect.gen(function* () {
-        const row = yield* rowOf(SANDBOX_CALL.STDIN, nameOf(target));
+        const row = yield* targetRow(SANDBOX_CALL.STDIN, target);
 
         yield* asked(SANDBOX_CALL.STDIN, row, {
           kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
@@ -598,7 +610,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       exited(target, commandId, within),
     commandStderrTail: (target, commandId, secrets = []) =>
       Effect.gen(function* () {
-        const row = yield* rowOf(SANDBOX_CALL.LOGS, nameOf(target));
+        const row = yield* targetRow(SANDBOX_CALL.LOGS, target);
 
         const read = yield* asked(SANDBOX_CALL.LOGS, row, {
           kind: SANDBOX_REQUEST_KIND.STDERR_TAIL,
@@ -609,7 +621,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       }),
     kill: (target, commandId) =>
       Effect.gen(function* () {
-        const row = yield* found(SANDBOX_CALL.KILL, nameOf(target));
+        const row = yield* foundTarget(SANDBOX_CALL.KILL, target);
 
         if (Option.isNone(row)) return;
         yield* asked(SANDBOX_CALL.KILL, row.value, {
@@ -649,4 +661,3 @@ export const hostSandboxLayer = (
       });
     }),
   );
-
