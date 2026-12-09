@@ -139,17 +139,21 @@ function setAside(message: InboxMessage): boolean {
 
 function asksHeldWhere(
   thread: readonly InboxMessage[],
-  held: (message: InboxMessage) => boolean,
+  held: (message: InboxMessage, ask: InboxKnownAsk) => boolean,
 ): ReadonlyMap<string, InboxKnownAsk> {
   return new Map(
     thread.flatMap((message): (readonly [string, InboxKnownAsk])[] => {
       const ask = message.ask;
 
-      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !held(message)) return [];
+      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
 
-      return ask.type === INBOX_ASK.DO && ask.steps.length === 0 ? [] : [[message.id, ask]];
+      return held(message, ask) ? [[message.id, ask]] : [];
     }),
   );
+}
+
+function stepsShown(ask: InboxKnownAsk): boolean {
+  return ask.type !== INBOX_ASK.DO || ask.steps.length > 0;
 }
 
 export function inboxWordsSettledAsks(
@@ -159,7 +163,10 @@ export function inboxWordsSettledAsks(
 }
 
 export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
-  return asksHeldWhere(thread, (message) => setAside(message) || settledInWords(thread, message));
+  return asksHeldWhere(
+    thread,
+    (message, ask) => (setAside(message) && stepsShown(ask)) || settledInWords(thread, message),
+  );
 }
 
 export interface AnswerEdit {

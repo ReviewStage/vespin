@@ -14,23 +14,25 @@ import {
   INBOX_REPLY,
   type InboxAnswers,
   type InboxMessage,
+  type InboxReadAsk,
 } from "./inbox-wire.js";
 
 const ASK_ID = "0b0e0f0a-0000-4000-8000-000000000001";
 
-const DECIDE_THREAD: readonly InboxMessage[] = [
-  {
-    id: ASK_ID,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    text: "Merge #128 now?",
-    ask: {
-      type: INBOX_ASK.DECIDE,
-      options: [{ label: "Merge now" }, { label: "Wait" }],
-      status: INBOX_ASK_STATUS.ANSWERED,
-    },
-    createdAt: 0,
-  },
-];
+const DECIDE_ASK: InboxReadAsk = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Merge now" }, { label: "Wait" }],
+  status: INBOX_ASK_STATUS.ANSWERED,
+};
+
+const ASKED: InboxMessage = {
+  id: ASK_ID,
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: "Merge #128 now?",
+  createdAt: 0,
+};
+
+const DECIDE_THREAD: readonly InboxMessage[] = [{ ...ASKED, ask: DECIDE_ASK }];
 
 describe("threadAnsweredAsk", () => {
   it.each<{ name: string; answers: InboxAnswers; ask: object; draft: object }>([
@@ -81,22 +83,32 @@ describe("threadAnsweredAsk", () => {
     );
   });
 
-  it("draws an ask answered in the member's own words whole on its own message, never on the answer", () => {
-    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+  it.each<{ name: string; ask: InboxReadAsk }>([
+    { name: "a decide", ask: DECIDE_ASK },
+    {
+      name: "a to-do with no steps",
+      ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
+    },
+  ])(
+    "draws $name answered in the member's own words whole on its own message, never on the answer",
+    ({ ask }) => {
+      const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
 
-    const answer: InboxMessage = {
-      id: "0b0e0f0a-0000-4000-8000-000000000002",
-      author: INBOX_MESSAGE_AUTHOR.MEMBER,
-      text: "Neither, wait for the next release.",
-      answers,
-      createdAt: 1,
-    };
+      const thread: readonly InboxMessage[] = [
+        { ...ASKED, ask },
+        {
+          id: "0b0e0f0a-0000-4000-8000-000000000002",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: "Neither, wait for the next release.",
+          answers,
+          createdAt: 1,
+        },
+      ];
 
-    expect(threadAnsweredAsk(DECIDE_THREAD, answers)).toBe(undefined);
-    expect(inboxHeldAsks([...DECIDE_THREAD, answer]).get(ASK_ID)).toMatchObject({
-      options: [{ label: "Merge now" }, { label: "Wait" }],
-    });
-  });
+      expect(threadAnsweredAsk(thread, answers)).toBe(undefined);
+      expect(inboxHeldAsks(thread).get(ASK_ID)).toEqual(ask);
+    },
+  );
 });
 
 describe("answerEdited", () => {
