@@ -1220,18 +1220,33 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             assert.ok(ask !== undefined);
             const runner = api.commands.find((command) => command.stdin !== "");
 
+            const routing = Option.getOrThrow(yield* readAgentRouting(agent.userId, agent.id));
+            const bearer = runner?.env[RUNNER_ENV.BEARER];
+
             return {
               workspaceDrive,
               ask,
               warmForMs: stdinRead(runner, readClaudeCodeConfig).config.warmForMs,
+              token: runner?.env[RUNNER_ENV.CLAUDE_TOKEN],
+              bearerIsReal:
+                bearer !== undefined && routing.runnerTokenHash === runnerTokenDigest(bearer),
+              swaps: anthropicSwaps(api, api.sandboxes[0]?.currentSessionId),
+              policy: JSON.stringify(api.policies.at(-1)?.policy),
             };
           });
 
         const onHost = yield* opened(RELAY_ON_A_HOST, true);
         const inCloud = yield* opened(RELAY_IN_THE_CLOUD, false);
 
+        const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
         assert.equal(onHost.ask.provider, SANDBOX_PROVIDER.HOST);
         assert.equal(onHost.warmForMs, undefined);
+        assert.equal(onHost.token, PLAN_TOKEN);
+        assert.equal(onHost.bearerIsReal, true);
+        assert.deepEqual(onHost.swaps, []);
+        assert.ok(onHost.policy?.includes(writeHeader));
+        assert.notEqual(inCloud.token, PLAN_TOKEN);
+        assert.equal(inCloud.bearerIsReal, false);
         assert.deepEqual(onHost.ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
         assert.equal(inCloud.ask.provider, undefined);
         assert.deepEqual(inCloud.ask.drive, {

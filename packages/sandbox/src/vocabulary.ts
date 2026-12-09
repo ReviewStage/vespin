@@ -106,6 +106,7 @@ export const SANDBOX_CAPABILITY = {
   INTERACTIVE: "interactive",
   SNAPSHOT: "snapshot",
   DRIVE_FORK: "drive-fork",
+  EGRESS_SWAP: "egress-swap",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
