@@ -117,6 +117,9 @@ function markHeard(at: number | undefined, now: number, look: MessageMarkLook): 
   if (look === MESSAGE_MARK_LOOK.DUE && at !== undefined)
     return `${LATER_WORDS.LATER}${SEPARATOR}${dueText(at, now)}`;
 
+  if (look === MESSAGE_MARK_LOOK.REMINDER && at !== undefined)
+    return `${REMIND_WORDS.DUE} ${dueText(at, now)}`;
+
   return markWords(at, now, look);
 }
 

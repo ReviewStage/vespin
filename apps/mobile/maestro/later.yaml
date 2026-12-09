@@ -25,7 +25,9 @@ env:
 - tapOn: "Later"
 - assertVisible: "Just set aside"
 - assertVisible: "Pick a time…"
-- assertNotVisible: "Remove from Later"
+- assertNotVisible:
+    text: "Remove from Later"
+    below: "Pick a time.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: later-message-menu
@@ -51,11 +53,12 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: later-message-menu-held
-- tapOn: "Remove from Later"
+- tapOn:
+    text: "Remove from Later"
+    below: "Pick a time.*"
 - assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- assertNotVisible: "Later · Set aside"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -68,7 +71,9 @@ env:
 - longPressOn: "Left before it ships.*"
 - tapOn: "Later"
 - assertVisible: "Just set aside"
-- assertNotVisible: "Remove from Later"
+- assertNotVisible:
+    text: "Remove from Later"
+    below: "Pick a time.*"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:

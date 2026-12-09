@@ -59,11 +59,29 @@ env:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
 - tapOn: "Later"
-- tapOn: "Remove from Later"
+- tapOn:
+    text: "Remove from Later"
+    below: "Pick a time.*"
 - assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
-- assertNotVisible: "Later · Set aside"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- tapOn: "Later"
+- assertVisible: "Just set aside"
+- assertNotVisible:
+    text: "Remove from Later"
+    below: "Pick a time.*"
+- runFlow:
+    file: subflows/dismiss.yaml
 - launchApp:
     clearState: true
     arguments:
@@ -79,12 +97,12 @@ env:
     timeout: 10000
 - runFlow:
     when:
-      notVisible: "Later · .+"
+      notVisible: "Later · (?!Set aside).+"
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Later · .+"
+      ELEMENT: "Later · (?!Set aside).+"
       BELOW: "Thread"
-- assertVisible: "Later · .+"
+- assertVisible: "Later · (?!Set aside).+"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: message-reminder-due-thread
