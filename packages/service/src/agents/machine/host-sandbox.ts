@@ -94,7 +94,6 @@ import {
   GITHUB_HOST,
   type GithubInBox,
   gitBasic,
-  gitUsername,
   type RepositoryCredential,
 } from "../sandbox-firewall.js";
 
@@ -152,12 +151,11 @@ const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
 
 const GITHUB_CONFIG = {
-  VESPIN_FOLDER: `/home/${AGENT_USER}/.config/vespin`,
-  FOLDERS: [`/home/${AGENT_USER}/.config/vespin`, `/home/${AGENT_USER}/.config/gh`],
+  FOLDER: `/home/${AGENT_USER}/.config/vespin`,
   GITCONFIG: `/home/${AGENT_USER}/.config/vespin/github.gitconfig`,
   CLONES_GITCONFIG: `/home/${AGENT_USER}/.config/vespin/clones.gitconfig`,
   CLONES_INCLUDE: "clones.gitconfig",
-  GH_HOSTS: `/home/${AGENT_USER}/.config/gh/hosts.yml`,
+  TOKEN: `/home/${AGENT_USER}/.config/vespin/github-token`,
   FOLDER_MODE: "0700",
   FILE_MODE: 0o600,
 } as const;
@@ -352,16 +350,6 @@ function gitConfigOf({ workspace, repositories }: GithubInBox): string {
   ]);
 
   return `${sections}[include]\n\tpath = ${GITHUB_CONFIG.CLONES_INCLUDE}\n`;
-}
-
-function ghHostsOf({ token, access }: RepositoryCredential): string {
-  return [
-    `${GITHUB_HOST.GIT}:`,
-    `    user: ${JSON.stringify(gitUsername(access))}`,
-    `    oauth_token: ${JSON.stringify(Redacted.value(token))}`,
-    "    git_protocol: https",
-    "",
-  ].join("\n");
 }
 
 function configFileOf(path: string, text: string): SandboxFile {
@@ -845,7 +833,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           : Effect.fail(unavailable(SANDBOX_CALL.NETWORK_POLICY, SAID.FAILED)),
     );
 
-  const agentFolders = (target: SandboxTarget, folders: readonly string[]) =>
+  const agentFolder = (target: SandboxTarget) =>
     ranAsRoot(target, "install", [
       "-d",
       "-o",
@@ -854,7 +842,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       DEFAULT_USER.name,
       "-m",
       GITHUB_CONFIG.FOLDER_MODE,
-      ...folders,
+      GITHUB_CONFIG.FOLDER,
     ]);
 
   const agentFiles = (target: SandboxTarget, files: readonly SandboxFile[]) =>
@@ -862,16 +850,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
   const githubInBox = (target: SandboxTarget, github: GithubInBox) =>
     Effect.gen(function* () {
-      yield* agentFolders(target, GITHUB_CONFIG.FOLDERS);
+      yield* agentFolder(target);
       yield* agentFiles(target, [
         configFileOf(GITHUB_CONFIG.GITCONFIG, gitConfigOf(github)),
         ...(github.workspace === undefined
           ? []
-          : [configFileOf(GITHUB_CONFIG.GH_HOSTS, ghHostsOf(github.workspace))]),
+          : [configFileOf(GITHUB_CONFIG.TOKEN, Redacted.value(github.workspace.token))]),
       ]);
 
       if (github.workspace === undefined)
-        yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.GH_HOSTS]);
+        yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.TOKEN]);
     });
 
   const clonesInBox = (target: SandboxTarget, clones: readonly RepositoryCredential[]) =>
@@ -880,7 +868,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.CLONES_GITCONFIG]);
       }
 
-      yield* agentFolders(target, [GITHUB_CONFIG.VESPIN_FOLDER]);
+      yield* agentFolder(target);
       yield* agentFiles(target, [
         configFileOf(
           GITHUB_CONFIG.CLONES_GITCONFIG,

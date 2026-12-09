@@ -219,7 +219,7 @@ function authorizing(
   return path === undefined ? { set } : { path, set };
 }
 
-export function gitUsername(access: GitHubTokenAccess): string {
+function gitUsername(access: GitHubTokenAccess): string {
   return access.kind === GITHUB_ACCESS.TOKEN ? access.githubLogin : "x-access-token";
 }
 
