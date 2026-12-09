@@ -8,11 +8,15 @@ import {
   sandboxProviderOf,
 } from "@repo/wire";
 import { Duration, Effect } from "effect";
+import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
+import { sailCommands } from "./sail-commands.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
+import { vercelCommands } from "./vercel-commands.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
@@ -27,6 +31,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
         daemonSsePort: false as const,
       }),
     ),
+  commands: onInstance(vercelCommands),
   lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
@@ -41,6 +46,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.SAIL,
   open: () => sail({}),
+  commands: onInstance(sailCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 2,
@@ -55,6 +61,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
   open: () => instabox({}),
+  commands: onInstance(instaboxCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,

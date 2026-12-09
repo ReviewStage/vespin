@@ -12,6 +12,7 @@ import {
   type SandboxCreateOptions,
   type SandboxStateReader,
 } from "./compute-sandbox.js";
+import type { NativeCommands } from "./native-commands.js";
 import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
 import {
@@ -53,6 +54,7 @@ export interface SandboxProviderDeclared {
 export interface SandboxProviderEntry {
   readonly key: SandboxProviderKey;
   readonly open: (placement: SandboxPlacement) => Provider;
+  readonly commands: NativeCommands;
   readonly lifetime: Duration.Duration | undefined;
   readonly ids: SandboxIds;
   readonly vcpus: number;
@@ -113,6 +115,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
+    commands: entry.commands,
   });
 }
 

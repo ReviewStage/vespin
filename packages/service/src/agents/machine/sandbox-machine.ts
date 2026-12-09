@@ -68,7 +68,6 @@ import {
   putAwaySandbox,
   recordedSandboxName,
   reopenedOf,
-  SANDBOX_ENV,
   savedSnapshotDeleted,
   settledSandboxName,
   withRecordedSandbox,
@@ -1330,7 +1329,6 @@ function machineOver(
               args: [RUNNER_SCRIPT],
               cwd: CODER.CHECKOUT_PATH,
               env: {
-                ...SANDBOX_ENV,
                 HOME: `/home/${AGENT_USER}`,
                 USER: AGENT_USER,
                 LOGNAME: AGENT_USER,

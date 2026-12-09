@@ -69,6 +69,38 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
       }),
   );
 
+  it.effect("every command a deployment runs or starts gets the standing env under its own", () =>
+    Effect.gen(function* () {
+      const envs: (Readonly<Record<string, string>> | undefined)[] = [];
+
+      const sandbox = memorySandbox({
+        run: (command) => {
+          envs.push(command.ask.env);
+
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        start: (command) => {
+          envs.push(command.ask.env);
+        },
+      });
+
+      sandbox.stand({ name: PRODUCTION_SANDBOX });
+      const ask = { command: "true", args: [], env: { NO_COLOR: "0", TOKEN: "fixture" } };
+
+      yield* Effect.flatMap(SandboxRegistry, (registry) =>
+        Effect.flatMap(registry.cloud(registry.deploymentDefault), (scoped) =>
+          Effect.andThen(
+            scoped.run(PRODUCTION_SANDBOX, ask),
+            scoped.start(PRODUCTION_SANDBOX, { ...ask, sudo: false }),
+          ),
+        ),
+      ).pipe(Effect.provide(deploymentSandboxLayer(sandbox.layer, PRODUCTION)));
+
+      const standing = { NO_COLOR: "0", GH_STACK_NO_UPDATE_NOTIFIER: "1", TOKEN: "fixture" };
+      assert.deepEqual(envs, [standing, standing]);
+    }),
+  );
+
   it.effect(
     "a Preview's hidden chat lets go of no sandbox its database copied from production",
     () =>
