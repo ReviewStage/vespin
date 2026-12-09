@@ -16,9 +16,13 @@ import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
-import type { HostVmsServices } from "./host-vms.js";
+import type { HostVms, HostVmsServices } from "./host-vms.js";
 
-export const HOST_DAEMON_END = { REMOVED: "removed", UPDATED: "updated" } as const;
+export const HOST_DAEMON_END = {
+  REMOVED: "removed",
+  UPDATED: "updated",
+  VMS_LOST: "vms-lost",
+} as const;
 
 export interface HostDaemonOptions {
   readonly stateRoot: string;
@@ -27,11 +31,7 @@ export interface HostDaemonOptions {
   readonly platform: LocalAgentPlatformSeam;
   readonly releases?: HostReleases | undefined;
   readonly pid: number;
-  readonly vms: Effect.Effect<
-    DeviceVmsUnavailable | undefined,
-    never,
-    Scope.Scope | HostVmsServices
-  >;
+  readonly vms: Effect.Effect<HostVms, never, Scope.Scope | HostVmsServices>;
 }
 
 function vmsReported(
@@ -70,7 +70,8 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           : yield* hostUpdate({ releases, version: options.version, target });
 
       const working = yield* SubscriptionRef.make(false);
-      const probed = vmsReported(platform, yield* options.vms);
+      const vms = yield* options.vms;
+      const probed = vmsReported(platform, vms.unavailable);
 
       if (platform.devicePlatform === DEVICE_PLATFORM.DARWIN) {
         yield* Effect.forkScoped(
@@ -99,10 +100,11 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
 
       return yield* Effect.andThen(
         composer.lifetime,
-        Effect.race(
+        Effect.raceAll([
           Effect.as(standing.secretRefused, HOST_DAEMON_END.REMOVED),
           Effect.as(update?.ended ?? Effect.never, HOST_DAEMON_END.UPDATED),
-        ),
+          Effect.as(vms.lost, HOST_DAEMON_END.VMS_LOST),
+        ]),
       );
     }),
   );
