@@ -1569,6 +1569,8 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+  [AGENT_TOOL.EDIT_CHAT]: ({ input, output }) =>
+    namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
     namedCall(CALL_KIND.START_AGENT, input, output, "message"),
 } as const satisfies Record<AgentTool, ToolReader>;

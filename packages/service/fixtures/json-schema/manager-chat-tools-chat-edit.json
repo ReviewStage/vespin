@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "message_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The id of your message, as chat_send answered it."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "description": "The message's new words in Markdown, replacing its old words whole."
+    }
+  },
+  "required": [
+    "message_id",
+    "text"
+  ],
+  "additionalProperties": false
+}

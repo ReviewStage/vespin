@@ -17,15 +17,18 @@ import {
   isNotNull,
   isNull,
   lt,
+  not,
   notExists,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
@@ -36,6 +39,23 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentReachableBy } from "./workspace-store.js";
+
+export const MANAGER_SAID_EDIT = {
+  EDITED: "edited",
+  NO_MESSAGE: "no-message",
+  NOT_OWN: "not-own",
+  ASKED: "asked",
+  REPLIED: "replied",
+} as const;
+
+export type ManagerSaidEdit =
+  | { readonly status: typeof MANAGER_SAID_EDIT.EDITED; readonly message: ManagerChatMessage }
+  | {
+      readonly status: Exclude<
+        (typeof MANAGER_SAID_EDIT)[keyof typeof MANAGER_SAID_EDIT],
+        typeof MANAGER_SAID_EDIT.EDITED
+      >;
+    };
 
 export const MANAGER_CHAT_OUTCOME = {
   DONE: "done",
@@ -385,6 +405,76 @@ const findCallOn = SqlSchema.findAll({
         .select({ id: voiceCallTable.id })
         .from(voiceCallTable)
         .where(eq(voiceCallTable.agentId, agentId))
+        .limit(1),
+    ),
+});
+
+const replyOfSaid = alias(inboxMessage, "reply_of_said");
+
+const saidAskedSql = exists(
+  queryBuilder
+    .select({ one: inboxItem.id })
+    .from(inboxItem)
+    .where(and(eq(inboxItem.agentId, inboxMessage.agentId), eq(inboxItem.key, chatColumns.id))),
+);
+
+const saidRepliedSql = exists(
+  queryBuilder
+    .select({ one: replyOfSaid.id })
+    .from(replyOfSaid)
+    .where(
+      and(
+        eq(replyOfSaid.agentId, inboxMessage.agentId),
+        eq(replyOfSaid.threadRoot, inboxMessage.chatId),
+      ),
+    ),
+);
+
+const editSaidText = SqlSchema.findAll({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    id: Schema.String,
+    text: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: ManagerChatMessageSchema,
+  execute: ({ agentId, id, text, now }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ text: wellFormedText(text), editedAt: now })
+        .where(
+          and(
+            eq(chatColumns.agentId, agentId),
+            eq(chatColumns.id, id),
+            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+            eq(inboxMessage.growing, false),
+            isNull(inboxMessage.itemId),
+            not(saidAskedSql),
+            not(saidRepliedSql),
+          ),
+        )
+        .returning(MESSAGE_COLUMNS),
+    ),
+});
+
+const findSaidStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, id: Schema.String }),
+  Result: Schema.Struct({
+    authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+    asked: Schema.Boolean,
+    replied: Schema.Boolean,
+  }),
+  execute: ({ agentId, id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          authorKind: chatColumns.authorKind,
+          asked: sql<boolean>`${inboxMessage.itemId} is not null or ${saidAskedSql}`,
+          replied: sql<boolean>`${saidRepliedSql}`,
+        })
+        .from(inboxMessage)
+        .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
         .limit(1),
     ),
 });
@@ -843,6 +933,35 @@ export function editManagerChatMessage(
   return Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+export interface ManagerSaidEditWrite {
+  readonly managerId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly now: Date;
+}
+
+export function editManagerSaid(edit: ManagerSaidEditWrite): AgentStoreEffect<ManagerSaidEdit> {
+  const { managerId, messageId, text, now } = edit;
+
+  return Effect.gen(function* () {
+    const [edited] = yield* editSaidText({ agentId: managerId, id: messageId, text, now });
+
+    if (edited !== undefined) return { status: MANAGER_SAID_EDIT.EDITED, message: edited };
+    const standing = yield* findSaidStanding({ agentId: managerId, id: messageId });
+
+    if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
+    const { authorKind, asked, replied } = standing.value;
+
+    if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
+
+    if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
+
+    if (replied) return { status: MANAGER_SAID_EDIT.REPLIED };
+
+    return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
+  });
 }
 
 export function readManagerChatMessageByKey(

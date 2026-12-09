@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { markAgentRead } from "@repo/database/models/agent-chat-reads";
+import type { Agent } from "@repo/database/models/agent-store";
+import {
+  MANAGER_CHAT_OUTCOME,
+  readManagerChatMessage,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
+import { agentRead } from "@repo/database/schemas/agent-read";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import {
+  getTestDB,
+  openAccount,
+  openInboxItem,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { and, eq } from "drizzle-orm";
+import { Effect, Option } from "effect";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
+import { runEditChat } from "./manager-chat-tools.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
+
+const SAID_AT = new Date("2026-12-09T12:00:00Z");
+
+const READ_AT = new Date("2026-12-09T12:05:00Z");
+
+const callOf = (caller: Agent): AgentCall => {
+  const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+  return {
+    caller: { kind: AGENT_CALLER.AGENT, agent: caller },
+    agentSessions,
+    agentSessionsAs: () => agentSessions,
+    writer: storeWriter({ tools: CODER_TOOL_SET }),
+    clientKey: randomUUID(),
+  };
+};
+
+const openChat = Effect.gen(function* () {
+  const owner = yield* openAccount;
+  const workspaceId = yield* openWorkspace(owner);
+  const manager = yield* openManagerAgent(owner, workspaceId);
+
+  return { owner, workspaceId, manager };
+});
+
+const written = (
+  manager: Agent,
+  id: string,
+  from: { readonly person: string } | undefined,
+  inReplyTo: string | null = null,
+) =>
+  Effect.gen(function* () {
+    const outcome = yield* writeManagerChatMessage(manager.userId, {
+      agentId: manager.id,
+      id,
+      clientKey: randomUUID(),
+      authorKind: from === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: from?.person ?? null,
+      authorName: from === undefined ? "Product" : "Ada Lovelace",
+      text: "On it",
+      attachments: [],
+      inReplyTo,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: SAID_AT,
+    });
+
+    assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
+  });
+
+const edited = (manager: Agent, messageId: string) =>
+  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text: "Done, PR merged" }));
+
+it.layer(getTestDB())("chat_edit", (it) => {
+  it.effect("a Manager edits its own message without marking its chat unread", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { owner, manager } = yield* openChat;
+      yield* written(manager, "a1b2c3d4", undefined);
+      yield* db.update(agentTable).set({ saidAt: SAID_AT }).where(eq(agentTable.id, manager.id));
+      yield* markAgentRead(owner, manager.id, READ_AT);
+
+      const answer = yield* edited(manager, "a1b2c3d4");
+
+      const [read] = yield* db
+        .select({ saidAt: agentTable.saidAt, readThrough: agentRead.readThrough })
+        .from(agentTable)
+        .innerJoin(
+          agentRead,
+          and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, owner)),
+        )
+        .where(eq(agentTable.id, manager.id));
+
+      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        {
+          status: answer.status,
+          text: Option.map(message, (each) => each.text),
+          edited: Option.map(message, (each) => each.editedAt !== null),
+          read,
+        },
+        {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          text: Option.some("Done, PR merged"),
+          edited: Option.some(true),
+          read: { saidAt: SAID_AT, readThrough: READ_AT },
+        },
+      );
+    }),
+  );
+
+  it.effect("a Manager cannot edit a member's message", () =>
+    Effect.gen(function* () {
+      const { owner, manager } = yield* openChat;
+      yield* written(manager, "0f0f0f0f", { person: owner });
+
+      const answer = yield* edited(manager, "0f0f0f0f");
+      const message = yield* readManagerChatMessage(owner, manager.id, "0f0f0f0f");
+
+      assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED);
+      assert.deepEqual(
+        Option.map(message, (each) => each.text),
+        Option.some("On it"),
+      );
+    }),
+  );
+
+  it.effect("a Manager cannot edit its message that has an ask on it or replies", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { owner, workspaceId, manager } = yield* openChat;
+      yield* written(manager, "a1a1a1a1", undefined);
+      yield* written(manager, "b2b2b2b2", undefined);
+      yield* written(manager, "c3c3c3c3", { person: owner }, "b2b2b2b2");
+      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* db.update(inboxItem).set({ key: "a1a1a1a1" }).where(eq(inboxItem.id, itemId));
+
+      const asked = yield* edited(manager, "a1a1a1a1");
+      const replied = yield* edited(manager, "b2b2b2b2");
+
+      const words = yield* Effect.forEach(["a1a1a1a1", "b2b2b2b2"], (id) =>
+        Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
+          Option.map(message, (each) => each.text),
+        ),
+      );
+
+      assert.deepEqual(
+        { asked: asked.status, replied: replied.status, words },
+        {
+          asked: ACTION_RESULT_STATUS.REJECTED,
+          replied: ACTION_RESULT_STATUS.REJECTED,
+          words: [Option.some("On it"), Option.some("On it")],
+        },
+      );
+    }),
+  );
+});
