@@ -33,9 +33,28 @@ const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
 
 const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);
 
-export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}), ${THREAD_ROOT.seq}))::float8`;
+const THREAD_REPLIES = "thread_replies";
 
-export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(max(${THREAD_REPLY.createdAt}), ${THREAD_ROOT.createdAt})`;
+const REPLIES_FIELD = {
+  COUNT: "reply_count",
+  LATEST_SEQ: "latest_seq",
+  LAST_ACTIVE: "last_active_at",
+  MEMBER_IN: "member_in",
+  UNREAD: "unread",
+  MENTIONS_UNREAD: "mentions_unread",
+} as const;
+
+type RepliesField = (typeof REPLIES_FIELD)[keyof typeof REPLIES_FIELD];
+
+function repliesField(field: RepliesField): SQL {
+  return sql`${sql.identifier(THREAD_REPLIES)}.${sql.identifier(field)}`;
+}
+
+export const THREAD_LATEST_SEQ = sql<number>`(coalesce(${repliesField(REPLIES_FIELD.LATEST_SEQ)}, ${THREAD_ROOT.seq}))::float8`;
+
+export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(${repliesField(REPLIES_FIELD.LAST_ACTIVE)}, ${THREAD_ROOT.createdAt})`;
+
+export const THREAD_REPLY_COUNT = sql<number>`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0))::int`;
 
 const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
 
@@ -58,36 +77,59 @@ function askOf(userId: string, messageId: SQLWrapper): SQL {
   return askKeyedBy(messageId, askedOrAnsweredBy(userId));
 }
 
-const IS_THREAD = sql`(count(${THREAD_REPLY.seq}) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
+const IS_THREAD = sql`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
+
+function mentionOf(userId: string): string {
+  return `/person/${userId})`;
+}
+
+function repliesOf(userId: string) {
+  const mention = mentionOf(userId);
+  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
+  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}`;
+  const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
+
+  return queryBuilder
+    .select({
+      count: sql<number>`count(${THREAD_REPLY.seq})`.as(REPLIES_FIELD.COUNT),
+      latestSeq: sql<number>`max(${THREAD_REPLY.seq})`.as(REPLIES_FIELD.LATEST_SEQ),
+      lastActive: sql<Date>`max(${THREAD_REPLY.createdAt})`.as(REPLIES_FIELD.LAST_ACTIVE),
+      memberIn: sql<boolean>`bool_or(
+        ${THREAD_REPLY.authorUserId} = ${userId}
+        or ${mentioned}
+        or ${askOf(userId, THREAD_REPLY.id)}
+      )`.as(REPLIES_FIELD.MEMBER_IN),
+      unread: sql<boolean>`bool_or(${fromOthers})`.as(REPLIES_FIELD.UNREAD),
+      mentionsUnread: sql<boolean>`bool_or(${fromOthers} and ${mentioned})`.as(
+        REPLIES_FIELD.MENTIONS_UNREAD,
+      ),
+    })
+    .from(THREAD_REPLY_TABLE)
+    .where(
+      and(
+        eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
+        eq(THREAD_REPLY.threadRoot, THREAD_ROOT.id),
+        sql`not ${settlesAsk(THREAD_REPLY_TABLE)}`,
+      ),
+    )
+    .as(THREAD_REPLIES);
+}
 
 function memberIsIn(userId: string): SQL {
-  const mention = `/person/${userId})`;
-
   return sql`(
     ${THREAD_ROOT.authorUserId} = ${userId}
-    or bool_or(${THREAD_REPLY.authorUserId} = ${userId})
-    or strpos(${THREAD_ROOT.text}, ${mention}) > 0
-    or bool_or(strpos(${THREAD_REPLY.text}, ${mention}) > 0)
+    or strpos(${THREAD_ROOT.text}, ${mentionOf(userId)}) > 0
     or ${askOf(userId, THREAD_ROOT.id)}
-    or bool_or(${askOf(userId, THREAD_REPLY.id)})
+    or ${repliesField(REPLIES_FIELD.MEMBER_IN)}
   )`;
 }
 
-export function threadUnreadFor(userId: string): SQL<boolean> {
-  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
+export const THREAD_UNREAD = sql<boolean>`(
+  coalesce(${threadRead.markedUnread}, false)
+  or coalesce(${repliesField(REPLIES_FIELD.UNREAD)}, false)
+)`;
 
-  return sql<boolean>`(
-    coalesce(${threadRead.markedUnread}, false)
-    or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}), false)
-  )`;
-}
-
-export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
-  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
-  const mention = `/person/${userId})`;
-
-  return sql<boolean>`coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)`;
-}
+export const THREAD_MENTIONS_UNREAD = sql<boolean>`coalesce(${repliesField(REPLIES_FIELD.MENTIONS_UNREAD)}, false)`;
 
 const OF_THREAD: ThreadMessages = (message) =>
   and(
@@ -101,7 +143,6 @@ export function threadReminderFor(userId: string): ReminderColumns {
 
 export const THREAD_COLUMNS = {
   root: THREAD_ROOT,
-  reply: THREAD_REPLY,
   readThrough: READ_THROUGH,
 } as const;
 
@@ -115,14 +156,6 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
   return queryBuilder
     .select(selection)
     .from(THREAD_ROOT_TABLE)
-    .leftJoin(
-      THREAD_REPLY_TABLE,
-      and(
-        eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
-        eq(THREAD_REPLY.threadRoot, THREAD_ROOT.id),
-        sql`not ${settlesAsk(THREAD_REPLY_TABLE)}`,
-      ),
-    )
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))
     .innerJoin(
       member,
@@ -137,6 +170,7 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
         eq(threadRead.threadId, THREAD_ROOT.id),
       ),
     )
+    .leftJoinLateral(repliesOf(userId), sql`true`)
     .where(
       and(
         isNull(THREAD_ROOT.threadRoot),
@@ -144,15 +178,6 @@ function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL 
         agentVisibleTo(userId),
         narrowed,
       ),
-    )
-    .groupBy(
-      THREAD_ROOT_TABLE.id,
-      THREAD_ROOT.agentId,
-      THREAD_ROOT.id,
-      agentTable.id,
-      threadRead.readThrough,
-      threadRead.markedUnread,
-      threadRead.doneThrough,
     );
 }
 
@@ -164,9 +189,13 @@ export function threadsMemberIsIn(
   return threadsReadBy(
     userId,
     selection,
-    workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
-  ).having(
-    and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),
+    and(
+      workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
+      IS_THREAD,
+      memberIsIn(userId),
+      before,
+      unreadOnly ? THREAD_UNREAD : undefined,
+    ),
   );
 }
 
