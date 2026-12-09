@@ -837,11 +837,12 @@ function keptOptionUrl(
       return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
     }
 
-    const { contentType, bytes, mp4Bytes } = read.success;
+    const picture = read.success;
+    const { contentType } = picture;
 
     if (!isConversationMediaType(contentType)) return link;
-    const stored = yield* storedOf({ contentType, bytes, mp4Bytes });
-    const file = { name: read.success.name, contentType, bytes, stored };
+    const stored = yield* storedOf(picture);
+    const file: PostPicture = { ...picture, contentType, stored };
     const caption = label === undefined ? {} : { caption: label };
 
     const media = {

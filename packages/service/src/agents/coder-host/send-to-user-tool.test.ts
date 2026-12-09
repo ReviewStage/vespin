@@ -19,7 +19,7 @@ import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
-import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { CODER } from "./bounds.js";
@@ -47,6 +47,24 @@ const sandboxWithScreenshot: InboxSandboxDoor = () =>
           },
         }),
       );
+    },
+  });
+
+const selfUploadingSandbox =
+  (store: MemoryBlobStore): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxWithScreenshot()),
+    selfUpload: {
+      probe: (_path, headBytes) => {
+        const bytes = pngBytes(4, 3);
+
+        return Promise.resolve({ size: bytes.byteLength, head: bytes.subarray(0, headBytes) });
+      },
+      upload: (_path, upload) =>
+        Promise.resolve(
+          store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", pngBytes(4, 3)),
+        ),
+      uploadPhoneCopy: () => Promise.resolve(false),
     },
   });
 
@@ -153,6 +171,24 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         );
 
         assert.ok(kept.every(Boolean), "every picture the transcript kept is still kept");
+      }),
+  );
+
+  it.effect(
+    "a picture the sandbox uploaded is kept in the chat as the one object it uploaded",
+    () =>
+      Effect.gen(function* () {
+        const store = memoryBlobStore();
+        const manager = yield* openManager;
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          selfUploadingSandbox(store),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        assert.equal(store.objects.size, 1);
       }),
   );
 });
