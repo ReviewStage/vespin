@@ -4,10 +4,12 @@ import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recordi
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
   ptyLinesOf,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRunning,
   type SandboxService,
+  sandboxProviderCan,
 } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -46,6 +48,7 @@ import {
 import type { RelaySocket } from "../../terminal/relay.js";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { type SandboxedAgent, sandboxProviderOfAgent } from "../machine/in-sandbox.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { type SandboxPtyService, sandboxPtyOf } from "../sandbox-pty.js";
@@ -96,6 +99,7 @@ export const BROWSER_UNREACHABLE = {
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
+  UNSUPPORTED: "unsupported",
 } as const;
 
 export type BrowserUnreachableReason =
@@ -111,6 +115,7 @@ const UNREACHABLE_MESSAGE = {
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
+  [BROWSER_UNREACHABLE.UNSUPPORTED]: "the browser isn't available yet on the agent's machine",
 } as const satisfies Record<BrowserUnreachableReason, string>;
 
 export class BrowserUnreachable extends Data.TaggedError("BrowserUnreachable")<{
@@ -384,6 +389,12 @@ function ownScope<A, E>(
   });
 }
 
+export function hostsNoBrowser(agent: SandboxedAgent): boolean {
+  const provider = sandboxProviderOfAgent(agent);
+
+  return provider !== undefined && !sandboxProviderCan(provider, SANDBOX_CAPABILITY.INTERACTIVE);
+}
+
 export function agentBrowserOver(
   api: SandboxService,
   pty: SandboxPtyService,
@@ -550,7 +561,13 @@ export function agentBrowserOver(
 
             const shell = yield* api
               .openInteractive(running)
-              .pipe(Effect.mapError(sandboxUnavailable));
+              .pipe(
+                Effect.mapError((failure) =>
+                  Predicate.isTagged(failure, "SandboxUnsupported")
+                    ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+                    : sandboxUnavailable(),
+                ),
+              );
 
             const socket = yield* pty
               .connect(shell)

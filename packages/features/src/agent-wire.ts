@@ -894,6 +894,7 @@ export const agentSummarySchema = EffectSchema.Struct({
       deviceId: EffectSchema.optionalKey(wireUuidSchema),
     }),
   ),
+  portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   createdAt: countedNumber,
   status: agentStatusSchema,
   turnId: EffectSchema.NullOr(wireUuidSchema),

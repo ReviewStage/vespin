@@ -68,6 +68,7 @@ export function useAgentBox(input: {
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
+  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
   const permissionMode = agent?.permissionMode;
 
   const switchReach = useMemo(
@@ -102,10 +103,10 @@ export function useAgentBox(input: {
       agent === undefined ? null : (
         <>
           <AgentPlace agent={agent} narrow={narrow} />
-          <ForwardChip agent={agent} />
+          <ForwardChip agent={agent} own={own} />
         </>
       ),
-    [agent],
+    [agent, own],
   );
 
   const drawPlace = useCallback(
