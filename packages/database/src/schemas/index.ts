@@ -146,6 +146,8 @@ export * from "./sandbox-owner.js";
 
 export * from "./sandbox-terminal-lease.js";
 
+export * from "./session-claim.js";
+
 export * from "./slack-config-token.js";
 
 export * from "./slack-installation.js";

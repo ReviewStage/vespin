@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import {
   adoptedSessionSandbox,
@@ -11,12 +11,12 @@ import {
   type SandboxHome,
   type SessionSandboxAsk,
   sessionAgentOf,
-  sessionSandboxLocked,
   sessionSandboxOf,
   settledSessionSandbox,
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import type { SessionClaimBusy } from "@repo/database/models/session-claims";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   isSandboxError,
@@ -72,6 +72,8 @@ export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } a
 const INSTANCE_UNREAD = "the agent's sandbox instance could not be read";
 
 const INSTANCE_UNSETTLED = "the agent's sandbox instance could not be recorded";
+
+const SESSION_HELD = "another open holds the agent's session";
 
 const SANDBOX_OWNER_UNRECORDED = "the agent's sandbox owner could not be recorded";
 
@@ -246,6 +248,15 @@ export const withPlacedRecordedSandbox = <A, R>(
     ),
   );
 
+const claimUnavailable = (failure: SessionClaimBusy | StoreFailure) =>
+  new SandboxUnavailable({
+    retryable: true,
+    detail: Predicate.isTagged(failure, "SessionClaimBusy") ? SESSION_HELD : INSTANCE_UNSETTLED,
+  });
+
+const sandboxErrorOfClaimed = (failure: SandboxError | SessionClaimBusy | StoreFailure) =>
+  isSandboxError(failure) ? failure : claimUnavailable(failure);
+
 export const settledSandboxName = (
   sessionId: string,
   agentId: string,
@@ -263,9 +274,7 @@ const settledOn = (home: SandboxHome, sessionId: string, agentId: string) =>
     );
 
     return settled.instanceId;
-  }).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED })),
-  );
+  }).pipe(Effect.mapError(claimUnavailable));
 
 export function agentSandboxTags(
   sessionId: string,
@@ -567,23 +576,11 @@ const createdFrom = (
       Effect.flatMap(agentSandboxPlacement(of.agentId), registry.open),
     );
 
-    const opening: Effect.Effect<
-      Effect.Success<ReturnType<typeof openedOnPlacement>>,
-      { readonly _tag: string },
-      SandboxRegistry | DatabaseServices
-    > = Effect.flatMap(placed, (api) =>
+    const { api, opened, replaced, stepAnnotations } = yield* Effect.flatMap(placed, (api) =>
       keepsNoSnapshots(of)
         ? openedKeepingNoSnapshots(api, of, from, ask)
-        : sessionSandboxLocked(of.sessionId, openedOnPlacement(api, of, from, ask)),
-    );
-
-    const { api, opened, replaced, stepAnnotations } = yield* opening.pipe(
-      Effect.mapError((failure) =>
-        isSandboxError(failure)
-          ? failure
-          : new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
-      ),
-    );
+        : openedOnPlacement(api, of, from, ask),
+    ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 
     yield* hostNameResolved(api, opened.sandbox).pipe(
       launchStepTimed(LAUNCH_STEP.HOST_NAME),
