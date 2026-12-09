@@ -162,6 +162,7 @@ export interface SmolvmFileWrite {
 
 interface SmolvmExecSessionBody extends SmolvmExecSessionAsk {
   readonly interactive: boolean;
+  readonly tty: boolean;
 }
 
 type SmolvmBody =
@@ -375,7 +376,7 @@ export const smolvmExecSessionStart = (
     called(socket, {
       method: HTTP_METHOD.POST,
       path: machinePath(name, "execs"),
-      body: { ...execBody(ask), execId: ask.execId, interactive: true },
+      body: { ...execBody(ask), execId: ask.execId, interactive: true, tty: false },
     }),
     (answer) =>
       answer.status === HTTP.OK || answer.status === HTTP.CREATED
