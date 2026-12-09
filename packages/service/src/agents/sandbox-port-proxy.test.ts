@@ -155,3 +155,22 @@ it.effect(
       }),
     ),
 );
+
+it.effect("a path naming another host never leaves the proxy's origin with its bearer", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const foreign = yield* upstream;
+      const proxy: PortProxy = {
+        url: `http://127.0.0.1:${yield* freePort}`,
+        bearer: Redacted.make(BEARER),
+      };
+      const elsewhere = `//127.0.0.1:${foreign}/json/version`;
+
+      const fetched = yield* Effect.flip(proxyFetch(proxy, foreign, elsewhere));
+      assert.equal(fetched.detail, "the path left the proxy's origin");
+
+      const opened = yield* Effect.flip(Effect.scoped(proxySocket(proxy, foreign, elsewhere)));
+      assert.equal(opened.detail, "the path left the proxy's origin");
+    }),
+  ),
+);

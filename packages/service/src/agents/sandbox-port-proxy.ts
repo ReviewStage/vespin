@@ -208,12 +208,22 @@ export function portProxyHeaders(proxy: PortProxy, port: number) {
   };
 }
 
-function proxyAddress(proxy: PortProxy, path: string, scheme: "http" | "ws"): URL {
-  const address = new URL(path, proxy.url);
+function proxyAddress(
+  proxy: PortProxy,
+  path: string,
+  scheme: "http" | "ws",
+): Effect.Effect<URL, PortProxyRefused> {
+  return Effect.suspend(() => {
+    const address = new URL(path, proxy.url);
 
-  if (scheme === "ws") address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+    if (address.origin !== new URL(proxy.url).origin) {
+      return Effect.fail(new PortProxyRefused({ detail: "the path left the proxy's origin" }));
+    }
 
-  return address;
+    if (scheme === "ws") address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+
+    return Effect.succeed(address);
+  });
 }
 
 export function proxyFetch(
@@ -221,24 +231,26 @@ export function proxyFetch(
   port: number,
   path: string,
 ): Effect.Effect<Response, PortProxyRefused> {
-  return Effect.tryPromise({
-    try: (signal) =>
-      fetch(proxyAddress(proxy, path, "http"), {
-        headers: portProxyHeaders(proxy, port),
-        redirect: "manual",
-        signal,
-      }),
-    catch: () => new PortProxyRefused({ detail: "the request failed" }),
-  });
+  return Effect.flatMap(proxyAddress(proxy, path, "http"), (address) =>
+    Effect.tryPromise({
+      try: (signal) =>
+        fetch(address, {
+          headers: portProxyHeaders(proxy, port),
+          redirect: "manual",
+          signal,
+        }),
+      catch: () => new PortProxyRefused({ detail: "the request failed" }),
+    }),
+  );
 }
 
 function openedSocket(
   proxy: PortProxy,
   port: number,
-  path: string,
+  address: URL,
 ): Effect.Effect<WebSocket, PortProxyRefused> {
   return Effect.callback<WebSocket, PortProxyRefused>((resume) => {
-    const socket = new WebSocket(proxyAddress(proxy, path, "ws"), {
+    const socket = new WebSocket(address, {
       headers: portProxyHeaders(proxy, port),
       handshakeTimeout: Duration.toMillis(PORT_PROXY.OPEN_TIMEOUT),
     });
@@ -271,8 +283,10 @@ export function proxySocket(
   port: number,
   path: string,
 ): Effect.Effect<WebSocket, PortProxyRefused, Scope.Scope> {
-  return Effect.acquireRelease(openedSocket(proxy, port, path), (open) =>
-    Effect.sync(() => open.close()),
+  return Effect.flatMap(proxyAddress(proxy, path, "ws"), (address) =>
+    Effect.acquireRelease(openedSocket(proxy, port, address), (open) =>
+      Effect.sync(() => open.close()),
+    ),
   );
 }
 
@@ -282,13 +296,7 @@ export function proxyRequest(
   path: string,
   init: RequestInit & { readonly duplex?: "half" },
 ): Effect.Effect<Response, PortProxyRefused> {
-  return Effect.suspend(() => {
-    const address = proxyAddress(proxy, path, "http");
-
-    if (address.origin !== new URL(proxy.url).origin) {
-      return Effect.fail(new PortProxyRefused({ detail: "the path left the proxy's origin" }));
-    }
-
+  return Effect.flatMap(proxyAddress(proxy, path, "http"), (address) => {
     const headers = new Headers(init.headers);
 
     for (const [name, value] of Object.entries(portProxyHeaders(proxy, port)))
