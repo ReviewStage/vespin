@@ -3239,7 +3239,6 @@ export function AgentTranscript({
                 bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
               ]}
               contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-              scrollIndicatorInsets={bar === undefined ? undefined : { top: bar }}
               initialScrollIndex={
                 !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
               }
