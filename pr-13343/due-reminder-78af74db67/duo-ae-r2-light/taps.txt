@@ -1,0 +1,4 @@
+== duo-t2-78af74db67-ae-r2-light rc=1 guard=Error: Domain 'dev.vespin.ios' not found.
+      Assert that "${ELEMENT}", Below "Vertical scroll bar.*" is visible... FAILED
+    Run flow when "Vertical scroll bar.*" is visible and true is true... FAILED
+  Run flow when true is true... FAILED

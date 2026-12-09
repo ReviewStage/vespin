@@ -1,0 +1,2 @@
+tap1-before: target 1796793352.550; screenshot 1796793352.278-1796793352.647; hierarchy 1796793352.590-1796793352.761; {"replies": [297.7, 341.7], "capsule": 738.3, "field": 795.0, "last": [727.7, 773.7, "Set up a Manager to look aft"], "n": 47}
+tap1-after1.5s: target 1796793354.400; screenshot 1796793354.226-1796793354.601; hierarchy 1796793354.297-1796793354.513; {"replies": [175.7, 191.3], "field": 795, "last": [711.0, 734.0, "Merge it, the dialog looks r"], "n": 38}
