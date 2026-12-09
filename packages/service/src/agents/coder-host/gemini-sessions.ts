@@ -109,7 +109,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
         ? planLaunch(turn.subscriptionId)
-        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine);
+        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
     });
 
   const config = (

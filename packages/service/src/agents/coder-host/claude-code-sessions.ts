@@ -9,7 +9,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { openProviderKey, PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
@@ -17,6 +17,7 @@ import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
@@ -77,9 +78,9 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   const apiKeyCredential = Effect.fnUntraced(function* (
     keyId: string | undefined,
-    machine: AgentMachineKind | undefined,
+    agent: SandboxedAgent,
   ) {
-    const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
+    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
     const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.ANTHROPIC, environment, keyId);
 
     if (key === undefined) {
@@ -196,7 +197,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return ON_MACHINE_LOGIN;
 
         return yield* turn.payer === AGENT_PAYER.API_KEY
-          ? apiKeyCredential(turn.subscriptionId, agent.machine)
+          ? apiKeyCredential(turn.subscriptionId, agent)
           : planCredential(turn.subscriptionId);
       }),
     config,
