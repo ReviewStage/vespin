@@ -829,7 +829,7 @@ const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before
     yield* sandbox
       .stop({ name: row.name, running: runningOf(row) })
       .pipe(
-        Effect.tapError(() =>
+        Effect.onError(() =>
           Effect.ignore(
             reopenHostSandboxIdleClaim(row.name, row.startedAt).pipe(
               Effect.tapError(logStoreFailure),
