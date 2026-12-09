@@ -192,8 +192,9 @@ type DeleteFoldersWordsResult = { readonly label: string; readonly detail: strin
 
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
   return {
-    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents`,
-    detail: "Work in them that wasn't pushed goes with them.",
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and the VMs it ran agents in`,
+    detail:
+      "Work in them that wasn't pushed goes with them. Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.",
   };
 }
 

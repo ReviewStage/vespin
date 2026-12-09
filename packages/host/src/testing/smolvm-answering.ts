@@ -25,6 +25,19 @@ export const SMOLVM_REFUSES = {
 
 type SmolvmRefuses = (typeof SMOLVM_REFUSES)[keyof typeof SMOLVM_REFUSES];
 
+export const SMOLVM_DELETE_ANSWER = {
+  DELETED: "deleted",
+  CONFLICT_UNFORCED: "conflict-unforced",
+  ALWAYS_CONFLICT: "always-conflict",
+} as const;
+
+type SmolvmDeleteAnswer = (typeof SMOLVM_DELETE_ANSWER)[keyof typeof SMOLVM_DELETE_ANSWER];
+
+const PLAIN_MACHINES: ReadonlyMap<string, SmolvmDeleteAnswer> = new Map([
+  ["agent-a", SMOLVM_DELETE_ANSWER.DELETED],
+  ["agent-b", SMOLVM_DELETE_ANSWER.DELETED],
+]);
+
 export const isSmolvmCreate = (ask: SmolvmAsked) =>
   ask.method === "POST" && ask.url === SMOLVM_MACHINES;
 
@@ -38,15 +51,30 @@ const deleteRefused = (asked: readonly SmolvmAsked[], refuses: SmolvmRefuses | u
   return asked.slice(firstCreate).filter((ask) => ask.method === "DELETE").length === 1;
 };
 
+const deleteStatus = (answer: SmolvmDeleteAnswer | undefined, forced: boolean) => {
+  if (answer === undefined || answer === SMOLVM_DELETE_ANSWER.DELETED) return 200;
+
+  return answer === SMOLVM_DELETE_ANSWER.CONFLICT_UNFORCED && forced ? 200 : 409;
+};
+
+const deleteAnswer = (url: string, machines: ReadonlyMap<string, SmolvmDeleteAnswer>) => {
+  const parsed = new URL(url, "http://smolvm");
+  const name = decodeURIComponent(parsed.pathname.slice(`${SMOLVM_MACHINES}/`.length));
+  const status = deleteStatus(machines.get(name), parsed.searchParams.get("force") === "true");
+
+  return { status, body: status === 200 ? {} : { error: "conflict" }, deletes: name };
+};
+
 const answerTo = (
   method: string,
   url: string,
   bootId: string,
   refuses: SmolvmRefuses | undefined,
   asked: readonly SmolvmAsked[],
-) => {
+  machines: ReadonlyMap<string, SmolvmDeleteAnswer>,
+): { readonly status: number; readonly body: unknown; readonly deletes?: string } => {
   if (url === SMOLVM_MACHINES && method === "GET") {
-    return { status: 200, body: { machines: [{ name: "agent-a" }, { name: "agent-b" }] } };
+    return { status: 200, body: { machines: [...machines.keys()].map((name) => ({ name })) } };
   }
 
   if (url === SMOLVM_MACHINES && method === "POST") return { status: 200, body: {} };
@@ -54,7 +82,7 @@ const answerTo = (
   if (method === "DELETE") {
     return deleteRefused(asked, refuses)
       ? { status: 500, body: { error: DELETE_REFUSED } }
-      : { status: 200, body: {} };
+      : deleteAnswer(url, machines);
   }
 
   if (url.startsWith(`${SMOLVM_MACHINES}/`) && method === "GET") {
@@ -82,14 +110,20 @@ export const smolvmAnswering = (
   bootId = "boot-1",
   refuses?: SmolvmRefuses,
   status?: (asked: SmolvmAsked) => number,
-) =>
-  Effect.acquireRelease(
+  standing: ReadonlyMap<string, SmolvmDeleteAnswer> = PLAIN_MACHINES,
+) => {
+  const machines = new Map(standing);
+
+  return Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
         const each = { method: request.method ?? "", url: request.url ?? "" };
         asked.push(each);
-        const answer = answerTo(each.method, each.url, bootId, refuses, asked);
-        response.writeHead(status?.(each) ?? answer.status, { "content-type": "application/json" });
+        const answer = answerTo(each.method, each.url, bootId, refuses, asked, machines);
+        const sent = status?.(each) ?? answer.status;
+
+        if (sent === 200 && answer.deletes !== undefined) machines.delete(answer.deletes);
+        response.writeHead(sent, { "content-type": "application/json" });
 
         response.end(JSON.stringify(answer.body));
       });
@@ -101,3 +135,4 @@ export const smolvmAnswering = (
         server.close(() => resume(Effect.void));
       }),
   );
+};

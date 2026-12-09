@@ -17,6 +17,7 @@ import { type ScriptedSpawner, scriptedSpawner } from "../testing/scripted-spawn
 import {
   isSmolvmCreate,
   SMOLVM_BOOT_REFUSED,
+  SMOLVM_DELETE_ANSWER,
   SMOLVM_MACHINES,
   SMOLVM_REFUSES,
   type SmolvmAsked,
@@ -24,6 +25,7 @@ import {
 } from "../testing/smolvm-answering.js";
 import {
   type HostVmsServe,
+  HostVmsStillListed,
   hostVms,
   hostVmsDeleted,
   hostVmsStopped,
@@ -687,22 +689,63 @@ describe("hostVms", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  it.effect("deletes each of its VMs with a plain delete when the host is uninstalled", () =>
+  it.effect(
+    "drains, then deletes each VM plainly, forcing only one that answers 409, when the host is uninstalled",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* temporaryDirectoryScoped();
+        const places = smolvmPlaces(stateRoot);
+        yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
+        const asked: SmolvmAsked[] = [];
+
+        yield* smolvmAnswering(
+          places.socket,
+          asked,
+          "boot-1",
+          undefined,
+          undefined,
+          new Map([
+            ["agent-a", SMOLVM_DELETE_ANSWER.DELETED],
+            ["agent-b", SMOLVM_DELETE_ANSWER.CONFLICT_UNFORCED],
+          ]),
+        );
+
+        yield* hostVmsDeleted(stateRoot);
+
+        expect(asked).toEqual([
+          { method: "POST", url: "/drain" },
+          { method: "GET", url: SMOLVM_MACHINES },
+          { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
+          { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
+          { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b?force=true` },
+          { method: "GET", url: SMOLVM_MACHINES },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("fails naming each VM smolVM still lists after the deletes", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const stateRoot = yield* temporaryDirectoryScoped();
       const places = smolvmPlaces(stateRoot);
       yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
-      const asked: SmolvmAsked[] = [];
-      yield* smolvmAnswering(places.socket, asked);
 
-      yield* hostVmsDeleted(stateRoot);
+      yield* smolvmAnswering(
+        places.socket,
+        [],
+        "boot-1",
+        undefined,
+        undefined,
+        new Map([
+          ["agent-a", SMOLVM_DELETE_ANSWER.DELETED],
+          ["agent-b", SMOLVM_DELETE_ANSWER.ALWAYS_CONFLICT],
+        ]),
+      );
 
-      expect(asked).toEqual([
-        { method: "GET", url: SMOLVM_MACHINES },
-        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
-        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
-      ]);
+      const exit = yield* Effect.exit(hostVmsDeleted(stateRoot));
+
+      expect(exit).toEqual(Exit.fail(new HostVmsStillListed({ names: ["agent-b"] })));
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 

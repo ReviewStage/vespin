@@ -39,6 +39,7 @@ import {
   hostServiceOf,
   hostVms,
   hostVmsDeleted,
+  hostVmsListed,
   hostVmsStopped,
   LINUX_HOST,
   leaveHostDevice,
@@ -113,6 +114,7 @@ const COMMAND = {
   CURSOR_LOGIN: "cursor-login",
   STOP_VMS: HOST_VMS_COMMAND.STOP,
   DELETE_VMS: HOST_VMS_COMMAND.DELETE,
+  COUNT_VMS: "count-vms",
 } as const;
 
 const STATUS_WAIT = Duration.minutes(10);
@@ -381,10 +383,20 @@ const uninstallApart = (service: HostService | undefined) => {
   });
 };
 
-const removeItself = (service: HostService | undefined) =>
+const removeItself = (runtime: HostRuntime, service: HostService | undefined) =>
   Effect.gen(function* () {
     reportToStderr(
-      `${PRODUCT_NAME} host: this machine was removed in Settings › Your machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
+      `${PRODUCT_NAME} host: removed in Settings › Your machines, so it removes itself from this account: its agents' VMs, its service, its state and its releases. Its agents' folders and this log stay.`,
+    );
+
+    yield* hostVmsDeleted(runtime.stateRoot).pipe(
+      Effect.catch((failure) =>
+        Effect.sync(() =>
+          reportToStderr(
+            `${PRODUCT_NAME} host: could not delete its agents' VMs, so its uninstall stops them and keeps its state: ${String(failure)}`,
+          ),
+        ),
+      ),
     );
 
     if (!(yield* uninstallApart(service))) {
@@ -410,7 +422,7 @@ const run = (runtime: HostRuntime, bundled: boolean) =>
 
     if (ended === HOST_DAEMON_END.UPDATED) yield* restartAsked(service);
 
-    if (ended === HOST_DAEMON_END.REMOVED) yield* removeItself(service);
+    if (ended === HOST_DAEMON_END.REMOVED) yield* removeItself(runtime, service);
 
     return 0;
   }).pipe(Effect.scoped);
@@ -563,7 +575,7 @@ const vmsReleased = <E, R>(released: Effect.Effect<void, E, R>) =>
     Effect.as(0),
     Effect.catch((failure) =>
       Effect.sync(() => {
-        process.stderr.write(`${PRODUCT_NAME} host: smolVM did not answer: ${String(failure)}\n`);
+        process.stderr.write(`${PRODUCT_NAME} host: smolVM: ${String(failure)}\n`);
 
         return 1;
       }),
@@ -603,6 +615,14 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   if (command === COMMAND.DELETE_VMS) return vmsReleased(hostVmsDeleted(runtime.stateRoot));
 
+  if (command === COMMAND.COUNT_VMS) {
+    return vmsReleased(
+      Effect.flatMap(hostVmsListed(runtime.stateRoot), (names) =>
+        Effect.sync(() => process.stdout.write(`${names.length}\n`)),
+      ),
+    );
+  }
+
   if (command === COMMAND.STATUS) {
     const { values } = parseArgs({ args: [...rest], options: { wait: { type: "boolean" } } });
 
@@ -641,7 +661,7 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   return Effect.sync(() =>
     process.stderr.write(
-      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | version | uninstall [--keep-agents]\n",
+      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | count-vms | version | uninstall [--keep-agents]\n",
     ),
   ).pipe(Effect.as(CONNECT_EXIT.USAGE));
 }

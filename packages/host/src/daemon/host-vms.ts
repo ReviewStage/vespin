@@ -33,6 +33,7 @@ import {
   smolvmBootId,
   smolvmCreate,
   smolvmDelete,
+  smolvmDeleteForcedOnConflict,
   smolvmDrain,
   smolvmExec,
   smolvmHealth,
@@ -632,19 +633,32 @@ export const hostVmsStopped = Effect.fnUntraced(function* (stateRoot: string) {
   yield* seenForgotten(places);
 });
 
+export class HostVmsStillListed extends Data.TaggedError("HostVmsStillListed")<{
+  readonly names: readonly string[];
+}> {
+  override get message() {
+    return `smolVM still lists ${this.names.length} VM${this.names.length === 1 ? "" : "s"}: ${this.names.join(", ")}`;
+  }
+}
+
+export const hostVmsListed = Effect.fnUntraced(function* (stateRoot: string) {
+  const { places, standing } = yield* servedSocket(stateRoot);
+
+  return standing ? yield* smolvmMachineNames(places.socket) : [];
+});
+
 export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
 
   if (standing) {
+    yield* Effect.ignore(smolvmDrain(places.socket));
     const names = yield* smolvmMachineNames(places.socket);
-
-    const deletes = yield* Effect.forEach(names, (name) =>
-      Effect.exit(smolvmDelete(places.socket, name)),
+    yield* Effect.forEach(names, (name) =>
+      Effect.ignore(smolvmDeleteForcedOnConflict(places.socket, name)),
     );
+    const left = yield* smolvmMachineNames(places.socket);
 
-    const refused = deletes.find(Exit.isFailure);
-
-    if (refused !== undefined) return yield* refused;
+    if (left.length > 0) return yield* Effect.fail(new HostVmsStillListed({ names: left }));
   }
 
   yield* seenForgotten(places);
