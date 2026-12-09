@@ -1,5 +1,10 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
-import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
+import {
+  type InboxDigest,
+  type InboxRow,
+  inboxAskingThread,
+  inboxRowThread,
+} from "./inbox-digest.js";
 import {
   ANSWER_TONE,
   answerPicksNothing,
@@ -24,7 +29,7 @@ import {
   type AnswerEdit,
   answerEditOf,
   type InboxAnsweredAsk,
-  inboxWordsSettledAsks,
+  inboxHeldAsks,
   threadAnsweredAsk,
 } from "./inbox-settled-asks.js";
 import {
@@ -707,11 +712,14 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
 }
 
-export function chatWordsSettledAsk(item: InboxItem): InboxKnownAsk | undefined {
-  const thread = item.thread ?? [];
+export function chatHeldAsk(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+): InboxKnownAsk | undefined {
+  const thread = inboxRowThread(row.digest, kept);
   const asked = thread.findLast((message) => message.ask !== undefined);
 
-  return asked === undefined ? undefined : inboxWordsSettledAsks(thread).get(asked.id);
+  return asked === undefined ? undefined : inboxHeldAsks(thread).get(asked.id);
 }
 
 export interface ChatAskSeed {
