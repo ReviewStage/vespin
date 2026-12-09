@@ -299,7 +299,7 @@ patchedDependencies:
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
   '@computesdk/vercel@1.7.67':
-    hash: 087b2f5e9d49b8c6eafe8a4ba57e8a71a4e19277dec9e2c96127131269ffcf93
+    hash: d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910
     path: patches/@computesdk__vercel@1.7.67.patch
   '@effect/sql-pg@4.0.4':
     hash: 5c5a4cc6d5dcdc975f5cb9832897fb029ec37cd1b2d7dcf8fc575ee51e4c788b
@@ -1611,7 +1611,7 @@ importers:
         version: 1.0.35
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67(patch_hash=087b2f5e9d49b8c6eafe8a4ba57e8a71a4e19277dec9e2c96127131269ffcf93)
+        version: 1.7.67(patch_hash=d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
         version: 0.11.0
@@ -12975,7 +12975,7 @@ snapshots:
       '@sailresearch/sdk': 0.18.3
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
 
-  '@computesdk/vercel@1.7.67(patch_hash=087b2f5e9d49b8c6eafe8a4ba57e8a71a4e19277dec9e2c96127131269ffcf93)':
+  '@computesdk/vercel@1.7.67(patch_hash=d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0
