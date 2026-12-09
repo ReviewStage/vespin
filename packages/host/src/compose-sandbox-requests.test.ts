@@ -153,6 +153,7 @@ interface FakeSmolvmOptions {
   readonly startedOnResume?: string;
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
+  readonly pausesFailed?: boolean;
 }
 
 const chunkOf = (
@@ -421,6 +422,10 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           resumesHeld -= 1;
 
           return answer(409, { error: "machine is busy with another operation", code: "CONFLICT" });
+        }
+
+        if (action === "pause" && options.pausesFailed === true) {
+          return answer(500, { error: "pause capture failed", code: "INTERNAL" });
         }
 
         const refusal = lifecycleRefusal(vm, decoded, action);
@@ -1543,6 +1548,28 @@ describe("composeSandboxRequests", () => {
         ]);
         expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
       }),
+  );
+
+  it.effect("stops a running VM whose pause failed, so it is put away all the same", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        { pausesFailed: true },
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.PAUSE })]);
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/pause`,
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+    }),
   );
 
   it.effect("applies a resent stdin write once, and the next write after it", () =>
