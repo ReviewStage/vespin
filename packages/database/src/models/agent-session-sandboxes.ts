@@ -95,6 +95,18 @@ const findSessionSandboxes = SqlSchema.findAll({
     ),
 });
 
+const findAgentSessionSandboxes = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ sessionId: Schema.String, ...SessionSandboxSchema.fields }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: agentSessionSandboxTable.sessionId, ...SESSION_SANDBOX_COLUMNS })
+        .from(agentSessionSandboxTable)
+        .where(eq(agentSessionSandboxTable.agentId, agentId)),
+    ),
+});
+
 const upsertSessionSandbox = SqlSchema.void({
   Request: RecordSchema,
   execute: (record) =>
@@ -316,6 +328,12 @@ export function sessionSandboxesOf(
   sessionIds: readonly string[],
 ): SessionSandboxEffect<readonly (SessionSandbox & { readonly sessionId: string })[]> {
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
+}
+
+export function agentSessionSandboxesOf(
+  agentId: string,
+): SessionSandboxEffect<readonly (SessionSandbox & { readonly sessionId: string })[]> {
+  return findAgentSessionSandboxes(agentId);
 }
 
 export function sessionSandboxLocked<A, E, R>(

@@ -6,7 +6,7 @@ export interface SandboxedAgent {
   readonly sandboxProvider?: SandboxProviderKey | null | undefined;
 }
 
-function runsOnHostVm(agent: SandboxedAgent): boolean {
+export function runsOnHostVm(agent: SandboxedAgent): boolean {
   return agent.machine === AGENT_MACHINE.DEVICE && agent.sandboxProvider === SANDBOX_PROVIDER.HOST;
 }
 
