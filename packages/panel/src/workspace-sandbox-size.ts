@@ -1,7 +1,8 @@
-import { type SandboxVcpus, sandboxVcpusOf } from "@repo/features/sandbox-size";
+import { sandboxVcpusOf } from "@repo/features/sandbox-size";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import type { SandboxVcpus } from "@repo/wire";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { askAct, sendAct } from "./act.js";
 import { sandboxSizeHeldQuery, sandboxSizeRetryMutation, useHeld } from "./live-reads.js";

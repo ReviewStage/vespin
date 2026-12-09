@@ -1,21 +1,21 @@
 import { instabox } from "@computesdk/instabox";
 import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
-import {
-  DEVICE_ARCH,
-  SANDBOX_PROVIDER,
-  type SandboxProviderKey,
-  sandboxProviderOf,
-} from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
-import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { SANDBOX_IDS, SANDBOX_ROUTED_PORT, type SandboxCapabilities } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
-const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
+const COMPUTESDK_CAPABILITIES: SandboxCapabilities = {
+  extendTimeout: false,
+  snapshot: true,
+  sizes: true,
+  pause: true,
+};
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
@@ -29,7 +29,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
     ),
   lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   ids: SANDBOX_IDS.LABELED,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
+  capabilities: COMPUTESDK_CAPABILITIES,
   classify: vercelRefusal,
   stateOf: undefined,
   createOptions: { tags: true, restoreEnv: true },
@@ -43,7 +44,8 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => sail({}),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
+  capabilities: COMPUTESDK_CAPABILITIES,
   classify: sailRefusal,
   stateOf: sailStateOf,
   createOptions: { tags: false, restoreEnv: false },
@@ -57,7 +59,8 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => instabox({}),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 4,
+  vcpus: SANDBOX_VCPUS.FOUR,
+  capabilities: COMPUTESDK_CAPABILITIES,
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
   createOptions: { tags: true, restoreEnv: true },
@@ -71,9 +74,3 @@ export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]>
   SAIL_SANDBOX_ENTRY,
   INSTABOX_SANDBOX_ENTRY,
 ]);
-
-export function deploymentSandboxProvider(
-  environment: Readonly<Record<string, string | undefined>>,
-): SandboxProviderKey | undefined {
-  return sandboxProviderOf(environment[DEPLOYMENT_PROVIDER_ENVIRONMENT]);
-}

@@ -41,6 +41,8 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import {
   isUuid,
+  optionalReadingUnknown,
+  SANDBOX_PROVIDER_KEYS,
   TURN_OPEN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -68,7 +70,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation } from "effect";
+import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation, Struct } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
@@ -398,18 +400,45 @@ const AutomationOriginColumnSchema = Schema.NullOr(
   }),
 );
 
+const startedFromFields = {
+  agentId: Schema.String,
+  messageId: Schema.optionalKey(Schema.String),
+  steps: Schema.Number,
+  totalSteps: Schema.Number,
+  branch: Schema.optionalKey(Schema.String),
+  snapshot: Schema.optionalKey(Schema.String),
+  snapshotNamespace: Schema.optionalKey(Schema.String),
+  snapshotProvider: optionalReadingUnknown(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
+  session: Schema.optionalKey(Schema.String),
+  cutBefore: Schema.optionalKey(Schema.String),
+};
+
+const StoredStartedFromSchema = Schema.Struct({
+  ...startedFromFields,
+  sandbox: Schema.optionalKey(Schema.String),
+});
+
+const StartedFromSchema = Schema.Struct({
+  ...startedFromFields,
+  sourceUnreachable: Schema.optionalKey(Schema.Literal(true)),
+});
+
 const StartedFromColumnSchema = Schema.NullOr(
-  Schema.Struct({
-    agentId: Schema.String,
-    messageId: Schema.optionalKey(Schema.String),
-    steps: Schema.Number,
-    totalSteps: Schema.Number,
-    branch: Schema.optionalKey(Schema.String),
-    snapshot: Schema.optionalKey(Schema.String),
-    snapshotNamespace: Schema.optionalKey(Schema.String),
-    session: Schema.optionalKey(Schema.String),
-    cutBefore: Schema.optionalKey(Schema.String),
-  }),
+  StoredStartedFromSchema.pipe(
+    Schema.decodeTo(
+      StartedFromSchema,
+      SchemaTransformation.transform<
+        typeof StartedFromSchema.Encoded,
+        typeof StoredStartedFromSchema.Type
+      >({
+        decode: (stored) =>
+          stored.sandbox === undefined
+            ? Struct.omit(stored, ["sandbox"])
+            : { ...Struct.omit(stored, ["sandbox"]), sourceUnreachable: true },
+        encode: (started) => Struct.omit(started, ["sourceUnreachable"]),
+      }),
+    ),
+  ),
 );
 
 const AuthorColumnSchema = Schema.Literals(Object.values(AGENT_AUTHOR));

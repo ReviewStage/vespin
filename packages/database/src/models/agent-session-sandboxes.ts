@@ -235,29 +235,39 @@ const findInstanceSnapshot = SqlSchema.findOneOption({
 
 const startSnapshot = sql<string | null>`(${agentTable.startedFrom}->>'snapshot')`;
 
+const startProvider = sql<string | null>`(${agentTable.startedFrom}->>'snapshotProvider')`;
+
+const HeldSnapshotSchema = Schema.Struct({ provider: Schema.String, snapshotId: Schema.String });
+
 const findSessionHolding = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: HeldSnapshotSchema,
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: (snapshotId) =>
+  execute: ({ provider, snapshotId }) =>
     Database.use((db) =>
       db
         .select({ sessionId: agentSessionSandboxTable.sessionId })
         .from(agentSessionSandboxTable)
-        .where(eq(agentSessionSandboxTable.snapshotId, snapshotId))
+        .where(
+          and(
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.snapshotId, snapshotId),
+          ),
+        )
         .limit(1),
     ),
 });
 
 const findForkWaiting = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: HeldSnapshotSchema,
   Result: Schema.Struct({ agentId: Schema.String }),
-  execute: (snapshotId) =>
+  execute: ({ provider, snapshotId }) =>
     Database.use((db) =>
       db
         .select({ agentId: agentTable.id })
         .from(agentTable)
         .where(
           and(
+            eq(startProvider, provider),
             eq(startSnapshot, snapshotId),
             notExists(
               db
@@ -279,15 +289,24 @@ const findForkWaiting = SqlSchema.findAll({
 const startNamespace = sql<string>`coalesce(${agentTable.startedFrom}->>'snapshotNamespace', '')`;
 
 const findStartSnapshot = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String, namespace: Schema.String }),
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    provider: Schema.String,
+    namespace: Schema.String,
+  }),
   Result: Schema.Struct({ snapshotId: Schema.String }),
-  execute: ({ agentId, namespace }) =>
+  execute: ({ agentId, provider, namespace }) =>
     Database.use((db) =>
       db
         .select({ snapshotId: sql<string>`${startSnapshot}` })
         .from(agentTable)
         .where(
-          and(eq(agentTable.id, agentId), isNotNull(startSnapshot), eq(startNamespace, namespace)),
+          and(
+            eq(agentTable.id, agentId),
+            isNotNull(startSnapshot),
+            eq(startProvider, provider),
+            eq(startNamespace, namespace),
+          ),
         )
         .limit(1),
     ),
@@ -299,7 +318,9 @@ const clearStartSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace'` })
+        .set({
+          startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace' - 'snapshotProvider'`,
+        })
         .where(and(eq(agentTable.id, agentId), eq(startSnapshot, snapshotId))),
     ),
 });
@@ -457,22 +478,25 @@ export function instanceSnapshotOf(
   return findInstanceSnapshot({ ...home, agentId, instanceId });
 }
 
-export function snapshotStillNeeded(snapshotId: string): SessionSandboxEffect<boolean> {
+export function snapshotStillNeeded(
+  provider: string,
+  snapshotId: string,
+): SessionSandboxEffect<boolean> {
   return Effect.gen(function* () {
-    const holding = yield* findSessionHolding(snapshotId);
+    const holding = yield* findSessionHolding({ provider, snapshotId });
 
     if (holding.length > 0) return true;
 
-    return (yield* findForkWaiting(snapshotId)).length > 0;
+    return (yield* findForkWaiting({ provider, snapshotId })).length > 0;
   });
 }
 
 export function agentStartSnapshotOf(
   agentId: string,
-  namespace: string,
+  home: SandboxHome,
 ): SessionSandboxEffect<Option.Option<string>> {
   return Effect.map(
-    findStartSnapshot({ agentId, namespace }),
+    findStartSnapshot({ agentId, ...home }),
     Option.map((row) => row.snapshotId),
   );
 }

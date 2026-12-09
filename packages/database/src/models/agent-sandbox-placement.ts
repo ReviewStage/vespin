@@ -13,6 +13,7 @@ const SiteRowSchema = Schema.Struct({
   organizationId: Schema.String,
   machine: Schema.String,
   provider: StoredSandboxProviderSchema,
+  forkProvider: StoredSandboxProviderSchema,
 });
 
 const findSite = SqlSchema.findOneOption({
@@ -25,6 +26,7 @@ const findSite = SqlSchema.findOneOption({
           organizationId: agentTable.organizationId,
           machine: agentTable.machine,
           provider: agentTable.sandboxProvider,
+          forkProvider: sql<string | null>`${agentTable.startedFrom}->>'snapshotProvider'`,
         })
         .from(agentTable)
         .where(eq(agentTable.id, agentId))
@@ -62,6 +64,7 @@ export interface AgentSandboxSite {
   readonly organizationId: string;
   readonly onDevice: boolean;
   readonly provider: SandboxProviderKey | null;
+  readonly forkProvider: SandboxProviderKey | null;
 }
 
 export function agentSandboxSiteOf(
@@ -73,6 +76,7 @@ export function agentSandboxSiteOf(
       organizationId: row.organizationId,
       onDevice: row.machine === AGENT_MACHINE.DEVICE,
       provider: row.provider,
+      forkProvider: row.forkProvider,
     })),
   );
 }

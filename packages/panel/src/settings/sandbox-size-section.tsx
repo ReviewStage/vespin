@@ -1,11 +1,5 @@
 import { SANDBOX_SIZE_WORDS as WORDS } from "@repo/features/cloud-environment-words";
-import {
-  SANDBOX_SIZE,
-  SANDBOX_VCPU_SIZES,
-  type SandboxVcpus,
-  sandboxSizeWords,
-  sandboxVcpusOf,
-} from "@repo/features/sandbox-size";
+import { SANDBOX_SIZE, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -16,6 +10,7 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { useChooseSandboxSize, useSandboxSize } from "../workspace-sandbox-size.js";
 import { ReadFailed } from "./marks.js";
 import { rowWrite } from "./row-write.js";

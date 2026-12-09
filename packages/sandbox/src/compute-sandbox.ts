@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cutText, valueKind } from "@repo/wire";
+import { cutText, type SandboxVcpus, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
@@ -333,7 +333,7 @@ export interface ComputeSandboxConfig {
   readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly stateOf?: SandboxStateReader | undefined;
-  readonly vcpus: number;
+  readonly vcpus: SandboxVcpus;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;

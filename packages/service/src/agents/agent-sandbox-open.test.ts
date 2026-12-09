@@ -23,6 +23,7 @@ import {
 } from "@repo/sandbox";
 import {
   MEMORY_CALL,
+  MEMORY_PROVIDER,
   type MemorySandbox,
   memorySandbox,
   sandboxRegistryOver,
@@ -68,7 +69,15 @@ const forkedFrom = (sourceId: string, snapshot: string) =>
     yield* Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: { agentId: sourceId, steps: 1, totalSteps: 1, snapshot } })
+        .set({
+          startedFrom: {
+            agentId: sourceId,
+            steps: 1,
+            totalSteps: 1,
+            snapshot,
+            snapshotProvider: MEMORY_PROVIDER,
+          },
+        })
         .where(eq(agentTable.id, fork.agentId)),
     );
 

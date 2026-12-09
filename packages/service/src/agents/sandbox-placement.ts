@@ -54,23 +54,20 @@ const placed = (agentId: string, unplaced: SandboxProviderKey) =>
       : Effect.fail(unavailable(PLACEMENT.UNKNOWN, false)),
   );
 
-const cloudPlacement = (agentId: string, site: AgentSandboxSite) =>
-  Effect.gen(function* () {
-    const registry = yield* SandboxRegistry;
+const unplacedProvider = (registry: SandboxRegistryService, site: AgentSandboxSite) =>
+  Effect.map(
+    cloudDefault(registry, site.organizationId),
+    (workspace) => cloudPlaceable(registry, site.forkProvider ?? undefined) ?? workspace,
+  );
 
-    const provider =
-      site.provider ?? (yield* placed(agentId, yield* cloudDefault(registry, site.organizationId)));
+const cloudPlacement = (site: AgentSandboxSite, provider: SandboxProviderKey) =>
+  ({
+    kind: SANDBOX_PLACEMENT.CLOUD,
+    provider,
+    organizationId: site.organizationId,
+  }) satisfies SandboxPlacement;
 
-    return {
-      kind: SANDBOX_PLACEMENT.CLOUD,
-      provider,
-      organizationId: site.organizationId,
-    } satisfies SandboxPlacement;
-  });
-
-export const agentSandboxPlacement = (
-  agentId: string,
-): Effect.Effect<SandboxPlacement, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+const cloudSite = (agentId: string) =>
   Effect.gen(function* () {
     const site = yield* storeRead(agentSandboxSiteOf(agentId));
 
@@ -78,7 +75,30 @@ export const agentSandboxPlacement = (
 
     if (site.value.onDevice) return yield* unavailable(PLACEMENT.ON_DEVICE, false);
 
-    return yield* cloudPlacement(agentId, site.value);
+    return site.value;
+  });
+
+export const agentSandboxPlacement = (
+  agentId: string,
+): Effect.Effect<SandboxPlacement, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+    const site = yield* cloudSite(agentId);
+
+    return cloudPlacement(site, site.provider ?? (yield* unplacedProvider(registry, site)));
+  });
+
+export const agentSandboxPlaced = (
+  agentId: string,
+): Effect.Effect<SandboxPlacement, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const registry = yield* SandboxRegistry;
+    const site = yield* cloudSite(agentId);
+
+    return cloudPlacement(
+      site,
+      site.provider ?? (yield* placed(agentId, yield* unplacedProvider(registry, site))),
+    );
   });
 
 export const agentPlacedSandbox = (

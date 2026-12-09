@@ -1,3 +1,4 @@
+import type { SandboxVcpus } from "@repo/wire";
 import { Context, Duration, Effect } from "effect";
 import type {
   CommandAsk,
@@ -23,7 +24,7 @@ export interface SandboxService {
   readonly provider: string;
   readonly namespace: string;
   readonly ids: SandboxIds;
-  readonly defaultVcpus: number;
+  readonly defaultVcpus: SandboxVcpus;
   readonly lifetime: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;

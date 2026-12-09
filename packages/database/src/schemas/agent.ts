@@ -21,6 +21,7 @@ import {
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { SandboxProviderKey } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -68,6 +69,8 @@ export interface StoredStartedFrom {
   readonly branch?: string;
   readonly snapshot?: string;
   readonly snapshotNamespace?: string;
+  readonly snapshotProvider?: SandboxProviderKey;
+  readonly sourceUnreachable?: true;
   readonly session?: string;
   readonly cutBefore?: string;
 }

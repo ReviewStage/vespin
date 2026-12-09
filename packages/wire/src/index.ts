@@ -73,9 +73,11 @@ export {
   type DeviceArch,
   SANDBOX_PROVIDER,
   SANDBOX_PROVIDER_KEYS,
+  SANDBOX_VCPU_SIZES,
+  SANDBOX_VCPUS,
   type SandboxProviderKey,
+  type SandboxVcpus,
   StoredSandboxProviderSchema,
-  sandboxProviderOf,
 } from "./sandbox-provider.js";
 
 export {

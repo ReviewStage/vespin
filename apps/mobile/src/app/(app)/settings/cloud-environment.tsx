@@ -12,13 +12,7 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { LIVE_READ } from "@repo/features/live-wire";
-import {
-  SANDBOX_SIZE,
-  SANDBOX_VCPU_SIZES,
-  type SandboxVcpus,
-  sandboxSizeWords,
-  sandboxVcpusOf,
-} from "@repo/features/sandbox-size";
+import { SANDBOX_SIZE, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { agoText } from "@repo/features/time-format";
 import { readingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
@@ -46,6 +40,7 @@ import {
   ValueRow,
   WORDS_KIND,
 } from "@repo/ui-native";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useState } from "react";

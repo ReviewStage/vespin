@@ -12,7 +12,6 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import {
   ImageNotReady,
@@ -28,7 +27,7 @@ import {
   memorySandbox,
   memorySandboxEntry,
 } from "@repo/sandbox/testing";
-import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { SANDBOX_PROVIDER, type SandboxVcpus, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import {
   Cause,
@@ -222,7 +221,7 @@ const twoProviderServices = (
   return Layer.mergeAll(
     own.services,
     second.sandbox.layer,
-    Layer.succeed(SandboxRegistry, registry),
+    Layer.effect(SandboxRegistry, registry),
   );
 };
 

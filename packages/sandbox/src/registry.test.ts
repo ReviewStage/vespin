@@ -1,15 +1,45 @@
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Duration, Effect } from "effect";
-import { putAwayChecked, SANDBOX_PLACEMENT, sandboxRegistry } from "./registry.js";
+import { ConfigProvider, Duration, Effect, Layer } from "effect";
+import {
+  putAwayChecked,
+  SANDBOX_PLACEMENT,
+  SandboxRegistry,
+  sandboxRegistry,
+  sandboxRegistryLayer,
+} from "./registry.js";
 import { memorySandbox, memorySandboxEntry } from "./testing/index.js";
 import { PUT_AWAY, SANDBOX_CAPABILITY, SandboxUnavailable } from "./vocabulary.js";
 
+const UNEXTENDED_CAP = Duration.hours(1);
+
+const builtUnder = (deploymentProvider: string) =>
+  Effect.gen(function* () {
+    const provider = memorySandbox().provider;
+
+    const entries = Effect.succeed([
+      memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, provider, true),
+      memorySandboxEntry(SANDBOX_PROVIDER.HOST, provider, false),
+    ]);
+
+    return yield* SandboxRegistry.pipe(
+      Effect.provide(
+        sandboxRegistryLayer(entries, { unextendedCap: UNEXTENDED_CAP }).pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ SANDBOX_PROVIDER: deploymentProvider }),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
 it.effect("refuses to open a device-only provider for a cloud agent", () =>
   Effect.gen(function* () {
-    const registry = sandboxRegistry(
+    const registry = yield* sandboxRegistry(
       [memorySandboxEntry(SANDBOX_PROVIDER.HOST, memorySandbox().provider, false)],
-      { deploymentDefault: undefined, unextendedCap: Duration.hours(1) },
+      { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: UNEXTENDED_CAP },
     );
 
     const refused = yield* Effect.flip(
@@ -21,6 +51,25 @@ it.effect("refuses to open a device-only provider for a cloud agent", () =>
     );
 
     assert.instanceOf(refused, SandboxUnavailable);
+  }),
+);
+
+it.effect("defaults the deployment to the provider its configuration names", () =>
+  Effect.gen(function* () {
+    const registry = yield* builtUnder(` ${SANDBOX_PROVIDER.VERCEL}\n`);
+
+    assert.equal(registry.deploymentDefault, SANDBOX_PROVIDER.VERCEL);
+  }),
+);
+
+it.effect.each([
+  { case: "no provider", named: "nimbus" },
+  { case: "a provider that runs only on a device", named: SANDBOX_PROVIDER.HOST },
+])("refuses a deployment configured for $case", ({ named }) =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(builtUnder(named));
+
+    assert.equal(refused._tag, "ConfigError");
   }),
 );
 
