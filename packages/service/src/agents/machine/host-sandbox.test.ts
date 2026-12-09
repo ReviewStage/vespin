@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
   claimAgentRunnerLease,
@@ -8,6 +9,7 @@ import {
 } from "@repo/database/models/agent-runner-lease";
 import { claimIdleHostSandbox, hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import {
   answerSandboxRequest,
   claimSandboxRequest,
@@ -24,6 +26,7 @@ import {
   DEVICE_VMS_UNAVAILABLE,
   type DeviceAgentObject,
 } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
@@ -40,6 +43,7 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import {
@@ -47,6 +51,7 @@ import {
   Duration,
   Effect,
   Fiber,
+  Layer,
   Logger,
   Option,
   Redacted,
@@ -55,7 +60,14 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { HOST_SANDBOX_IDLE, hostSandboxOf, stopIdleHostSandboxes } from "./host-sandbox.js";
+import { sandboxFirewall } from "../sandbox-firewall.js";
+import {
+  HOST_SANDBOX_IDLE,
+  HostSandbox,
+  hostSandboxOf,
+  stopIdleHostSandboxes,
+} from "./host-sandbox.js";
+import { providedSandboxLayer } from "./sandbox-providers.js";
 
 const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
 
@@ -73,9 +85,11 @@ const DEVICE_POLL = Duration.millis(250);
 
 const GITHUB_TOKEN = "ghs_fixtureInstallationToken7c41e9";
 
-const GITHUB_BASIC = `Basic ${Buffer.from(`x-access-token:${GITHUB_TOKEN}`).toString("base64")}`;
+const CLONE_TOKEN = "ghs_fixtureCloneToken41e97c0d2b";
 
 const GITCONFIG = "/home/agent/.config/vespin/github.gitconfig";
+
+const CLONES_GITCONFIG = "/home/agent/.config/vespin/clones.gitconfig";
 
 const GH_HOSTS = "/home/agent/.config/gh/hosts.yml";
 
@@ -229,7 +243,7 @@ const openHostAgent = (onHost: boolean) =>
     const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set(), silentOn: new Set() };
     const context = yield* Effect.context<DatabaseServices>();
     const image = Effect.succeed(PINNED_IMAGE);
-    const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
+    const api = hostSandboxOf({ context, keys: KEYS, image });
     const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
     const pinnedTo = (pinned: string): SandboxService =>
@@ -786,10 +800,12 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
   it.effect(
-    "hands GitHub's credential to the VM's user as git and gh config, and takes it back with its rule",
+    "hands GitHub's tokens to the VM's own user as 0600 git and gh config through the provided layer, and keeps the cloud's policy as it was",
     () =>
       Effect.gen(function* () {
-        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const host = yield* openHostAgent(true);
+        const { api, ask, mac, answering, userId } = host;
+        const cloud = memorySandbox();
         const logged: string[] = [];
         const spans: Tracer.NativeSpan[] = [];
 
@@ -808,17 +824,42 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           }),
         ]);
 
-        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
-        const github = [{ set: { authorization: GITHUB_BASIC } }];
+        const database = Layer.succeedContext(yield* Effect.context<DatabaseServices>());
 
-        yield* answeredUntilDone(
-          api.updateNetworkPolicy(opened, {
-            hosts: { "github.com": github, "api.github.com": github },
-          }),
-          answering,
-        ).pipe(Effect.provide(logger), Effect.withTracer(tracer));
+        const provided = providedSandboxLayer(Layer.succeed(Sandbox, cloud.service)).pipe(
+          Layer.provide(Layer.succeed(HostSandbox, api)),
+          Layer.provideMerge(database),
+        );
+
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const session = { name: ask.name, userId, sandboxSessionId: opened.running };
+        const app = { kind: GITHUB_ACCESS.APP } as const;
+        const github = { token: Redacted.make(GITHUB_TOKEN), fullName: "acme/shop", access: app };
+        const clone = { token: Redacted.make(CLONE_TOKEN), fullName: "acme/tools", access: app };
+
+        const through = <A, E>(
+          firewall: (api: SandboxService) => Effect.Effect<A, E, DatabaseServices>,
+        ) =>
+          answeredUntilDone(
+            Effect.flatMap(Sandbox, firewall).pipe(Effect.provide(provided)),
+            answering,
+          ).pipe(Effect.provide(logger), Effect.withTracer(tracer));
+
+        yield* through((sandbox) => sandboxFirewall(sandbox).write(session, { github }));
+        yield* through((sandbox) =>
+          sandboxFirewall(sandbox).keepClones(session, host.agentId, [clone]),
+        );
+
+        const inCloud = cloud.stand({ name: "agent-sandbox-cloud" });
+        yield* through((sandbox) =>
+          sandboxFirewall(sandbox).write(
+            { name: inCloud.name, userId, sandboxSessionId: inCloud.running ?? "" },
+            { github },
+          ),
+        );
 
         const requests = mac.seen.map((each) => requestOf(each));
+        const create = requests.find((request) => request.kind === SANDBOX_REQUEST_KIND.CREATE);
 
         const files = new Map(
           requests.flatMap((request) =>
@@ -846,28 +887,40 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           [span.name, ...span.attributes.values()].map(String),
         );
 
-        const settled = mac.seen.length;
+        const basic = `Basic ${Buffer.from(`x-access-token:${GITHUB_TOKEN}`).toString("base64")}`;
+        const cloneBasic = `Basic ${Buffer.from(`x-access-token:${CLONE_TOKEN}`).toString("base64")}`;
 
-        yield* answeredUntilDone(api.updateNetworkPolicy(opened, { hosts: {} }), answering);
-
-        const removed = mac.seen
-          .slice(settled)
-          .map((each) => requestOf(each))
-          .flatMap((request) =>
-            request.kind === SANDBOX_REQUEST_KIND.RUN ? request.args.command : [],
-          );
-
+        assert.ok(create !== undefined && create.kind === SANDBOX_REQUEST_KIND.CREATE);
         assert.match(files.get(GITCONFIG)?.text ?? "", /\[http "https:\/\/github\.com\/"\]/u);
-        assert.ok(files.get(GITCONFIG)?.text.includes(`authorization: ${GITHUB_BASIC}`));
+        assert.ok(files.get(GITCONFIG)?.text.includes(`authorization: ${basic}`));
+        assert.ok(files.get(GITCONFIG)?.text.includes("path = clones.gitconfig"));
+        assert.match(
+          files.get(CLONES_GITCONFIG)?.text ?? "",
+          /\[http "https:\/\/github\.com\/acme\/tools\.git"\]/u,
+        );
+        assert.ok(files.get(CLONES_GITCONFIG)?.text.includes(`authorization: ${cloneBasic}`));
         assert.ok(files.get(GH_HOSTS)?.text.includes(`oauth_token: "${GITHUB_TOKEN}"`));
         assert.deepEqual(
           [...files.values()].map(({ mode, owner }) => [mode, owner]),
           [
-            [0o600, "agent"],
-            [0o600, "agent"],
+            [0o600, create.args.user],
+            [0o600, create.args.user],
+            [0o600, create.args.user],
           ],
         );
-        assert.ok(commands.length > 0);
+        assert.equal(create.args.user, AGENT_USER);
+        assert.equal(yield* readFirewallClones(session), undefined);
+        assert.deepEqual(
+          cloud.state.policies.map((each) => each.policy),
+          [
+            {
+              hosts: {
+                "github.com": [{ set: { authorization: basic } }],
+                "api.github.com": [{ set: { authorization: basic } }],
+              },
+            },
+          ],
+        );
 
         for (const said of [
           ...commands,
@@ -875,10 +928,10 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           ...spanned,
           ...mac.seen.map((each) => each.sealed),
         ]) {
-          assert.ok(!said.includes(GITHUB_TOKEN) && !said.includes(GITHUB_BASIC), said);
+          for (const secret of [GITHUB_TOKEN, CLONE_TOKEN, basic, cloneBasic]) {
+            assert.ok(!said.includes(secret), said);
+          }
         }
-
-        assert.deepEqual(removed.slice(-2), [GITCONFIG, GH_HOSTS]);
       }),
   );
 
@@ -910,6 +963,12 @@ it.layer(getTestDB())("a host sandbox", (it) => {
             },
           ),
         ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.name, running: "unopened" },
+            { hosts: { "github.com": [{ set: { authorization: "Basic eDp5" } }] } },
+          ),
+        ),
       ];
 
       assert.deepEqual(refusals, [
@@ -917,6 +976,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         SANDBOX_CAPABILITY.INTERACTIVE,
         SANDBOX_CAPABILITY.SNAPSHOT,
         SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
         SANDBOX_CAPABILITY.EGRESS_SWAP,
       ]);
       assert.deepEqual(mac.seen, []);
