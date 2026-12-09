@@ -89,11 +89,22 @@ it.effect("a command Vercel never ran fails, never answering an exit", () =>
   }),
 );
 
-it.effect("a delete Vercel refuses fails, so the sandbox is never taken as released", () =>
+const STOPPED = { ...SESSION, status: "stopped" } as const;
+
+it.effect.each([
+  {
+    said: "a delete Vercel refuses fails, so the sandbox is never taken as released",
+    stop: () => Promise.resolve(STOPPED),
+  },
+  {
+    said: "a stop that finds no session still asks Vercel to delete the sandbox",
+    stop: () => Promise.reject(answered(404, "not_found", "session not found")),
+  },
+])("$said", ({ stop }) =>
   Effect.gen(function* () {
     const box = runningBox();
     vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
-    vi.spyOn(box, "stop").mockResolvedValue({ ...SESSION, status: "stopped" });
+    vi.spyOn(box, "stop").mockImplementation(stop);
     vi.spyOn(box, "delete").mockRejectedValue(answered(500, "internal", "try later"));
 
     const failure = yield* Effect.flip(vercelSandbox().delete(NAME));
@@ -110,10 +121,16 @@ it.effect.each([
     answer: { tag: "SandboxUnavailable", retryable: true },
   },
   {
-    said: "a create from a snapshot Vercel cannot find is a gone snapshot",
+    said: "a create whose snapshot Vercel answers missing is a gone snapshot",
+    ask: RESTORE_ASK,
+    refusal: answered(410, "snapshot_not_found", "gone"),
+    answer: { tag: "SnapshotGone", retryable: undefined },
+  },
+  {
+    said: "a bare not-found on a restore never reads the saved snapshot as gone",
     ask: RESTORE_ASK,
     refusal: answered(404, "not_found", "not found"),
-    answer: { tag: "SnapshotGone", retryable: undefined },
+    answer: { tag: "SandboxGone", retryable: undefined },
   },
 ])("$said", ({ ask, refusal, answer }) =>
   Effect.gen(function* () {
