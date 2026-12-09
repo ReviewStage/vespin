@@ -2,18 +2,15 @@ import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
+  type MadeAgentRow,
   type MadePullRequest,
-  type MadeRow,
+  type MadeTaskRow,
   type MessagesMade,
   messagesMade,
   NOTHING_MADE,
 } from "./message-made-model.js";
 
 const NO_IDS: readonly string[] = [];
-
-interface MadeAgent extends MadeRow {
-  readonly taskId: string | null;
-}
 
 function useMadePullRequests(
   taskIds: readonly string[],
@@ -55,8 +52,8 @@ function useMadePullRequests(
 }
 
 function tasksOf(
-  tasks: readonly MadeRow[] | undefined,
-  agents: readonly MadeAgent[] | undefined,
+  tasks: readonly MadeTaskRow[] | undefined,
+  agents: readonly MadeAgentRow[] | undefined,
 ): readonly string[] {
   const ids = new Set([
     ...(tasks ?? []).map((task) => task.id),
@@ -66,7 +63,7 @@ function tasksOf(
   return ids.size === 0 ? NO_IDS : [...ids];
 }
 
-function idsOf(rows: readonly MadeRow[] | undefined): readonly string[] {
+function idsOf(rows: readonly MadeAgentRow[] | undefined): readonly string[] {
   return rows === undefined || rows.length === 0 ? NO_IDS : rows.map((row) => row.id);
 }
 
@@ -84,6 +81,8 @@ export function useMessagesMade(managerId: string | undefined): MessagesMade {
             workspaceId: task.workspaceId,
             createdAt: task.createdAt,
             fromMessage: task.fromMessage,
+            parentTaskId: task.parentTaskId,
+            creatorAgentId: task.origin?.agentId,
           })),
   );
 
@@ -99,6 +98,7 @@ export function useMessagesMade(managerId: string | undefined): MessagesMade {
             taskId: agent.taskId,
             createdAt: agent.createdAt,
             fromMessage: agent.fromMessage,
+            startedByAgentId: agent.startedByAgentId,
           })),
   );
 

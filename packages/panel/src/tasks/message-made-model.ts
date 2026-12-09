@@ -6,12 +6,23 @@ export const MADE_KIND = {
   PULL_REQUEST: "pullRequest",
 } as const;
 
+export interface MadeFolded {
+  readonly workers: number;
+  readonly tasks: number;
+}
+
 export type MadeThing =
-  | { readonly kind: typeof MADE_KIND.TASK; readonly taskId: string; readonly workspaceId: string }
+  | {
+      readonly kind: typeof MADE_KIND.TASK;
+      readonly taskId: string;
+      readonly workspaceId: string;
+      readonly folded?: MadeFolded;
+    }
   | {
       readonly kind: typeof MADE_KIND.AGENT;
       readonly agentId: string;
       readonly workspaceId: string;
+      readonly folded?: MadeFolded;
     }
   | { readonly kind: typeof MADE_KIND.PULL_REQUEST; readonly url: string };
 
@@ -24,8 +35,14 @@ export interface MadeRow {
   readonly fromMessage?: FromMessage | undefined;
 }
 
-interface MadeAgentRow extends MadeRow {
+export interface MadeTaskRow extends MadeRow {
+  readonly parentTaskId?: string | undefined;
+  readonly creatorAgentId?: string | undefined;
+}
+
+export interface MadeAgentRow extends MadeRow {
   readonly taskId: string | null;
+  readonly startedByAgentId?: string | undefined;
 }
 
 export interface MadePullRequest {
@@ -36,12 +53,23 @@ export interface MadePullRequest {
 
 interface MessageMadeRows {
   readonly managerId: string;
-  readonly tasks: readonly MadeRow[];
+  readonly tasks: readonly MadeTaskRow[];
   readonly agents: readonly MadeAgentRow[];
   readonly pullRequests: readonly MadePullRequest[];
 }
 
 export const NOTHING_MADE: MessagesMade = new Map();
+
+const NONE_FOLDED: MadeFolded = { workers: 0, tasks: 0 };
+
+interface Chat {
+  readonly tasks: Map<string, MadeTaskRow>;
+  readonly agents: Map<string, MadeAgentRow>;
+}
+
+type Subject =
+  | { readonly kind: typeof MADE_KIND.TASK; readonly row: MadeTaskRow }
+  | { readonly kind: typeof MADE_KIND.AGENT; readonly row: MadeAgentRow };
 
 function oldestFirst(a: MadeRow, b: MadeRow): number {
   if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
@@ -51,6 +79,130 @@ function oldestFirst(a: MadeRow, b: MadeRow): number {
 
 function chatOf(row: MadeRow, managerId: string): string | undefined {
   return row.fromMessage?.agentId === managerId ? row.fromMessage.chatId : undefined;
+}
+
+function chatsOf(rows: MessageMadeRows): ReadonlyMap<string, Chat> {
+  const chats = new Map<string, Chat>();
+
+  const chatAt = (chatId: string): Chat => {
+    const held = chats.get(chatId) ?? { tasks: new Map(), agents: new Map() };
+
+    chats.set(chatId, held);
+
+    return held;
+  };
+
+  for (const task of rows.tasks.toSorted(oldestFirst)) {
+    const chatId = chatOf(task, rows.managerId);
+
+    if (chatId !== undefined) chatAt(chatId).tasks.set(task.id, task);
+  }
+
+  for (const agent of rows.agents.toSorted(oldestFirst)) {
+    const chatId = chatOf(agent, rows.managerId);
+
+    if (chatId !== undefined) chatAt(chatId).agents.set(agent.id, agent);
+  }
+
+  return chats;
+}
+
+function taskIn(chat: Chat, taskId: string | null | undefined): Subject | undefined {
+  const row = taskId == null ? undefined : chat.tasks.get(taskId);
+
+  return row === undefined ? undefined : { kind: MADE_KIND.TASK, row };
+}
+
+function agentIn(chat: Chat, agentId: string | undefined): Subject | undefined {
+  const row = agentId === undefined ? undefined : chat.agents.get(agentId);
+
+  return row === undefined ? undefined : { kind: MADE_KIND.AGENT, row };
+}
+
+function isWorker(chat: Chat, agent: MadeAgentRow): boolean {
+  return agentIn(chat, agent.startedByAgentId) !== undefined;
+}
+
+function aboveOf(chat: Chat, subject: Subject): Subject | undefined {
+  if (subject.kind === MADE_KIND.TASK) {
+    return taskIn(chat, subject.row.parentTaskId) ?? agentIn(chat, subject.row.creatorAgentId);
+  }
+
+  return agentIn(chat, subject.row.startedByAgentId) ?? taskIn(chat, subject.row.taskId);
+}
+
+function hostOf(chat: Chat, subject: Subject): Subject {
+  const seen = new Set<string>([subject.row.id]);
+  let host = subject;
+
+  for (let above = aboveOf(chat, host); above !== undefined; above = aboveOf(chat, host)) {
+    if (seen.has(above.row.id)) break;
+    seen.add(above.row.id);
+    host = above;
+  }
+
+  return host;
+}
+
+function foldedOf(chat: Chat): ReadonlyMap<string, MadeFolded> {
+  const folded = new Map<string, MadeFolded>();
+
+  const subjects: readonly Subject[] = [
+    ...[...chat.tasks.values()].map((row) => ({ kind: MADE_KIND.TASK, row }) as const),
+    ...[...chat.agents.values()].map((row) => ({ kind: MADE_KIND.AGENT, row }) as const),
+  ];
+
+  for (const subject of subjects) {
+    const host = hostOf(chat, subject);
+
+    if (host.row.id === subject.row.id) continue;
+    const was = folded.get(host.row.id) ?? NONE_FOLDED;
+
+    if (subject.kind === MADE_KIND.TASK) folded.set(host.row.id, { ...was, tasks: was.tasks + 1 });
+    else if (isWorker(chat, subject.row)) {
+      folded.set(host.row.id, { ...was, workers: was.workers + 1 });
+    }
+  }
+
+  return folded;
+}
+
+function chipsOf(chat: Chat): MadeThing[] {
+  const folded = foldedOf(chat);
+  const drawn = (subject: Subject) => hostOf(chat, subject).row.id === subject.row.id;
+
+  const withFolded = (id: string) => {
+    const held = folded.get(id);
+
+    return held === undefined ? undefined : { folded: held };
+  };
+
+  return [
+    ...[...chat.tasks.values()].flatMap((row): MadeThing[] =>
+      drawn({ kind: MADE_KIND.TASK, row })
+        ? [
+            {
+              kind: MADE_KIND.TASK,
+              taskId: row.id,
+              workspaceId: row.workspaceId,
+              ...withFolded(row.id),
+            },
+          ]
+        : [],
+    ),
+    ...[...chat.agents.values()].flatMap((row): MadeThing[] =>
+      drawn({ kind: MADE_KIND.AGENT, row })
+        ? [
+            {
+              kind: MADE_KIND.AGENT,
+              agentId: row.id,
+              workspaceId: row.workspaceId,
+              ...withFolded(row.id),
+            },
+          ]
+        : [],
+    ),
+  ];
 }
 
 function adding(made: Map<string, MadeThing[]>, chatId: string, thing: MadeThing): void {
@@ -74,31 +226,17 @@ function chatsOfPullRequest(
 }
 
 export function messagesMade(rows: MessageMadeRows): MessagesMade {
-  const { managerId } = rows;
   const made = new Map<string, MadeThing[]>();
   const taskChats = new Map<string, string>();
   const agentChats = new Map<string, string>();
 
-  for (const task of rows.tasks.toSorted(oldestFirst)) {
-    const chatId = chatOf(task, managerId);
+  for (const [chatId, chat] of chatsOf(rows)) {
+    for (const taskId of chat.tasks.keys()) taskChats.set(taskId, chatId);
 
-    if (chatId === undefined) continue;
-    taskChats.set(task.id, chatId);
-    adding(made, chatId, { kind: MADE_KIND.TASK, taskId: task.id, workspaceId: task.workspaceId });
-  }
+    for (const agentId of chat.agents.keys()) agentChats.set(agentId, chatId);
+    const chips = chipsOf(chat);
 
-  for (const agent of rows.agents.toSorted(oldestFirst)) {
-    const chatId = chatOf(agent, managerId);
-
-    if (chatId === undefined) continue;
-    agentChats.set(agent.id, chatId);
-
-    if (agent.taskId !== null && taskChats.get(agent.taskId) === chatId) continue;
-    adding(made, chatId, {
-      kind: MADE_KIND.AGENT,
-      agentId: agent.id,
-      workspaceId: agent.workspaceId,
-    });
+    if (chips.length > 0) made.set(chatId, chips);
   }
 
   const drawn = new Map<string, Set<string>>();

@@ -4,16 +4,18 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
+import { countWords, TERM } from "@repo/features/words";
 import { GLYPH_INK, GlyphSlot, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import { MADE_KIND, type MadeThing } from "./message-made-model.js";
+import { MADE_KIND, type MadeFolded, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
 
 const MADE_LEAD_WORDS = "Started";
+const FOLDED_JOIN = " · ";
 
 interface MadeLink {
   readonly href: string;
@@ -47,6 +49,17 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
   }
 }
 
+function foldedWords(folded: MadeFolded | undefined): string | undefined {
+  if (folded === undefined) return undefined;
+
+  const words = [
+    folded.workers === 0 ? undefined : countWords(folded.workers, TERM.WORKER),
+    folded.tasks === 0 ? undefined : countWords(folded.tasks, TERM.TASK),
+  ].filter((part) => part !== undefined);
+
+  return words.length === 0 ? undefined : words.join(FOLDED_JOIN);
+}
+
 function thingKey(thing: MadeThing): string {
   switch (thing.kind) {
     case MADE_KIND.TASK:
@@ -65,7 +78,10 @@ function madeChips(
 ): readonly ReactNode[] {
   return made.flatMap((thing) => {
     const link = madeLink(thing, stepOf);
-    const chip = link === undefined ? undefined : linkChip(link.href, link.words, doors);
+    const folded = thing.kind === MADE_KIND.PULL_REQUEST ? undefined : foldedWords(thing.folded);
+
+    const chip =
+      link === undefined ? undefined : linkChip(link.href, link.words, doors, undefined, folded);
 
     return chip === undefined ? [] : [<Fragment key={thingKey(thing)}>{chip}</Fragment>];
   });

@@ -88,3 +88,102 @@ test("a message shows what it made, an agent on its own task folding into the ta
     ]),
   );
 });
+
+test("a message's workers and the tasks they make fold into the chip above them, each PR its own", () => {
+  const made = messagesMade({
+    managerId: MANAGER,
+    tasks: [
+      { id: "task-ship", workspaceId: HOME, createdAt: 1, fromMessage: from(MANAGER, "ask") },
+      {
+        id: "task-sub",
+        workspaceId: HOME,
+        createdAt: 4,
+        fromMessage: from(MANAGER, "ask"),
+        parentTaskId: "task-ship",
+      },
+      {
+        id: "task-aside",
+        workspaceId: HOME,
+        createdAt: 5,
+        fromMessage: from(MANAGER, "ask"),
+        creatorAgentId: "agent-scout",
+      },
+    ],
+    agents: [
+      {
+        id: "agent-ship",
+        workspaceId: HOME,
+        taskId: "task-ship",
+        createdAt: 2,
+        fromMessage: from(MANAGER, "ask"),
+        startedByAgentId: MANAGER,
+      },
+      {
+        id: "agent-tests",
+        workspaceId: HOME,
+        taskId: "task-ship",
+        createdAt: 3,
+        fromMessage: from(MANAGER, "ask"),
+        startedByAgentId: "agent-ship",
+      },
+      {
+        id: "agent-sub",
+        workspaceId: HOME,
+        taskId: "task-sub",
+        createdAt: 6,
+        fromMessage: from(MANAGER, "ask"),
+        startedByAgentId: "agent-ship",
+      },
+      {
+        id: "agent-scout",
+        workspaceId: HOME,
+        taskId: null,
+        createdAt: 7,
+        fromMessage: from(MANAGER, "look"),
+      },
+      {
+        id: "agent-scout-helper",
+        workspaceId: HOME,
+        taskId: null,
+        createdAt: 8,
+        fromMessage: from(MANAGER, "look"),
+        startedByAgentId: "agent-scout",
+      },
+    ],
+    pullRequests: [
+      { url: "https://github.com/a/b/pull/1", agentId: "agent-ship", taskId: "task-ship" },
+      { url: "https://github.com/a/b/pull/2", agentId: "agent-sub", taskId: "task-sub" },
+    ],
+  });
+
+  assert.deepEqual(
+    made,
+    new Map([
+      [
+        "ask",
+        [
+          {
+            kind: MADE_KIND.TASK,
+            taskId: "task-ship",
+            workspaceId: HOME,
+            folded: { workers: 2, tasks: 1 },
+          },
+          { kind: MADE_KIND.TASK, taskId: "task-aside", workspaceId: HOME },
+          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
+          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" },
+        ],
+      ],
+      [
+        "look",
+        [
+          {
+            kind: MADE_KIND.AGENT,
+            agentId: "agent-scout",
+            workspaceId: HOME,
+            folded: { workers: 1, tasks: 0 },
+          },
+        ],
+      ],
+    ]),
+  );
+});
