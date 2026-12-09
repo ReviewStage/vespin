@@ -113,6 +113,21 @@ it.layer(Layer.mergeAll(getTestDB(), blobs.layer))("a transcript's base64 kept i
       }),
   );
 
+  it.effect("fails as a store failure where its object is not UTF-8", () =>
+    Effect.gen(function* () {
+      const key = `session-entries/${randomUUID()}`;
+      yield* (yield* BlobStore).put(key, new Uint8Array([0xff, 0xfe]), "text/plain");
+
+      const failure = yield* Effect.flip(
+        restoredSessionEntries([
+          { entry: imageEntry(sessionEntryBlobMarker(key)), blobKeys: [key] },
+        ]),
+      );
+
+      assert.equal(failure._tag, "BlobStoreFailure");
+    }),
+  );
+
   it.effect("bounds a page by the bytes its entries restore to", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
