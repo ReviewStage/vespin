@@ -74,6 +74,12 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
     portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
     billed: true,
   },
+  routeHolds: (route, id, port) =>
+    route.protocol === "https:" &&
+    route.username === "" &&
+    route.password === "" &&
+    route.port === "" &&
+    route.hostname.startsWith(`${port}-${id}.`.toLowerCase()),
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };

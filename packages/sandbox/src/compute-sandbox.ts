@@ -53,6 +53,7 @@ import {
   SandboxPlanLimit,
   type SandboxPortAuth,
   type SandboxRoute,
+  type SandboxRouteHolds,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -341,6 +342,7 @@ export interface ComputeSandboxConfig {
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly portAuth?: SandboxPortAuth;
+  readonly routeHolds?: SandboxRouteHolds | undefined;
 }
 
 const ROUTE_TOKEN_PARAMETER = "_token";
@@ -698,6 +700,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     defaultVcpus: config.vcpus,
     capabilities,
     portAuth,
+    routeHolds: (target, port, url) =>
+      URL.canParse(url) && (config.routeHolds?.(new URL(url), nameOf(target), port) ?? false),
     putAway:
       putAway === undefined
         ? Effect.fail(

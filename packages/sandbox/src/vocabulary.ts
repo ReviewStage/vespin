@@ -207,6 +207,8 @@ export interface SandboxRoute {
   readonly token: Redacted.Redacted<string> | undefined;
 }
 
+export type SandboxRouteHolds = (route: URL, id: string, port: number) => boolean;
+
 export interface ListedSandbox {
   readonly name: string;
   readonly status?: SandboxStatus | undefined;
