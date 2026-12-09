@@ -1056,7 +1056,11 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
   root: string,
   attachments: readonly AgentAttachment[],
 ) {
-  const itemId = yield* openChatAskInSlackThread(agentId, { channelId: addressed.channel, root });
+  const itemId = yield* openChatAskInSlackThread(agentId, {
+    channelId: addressed.channel,
+    root,
+    before: addressed.ts,
+  });
 
   if (Option.isNone(itemId)) return false;
   const answerer = yield* slackAnswerer(itemId.value, Option.some(member));
@@ -1078,7 +1082,10 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
     },
   ).pipe(
     Effect.as(true),
-    Effect.orElseSucceed(() => false),
+    Effect.catchIf(
+      (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
+      () => Effect.succeed(false),
+    ),
   );
 });
 

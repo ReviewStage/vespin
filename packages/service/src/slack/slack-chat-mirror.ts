@@ -25,7 +25,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { chatAskBlocks, chatAskOf } from "./slack-chat-asks.js";
+import { chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
 import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import type { SlackSender } from "./slack-sender.js";
@@ -235,6 +235,10 @@ export function postChatReplyToSlack(
         managerApp: bot.managerApp,
         direct: false,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+
+      if (yield* chatAskSettled(manager, author.messageId)) {
+        yield* editChatReplyInSlack(manager, author.messageId, text);
+      }
     }
 
     return Option.isSome(posted);

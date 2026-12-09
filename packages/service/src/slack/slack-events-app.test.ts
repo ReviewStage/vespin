@@ -54,6 +54,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Result,
   Schema,
@@ -1399,7 +1400,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           .slice(posted)
           .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
 
-        const [team] = Schema.decodeUnknownSync(
+        const blocksOf = Schema.decodeUnknownSync(
           Schema.fromJsonString(
             Schema.Array(
               Schema.Struct({
@@ -1409,13 +1410,16 @@ it.layer(SUITE)("our Slack route", (it) => {
                     Schema.Struct({
                       action_id: Schema.optionalKey(Schema.String),
                       value: Schema.optionalKey(Schema.String),
+                      text: Schema.optionalKey(Schema.Unknown),
                     }),
                   ),
                 ),
               }),
             ),
           ),
-        )(mirrored).flatMap((block) =>
+        );
+
+        const [team] = blocksOf(mirrored).flatMap((block) =>
           (block.elements ?? []).flatMap(({ action_id, value }) =>
             action_id === undefined || value === undefined ? [] : [{ action_id, value }],
           ),
@@ -1458,12 +1462,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(afterStranger, [INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(
-          rewritten.map(([channel, ts, blocks]) => [
-            channel,
-            ts,
-            blocks.includes('Chose \\"Team\\"'),
-            blocks.includes('"actions"'),
-          ]),
+          rewritten.map(([channel, ts, blocks]) => {
+            const drawn = blocksOf(blocks);
+
+            return [
+              channel,
+              ts,
+              drawn.some((block) =>
+                (block.elements ?? []).some(
+                  ({ text }) => Predicate.isString(text) && text.endsWith(': Chose "Team"'),
+                ),
+              ),
+              drawn.some((block) => block.type === "actions"),
+            ];
+          }),
           [["C0001", thread, true, false]],
         );
 
@@ -1471,6 +1483,11 @@ it.layer(SUITE)("our Slack route", (it) => {
           type: INBOX_ASK.DO,
           steps: ["Flip the flag"],
         });
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "Sent before the ask.", "1700000007.000050", thread),
+        );
+        const beforeAsk = yield* askStatuses;
         const kept = keptAfterResponse();
         yield* answer(
           bot,
@@ -1479,6 +1496,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
         yield* kept.run;
 
+        assert.deepEqual(beforeAsk, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [
           INBOX_ASK_STATUS.ANSWERED,
           INBOX_ASK_STATUS.ANSWERED,

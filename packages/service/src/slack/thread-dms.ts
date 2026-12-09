@@ -375,10 +375,14 @@ function threadLink(itemId: string, place: { readonly step: string }) {
 
 export function itemWorkspace(
   itemId: string,
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+): Effect.Effect<
+  Option.Option<{ readonly organizationId: string; readonly agentId: string }>,
+  StoreFailure,
+  DatabaseServices
+> {
   return Effect.map(
     findItemPlace(itemId),
-    Option.map((place) => place.organizationId),
+    Option.map(({ organizationId, agentId }) => ({ organizationId, agentId })),
   );
 }
 
