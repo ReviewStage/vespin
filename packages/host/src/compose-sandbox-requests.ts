@@ -16,6 +16,8 @@ import {
   Data,
   Duration,
   Effect,
+  Exit,
+  Fiber,
   FiberSet,
   Match,
   Option,
@@ -38,6 +40,7 @@ import {
   smolvmDrain,
   smolvmExec,
   smolvmMachine,
+  smolvmNameTaken,
   smolvmStart,
   smolvmStop,
 } from "./node/smolvm-client.js";
@@ -45,6 +48,10 @@ import {
 const REREAD = Duration.seconds(2);
 
 const ANSWER_RESENT = { TIMES: 3, EVERY: Duration.seconds(5) } as const;
+
+const DELETE_RESENT = { TIMES: 3, EVERY: Duration.seconds(5) } as const;
+
+const CREATE_DEADLINE = Duration.millis(SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS);
 
 const ROOT = "root";
 
@@ -64,6 +71,7 @@ const REASON = {
   UNANSWERED: "smolvm did not answer",
   UNREAD: "the request's arguments did not read",
   MISSING: "no VM by this name stands on this machine",
+  CREATE_DEADLINE: "the VM was not made within 30 minutes",
 } as const;
 
 const decodeRequest = Schema.decodeUnknownOption(sandboxRequestSchema);
@@ -116,6 +124,13 @@ class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
 type AnswerFailure = SmolvmFailure | VmStepFailed;
 
+interface Answered {
+  readonly outcome: SandboxOutcome;
+  readonly settled: Effect.Effect<void, never, Reporter | HttpClient.HttpClient>;
+}
+
+const settledNow = (outcome: SandboxOutcome): Answered => ({ outcome, settled: Effect.void });
+
 const reasonOf = Match.type<SmolvmFailure | VmStepFailed>().pipe(
   Match.tagsExhaustive({
     SmolvmRefused: (refused) => refused.error,
@@ -160,21 +175,32 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
         : Effect.succeed(machine),
     );
 
-  const created = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) => {
-    if (args.source !== undefined || args.branchable) return Effect.succeed(UNSUPPORTED);
+  const deletedAfterFailure = (name: string) =>
+    smolvmDelete(socket, name).pipe(
+      Effect.retry({ times: DELETE_RESENT.TIMES, schedule: Schedule.spaced(DELETE_RESENT.EVERY) }),
+      Effect.catch(() =>
+        Effect.flatMap(Reporter, ({ report }) =>
+          Effect.sync(() => report("a VM whose create failed was not deleted")),
+        ),
+      ),
+    );
 
-    return smolvmCreate(socket, {
+  const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
+    smolvmCreate(socket, {
       name,
       image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
       cpus: args.vcpus,
       memoryMb: args.memoryMib,
       network: true,
+      env: args.env ?? {},
     }).pipe(
-      Effect.tapErrorTag("SmolvmUnanswered", () => Effect.ignore(smolvmDelete(socket, name))),
+      Effect.tapError((failure) =>
+        smolvmNameTaken(failure) ? Effect.void : deletedAfterFailure(name),
+      ),
       Effect.andThen(
         smolvmStart(socket, name).pipe(
           Effect.andThen(madeUser(name, args.user, args.homeFolders)),
-          Effect.onError(() => Effect.ignore(smolvmDelete(socket, name))),
+          Effect.onError(() => deletedAfterFailure(name)),
         ),
       ),
       Effect.as<SandboxOutcome>({
@@ -182,7 +208,24 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
         answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch },
       }),
     );
-  };
+
+  const created = Effect.fnUntraced(function* (
+    name: string,
+    args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>,
+  ): Effect.fn.Return<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> {
+    if (args.source !== undefined || args.branchable) return settledNow(UNSUPPORTED);
+    const making = yield* Effect.forkChild(made(name, args));
+    const inTime = yield* Effect.timeoutOption(Fiber.join(making), CREATE_DEADLINE);
+
+    if (Option.isSome(inTime)) return settledNow(inTime.value);
+
+    return {
+      outcome: failed(REASON.CREATE_DEADLINE),
+      settled: Effect.flatMap(Fiber.await(making), (exit) =>
+        Exit.isSuccess(exit) ? deletedAfterFailure(name) : Effect.void,
+      ),
+    };
+  });
 
   const started = (name: string) =>
     standing(name).pipe(
@@ -230,27 +273,30 @@ const vmAnswers = (socket: string, arch: DeviceArch) => {
   const answered = (
     name: string,
     request: VmRequest,
-  ): Effect.Effect<SandboxOutcome, AnswerFailure> =>
+  ): Effect.Effect<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> =>
     Match.value(request).pipe(
       Match.discriminatorsExhaustive("kind")({
         [SANDBOX_REQUEST_KIND.CREATE]: ({ args }) => created(name, args),
-        [SANDBOX_REQUEST_KIND.START]: () => started(name),
-        [SANDBOX_REQUEST_KIND.STOP]: () => stopped(name),
-        [SANDBOX_REQUEST_KIND.GET]: () => Effect.map(smolvmMachine(socket, name), stateOf),
-        [SANDBOX_REQUEST_KIND.DELETE]: () => deleted(name),
+        [SANDBOX_REQUEST_KIND.START]: () => Effect.map(started(name), settledNow),
+        [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
+        [SANDBOX_REQUEST_KIND.GET]: () =>
+          Effect.map(smolvmMachine(socket, name), (machine) => settledNow(stateOf(machine))),
+        [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
       }),
     );
 
-  return (claimed: ClaimedSandboxRequest): Effect.Effect<SandboxOutcome> => {
-    if (!VM_KINDS.has(claimed.kind)) return Effect.succeed(UNSUPPORTED);
+  return (
+    claimed: ClaimedSandboxRequest,
+  ): Effect.Effect<Answered, never, Reporter | HttpClient.HttpClient> => {
+    if (!VM_KINDS.has(claimed.kind)) return Effect.succeed(settledNow(UNSUPPORTED));
     const request = decodeRequest({ kind: claimed.kind, args: claimed.args });
 
     if (Option.isNone(request) || !isVmRequest(request.value)) {
-      return Effect.succeed(failed(REASON.UNREAD));
+      return Effect.succeed(settledNow(failed(REASON.UNREAD)));
     }
 
     return answered(claimed.sandboxName, request.value).pipe(
-      Effect.catch((failure) => Effect.succeed(failed(reasonOf(failure)))),
+      Effect.catch((failure) => Effect.succeed(settledNow(failed(reasonOf(failure))))),
     );
   };
 };
@@ -298,8 +344,9 @@ export function composeSandboxRequests(
         const claimed = yield* client.claimSandboxRequest(deviceId, waiting.id);
 
         if (claimed === undefined || !("args" in claimed)) return;
-        const outcome = yield* outcomeOf(claimed);
+        const { outcome, settled } = yield* outcomeOf(claimed);
         yield* delivered(claimed.id, outcome);
+        yield* settled;
       }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(waiting.id))));
 
     const laneRun = (name: string): Effect.Effect<void, never, Reporter | HttpClient.HttpClient> =>

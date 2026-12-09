@@ -12,6 +12,7 @@ export const SANDBOX_REQUEST_BOUNDS = {
   CLAIM_ARGS_BYTES: 4_400_000,
   MAX_LISTED: 1_000,
   PATH_CHARS: 4_096,
+  CREATE_DEADLINE_MS: 30 * 60_000,
 } as const;
 
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
