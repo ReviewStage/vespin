@@ -46,7 +46,6 @@ import {
   type SandboxCall,
   type SandboxCapability,
   type SandboxCreate,
-  type SandboxError,
   type SandboxFile,
   SandboxGone,
   SandboxNameTaken,
@@ -651,4 +650,3 @@ export const hostSandboxLayer = (
     }),
   );
 
-export type { SandboxError };
