@@ -118,6 +118,7 @@
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
     "./models/manager-chat-pins": "./src/models/manager-chat-pins.js",
     "./models/manager-chat-reactions": "./src/models/manager-chat-reactions.js",
+    "./models/agent-message-reactions": "./src/models/agent-message-reactions.js",
     "./models/agent-sandbox-holds": "./src/models/agent-sandbox-holds.js",
     "./models/agent-sandboxes": "./src/models/agent-sandboxes.js",
     "./models/conversation-rewind": "./src/models/conversation-rewind.js",

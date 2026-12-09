@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
   archiveAgent,
@@ -173,6 +174,7 @@ import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL } from "../workspace-agents.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
+import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
@@ -2387,6 +2389,34 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const host = hostOf();
+  const sent = await directMessage(host, agents.caller, agents.teammates, agentSessions.services);
+  const handed = agentSessions.sent.length;
+  const react = await peerCaller(host, agents.teammates, agentSessions.services);
+
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.caller.id, name: "thumbsup" }),
+    { status: ACTION_RESULT_STATUS.ACCEPTED },
+  );
+  assert.equal(agentSessions.sent.length, handed);
+
+  const given = await database.run(
+    readAgentMessageReactions(agents.caller.userId, agents.caller.id),
+  );
+
+  assert.deepEqual(
+    given.map((each) => [each.lineId, each.emoji, each.reactorAgentId]),
+    [[sent.messageId, "👍", agents.teammates.id]],
+  );
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },
+  );
 });
 
 test("an agent whose starter has left the workspace archives no agent of it", async () => {

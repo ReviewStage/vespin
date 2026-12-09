@@ -60,6 +60,7 @@ import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
+import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 
 export type TranscriptOlderReader = (
   params: AgentTranscriptOlderParams,
@@ -103,6 +104,7 @@ export interface AgentTranscriptControl {
   delegations: ReadonlyMap<string, number>;
   subagents: ReadonlyMap<string, AgentSubagentStanding>;
   calls: readonly AgentStandingCall[];
+  reactions: MessageReactions;
   queue: AgentQueue | undefined;
   sending: readonly SendingMessage[];
   boot: AgentBoot | undefined;
@@ -486,6 +488,7 @@ export function useAgentTranscript(input: {
   );
 
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
+  const reactions = useMemo(() => messageReactionsOf(word?.reactions), [word?.reactions]);
   const messages = (fromDevice ? turns.messages : held?.messages) ?? NO_MESSAGES;
   const pages = fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0);
   const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
@@ -518,6 +521,7 @@ export function useAgentTranscript(input: {
     delegations,
     subagents,
     calls: word?.calls ?? NO_CALLS,
+    reactions,
     queue: word?.queue,
     sending: held?.sending ?? NO_SENDING,
     boot: word?.boot,

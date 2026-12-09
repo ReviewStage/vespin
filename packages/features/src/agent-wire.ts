@@ -1856,6 +1856,15 @@ const agentSubagentTitleSchema = EffectSchema.Struct({
 
 export type AgentSubagentTitle = typeof agentSubagentTitleSchema.Type;
 
+const agentMessageReactionSchema = EffectSchema.Struct({
+  messageId: EffectSchema.String,
+  emoji: EffectSchema.String,
+  agentId: EffectSchema.String,
+  name: EffectSchema.String,
+});
+
+export type AgentMessageReaction = typeof agentMessageReactionSchema.Type;
+
 const agentStandingCallSchema = EffectSchema.Struct({
   callId: EffectSchema.String,
   callerId: EffectSchema.String,
@@ -1887,6 +1896,7 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   subagentTitles: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentTitleSchema)),
   subagents: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentStandingSchema)),
   calls: EffectSchema.optionalKey(EffectSchema.Array(agentStandingCallSchema)),
+  reactions: EffectSchema.optionalKey(EffectSchema.Array(agentMessageReactionSchema)),
   title: EffectSchema.NullOr(EffectSchema.String),
   failureReason: EffectSchema.optionalKey(agentFailureSchema),
   hostLost: EffectSchema.optionalKey(EffectSchema.Struct({ host: EffectSchema.String })),

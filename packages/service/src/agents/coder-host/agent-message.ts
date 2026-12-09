@@ -11,6 +11,7 @@ import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -175,7 +176,9 @@ export const MESSAGE_AGENT_TOOL = {
     "conversation under your name, opening with your mention link and closing with how to answer you, and " +
     "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
-    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. The call answers once its session took it, without waiting for a reply.`,
+    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. The call answers once its session took it, without waiting for a reply. ` +
+    `Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": ` +
+    `react 👍 to the message with ${AGENT_TOOL.REACT_TO_AGENT} instead, which wakes no one.`,
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
@@ -343,6 +346,7 @@ export function runMessageAgent(
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         delivery: sent.success,
+        messageId: sentLineId(call.clientKey),
         agent: {
           id: target.id,
           title: agentName(target),

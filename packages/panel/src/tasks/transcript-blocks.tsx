@@ -56,6 +56,7 @@ import {
   TURN_ROW,
   type TurnRow,
 } from "@repo/features/turn-rows";
+import { andList } from "@repo/features/words";
 import { keyWordsIn } from "@repo/features/workspace-key";
 import {
   APP_ICON_STAND_IN,
@@ -82,6 +83,8 @@ import {
   NoteLine,
   OneLine,
   ProviderMark,
+  ReactionChip,
+  ReactionRow,
   RollingNumber,
   Stack,
   TEXT_ELEMENT,
@@ -214,6 +217,7 @@ import {
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
+import type { MessageReactionShown } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
 import { ServerCard } from "./server-card.js";
@@ -1057,6 +1061,7 @@ const CALL_ICON = {
   [CALL_KIND.CHAT_THREAD_READ]: ScrollTextIcon,
   [CALL_KIND.CHAT_SEARCH]: SearchIcon,
   [CALL_KIND.CHAT_REACT]: SmilePlusIcon,
+  [CALL_KIND.AGENT_REACT]: SmilePlusIcon,
   [CALL_KIND.CHAT_EDIT]: PencilLineIcon,
   [CALL_KIND.LIST_TASKS]: () => <EntityGlyph kind={ENTITY_KIND.PLAN} />,
   [CALL_KIND.REMEMBER]: () => <GLYPH.MEMORY />,
@@ -1573,6 +1578,29 @@ function SentCall({
         )}
       </ToolContent>
     </Tool>
+  );
+}
+
+export function CallReactions({
+  reactions,
+}: {
+  reactions: readonly MessageReactionShown[];
+}): ReactNode {
+  return (
+    <div className="tool-reactions mb-item-gap ml-transcript-gutter">
+      <ReactionRow>
+        {reactions.map((reaction) => (
+          <ReactionChip
+            key={reaction.emoji}
+            emoji={reaction.emoji}
+            count={reaction.names.length}
+            label={`${andList(reaction.names)} reacted ${reaction.emoji}`}
+            card={{ who: andList(reaction.names), what: `reacted ${reaction.emoji}` }}
+            reacted={false}
+          />
+        ))}
+      </ReactionRow>
+    </div>
   );
 }
 
