@@ -51,4 +51,27 @@ describe("hostVms", () => {
       ),
     );
   });
+
+  it.effect("reports a /dev/kvm that is there but refuses to open as not openable", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped();
+
+      const unavailable = yield* hostVms({
+        platform: DEVICE_PLATFORM.LINUX,
+        arch: DEVICE_ARCH.X64,
+        smolvm: path.join(stateRoot, "install"),
+        stateRoot,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({ exists: () => Effect.succeed(true), access: () => Effect.void }),
+            scriptedSpawner(() => ({})).layer,
+            reporterLayer(() => undefined),
+          ),
+        ),
+      );
+
+      expect(unavailable).toBe(DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
 });

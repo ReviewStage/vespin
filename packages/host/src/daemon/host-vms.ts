@@ -53,7 +53,7 @@ const kvmUnavailable = Effect.gen(function* () {
     return DEVICE_VMS_UNAVAILABLE.NO_KVM;
   }
 
-  const openable = yield* fileSystem.access(KVM, { readable: true, writable: true }).pipe(
+  const openable = yield* Effect.scoped(fileSystem.open(KVM, { flag: "r+" })).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
