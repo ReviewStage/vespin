@@ -302,6 +302,23 @@ const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: s
 
 const isRowId = Schema.is(wireUuidSchema);
 
+const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
+  agent: Agent,
+  named: string,
+  byChat: Effect.Effect<Outcome, E, R>,
+  byRow: Effect.Effect<Outcome, E, R>,
+  noMessage: Outcome["status"],
+) =>
+  Effect.gen(function* () {
+    if (agent.kind !== AGENT_KIND.MANAGER) return yield* byRow;
+
+    const chatOutcome = yield* byChat;
+
+    if (chatOutcome.status !== noMessage || !isRowId(named)) return chatOutcome;
+
+    return yield* byRow;
+  });
+
 const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -512,9 +529,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .chatReact.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const named = input.params.message;
-        const byRow = isRowId(named);
 
-        if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+        if (!isRowId(named) && agent.kind !== AGENT_KIND.MANAGER) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
         }
 
@@ -533,7 +549,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         };
 
         const outcome = yield* hostedStoreOrUnavailable(
-          byRow ? reactMessage(context.userId, write) : reactManagerChat(context.userId, write),
+          markedByChatThenRow(
+            agent,
+            named,
+            reactManagerChat(context.userId, write),
+            reactMessage(context.userId, write),
+            MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE,
+          ),
         );
 
         if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
@@ -549,9 +571,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     }) {
       const { agent } = yield* reachedAgent(context.userId, input.params.id);
       const named = input.params.message;
-      const byRow = isRowId(named);
 
-      if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+      if (!isRowId(named) && agent.kind !== AGENT_KIND.MANAGER) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
@@ -564,7 +585,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       };
 
       const outcome = yield* hostedStoreOrUnavailable(
-        byRow ? pinMessage(context.userId, write) : pinManagerChat(context.userId, write),
+        markedByChatThenRow(
+          agent,
+          named,
+          pinManagerChat(context.userId, write),
+          pinMessage(context.userId, write),
+          MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE,
+        ),
       );
 
       if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {
@@ -583,7 +610,14 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         const { text, clientKey, answers } = input.body;
         const named = input.params.message;
 
-        if (isRowId(named)) {
+        const standing =
+          agent.kind === AGENT_KIND.MANAGER
+            ? Option.getOrUndefined(
+                yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
+              )
+            : undefined;
+
+        if (standing === undefined && isRowId(named)) {
           return yield* itemMessageEdit(writer, userId, agent, {
             messageId: named,
             text,
@@ -591,12 +625,6 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             clientKey,
           });
         }
-
-        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        const standing = Option.getOrUndefined(
-          yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
-        );
 
         if (standing === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
