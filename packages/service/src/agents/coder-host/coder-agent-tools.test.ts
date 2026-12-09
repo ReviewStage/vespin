@@ -126,7 +126,9 @@ import {
   type OfferedModel,
 } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -2386,6 +2388,56 @@ test("message_agent hands another agent of the workspace the words under the sen
     );
   }
 
+  assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+async function keptPicture(agent: StartedAgent): Promise<string> {
+  const note = await database.run(
+    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, SIZED_PNG).pipe(
+      Effect.provide(blobs.layer),
+    ),
+  );
+
+  assert.ok("picture" in note, JSON.stringify(note));
+
+  return note.picture.id;
+}
+
+test("message_agent hands on a picture of the sender's own conversation as an image, and refuses one of another agent's", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const own = await keptPicture(agents.caller);
+  const theirs = await keptPicture(agents.teammates);
+
+  const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: agents.teammates.id,
+    text: NOTE,
+    images: [own],
+  });
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  const message: unknown = JSON.parse(agentSessions.sent.at(-1)?.body ?? "").message;
+  assert.ok(Array.isArray(message), JSON.stringify(message));
+  assert.ok(
+    message.some(
+      (part) =>
+        isRecord(part) &&
+        part.type === "file" &&
+        part.data === `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`,
+    ),
+    JSON.stringify(message),
+  );
+
+  const sentBefore = agentSessions.sent.length;
+
+  const refused = await call(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: agents.teammates.id, text: NOTE, images: [theirs] },
+    "call-2",
+  );
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
