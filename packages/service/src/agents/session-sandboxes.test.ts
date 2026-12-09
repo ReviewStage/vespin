@@ -81,26 +81,36 @@ const agentDeleted = (agentId: string) =>
 const released = (sandboxes: ReturnType<typeof memorySandbox>, now: number) =>
   releaseDeletedSandboxes(now).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
 
+const unusedSaved = (sandboxes: ReturnType<typeof memorySandbox>, savedAs: string) =>
+  Effect.gen(function* () {
+    sandboxes.stand({ name: NAME });
+    const agentId = yield* openAgent();
+    yield* savedOn(agentId, NAME, savedAs);
+    yield* recordAgentSandboxOpen(agentId, {
+      at: USED_AT,
+      writtenBefore: USED_AT,
+      sandboxName: NAME,
+    });
+  });
+
+const releasedUnused = (sandboxes: ReturnType<typeof memorySandbox>) =>
+  Effect.gen(function* () {
+    const now = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
+    yield* TestClock.setTime(now);
+
+    yield* releaseUnusedSandboxes(now).pipe(
+      Effect.provideService(SandboxRegistry, sandboxes.registry),
+    );
+  });
+
 it.layer(getTestDB())("an unused sandbox's release", (it) => {
   it.effect("on a provider that puts away by pause deletes the sandbox and its snapshot", () =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox({ pauses: true }, { putAway: PUT_AWAY.PAUSE });
       const savedAs = `snap_saved_${randomUUID()}`;
-      sandboxes.stand({ name: NAME });
-      const agentId = yield* openAgent();
-      yield* savedOn(agentId, NAME, savedAs);
-      yield* recordAgentSandboxOpen(agentId, {
-        at: USED_AT,
-        writtenBefore: USED_AT,
-        sandboxName: NAME,
-      });
+      yield* unusedSaved(sandboxes, savedAs);
 
-      const now = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
-      yield* TestClock.setTime(now);
-
-      yield* releaseUnusedSandboxes(now).pipe(
-        Effect.provideService(SandboxRegistry, sandboxes.registry),
-      );
+      yield* releasedUnused(sandboxes);
 
       assert.deepEqual(
         {
@@ -109,6 +119,25 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
           release: Option.getOrThrow(yield* agentSandboxRelease(NAME)).state,
         },
         { standing: false, saved: true, release: AGENT_SANDBOX_STATE.RELEASED },
+      );
+    }),
+  );
+
+  it.effect("keeps a snapshot a waiting fork still starts from", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const savedAs = `snap_saved_${randomUUID()}`;
+      yield* unusedSaved(sandboxes, savedAs);
+      yield* openAgent(savedAs);
+
+      yield* releasedUnused(sandboxes);
+
+      assert.deepEqual(
+        {
+          standing: sandboxes.state.sandboxes.has(NAME),
+          saved: sandboxes.state.goneSnapshots.has(savedAs),
+        },
+        { standing: false, saved: false },
       );
     }),
   );

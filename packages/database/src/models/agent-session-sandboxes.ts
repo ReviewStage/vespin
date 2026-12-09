@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -236,14 +236,19 @@ const findInstanceSnapshot = SqlSchema.findOneOption({
 const startSnapshot = sql<string | null>`(${agentTable.startedFrom}->>'snapshot')`;
 
 const findSessionHolding = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: Schema.Struct({ snapshotId: Schema.String, apartFrom: Schema.NullOr(Schema.String) }),
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: (snapshotId) =>
+  execute: ({ snapshotId, apartFrom }) =>
     Database.use((db) =>
       db
         .select({ sessionId: agentSessionSandboxTable.sessionId })
         .from(agentSessionSandboxTable)
-        .where(eq(agentSessionSandboxTable.snapshotId, snapshotId))
+        .where(
+          and(
+            eq(agentSessionSandboxTable.snapshotId, snapshotId),
+            apartFrom === null ? undefined : ne(agentSessionSandboxTable.sessionId, apartFrom),
+          ),
+        )
         .limit(1),
     ),
 });
@@ -457,9 +462,12 @@ export function instanceSnapshotOf(
   return findInstanceSnapshot({ ...home, agentId, instanceId });
 }
 
-export function snapshotStillNeeded(snapshotId: string): SessionSandboxEffect<boolean> {
+export function snapshotStillNeeded(
+  snapshotId: string,
+  apartFromSession: string | null = null,
+): SessionSandboxEffect<boolean> {
   return Effect.gen(function* () {
-    const holding = yield* findSessionHolding(snapshotId);
+    const holding = yield* findSessionHolding({ snapshotId, apartFrom: apartFromSession });
 
     if (holding.length > 0) return true;
 
