@@ -5,6 +5,7 @@ export const KEPT_SCROLL = {
   COLLECTION: "collection-page",
   DETAIL_MAIN: "detail-page-main",
   DETAIL_SIDE: "detail-page-side",
+  SETTINGS: "settings-page",
 } as const;
 
 export class ScrollPlace {
