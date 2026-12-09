@@ -1,7 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
-import { readMessageByClientId } from "@repo/database/models/message-reads";
+import {
+  readMessageByClientId,
+  type StoredMessageRecord,
+} from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -12,15 +15,22 @@ import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
-import { isStoredToolPart, type StoredUIMessage, storedToolName } from "@repo/wire/ui-messages";
+import {
+  isStoredToolPart,
+  type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
+} from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
-import { Effect, Option, Predicate } from "effect";
+import { Clock, Duration, Effect, Option, Predicate } from "effect";
 import type { HttpClient } from "effect/http";
 import type { SessionsForAccount } from "../../automations/automation-runs.js";
-import { MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
+import { ACTION_RESULT_STATUS, MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
+import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
+import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -57,10 +67,25 @@ function messaged(journal: StoredUIMessage, starter: Agent): boolean {
     (part) =>
       isStoredToolPart(part) &&
       storedToolName(part) === AGENT_TOOL.MESSAGE_AGENT &&
-      Predicate.hasProperty(part.input, "agentId") &&
-      part.input.agentId === starter.id,
+      part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
+      Predicate.hasProperty(part.output, "status") &&
+      part.output.status === ACTION_RESULT_STATUS.ACCEPTED &&
+      Predicate.hasProperty(part.output, "agent") &&
+      Predicate.hasProperty(part.output.agent, "id") &&
+      part.output.agent.id === starter.id,
   );
 }
+
+const quietlyFinished = (agent: Agent, starter: Agent, records: readonly StoredMessageRecord[]) =>
+  Effect.gen(function* () {
+    if (records.some((record) => messaged(record.message, starter))) return false;
+
+    if (Option.isSome(yield* settledTaskRefusal(starter.userId, starter.taskId))) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const dueSince = new Date(now - Duration.toMillis(AGENT_WAKEUP.RETAINED_PAST_DUE));
+
+    return !(yield* agentWakeupBooked(agent.id, dueSince));
+  });
 
 function ended(turn: SettledAgentTurn): string {
   if (turn.status === TURN_STATUS.SETTLED) return "finished its turn";
@@ -137,8 +162,7 @@ export function reportToStarter(
 
     if (
       turn.status === TURN_STATUS.SETTLED &&
-      (records.some((record) => messaged(record.message, starter.value)) ||
-        (yield* agentWakeupBooked(agent.value.id)))
+      !(yield* quietlyFinished(agent.value, starter.value, records))
     ) {
       return;
     }
