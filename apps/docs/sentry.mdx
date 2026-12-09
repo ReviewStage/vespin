@@ -3,7 +3,7 @@ title: "Sentry"
 description: "Start agents on Sentry alerts and new issues"
 ---
 
-The Vespin integration for Sentry sends your Sentry organization's alerts and new issues to Vespin, where each one can start an agent. The agent gets the issue's title, level, project, environment, release, and stack frames, and works on a fix in its own branch.
+The Vespin integration for Sentry sends your Sentry organization's alerts and new issues to Vespin, where each one can start an agent. The agent gets the issue's details from Sentry and works on a fix in its own branch.
 
 ## Install
 
@@ -22,7 +22,12 @@ Create an [automation](/automations) with a **Sentry** trigger, then pick its ev
 - **Alert triggered**: fires when a Sentry alert rule's action is **Send a notification via Vespin**. Add that action to the rule in Sentry. The rule's action interval sets how often one issue can start a run.
 - **New issue**: fires on every new issue in the organization.
 
-Narrow either one by **Projects** (project slugs), **Environments**, and **Levels**. Each run starts an agent with your prompt, followed by the Sentry issue: its alert rule, title, culprit, level, project, environment, release, when it was seen, a link to it in Sentry, and its innermost in-app stack frames.
+Narrow either one by **Projects** (project slugs) and **Levels**. **Environments** narrows **Alert triggered** only, since Sentry's new-issue webhook names no environment.
+
+Each run starts an agent with your prompt, followed by the Sentry issue:
+
+- **Alert triggered**: the alert rule, title, culprit, level, project, environment, release, when it was seen, a link to the issue, and its innermost in-app stack frames.
+- **New issue**: the title, culprit, level, project, when it was first and last seen, its event and user counts, its short id, and a link to it.
 
 ## Sentry tools for agents
 
@@ -37,7 +42,7 @@ The integration asks Sentry for read access only:
 | Issue & Event: Read | `event:read` | Receiving issue and alert webhooks |
 | Project: Read | `project:read` | The project of each issue and alert |
 
-It subscribes to Sentry's **Issue** webhooks and offers an alert rule action. Vespin calls Sentry's API only once, to confirm the install, and doesn't keep the token. It keeps only the installation's id and the organization's slug.
+It subscribes to Sentry's **Issue** webhooks and offers an alert rule action. Vespin calls Sentry's API only while you install: once to exchange the install code for a token, and once to mark the installation installed. It doesn't keep the token. It keeps only the installation's id and the organization's slug.
 
 ## Uninstall
 
