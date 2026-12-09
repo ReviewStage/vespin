@@ -648,6 +648,42 @@ function entryOf(history: RouterHistory): HistoryLocation {
   return now;
 }
 
+type HistoryRead<Reading> = (history: RouterHistory) => Reading;
+
+type Subscribe = (listener: () => void) => () => void;
+
+const readingSubscribes = new WeakMap<RouterHistory, Map<HistoryRead<unknown>, Subscribe>>();
+
+function readingSubscribe(history: RouterHistory, read: HistoryRead<unknown>): Subscribe {
+  const reads = readingSubscribes.get(history) ?? new Map<HistoryRead<unknown>, Subscribe>();
+  const kept = reads.get(read);
+
+  if (kept !== undefined) return kept;
+
+  const subscribe: Subscribe = (listener) => {
+    let heard = read(history);
+
+    return history.subscribe(() => {
+      const now = read(history);
+
+      if (Object.is(now, heard)) return;
+      heard = now;
+      listener();
+    });
+  };
+
+  reads.set(read, subscribe);
+  readingSubscribes.set(history, reads);
+
+  return subscribe;
+}
+
+export function useHistoryReading<Reading>(read: HistoryRead<Reading>): Reading {
+  const { history } = useRouter();
+
+  return useSyncExternalStore(readingSubscribe(history, read), () => read(history));
+}
+
 const matchedAt = new WeakMap<
   object,
   { readonly pathname: string; readonly matches: readonly RouteMatchSeen[] }
@@ -665,9 +701,7 @@ function matchesAt(router: Router, pathname: string): readonly RouteMatchSeen[] 
 }
 
 function useHistoryLocation(): HistoryLocation {
-  const { history } = useRouter();
-
-  return useSyncExternalStore(history.subscribe, () => entryOf(history));
+  return useHistoryReading(entryOf);
 }
 
 function sameRouteIds(
@@ -733,7 +767,7 @@ export function useWindowPlaceOf<Answer>(select: (here: WindowPlace) => Answer):
   const access = useRouteAccess();
   const { history } = router;
 
-  return useSyncExternalStore(history.subscribe, () => {
+  return useSyncExternalStore(readingSubscribe(history, entryOf), () => {
     const { pathname, href, search } = entryOf(history);
 
     return select(windowPlaceOf(matchesAt(router, pathname), access, href, search));
@@ -745,7 +779,7 @@ export function useWindowPlaceAt(place: RoutedPlace): WindowPlace | undefined {
   const access = useRouteAccess();
   const { history } = router;
 
-  const entry = useSyncExternalStore(history.subscribe, () => {
+  const entry = useSyncExternalStore(readingSubscribe(history, entryOf), () => {
     const now = entryOf(history);
 
     return routedPlaceOf(matchesAt(router, now.pathname), access) === place ? now : undefined;
