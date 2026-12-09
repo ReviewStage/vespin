@@ -43,8 +43,8 @@ BEGIN
 	SELECT "provider", "namespace", "instance_id", "snapshot_id" FROM "agent_session_sandbox"
 	WHERE "agent_id" = OLD."id";
 	INSERT INTO "sandbox_release_tombstone" ("provider", "namespace", "snapshot_id")
-	SELECT OLD."sandbox_provider", coalesce(OLD."started_from" ->> 'snapshotNamespace', ''), OLD."started_from" ->> 'snapshot'
-	WHERE OLD."sandbox_provider" IS NOT NULL AND OLD."started_from" ->> 'snapshot' IS NOT NULL;
+	SELECT coalesce(OLD."started_from" ->> 'snapshotProvider', OLD."sandbox_provider"), coalesce(OLD."started_from" ->> 'snapshotNamespace', ''), OLD."started_from" ->> 'snapshot'
+	WHERE coalesce(OLD."started_from" ->> 'snapshotProvider', OLD."sandbox_provider") IS NOT NULL AND OLD."started_from" ->> 'snapshot' IS NOT NULL;
 	RETURN OLD;
 END
 $$;
