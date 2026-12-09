@@ -337,7 +337,7 @@ export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
 
 const NO_ITEM_MARKED: ItemMarked = new Map();
 
-function itemRowsOf(state: AppStateSnapshot, itemId: string): readonly PoolRow[] | undefined {
+function itemRowsOf(state: AppState, itemId: string): readonly PoolRow[] | undefined {
   return state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.ITEM]?.[itemId]?.rows;
 }
 
@@ -356,11 +356,9 @@ function itemMarked(held: readonly (readonly PoolRow[] | undefined)[]): ItemMark
   return marked;
 }
 
-export function selectItemMarks(
-  itemIds: readonly string[],
-): (state: AppStateSnapshot) => ItemMarked {
+export function selectItemMarks(itemIds: readonly string[]): (state: AppState) => ItemMarked {
   return memoizedSelect(
-    (state: AppStateSnapshot) =>
+    (state: AppState) =>
       state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch)
         ? itemIds.map((itemId) => itemRowsOf(state, itemId))
         : [],

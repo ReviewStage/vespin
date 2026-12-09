@@ -198,6 +198,7 @@ function withItemRows(applied: boolean): AppState {
 
   return {
     ...state,
+    version: 1,
     syncApplied: applied ? [SYNC_FAMILY.MESSAGES.switch] : [],
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.MESSAGE]: {

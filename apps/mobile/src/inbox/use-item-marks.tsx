@@ -64,7 +64,7 @@ export function useItemMarks(itemIds: readonly string[], agentId: string): ItemM
   return useMemo(() => ({ marksOf, react: reacting.react }), [marksOf, reacting.react]);
 }
 
-export interface ItemReactionOffers {
+interface ItemReactionOffers {
   readonly reactions: readonly ReactionPill[] | undefined;
   readonly groups: readonly LongPressGroup[];
 }
