@@ -8,7 +8,7 @@ import {
   SailError,
 } from "@sailresearch/sdk";
 import { REFUSAL } from "../refusal.js";
-import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
+import { instaboxRefusal, sailRefusal } from "./refusals.js";
 
 it.each([
   {
@@ -81,10 +81,4 @@ it.each([
   },
 ])("instabox: $said", ({ error, answered }) => {
   assert.deepEqual(instaboxRefusal(error), answered);
-});
-
-it("vercel: a create its adapter rewrapped as an authentication failure is the deployment's credential", () => {
-  const rewrapped = new Error("Vercel authentication failed: Unauthorized token");
-
-  assert.deepEqual(vercelRefusal(rewrapped), { code: REFUSAL.CREDENTIAL, retryable: false });
 });

@@ -20,8 +20,31 @@ import {
   statusRefusal,
 } from "../refusal.js";
 
-const VERCEL_CREDENTIAL_SAID =
-  /^(?:Vercel authentication failed|Vercel team\/project configuration failed|Missing Vercel)/u;
+const VERCEL_ANSWERED = {
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  TOO_MANY_REQUESTS: 429,
+  SERVER_ERROR: 500,
+} as const;
+
+const VERCEL_CODE = {
+  SNAPSHOT_NOT_FOUND: "snapshot_not_found",
+  STOPPING: "sandbox_stopping",
+  SNAPSHOTTING: "sandbox_snapshotting",
+} as const;
+
+const VERCEL_ENDING_CODES: ReadonlySet<string> = new Set([
+  VERCEL_CODE.STOPPING,
+  VERCEL_CODE.SNAPSHOTTING,
+]);
+
+const VercelBodySchema = Schema.Struct({
+  error: Schema.Struct({ code: Schema.optionalKey(Schema.String) }),
+});
+
+const vercelBodyOf = Schema.decodeUnknownOption(VercelBodySchema);
 
 const SAIL_KEY_SAID = /api[ _-]?key/iu;
 
@@ -66,12 +89,32 @@ function sailPlanLimit(body: typeof SailBodySchema.Type | undefined): string | u
   );
 }
 
+function vercelAnswered(status: number, code: string | undefined): ProviderRefusal {
+  if (code === VERCEL_CODE.SNAPSHOT_NOT_FOUND) return refused(REFUSAL.SNAPSHOT_GONE);
+
+  if (code !== undefined && VERCEL_ENDING_CODES.has(code)) return refused(REFUSAL.ENDING);
+
+  if (status === VERCEL_ANSWERED.NOT_FOUND) return refused(REFUSAL.GONE);
+
+  if (status === VERCEL_ANSWERED.CONFLICT) return refused(REFUSAL.NAME_TAKEN);
+
+  if (status === VERCEL_ANSWERED.UNAUTHORIZED || status === VERCEL_ANSWERED.FORBIDDEN) {
+    return refused(REFUSAL.CREDENTIAL);
+  }
+
+  return refused(
+    REFUSAL.UNAVAILABLE,
+    status === VERCEL_ANSWERED.TOO_MANY_REQUESTS || status >= VERCEL_ANSWERED.SERVER_ERROR,
+  );
+}
+
 export function vercelRefusal(cause: unknown): ProviderRefusal {
-  if (cause instanceof APIError) return statusRefusal(cause.response.status, cause.message);
+  if (!(cause instanceof APIError)) return refused(REFUSAL.UNAVAILABLE);
 
-  if (VERCEL_CREDENTIAL_SAID.test(errorWords(cause))) return refused(REFUSAL.CREDENTIAL);
-
-  return answeredRefusal(cause);
+  return vercelAnswered(
+    cause.response.status,
+    Option.getOrUndefined(vercelBodyOf(cause.json))?.error.code,
+  );
 }
 
 export function sailRefusal(cause: unknown): ProviderRefusal {
