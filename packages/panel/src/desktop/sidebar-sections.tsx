@@ -26,7 +26,7 @@ import {
   unplaceWrite,
   workspaceSections,
 } from "@repo/features/task-sections-model";
-import { countWords, readingWords, TERM } from "@repo/features/words";
+import { countWords, loadingWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
@@ -604,7 +604,7 @@ const SECTION_SKELETON = LIST_SKELETON.slice(0, 1);
 
 export function AgentRowsSkeleton({ widths }: { widths: readonly string[] }): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("your agents")}>
+    <SkeletonRegion label={loadingWords("your agents")}>
       <div className="sidebar-skeleton">
         {widths.map((width) => (
           <div key={width} className="sidebar-skeleton-row">

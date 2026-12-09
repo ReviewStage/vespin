@@ -91,10 +91,10 @@ import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
+  loadingWords,
   MCP_SERVER_LABEL,
   noMatchWords,
   readFailedWords,
-  readingWords,
   TERM,
 } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -762,7 +762,7 @@ const SKELETON_ACTS = { STATUS: "34px", RUN_NOW: "100px", SAVE: "56px" } as cons
 
 const ICON_PRESS_WIDTH = "var(--ui-control-height)";
 
-const READING_AUTOMATION = readingWords("the automation");
+const READING_AUTOMATION = loadingWords("the automation");
 
 const NEW_AUTOMATION = "New automation";
 
@@ -1801,7 +1801,7 @@ function AgentRow({
             </ErrorState>
           ) : undefined
         ) : agents === undefined ? (
-          <Spinner delay label={readingWords("agents")} />
+          <Spinner delay label={loadingWords("agents")} />
         ) : listed.length === 0 && kept === undefined ? (
           "No agents of this workspace work in it yet."
         ) : undefined

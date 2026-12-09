@@ -2,7 +2,7 @@ import type { InstalledSkillContent } from "@repo/features/installed-skill-route
 import { formatBytes } from "@repo/features/number-format";
 import { readSkillFile, SKILL_KEY } from "@repo/features/skill-file";
 import { fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-words";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen, useColors } from "@repo/ui-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -55,7 +55,7 @@ function skillWords(content: InstalledSkillContent): string {
   return [...words, `**${SKILLS_LINE.FILES}**`, ...files].join("\n\n");
 }
 
-const READING_UNNAMED = readingWords("the skill");
+const READING_UNNAMED = loadingWords("the skill");
 
 const NO_BAR_TITLE = "";
 
@@ -130,7 +130,7 @@ export default function SkillScreen() {
           />
         ) : (
           <EmptyState
-            title={name.length === 0 ? READING_UNNAMED : readingWords(name)}
+            title={name.length === 0 ? READING_UNNAMED : loadingWords(name)}
             symbol={GLYPH.SKILL}
             loading
           />

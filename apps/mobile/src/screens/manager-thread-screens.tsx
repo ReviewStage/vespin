@@ -102,7 +102,7 @@ const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-atta
 const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 const READ_WORDS = {
-  READING: "Reading the thread",
+  READING: "Loading the thread",
   FAILED: "The thread could not be read.",
   RETRY: TRY_AGAIN_WORDS,
 } as const;

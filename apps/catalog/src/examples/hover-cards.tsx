@@ -251,7 +251,7 @@ function HoverCards(): React.JSX.Element {
           />
         </Inline>
       </CatalogSection>
-      <CatalogSection id="hover-card-reading" title="Reading">
+      <CatalogSection id="hover-card-reading" title="Loading">
         <Inline gap={GAP.CONTROL}>
           <Carded
             label="Skill, reading"

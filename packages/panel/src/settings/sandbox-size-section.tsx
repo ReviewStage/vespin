@@ -7,7 +7,7 @@ import {
   sandboxVcpusOf,
 } from "@repo/features/sandbox-size";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import {
@@ -72,7 +72,7 @@ export function SandboxSizeSection({ workspace }: { workspace: Workspace }): Rea
           onRetry={size.retry}
         />
       ) : size.vcpus === undefined && !size.read ? (
-        <SettingsRowsSkeleton label={readingWords("the sandbox size")} rows={[SIZE_ROW_SKELETON]} />
+        <SettingsRowsSkeleton label={loadingWords("the sandbox size")} rows={[SIZE_ROW_SKELETON]} />
       ) : (
         <SizeRow workspace={workspace} vcpus={size.vcpus ?? SANDBOX_SIZE.VCPUS} />
       )}

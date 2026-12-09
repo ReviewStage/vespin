@@ -2,10 +2,10 @@ import { DAY_MS } from "@repo/runtime/vocabulary";
 import { MEMORY_SAVE_FAILURE, type MemorySaveAnswerView } from "./agent-view.js";
 import { MEMORY_BOUNDS, MEMORY_RECALL_WINDOW_DAYS, type MemorySummary } from "./memory-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { countWords, readFailedWords, readingWords, TERM } from "./words.js";
+import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
 
 export const MEMORY_PAGE_WORDS = {
-  READING: readingWords(`${PRODUCT_NAME}'s memory`),
+  READING: loadingWords(`${PRODUCT_NAME}'s memory`),
   FAILED: readFailedWords(`${PRODUCT_NAME}'s memory`),
   EMPTY: `${PRODUCT_NAME} hasn't remembered anything yet.`,
   FORGET_FAILED: "The memory could not be deleted. Try again.",

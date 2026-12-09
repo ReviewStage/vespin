@@ -18,7 +18,7 @@ import {
   HISTORY_READ,
 } from "@repo/features/task-wire";
 import { dayAndTimeText } from "@repo/features/time-format";
-import { readingWords, VERB } from "@repo/features/words";
+import { loadingWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -224,7 +224,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
         retry={history.retry}
       />
     ) : history.read.standing === HELD_STANDING.NEVER ? (
-      <EmptyState title={readingWords("the version history")} symbol={HISTORY_SYMBOL} loading />
+      <EmptyState title={loadingWords("the version history")} symbol={HISTORY_SYMBOL} loading />
     ) : revisions.length === 0 ? (
       <EmptyState title={VERSION_HISTORY_WORDS.NONE} symbol={HISTORY_SYMBOL} />
     ) : (
@@ -259,7 +259,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
             )}
           </RowForEach>
           {earlier !== undefined && history.older === HISTORY_READ.READING ? (
-            <LoadingRow words={readingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
+            <LoadingRow words={loadingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
           ) : null}
         </ListSection>
       </RowList>
@@ -393,7 +393,7 @@ function Version({
   };
 
   const body = version.isPending ? (
-    <EmptyState title={readingWords("this version")} symbol={HISTORY_SYMBOL} loading />
+    <EmptyState title={loadingWords("this version")} symbol={HISTORY_SYMBOL} loading />
   ) : read === undefined || diff === undefined ? (
     <EmptyState
       title={VERSION_HISTORY_WORDS.VERSION_UNREAD}

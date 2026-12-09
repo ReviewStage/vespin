@@ -31,7 +31,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -410,7 +410,7 @@ const PAGE_SKELETON = { TITLE: "42%", LINES: ["96%", "90%", "64%", "0%", "92%", 
 function PageSkeleton(): React.JSX.Element {
   return (
     <div className="page-skeleton">
-      <SkeletonRegion label={readingWords("the page")} delay>
+      <SkeletonRegion label={loadingWords("the page")} delay>
         <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV}>
           <Skeleton width={PAGE_SKELETON.TITLE} />
         </Text>
@@ -522,7 +522,7 @@ function PageSource({
   );
 
   if (read.kind === SOURCE_READ.READING) {
-    return <WholeFileSkeleton label={readingWords("the source")} />;
+    return <WholeFileSkeleton label={loadingWords("the source")} />;
   }
 
   if (read.kind === SOURCE_READ.FAILED) {

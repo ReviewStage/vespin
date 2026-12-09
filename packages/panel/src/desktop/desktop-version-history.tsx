@@ -13,7 +13,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -336,7 +336,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the versions")}>
+    <SkeletonRegion label={loadingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -354,7 +354,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the sections it changed")}>
+    <SkeletonRegion label={loadingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />
@@ -417,7 +417,7 @@ function EarlierRow({
           shown={false}
           onToggle={read}
           busy={reading || !ready}
-          busyLabel={readingWords("older versions")}
+          busyLabel={loadingWords("older versions")}
         />
       )}
     </div>

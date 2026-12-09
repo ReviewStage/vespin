@@ -45,7 +45,7 @@ import { useOnOwnTab } from "../tab-route.js";
 const NO_PULL_REQUESTS = [] as const;
 
 const WORKER_WORDS = {
-  READING: "Reading the transcript",
+  READING: "Loading the transcript",
   FAILED: "The transcript could not be read.",
   RETRY: TRY_AGAIN_WORDS,
   SUBAGENT: "Subagent",

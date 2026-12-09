@@ -1,5 +1,5 @@
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
@@ -36,7 +36,7 @@ const PAGE_THREADS_ROUTE = "/task-comment/page-threads";
 
 const WORDS = {
   NONE: "No comments on this page",
-  READING: readingWords("the comments"),
+  READING: loadingWords("the comments"),
   UNREAD: readFailedWords("the comments"),
   TRY_AGAIN: TRY_AGAIN_WORDS,
 } as const;

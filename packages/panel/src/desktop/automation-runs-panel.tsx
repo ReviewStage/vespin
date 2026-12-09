@@ -12,7 +12,7 @@ import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TRIGGER_CATALOG } from "@repo/features/trigger-catalog";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   BackButton,
   EmptyState,
@@ -65,7 +65,7 @@ export const CREATOR = "its creator";
 
 const RUN_THING = "Run";
 
-const READING_RUNS = readingWords("its runs");
+const READING_RUNS = loadingWords("its runs");
 
 const SKELETON_RUNS = [
   { title: "58%", line: "78%" },

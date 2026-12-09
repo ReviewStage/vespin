@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   BUTTON_VARIANT,
   Button,
@@ -180,19 +180,19 @@ function SettingsSections(): React.JSX.Element {
       <CatalogSection id="settings-section-reading" title="Placeholders while a read is out">
         <div className="catalog-settings">
           <SettingsSection title="API keys">
-            <SettingsRowsSkeleton label={readingWords("your keys")} rows={[KEY_ROW, KEY_ROW]} />
+            <SettingsRowsSkeleton label={loadingWords("your keys")} rows={[KEY_ROW, KEY_ROW]} />
           </SettingsSection>
           <SettingsSection title="Members">
             <SettingsRowsSkeleton
-              label={readingWords("the members")}
+              label={loadingWords("the members")}
               rows={[MEMBER_ROW, MEMBER_ROW]}
             />
           </SettingsSection>
           <SettingsSection title="Every control a row ends in">
-            <SettingsRowsSkeleton label={readingWords("the controls")} rows={EVERY_CONTROL} />
+            <SettingsRowsSkeleton label={loadingWords("the controls")} rows={EVERY_CONTROL} />
           </SettingsSection>
           <SettingsSectionsSkeleton
-            label={readingWords("the integrations")}
+            label={loadingWords("the integrations")}
             sections={[
               { headed: false, rows: [MEMBER_ROW] },
               { headed: true, rows: [KEY_ROW, KEY_ROW, KEY_ROW] },

@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ALIGN,
   BUTTON_VARIANT,
@@ -24,10 +24,10 @@ function Spinners(): React.JSX.Element {
       <CatalogSection id="spinner-sizes" title="Waits">
         <Inline gap={GAP.FIELD}>
           <Inline gap={GAP.ICON}>
-            <Spinner label={readingWords("members")} />
-            <Text tone={TEXT_TONE.MUTED}>{readingWords("members")}</Text>
+            <Spinner label={loadingWords("members")} />
+            <Text tone={TEXT_TONE.MUTED}>{loadingWords("members")}</Text>
           </Inline>
-          <Spinner label={readingWords("the transcript")} size={SPINNER_SIZE.REGION} />
+          <Spinner label={loadingWords("the transcript")} size={SPINNER_SIZE.REGION} />
           <span className="catalog-ring">
             <SpinnerRing />
           </span>
@@ -41,7 +41,7 @@ function Spinners(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="spinner-region" title="A region still being read">
         <div className="catalog-frame catalog-region">
-          <SpinnerRegion label={readingWords("tasks")} />
+          <SpinnerRegion label={loadingWords("tasks")} />
         </div>
       </CatalogSection>
       <CatalogSection id="spinner-busy" title="A control's words giving way">

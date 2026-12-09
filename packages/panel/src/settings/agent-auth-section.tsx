@@ -37,7 +37,7 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import type { PortActPayload } from "@repo/host/contract";
@@ -1319,7 +1319,7 @@ function CredentialLists({
       </SettingsSection>
     ) : (
       <SettingsSectionsSkeleton
-        label={readingWords("your keys")}
+        label={loadingWords("your keys")}
         sections={HARNESSES_DRAWN.map(() => ({
           headed: false,
           rows: Array.from({ length: SECTION_ROWS }, () => CREDENTIAL_ROW_SKELETON),

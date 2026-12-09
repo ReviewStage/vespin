@@ -2,7 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
@@ -319,7 +319,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             footerTone={membersFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}
           >
             {membersHeld.standing === HELD_STANDING.NEVER ? (
-              <LoadingRow words={readingWords("the members")} />
+              <LoadingRow words={loadingWords("the members")} />
             ) : null}
             {(members ?? []).map((member) => (
               <MemberRow
@@ -365,7 +365,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                 }
               />
               {invitationsHeld.standing === HELD_STANDING.NEVER ? (
-                <LoadingRow words={readingWords("the invitations")} />
+                <LoadingRow words={loadingWords("the invitations")} />
               ) : null}
               {(invitations ?? []).map((invitation) =>
                 invitation.sending === true ? (

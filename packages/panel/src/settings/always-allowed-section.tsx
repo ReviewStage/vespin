@@ -13,7 +13,7 @@ import {
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type Noun, noneYetWords, readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, type Noun, noneYetWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppSending } from "@repo/host/app-state";
 import {
@@ -461,7 +461,7 @@ export function AlwaysAllowedSection(): React.JSX.Element {
         />
       ) : (
         <SettingsRowsSkeleton
-          label={readingWords("your always-allowed commands")}
+          label={loadingWords("your always-allowed commands")}
           rows={[COMMAND_ROW_SKELETON]}
         />
       )}

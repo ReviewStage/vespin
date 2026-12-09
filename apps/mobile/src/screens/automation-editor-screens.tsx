@@ -91,7 +91,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
-import { ACT_UNREACHED_WORDS, andList, MCP_SERVER_LABEL, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -746,7 +746,7 @@ function ServerSections({
       footer={servers?.length === 0 ? SERVER_WORDS.NONE : undefined}
     >
       {servers === undefined ? (
-        <LoadingRow words={readingWords("your MCP servers")} />
+        <LoadingRow words={loadingWords("your MCP servers")} />
       ) : (
         servers.map((server) => (
           <ToggleRow
@@ -1246,7 +1246,7 @@ function EditorForm({
                 onPick={(id) => edit(withRepository(draft, id === NO_REPOSITORY_ID ? null : id))}
               />
             ) : (
-              <LoadingRow words={readingWords("the repositories")} />
+              <LoadingRow words={loadingWords("the repositories")} />
             )}
             <MenuPickRow
               label={AUTOMATION_EDITOR_WORDS.RUNS_LAND_IN}

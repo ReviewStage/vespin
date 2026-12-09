@@ -7,7 +7,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { PortActKind } from "@repo/host/contract";
 import {
   BUTTON_VARIANT,
@@ -140,7 +140,7 @@ function VersionSkeleton({
   section: number | undefined;
 }): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the version")}>
+    <SkeletonRegion label={loadingWords("the version")}>
       <VersionText>
         {title === undefined || section !== undefined ? null : <TextTitle name={title} />}
         {PAGE_SKELETON.map((unit) => (

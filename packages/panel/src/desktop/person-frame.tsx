@@ -1,4 +1,4 @@
-import { type Noun, readingWords } from "@repo/features/words";
+import { loadingWords, type Noun } from "@repo/features/words";
 import {
   DetailPage,
   GAP,
@@ -72,7 +72,7 @@ export function PersonBody({ children }: { children: ReactNode }): React.JSX.Ele
 }
 
 export function PersonReadingSkeleton(): React.JSX.Element {
-  return <SkeletonRegion label={readingWords("who they are")}>{null}</SkeletonRegion>;
+  return <SkeletonRegion label={loadingWords("who they are")}>{null}</SkeletonRegion>;
 }
 
 export function PersonSectionFrame({

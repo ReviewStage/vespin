@@ -5,7 +5,7 @@ import {
   serverGroups,
 } from "@repo/features/agent-servers-model";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ConnectionRow,
   EmptyState,
@@ -28,7 +28,7 @@ import { SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-const READING = readingWords("the integrations");
+const READING = loadingWords("the integrations");
 
 const INTEGRATIONS_SYMBOL = GLYPH.PLUG;
 

@@ -98,7 +98,7 @@ function Tasks({
         </>
       }
       state={state}
-      loadingLabel="Reading tasks"
+      loadingLabel="Loading tasks"
       skeleton={skeleton}
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
@@ -153,7 +153,7 @@ function TasksUnderToolbar({ state }: { state: CollectionState }): React.JSX.Ele
         <TextField label="Search tasks" placeholder="Search" value={query} onChange={setQuery} />
       }
       state={state}
-      loadingLabel="Reading tasks"
+      loadingLabel="Loading tasks"
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
         <ErrorState failure={CATALOG_FAILURE}>
@@ -184,7 +184,7 @@ function Board(): React.JSX.Element {
       label="Tasks"
       toolbar={<Toolbar />}
       state={COLLECTION_STATE.READY}
-      loadingLabel="Reading tasks"
+      loadingLabel="Loading tasks"
     >
       <div className="catalog-board">
         {STAGES.map((stage, column) => (

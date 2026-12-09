@@ -16,7 +16,7 @@ import {
 } from "@repo/features/integration-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -148,7 +148,7 @@ function IntegrationRows({
   if (!read && !statuses.readFailed) {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords("the integrations")}
+        label={loadingWords("the integrations")}
         sections={INTEGRATIONS_SKELETON}
       />
     );

@@ -1,5 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -407,7 +407,7 @@ export function WholeFile({
       <ScrollArea ref={host}>{null}</ScrollArea>
       {!drawn ? (
         <div className="absolute inset-0">
-          <WholeFileSkeleton label={readingWords("the file")} />
+          <WholeFileSkeleton label={loadingWords("the file")} />
         </div>
       ) : null}
       {notes.map((note) => createPortal(note.content, elementFor(note.key), note.key))}

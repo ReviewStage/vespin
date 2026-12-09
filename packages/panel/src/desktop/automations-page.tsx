@@ -41,7 +41,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -153,7 +153,7 @@ const KEPT_FOLDS = keptKey(
 );
 
 const RUNS_UNREAD_LINE = "The runs could not be read.";
-const READING_RUNS = readingWords("the runs");
+const READING_RUNS = loadingWords("the runs");
 
 const WORKSPACES_UNREAD_LINE = "The workspaces could not be read.";
 

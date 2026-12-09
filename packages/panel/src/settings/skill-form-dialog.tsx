@@ -489,7 +489,7 @@ export function SkillFormDialog({
       {unread ? (
         content.isPending || content.isFetching ? (
           <ReplayMask>
-            <SpinnerRegion label={`Reading ${editing.name}`} delay />
+            <SpinnerRegion label={`Loading ${editing.name}`} delay />
           </ReplayMask>
         ) : (
           <ErrorState

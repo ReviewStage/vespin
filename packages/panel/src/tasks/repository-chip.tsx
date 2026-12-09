@@ -6,7 +6,7 @@ import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model
 import type { TaskSummary } from "@repo/features/task-wire";
 import { repositoryFailureNote } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
-import { countWords, orList, readingWords } from "@repo/features/words";
+import { countWords, loadingWords, orList } from "@repo/features/words";
 import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
@@ -389,7 +389,7 @@ function useRepositoryListing(
     ) : stuck !== undefined ? (
       deadEnd(stuck)
     ) : listed === undefined ? (
-      <Spinner delay label={readingWords("repositories")} />
+      <Spinner delay label={loadingWords("repositories")} />
     ) : undefined;
 
   const configurable = stuck === undefined;

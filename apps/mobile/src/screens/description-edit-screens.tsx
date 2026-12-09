@@ -17,7 +17,7 @@ import { KEEP_MINE, lastEditConflict } from "@repo/features/description-edit-wor
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
-import { ACT_UNREACHED_WORDS, readFailedWords, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   askToChoose,
@@ -56,7 +56,7 @@ export const DESCRIPTION_EDIT_WORDS = {
   SAVE: "Save",
   PLACEHOLDER: "Write the description",
   COPY_MINE: "Copy my text",
-  READING: readingWords("the description"),
+  READING: loadingWords("the description"),
   UNREAD: readFailedWords("the description"),
   TRY_AGAIN: TRY_AGAIN_WORDS,
 } as const;

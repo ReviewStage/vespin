@@ -62,7 +62,7 @@ import {
 } from "./tool-call-model.js";
 import { ROW_PART, type RowReading, TURN_ROW, type TurnRow, turnRows } from "./turn-rows.js";
 import { isAgentTurn, spokenLineOf } from "./voice-call-lines.js";
-import { readingWords } from "./words.js";
+import { loadingWords } from "./words.js";
 
 export const AGENT_PART = {
   USAGE_LIMIT: USAGE_LIMIT_PART,
@@ -99,8 +99,8 @@ export type WholePartRead =
   | { readonly state: typeof WHOLE_PART.WHOLE; readonly part: WireValue };
 
 export const CUT_PART_WORDS = {
-  THOUGHT: readingWords("the whole thought"),
-  OUTPUT: readingWords("the whole output"),
+  THOUGHT: loadingWords("the whole thought"),
+  OUTPUT: loadingWords("the whole output"),
 } as const;
 
 export function cutPartText(cut: Pick<AgentPartCut, "head" | "tail" | "bytes">): string {

@@ -45,7 +45,7 @@ import {
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
 import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { NO_RESULTS_HINT, noResultsForWords, readingWords } from "@repo/features/words";
+import { loadingWords, NO_RESULTS_HINT, noResultsForWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { SettingsView } from "@repo/settings/settings-views";
@@ -133,17 +133,17 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = readingWords("your tasks");
+const READING_TASKS = loadingWords("your tasks");
 
-const READING_RECENT = readingWords("your recent places");
+const READING_RECENT = loadingWords("your recent places");
 
-const READING_PEOPLE = readingWords("the members");
+const READING_PEOPLE = loadingWords("the members");
 
-const READING_AUTOMATIONS = readingWords("the automations");
+const READING_AUTOMATIONS = loadingWords("the automations");
 
-const READING_AGENTS = readingWords("the agents");
+const READING_AGENTS = loadingWords("the agents");
 
-const READING_SETTINGS = readingWords("settings");
+const READING_SETTINGS = loadingWords("settings");
 
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,

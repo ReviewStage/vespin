@@ -39,7 +39,7 @@ function OpenResources(): React.JSX.Element {
       sort={sort}
       onSort={setSort}
       rows={ROWS}
-      empty="Reading this Mac's processes"
+      empty="Loading this Mac's processes"
       copy={{ text: "Renderer 2.3% 1.1 GB", what: "processes", run: async () => undefined }}
     />
   );

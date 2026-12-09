@@ -585,10 +585,10 @@ export async function settle(): Promise<void> {
   await vi.waitFor(() => {
     const text = document.body.textContent ?? "";
     assert.strictEqual(
-      text.includes("Reading your automations") ||
-        text.includes("Reading the automation") ||
+      text.includes("Loading your automations") ||
+        text.includes("Loading the automation") ||
         (!world.runsHeld &&
-          (text.includes("Reading the runs") || text.includes("Reading its runs"))),
+          (text.includes("Loading the runs") || text.includes("Loading its runs"))),
       false,
     );
   });

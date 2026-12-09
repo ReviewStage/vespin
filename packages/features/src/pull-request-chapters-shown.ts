@@ -65,7 +65,7 @@ export function chaptersModelLabel(model: string): string {
 
 export const CHAPTERS_WORDS = {
   CHAPTERS: "Chapters",
-  READING: "Reading chapters",
+  READING: "Loading chapters",
   FAILED: "The chapters could not be read.",
   NO_PULL_REQUEST: "No pull request yet.",
   NO_CHAPTERS: "No chapters yet.",

@@ -5,7 +5,7 @@ import type { McpClient } from "@repo/features/mcp-client-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
@@ -317,7 +317,7 @@ export function CliSection(): React.JSX.Element {
   if (rows === undefined && !read.isError) {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords("the command's sign-in")}
+        label={loadingWords("the command's sign-in")}
         sections={sectionSkeleton(installs)}
       />
     );

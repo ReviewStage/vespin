@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -168,7 +168,7 @@ export function AdminPage({
           toolbar={toolbar}
           filters={placed.sections}
           state={COLLECTION_STATE.READY}
-          loadingLabel={readingWords(title)}
+          loadingLabel={loadingWords(title)}
         >
           {children}
         </CollectionPage>

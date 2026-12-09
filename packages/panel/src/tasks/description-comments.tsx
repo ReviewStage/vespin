@@ -26,7 +26,7 @@ import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { countWords, IRREVERSIBLE_WORDS, readingWords, TERM } from "@repo/features/words";
+import { countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -2835,7 +2835,7 @@ const COMMENTS_SKELETON = [
 
 function CommentsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the comments")}>
+    <SkeletonRegion label={loadingWords("the comments")}>
       {COMMENTS_SKELETON.map((card) => (
         <CommentsRow key={card.author}>
           <CommentCard place={THREAD_PLACE.LIST} open={false}>

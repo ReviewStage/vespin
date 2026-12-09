@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import type { HTMLAttributes, ReactNode } from "react";
 import type { StatusTone } from "../../status-tone.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
@@ -56,7 +56,7 @@ const FIGURE =
 const SCROLL = "ui-hover-card-scroll -mx-2 flex max-h-hover-card-list flex-col";
 const SCROLL_BODY = "ui-hover-card-scroll-body px-2";
 
-const CARD_READING = readingWords("the details");
+const CARD_READING = loadingWords("the details");
 
 const SUB_WIDTH = "50%";
 
