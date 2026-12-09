@@ -25,6 +25,7 @@ import {
   type SandboxCreate,
   type SandboxError,
   type SandboxService,
+  SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -40,6 +41,8 @@ const RING = Result.getOrThrow(parseKeyRing(KEYS));
 const DIGEST = `sha256:${"ab".repeat(32)}`;
 
 const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+
+const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(64)}`;
 
 const SECRET = "fixture-secret-7c41e9";
 
@@ -170,6 +173,12 @@ const openHostAgent = (onHost: boolean) =>
     const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
     const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
+    const unpinned: SandboxService = hostSandboxOf({
+      context,
+      keys: KEYS,
+      image: Effect.succeed(PLACEHOLDER_IMAGE),
+    });
+
     const ask: SandboxCreate = {
       name: `agent-sandbox-${randomUUID()}`,
       provider: SANDBOX_PROVIDER.HOST,
@@ -181,7 +190,7 @@ const openHostAgent = (onHost: boolean) =>
 
     const answering = macAnswered(userId, host.deviceId, mac);
 
-    return { ...host, agentId, mac, api, unsealed, ask, answering };
+    return { ...host, agentId, mac, api, unsealed, unpinned, ask, answering };
   });
 
 it.layer(getTestDB())("a host sandbox", (it) => {
@@ -302,6 +311,18 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(afterSetUp, false);
       assert.equal(mac.vms.size, 0);
       assert.deepEqual(yield* hostSandboxNamed(other.name), Option.none());
+    }),
+  );
+
+  it.effect("refuses for good to make a VM while the host image is only a placeholder", () =>
+    Effect.gen(function* () {
+      const { unpinned, ask, mac, answering } = yield* openHostAgent(true);
+
+      const made = yield* Effect.flip(answeredUntilDone(unpinned.create(ask), answering));
+
+      assert.equal(made instanceof SandboxUnavailable && made.retryable, false);
+      assert.deepEqual(mac.seen, []);
+      assert.deepEqual(yield* hostSandboxNamed(ask.name), Option.none());
     }),
   );
 
