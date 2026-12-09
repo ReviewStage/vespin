@@ -43,7 +43,7 @@ import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { credentialsCleared } from "./sandbox-credentials.js";
+import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import {
   agentPlacedSandbox,
@@ -791,29 +791,42 @@ export const putAwaySandbox = (
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         yield* restore(ownDriveMoved(api, place));
-        yield* restore(credentialsCleared(api, place));
-        const savedAs = yield* restore(api.snapshot(place));
 
-        if (yield* keptUpForChat(api, place)) {
-          yield* Effect.logInfo(
-            "a put-away kept its sandbox up: a chat beat landed during its snapshot",
+        const sandboxDeleted = yield* Effect.gen(function* () {
+          yield* restore(credentialsCleared(api, place));
+          const savedAs = yield* restore(api.snapshot(place));
+
+          if (yield* keptUpForChat(api, place)) {
+            yield* Effect.logInfo(
+              "a put-away kept its sandbox up: a chat beat landed during its snapshot",
+            );
+            yield* deletedSnapshotOrLogged(api, savedAs);
+
+            return false;
+          }
+
+          const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
+            Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
           );
 
-          return yield* deletedSnapshotOrLogged(api, savedAs);
-        }
+          if (!saved.kept) {
+            yield* deletedSnapshotOrLogged(api, savedAs);
 
-        const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
-          Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
-        );
+            return false;
+          }
 
-        if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
-        yield* restore(api.delete(place.name));
+          yield* restore(api.delete(place.name));
 
-        if (saved.replaced !== undefined && saved.replaced !== savedAs) {
-          yield* restore(releasedSnapshot(api, saved.replaced));
-        }
+          if (saved.replaced !== undefined && saved.replaced !== savedAs) {
+            yield* restore(releasedSnapshot(api, saved.replaced));
+          }
 
-        yield* restore(startSnapshotReleased(api, recorded.agentId));
+          yield* restore(startSnapshotReleased(api, recorded.agentId));
+
+          return true;
+        }).pipe(Effect.onError(() => credentialsUnsealed(api, place)));
+
+        if (!sandboxDeleted) yield* credentialsUnsealed(api, place);
       }),
     );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));

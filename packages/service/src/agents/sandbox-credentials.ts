@@ -6,6 +6,7 @@ import {
   scrubbedOutput,
 } from "@repo/sandbox";
 import { Effect } from "effect";
+import { BARRIER_HELD_EXIT, SEAL_LIFTED, SEALED } from "./credential-barrier.js";
 import { GITHUB_CREDENTIAL_HOME_FILES } from "./github-credential.js";
 import { PORT_PROXY } from "./sandbox-port-proxy.js";
 
@@ -28,6 +29,7 @@ const CREDENTIALS_CLEAR_MARK = "credentials-cleared";
 
 const CLEAR_SCRIPT = [
   "set -u",
+  SEALED,
   "gh auth logout --hostname github.com > /dev/null 2>&1",
   'for file in "$@"; do rm -f -- "$HOME"/$file || exit 1; done',
   'for file in "$@"; do for left in "$HOME"/$file; do [ ! -e "$left" ] || exit 1; done; done',
@@ -37,37 +39,39 @@ const CLEAR_STDERR_CHARS = 500;
 
 const NOT_CLEARED = "the sandbox's credentials were not cleared before its snapshot";
 
-const clearAsks = [
-  { command: "bash", args: ["-c", CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, ...CREDENTIAL_FILES] },
-  {
-    command: "sudo",
-    args: [
-      "-n",
-      "-u",
-      AGENT_USER,
-      "-H",
-      "bash",
-      "-c",
-      CLEAR_SCRIPT,
-      CREDENTIALS_CLEAR_MARK,
-      ...CREDENTIAL_FILES,
-    ],
-  },
-] as const;
+const BARRIER_HELD = "a credential write in the sandbox held its lock past the clear's wait";
+
+const SEAL_LIFT_MARK = "credentials-unsealed";
+
+const inBothHomes = (script: string, mark: string, args: readonly string[]) =>
+  [
+    { command: "bash", args: ["-c", script, mark, ...args] },
+    { command: "sudo", args: ["-n", "-u", AGENT_USER, "-H", "bash", "-c", script, mark, ...args] },
+  ] as const;
+
+const notCleared = (exitCode: number, stderr: string) =>
+  Effect.andThen(
+    Effect.logWarning(
+      `${exitCode === BARRIER_HELD_EXIT ? BARRIER_HELD : NOT_CLEARED}: exit ${exitCode}, stderr: ${scrubbedOutput(stderr).slice(-CLEAR_STDERR_CHARS)}`,
+    ),
+    Effect.fail(new SandboxUnavailable({ retryable: true, detail: NOT_CLEARED })),
+  );
 
 export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
-    clearAsks,
+    inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES),
     (ask) =>
       Effect.flatMap(api.run(place, ask), (ran) =>
-        ran.exitCode === 0
-          ? Effect.void
-          : Effect.andThen(
-              Effect.logWarning(
-                `${NOT_CLEARED}: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-CLEAR_STDERR_CHARS)}`,
-              ),
-              Effect.fail(new SandboxUnavailable({ retryable: true, detail: NOT_CLEARED })),
-            ),
+        ran.exitCode === 0 ? Effect.void : notCleared(ran.exitCode, ran.stderr),
       ),
     { discard: true },
+  );
+
+export const credentialsUnsealed = (api: SandboxService, place: SandboxRunning) =>
+  Effect.forEach(inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []), (ask) => api.run(place, ask), {
+    discard: true,
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox's credential seal was not lifted: ${failure._tag}`),
+    ),
   );
