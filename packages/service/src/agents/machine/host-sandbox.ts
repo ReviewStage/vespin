@@ -571,7 +571,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
     resume: (name) => resumed(SANDBOX_CALL.GET, name),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask, onCreate) => openedOrCreated(ask, onCreate),
-    delete: (name) => stopped(SANDBOX_CALL.DELETE, name),
+    delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
     deleteDrive: (name) => deleted(SANDBOX_CALL.DRIVE, name),
     stop: (target) => stopped(SANDBOX_CALL.STOP, target),
     updateTags: (name, tags) =>
