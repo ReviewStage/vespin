@@ -67,7 +67,7 @@ import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   replierNameOf,
-  SLACK_MIRRORED,
+  SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
 import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
@@ -298,7 +298,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         pinnedByName: columns.pinnedByName,
         pinnedById: columns.pinnedById,
         thread: THREAD,
-        slackMirrored: SLACK_MIRRORED,
+        ...SLACK_THREAD_COLUMNS,
         item,
         settlesAsk: settlesAsk(inboxMessage),
       },

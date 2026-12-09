@@ -529,7 +529,7 @@ function Messages(): React.JSX.Element {
             avatar={MANAGER_AVATAR}
             name="Release manager"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            mark={<SlackThreadMark />}
+            mark={<SlackThreadMark href="https://slack.com/archives/C0FIXTURE/p1760000000000100" />}
             under={
               <>
                 <ThreadReplies

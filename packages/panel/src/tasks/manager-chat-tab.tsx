@@ -74,7 +74,6 @@ import {
   GlyphSlot,
   NewMessagesRule,
   PlaceholderScope,
-  SlackThreadMark,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
@@ -189,6 +188,7 @@ import {
   useManagerChatReads,
 } from "./manager-chat-reads.js";
 import {
+  ChatSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
@@ -261,7 +261,7 @@ interface RowThread {
 }
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
-  return message.slackMirrored === true ? <SlackThreadMark /> : null;
+  return message.slackMirrored === true ? <ChatSlackMark message={message} /> : null;
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {

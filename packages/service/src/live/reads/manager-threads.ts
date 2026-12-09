@@ -52,7 +52,11 @@ import {
 } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
-import { managerChatMessageColumns, SLACK_MIRRORED, settlesAsk } from "../manager-chat-rows.js";
+import {
+  managerChatMessageColumns,
+  SLACK_THREAD_COLUMNS,
+  settlesAsk,
+} from "../manager-chat-rows.js";
 import { admitManager, admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
@@ -167,7 +171,7 @@ function messagesStatement(userId: string, before: string) {
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
     {
-      columns: { agentId: chatColumns.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      columns: { agentId: chatColumns.agentId, ...columns, ...SLACK_THREAD_COLUMNS },
       instants,
     },
     (selection) =>
@@ -223,7 +227,7 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
   return liveRowsStatement(
     MANAGER_CHAT_PINS_READ.parts.messages,
     {
-      columns: { agentId: chatColumns.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      columns: { agentId: chatColumns.agentId, ...columns, ...SLACK_THREAD_COLUMNS },
       instants,
     },
     (selection) =>

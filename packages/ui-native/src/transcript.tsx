@@ -552,6 +552,10 @@ function ShownRun({
   ));
 }
 
+function slackMarkOf(url: string | undefined, drawing: RowDrawing) {
+  return <SlackThreadMark onOpen={url === undefined ? undefined : () => drawing.onOpenLink(url)} />;
+}
+
 function ChannelSaid({
   item,
   sender,
@@ -595,7 +599,7 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
-      mark={item.slackMirrored === true ? <SlackThreadMark /> : undefined}
+      mark={item.slackMirrored === true ? slackMarkOf(item.slackThreadUrl, drawing) : undefined}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
