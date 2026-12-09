@@ -12,6 +12,7 @@ import {
   type FieldChange,
   fieldKind,
   type HeldRows,
+  type KeptAnswer,
   type PoolRead,
   type RestoredBehind,
   ROW_GONE,
@@ -1335,8 +1336,13 @@ function storedRows(
   keyed: (keys: readonly string[]) => Effect.Effect<readonly Row[] | undefined>,
   loaded: Effect.Effect<readonly Row[] | undefined>,
 ) {
+  const answered: KeptAnswer[] = [];
+
   const rows: RowsStore = {
-    answered: () => Effect.void,
+    answered: (answer) =>
+      Effect.sync(() => {
+        answered.push(answer);
+      }),
     loaded: () =>
       Effect.map(loaded, (found) =>
         found === undefined ? undefined : { rows: found, cursor: { at: "1" } },
@@ -1345,7 +1351,7 @@ function storedRows(
     keyed: (_read, keys) => keyed(keys),
   };
 
-  return { rows };
+  return { answered, rows };
 }
 
 it.effect(
@@ -1382,6 +1388,51 @@ it.effect(
         yield* Fiber.join(restoring);
 
         assert.deepEqual(names(owner.rows), ["Ada", "Cy"]);
+      }),
+    ),
+);
+
+it.effect(
+  "a read whose rows behind its first window fail to load, whole too, keeps what a delta answers without letting go of them or moving its cursor, and keeps the next whole answer whole with its cursor",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const store = storedRows(
+          (keys) => Effect.succeed(keys.includes(BO.id) ? undefined : [ADA]),
+          Effect.undefined,
+        );
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+          store: { collections: () => undefined, rows: store.rows },
+        });
+
+        const owner = yield* standing(
+          pool,
+          { owns: true, restores: FIRST_OF_HELD, kept: KEPT },
+          UNSTORED,
+        );
+
+        const di = { id: "d", name: "Di" };
+        yield* owner.rows.answer([di], { gone: [], cursor: { at: "2" } });
+        yield* owner.rows.answer([ADA, BO, CY, di], {
+          held: [ADA.id, BO.id, CY.id, di.id],
+          cursor: { at: "3" },
+        });
+
+        assert.deepEqual(
+          store.answered.map(({ held, deleted, cursor }) => ({
+            every: "every" in held ? held.every : undefined,
+            deleted,
+            cursor,
+          })),
+          [
+            { every: undefined, deleted: [], cursor: undefined },
+            { every: [ADA.id, BO.id, CY.id, di.id], deleted: [], cursor: { at: "3" } },
+          ],
+        );
       }),
     ),
 );

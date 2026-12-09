@@ -726,7 +726,9 @@ function unreported<Row extends object, Change>(
   if (keys.some((key) => standingOver(rows, key))) rows.heard();
 
   for (const holding of rows.reads) {
-    if (keptOf(holding.read.kept) === undefined || holding.reportsWhole) continue;
+    if (keptOf(holding.read.kept) === undefined) continue;
+
+    if (holding.reportsWhole && !holding.unrestored) continue;
 
     for (const key of keys) holding.unreported.add(key);
   }
@@ -1144,9 +1146,13 @@ function reported<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
   kept: KeptRead<Row>,
-  { cursor }: Answered,
+  { cursor, gone }: Answered,
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
+
+  if (holding.unrestored && gone !== undefined) {
+    return { ...named, cursor: undefined, ...unreportedOf(rows, holding) };
+  }
 
   if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };

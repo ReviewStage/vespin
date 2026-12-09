@@ -448,6 +448,22 @@ it.effect(
         }),
       );
 
+      const keptAgents = Effect.scoped(
+        Effect.gen(function* () {
+          const copy = yield* localCopy(yield* sqliteBackend(directory));
+          yield* copy.open("user-dana", {
+            kept: () => [],
+            moves: Stream.empty,
+            restored: () => Effect.void,
+          });
+          const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
+
+          return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
+            Effect.undefined;
+        }),
+      );
+
+      const firstCursor = (yield* keptAgents)?.cursor;
       const database = new DatabaseSync(join(directory, "accounts", "user-dana", "local.sqlite"));
       database.prepare("UPDATE row SET row = '{' WHERE key = ?").run(corrupt);
       database.close();
@@ -471,21 +487,7 @@ it.effect(
         }),
       );
 
-      const kept = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const copy = yield* localCopy(yield* sqliteBackend(directory));
-          yield* copy.open("user-dana", {
-            kept: () => [],
-            moves: Stream.empty,
-            restored: () => Effect.void,
-          });
-
-          const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
-
-          return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
-            Effect.undefined;
-        }),
-      );
+      const kept = yield* keptAgents;
 
       const keptIds = new Set(
         (kept?.rows ?? []).flatMap((row) =>
@@ -499,6 +501,9 @@ it.effect(
       );
       assert.ok(keptIds.has(corrupt), "the row that no longer read is kept whole again");
       assert.ok(keptIds.has(fresh.id), "a row the whole read brought is kept");
+      assert.ok(firstCursor !== undefined, "the first launch keeps a cursor");
+      assert.notDeepEqual(kept?.cursor, firstCursor, "the whole read keeps its own cursor");
+      assert.ok(kept?.cursor !== undefined, "and keeps one");
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
