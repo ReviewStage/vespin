@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { Data, Duration, Effect, Option, Schema } from "effect";
+import { Data, Duration, Effect, Option, Predicate, Schema } from "effect";
 
 const SMOLVM_API = "/api";
 
@@ -18,7 +18,6 @@ const HTTP_METHOD = {
 
 const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
-  CREATE: Duration.minutes(10),
   DRAIN: Duration.minutes(5),
 } as const;
 
@@ -27,6 +26,7 @@ type HttpMethod = (typeof HTTP_METHOD)[keyof typeof HTTP_METHOD];
 const HTTP = {
   OK: 200,
   NOT_FOUND: 404,
+  CONFLICT: 409,
 } as const;
 
 export const SMOLVM_MACHINE_STATE = {
@@ -96,6 +96,7 @@ export interface SmolvmCreate {
   readonly cpus: number;
   readonly memoryMb: number;
   readonly network: boolean;
+  readonly env: Readonly<Record<string, string>>;
 }
 
 export interface SmolvmExecAsk {
@@ -148,6 +149,9 @@ const called = (socket: string, call: SmolvmCall) => {
       Effect.fail(new SmolvmUnanswered({ cause: `no answer within ${Duration.format(deadline)}` })),
   });
 };
+
+export const smolvmNameTaken = (failure: SmolvmFailure): boolean =>
+  Predicate.isTagged(failure, "SmolvmRefused") && failure.status === HTTP.CONFLICT;
 
 const refusedBy = (answer: SmolvmAnswer) =>
   new SmolvmRefused({
@@ -219,13 +223,8 @@ export const smolvmCreate = (
   socket: string,
   create: SmolvmCreate,
 ): Effect.Effect<void, SmolvmFailure> =>
-  Effect.asVoid(
-    okBody(socket, {
-      method: HTTP_METHOD.POST,
-      path: SMOLVM_PATH.MACHINES,
-      body: create,
-      deadline: SMOLVM_DEADLINE.CREATE,
-    }),
+  Effect.flatMap(sent(socket, HTTP_METHOD.POST, SMOLVM_PATH.MACHINES, create), (answer) =>
+    answer.status === HTTP.OK ? Effect.void : Effect.fail(refusedBy(answer)),
   );
 
 export const smolvmStart = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
