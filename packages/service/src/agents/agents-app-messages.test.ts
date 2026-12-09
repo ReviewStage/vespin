@@ -67,7 +67,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import { SANDBOX_PROVIDER, type WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
@@ -471,6 +471,35 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           lines: [SNAPSHOT, "Rename the subject line too."],
           status: AGENT_STATUS.RUNNING,
         });
+      }),
+  );
+
+  it.effect(
+    "an agent in a VM on its starter's Mac is offered the harnesses its payer reaches, as a cloud agent is",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+
+        const read = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        assert.deepEqual(
+          ["anthropic", "openai"].map((each) => read.switchReach?.paidProviders.includes(each)),
+          [true, false],
+        );
       }),
   );
 
