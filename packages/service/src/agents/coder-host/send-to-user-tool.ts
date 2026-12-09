@@ -352,15 +352,18 @@ export function runSendToUser(
     const files =
       asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
 
-    const chatPictures =
-      files.length === 0 ? Option.some([]) : yield* chatAttachmentsOf(target, text, files);
+    const sentBefore = yield* readManagerChatMessageByKey(
+      manager.userId,
+      manager.id,
+      call.clientKey,
+    );
 
-    if (
-      Option.isNone(chatPictures) &&
-      Option.isNone(yield* readManagerChatMessageByKey(manager.userId, manager.id, call.clientKey))
-    ) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
-    }
+    const chatPictures =
+      files.length === 0 || Option.isSome(sentBefore)
+        ? Option.some([])
+        : yield* chatAttachmentsOf(target, text, files);
+
+    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
     const attachments = pictures.map((each) => each.attachment);

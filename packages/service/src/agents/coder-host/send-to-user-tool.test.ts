@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { storeWriter } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -132,19 +133,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   );
 
   it.effect(
-    "a retry of a message already sent, under the same call key, answers that message even once the transcript is full",
+    "a retry of a message already sent, under the same call key, answers that message and rolls no picture off",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
         const clientKey = randomUUID();
         const first = yield* sent(manager, "The form now reads well.", clientKey);
         assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
-        assert.ok(Option.isSome(yield* transcriptFilled(manager)));
+        const filled = yield* transcriptFilled(manager);
+        assert.ok(Option.isSome(filled));
 
         const again = yield* sent(manager, WITH_SCREENSHOT, clientKey);
 
         assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
         assert.equal(again.message_id, first.message_id);
+
+        const kept = yield* Effect.forEach(filled.value, (picture) =>
+          Effect.map(readConversationPicture(manager.conversationId, picture.id), Option.isSome),
+        );
+
+        assert.ok(kept.every(Boolean), "every picture the transcript kept is still kept");
       }),
   );
 });
