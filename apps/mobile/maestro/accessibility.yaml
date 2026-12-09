@@ -244,10 +244,10 @@ env:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      LINK: "vespin://settings/integrations"
+      LINK: "vespin://settings/connected-accounts"
 - extendedWaitUntil:
     visible: "Linear"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: accessibility-settings-integrations
+- takeScreenshot: accessibility-settings-connected-accounts

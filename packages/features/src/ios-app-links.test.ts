@@ -22,6 +22,12 @@ describe("iosRouteRenamed", () => {
     },
     { name: "a task", was: "/tasks/task-1", now: "/tasks/task-1" },
     { name: "a task's new agent", was: "/tasks/new-agent", now: "/tasks/new-agent" },
+    {
+      name: "the personal Integrations page",
+      was: "/settings/integrations",
+      now: "/settings/connected-accounts",
+    },
+    { name: "one integration", was: "/settings/integration", now: "/settings/integration" },
   ])("$name", ({ was, now }) => {
     expect(iosRouteRenamed(was)).toBe(now);
   });

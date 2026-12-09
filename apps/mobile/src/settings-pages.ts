@@ -83,8 +83,8 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
-  [SETTINGS_VIEW.INTEGRATIONS]: {
-    route: SETTINGS_ROUTE.INTEGRATIONS,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
+    route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
     words: [],
   },

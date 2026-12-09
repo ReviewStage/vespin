@@ -1,5 +1,5 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
-import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { SETTINGS_VIEW, settingsPageFoldedInto } from "@repo/settings/settings-views";
 import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
 import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
@@ -385,6 +385,16 @@ const settingsPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page",
   beforeLoad: ({ context, params }) => {
+    const folded = settingsPageFoldedInto(params.page);
+
+    if (folded !== undefined) {
+      throw redirect({
+        to: "/$workspace/settings/$page",
+        params: { workspace: params.workspace, page: folded },
+        replace: true,
+      });
+    }
+
     if (settingsPageRouteStands(params.page, context.access, params.workspace)) return;
     throw redirect({
       to: "/$workspace/settings/$page",
@@ -398,6 +408,16 @@ const settingsSubPageRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "$page/$sub",
   beforeLoad: ({ context, params }) => {
+    const folded = settingsPageFoldedInto(params.page);
+
+    if (folded !== undefined) {
+      throw redirect({
+        to: "/$workspace/settings/$page/$sub",
+        params: { workspace: params.workspace, page: folded, sub: params.sub },
+        replace: true,
+      });
+    }
+
     if (!settingsPageRouteStands(params.page, context.access, params.workspace)) {
       throw redirect({
         to: "/$workspace/settings/$page",
@@ -465,6 +485,12 @@ const appSettingsPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page",
   beforeLoad: ({ context, params }) => {
+    const folded = settingsPageFoldedInto(params.page);
+
+    if (folded !== undefined) {
+      throw redirect({ to: "/app/settings/$page", params: { page: folded }, replace: true });
+    }
+
     if (settingsPageRouteStands(params.page, context.access)) return;
     throw redirect({
       to: "/app/settings/$page",
@@ -478,6 +504,16 @@ const appSettingsSubPageRoute = createRoute({
   getParentRoute: () => appSettingsRoute,
   path: "$page/$sub",
   beforeLoad: ({ context, params }) => {
+    const folded = settingsPageFoldedInto(params.page);
+
+    if (folded !== undefined) {
+      throw redirect({
+        to: "/app/settings/$page/$sub",
+        params: { page: folded, sub: params.sub },
+        replace: true,
+      });
+    }
+
     if (!settingsPageRouteStands(params.page, context.access)) {
       throw redirect({
         to: "/app/settings/$page",

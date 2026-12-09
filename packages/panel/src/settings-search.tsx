@@ -178,7 +178,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
         ? {
             id: provider,
             label: INTEGRATION_NAME[provider],
-            page: SETTINGS_VIEW.INTEGRATIONS,
+            page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
             haystack: [...integrationLines(provider), INTEGRATION_WORDS],
           }
         : undefined,
@@ -669,7 +669,7 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
 }
 
 function resultIcon(entry: SettingsSearchResult): React.JSX.Element | undefined {
-  if (entry.page !== SETTINGS_VIEW.INTEGRATIONS) return undefined;
+  if (entry.page !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) return undefined;
   const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
 
   return provider === undefined ? undefined : <ProviderMark provider={provider} />;
