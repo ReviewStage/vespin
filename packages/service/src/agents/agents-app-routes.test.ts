@@ -54,6 +54,7 @@ import {
   AGENT_MESSAGES,
   AGENT_NEWEST,
   AGENT_PICTURE,
+  AGENT_TERMINALS,
   type Answer,
   fakeAgentSessions,
   freshInstallation,
@@ -86,6 +87,7 @@ import {
   githubReaching,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { CODER } from "./coder-host/bounds.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -525,6 +527,38 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
         );
       }),
+  );
+
+  it.effect("an agent in a VM on its Mac is refused a new terminal before any shell starts", () =>
+    Effect.gen(function* () {
+      const { owner, agent, ask, github } = yield* messagedAgent(fakeAgentSessions(), {
+        running: false,
+      });
+
+      const opened = Effect.gen(function* () {
+        const before = github.sent.length;
+
+        const answer = yield* ask(
+          request(AGENT_TERMINALS, owner, {
+            method: "POST",
+            id: agent.id,
+            body: { title: "Shell" },
+          }),
+        );
+
+        return { answer, calls: github.sent.slice(before).map((sent) => sent.url) };
+      });
+
+      const onCloud = yield* opened;
+      yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+      const onMac = yield* opened;
+
+      assert.notDeepEqual(onCloud.calls, [], JSON.stringify(onCloud.answer.body));
+      assert.deepEqual(onMac, {
+        answer: refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        calls: [],
+      });
+    }),
   );
 
   it.effect(
