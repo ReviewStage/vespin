@@ -2120,6 +2120,11 @@ function LimitReachedCard({
       glyph={provider === undefined ? undefined : <HarnessMark provider={provider} />}
       unread={entry.unread}
       current={current}
+      actions={
+        first === undefined || rest.length === 0 ? undefined : (
+          <LimitMove agents={[first, ...rest]} control={doors.agents} all />
+        )
+      }
     >
       {limitReached.agents.map((agent) => (
         <LimitedAgentMessage
@@ -2130,9 +2135,6 @@ function LimitReachedCard({
           entry={entry}
         />
       ))}
-      {first === undefined || rest.length === 0 ? null : (
-        <LimitMove agents={[first, ...rest]} control={doors.agents} all />
-      )}
     </FeedCard>
   );
 }
