@@ -48,8 +48,8 @@ const BREAKDOWN_LABEL = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
-  CAPTION: "Tokens agents and their workers read and wrote in the days picked above.",
-  AGENTS_CAPTION: "The agents that read and wrote the most in the days picked above.",
+  CAPTION: "Includes tokens used by workers.",
+  AGENTS_CAPTION: "Agents that used the most tokens.",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",

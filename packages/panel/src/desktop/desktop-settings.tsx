@@ -96,12 +96,7 @@ function pageDescription(view: SettingsView): ReactNode {
     case SETTINGS_VIEW.INTEGRATIONS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
     case SETTINGS_VIEW.HOSTS:
-      return (
-        <ReplayUnmask>
-          Each agent runs where you pick when you start it: the cloud, or one of these machines.
-          Cloud agents may also run commands and use apps on them, as each allows.
-        </ReplayUnmask>
-      );
+      return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
     case SETTINGS_VIEW.THIS_MAC:
       return (
         <ReplayUnmask>
