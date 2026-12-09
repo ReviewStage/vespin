@@ -48,7 +48,8 @@ for artifact_path in \
     "$LATEST_DMG_PATH" \
     "$UPDATE_FEED_PATH" \
     "$DMG_PATH.sha256" \
-    "$ZIP_PATH.sha256"; do
+    "$ZIP_PATH.sha256" \
+    "$ZIP_PATH.blockmap"; do
     if [[ ! -f "$artifact_path" ]]; then
         printf 'error: electron-builder release output is missing %s\n' "$artifact_path" >&2
         exit 1
@@ -69,6 +70,7 @@ cp "$LATEST_DMG_PATH" "$staging_directory/$LATEST_DMG_ASSET_NAME"
 cp "$UPDATE_FEED_PATH" "$staging_directory/$UPDATE_FEED_ASSET_NAME"
 cp "$DMG_PATH.sha256" "$staging_directory/$DMG_ASSET_NAME.sha256"
 cp "$ZIP_PATH.sha256" "$staging_directory/$ZIP_ASSET_NAME.sha256"
+cp "$ZIP_PATH.blockmap" "$staging_directory/$ZIP_ASSET_NAME.blockmap"
 
 if ! gh release view "$TAG" > /dev/null 2>&1; then
     gh release create "$TAG" \
@@ -90,6 +92,7 @@ gh release upload "$TAG" \
     "$staging_directory/$LATEST_DMG_ASSET_NAME" \
     "$staging_directory/$ZIP_ASSET_NAME" \
     "$staging_directory/$ZIP_ASSET_NAME.sha256" \
+    "$staging_directory/$ZIP_ASSET_NAME.blockmap" \
     "$staging_directory/$UPDATE_FEED_ASSET_NAME" \
     --clobber
 is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)

@@ -17,7 +17,7 @@ nothing.
 
 ## What a release publishes
 
-Six assets, and every one of them is load-bearing:
+Seven assets, and every one of them is load-bearing:
 
 | Asset | Why it exists |
 | --- | --- |
@@ -26,13 +26,21 @@ Six assets, and every one of them is load-bearing:
 | `Vespin.dmg` | A version-free copy of the same DMG — the asset the website's download button reaches through `releases/latest/download/Vespin.dmg`, which is why its name must never change |
 | `Vespin-X.Y.Z-macos-arm64.zip` | The archive electron-updater downloads |
 | `Vespin-X.Y.Z-macos-arm64.zip.sha256` | Its checksum |
+| `Vespin-X.Y.Z-macos-arm64.zip.blockmap` | The zip's block map, which electron-updater reads beside it to download only the blocks that changed since the installed build's zip |
 | `latest-mac.yml` | The electron-updater manifest the app updates from through `releases/latest/download/latest-mac.yml`; it names the zip beside it with a relative URL and carries its sha512, so its name must never change either |
 
-The workflow verifies all six before it publishes anything: `Vespin.dmg` must be byte-identical
+Nothing is published until all seven are verified: `Vespin.dmg` must be byte-identical
 to the versioned DMG, both checksums must verify, the DMG must pass `codesign`, `spctl`,
 `stapler validate`, and `hdiutil verify`, the app must be arm64-only, hardened-runtime,
-`Notarized Developer ID`, and carrying `VESPIN-LICENSE.txt`, and `latest-mac.yml` must name
-the zip with a relative URL and carry both `sha512` and `size`.
+`Notarized Developer ID`, and carrying `VESPIN-LICENSE.txt`, `latest-mac.yml` must name
+the zip with a relative URL and carry both `sha512` and `size`. The build itself refuses a zip
+block map that is missing or whose blocks do not add up to the zip's size.
+
+Differential updates come from the updater's cache, since an installed version's own block
+map is never reachable under `releases/latest/download/`: counting from V1, the first release
+that publishes one, V1→V2 and V2→V3 still download the whole zip, and V3→V4 is the first to
+download only changed blocks. The updater asks for one byte range at a time (GitHub's asset
+host answers a multi-range request with 501), and any failure falls back to the whole zip.
 
 Every build's Sentry SDK reports under the release `Vespin@X.Y.Z`, the name the
 build bakes into main beside the one it uploads maps under, and under the
@@ -86,7 +94,7 @@ value and upload nothing, and neither does a rehearsal (below).
 5. **Let Actions finish.** The run bootstraps the workspace, imports the Developer ID
    certificate into a throwaway keychain, builds the signed and
    notarized artifacts, validates them, and then creates a published, non-draft release
-   titled `Vespin X.Y.Z` with generated notes and uploads all six assets. The keychain is
+   titled `Vespin X.Y.Z` with generated notes and uploads all seven assets. The keychain is
    removed whether the run succeeds or fails. The run does not run the tests: the tagged
    commit already passed CI on Linux, and no workflow runs the tests on a Mac.
 
@@ -100,7 +108,8 @@ and prereleases, so a draft is a release nobody can reach.
 Run the **Release** workflow from the Actions tab with **Run workflow**. A manual dispatch
 runs the identical build, signing, notarization, and validation path but publishes
 nothing: no release is created, no assets are attached, and no source maps are uploaded
-to Sentry. The six artifacts are kept as a workflow artifact for 14 days instead.
+to Sentry. The six artifacts other than the zip block map are kept as a workflow artifact for
+14 days instead.
 
 This is what to run after changing credentials, the signing or notarization setup, the
 packaging configuration, or the workflow itself — it proves the whole path works before a
@@ -362,7 +371,7 @@ The PostHog and Sentry values are supplied while packaging, and
 DMG whose analytics, crash reporting, or symbolication is silently missing. They are the same values the Actions secrets hold.
 
 Electron-builder writes the distribution artifacts under `artifacts/release-builder/`, and
-the publish script is what knows the asset set: it refuses to publish unless all six are
+the publish script is what knows the asset set: it refuses to publish unless all seven are
 present, refuses a tag that does not exist, and creates a published, non-draft
 release. Re-running it is supported only while the release is a draft: assets are
 replaced with `--clobber` before publishing. An already published release is refused;
