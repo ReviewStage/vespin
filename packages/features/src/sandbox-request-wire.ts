@@ -14,6 +14,8 @@ export const SANDBOX_REQUEST_BOUNDS = {
   PATH_CHARS: 4_096,
 } as const;
 
+export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
+
 export const SANDBOX_REQUEST_KIND = {
   CREATE: "create",
   START: "start",
@@ -144,6 +146,7 @@ export const sandboxRequestSchema = EffectSchema.Union([
     vcpus: positiveInt,
     memoryMib: positiveInt,
     user: userNameSchema,
+    homeFolders: EffectSchema.Array(vmPath),
     tags: environmentSchema,
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,

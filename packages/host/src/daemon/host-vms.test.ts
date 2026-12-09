@@ -105,7 +105,9 @@ describe("hostVms", () => {
       while (spawner.spawned.length === 0) yield* Effect.yieldNow;
       yield* TestClock.adjust(Duration.minutes(2));
 
-      expect((yield* Fiber.join(probe)).unavailable).toBe(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED);
+      expect(yield* Fiber.join(probe)).toMatchObject({
+        unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+      });
       expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
     }).pipe(
       Effect.scoped,
@@ -123,7 +125,7 @@ describe("hostVms", () => {
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped();
 
-      const { unavailable } = yield* hostVms(
+      const vms = yield* hostVms(
         optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.CHILD, DEVICE_PLATFORM.LINUX),
       ).pipe(
         Effect.provide(
@@ -135,7 +137,7 @@ describe("hostVms", () => {
         ),
       );
 
-      expect(unavailable).toBe(DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE);
+      expect(vms).toMatchObject({ unavailable: DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE });
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -149,9 +151,9 @@ describe("hostVms", () => {
     return Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped();
 
-      const { unavailable } = yield* hostVms(optionsOf(stateRoot));
+      const vms = yield* hostVms(optionsOf(stateRoot));
 
-      expect(unavailable).toBe(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED);
+      expect(vms).toMatchObject({ unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED });
       expect(reasons.join("\n")).toContain("tar: agent-rootfs.tar: Cannot open");
     }).pipe(
       Effect.scoped,
@@ -192,6 +194,7 @@ describe("hostVms", () => {
       }
 
       const vms = yield* Fiber.join(probe);
+      expect(vms).toMatchObject({ socket });
       const seen: HostVmsServe[] = [];
 
       yield* Effect.forkChild(
@@ -258,7 +261,7 @@ describe("hostVms", () => {
         yield* Effect.ignore(smolvmHealth(places.socket));
       }
 
-      expect((yield* Fiber.join(probe)).unavailable).toBeUndefined();
+      expect(yield* Fiber.join(probe)).toMatchObject({ socket: places.socket });
       expect(spawner.spawned.map((child) => [child.program, ...child.args])).toEqual([
         ["launchctl", "print", `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`],
       ]);
