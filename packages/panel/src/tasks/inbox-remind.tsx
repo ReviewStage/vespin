@@ -4,6 +4,7 @@ import {
   remindPickOpensAt,
   remindWords,
 } from "@repo/features/inbox-remind-times";
+import type { LaterThread } from "@repo/features/later-model";
 import { LATER_WORDS } from "@repo/features/later-words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { dropBelowStart, STATUS_TONE, useMenu } from "@repo/ui";
@@ -20,7 +21,7 @@ import {
   type DatePickerOpening,
   useDatePicker,
 } from "./date-picker.js";
-import type { ItemLaters, LaterThread, MessageLater } from "./message-later.js";
+import type { ItemLaters, MessageLater } from "./message-later.js";
 
 const LATER_MOMENT: DatePickerMoment = {
   title: LATER_WORDS.LATER,

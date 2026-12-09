@@ -1,11 +1,8 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import { INBOX_ASK_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
-import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { LaterLiveRow } from "@repo/features/later-live";
-import { isDue } from "@repo/features/later-model";
-import type { LaterChangeParams } from "@repo/features/later-view";
+import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
 import { LATER_SUBJECT, type LaterSubject, type LaterSubjectKind } from "@repo/features/later-wire";
 import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -31,11 +28,11 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
-import { type RemindMenu, useRemindPick } from "../screens/inbox-remind.js";
+import { type LaterMenu, useLaterPick } from "../screens/inbox-remind.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 const LATER_REFUSED = {
-  PUT: "It wasn't saved for later.",
+  PUT: "It wasn't put in Later.",
   CHANGE: "Later wasn't changed.",
   REMOVE: "It wasn't removed from Later.",
 } as const;
@@ -45,10 +42,6 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.values(LATER_SUBJECT));
 const NO_ROWS: readonly LaterShownRow[] = [];
 
 export type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
-
-type LaterTimedChange = Omit<LaterChangeParams, "id" | "remindAt"> & {
-  readonly remindAt?: number;
-};
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
 
@@ -70,7 +63,7 @@ const LATER_OPENS = {
 };
 
 function knownRow(row: LaterLiveRow): row is LaterShownRow {
-  return KNOWN_KINDS.has(row.subject.kind);
+  return KNOWN_KINDS.has(row.subject.kind) && row.completedAt === null;
 }
 
 function accountLater(accountId: string) {
@@ -84,27 +77,11 @@ function laterWriteOn(subject: LaterSubject | LaterKnownSubject) {
   return { kind: WRITE_SUBJECT.LATER, id: chatId ?? message };
 }
 
-function reminding(row: LaterShownRow | undefined): row is LaterShownRow & { remindAt: number } {
-  return row !== undefined && row.remindAt !== null && row.completedAt === null;
-}
-
 export function laterThreadSubject(
-  item: InboxItem,
+  item: LaterThread,
   rows: readonly LaterShownRow[],
 ): LaterSubject | undefined {
-  const held = rows.find(
-    (row) =>
-      row.subject.kind === LATER_SUBJECT.MESSAGE &&
-      row.subject.itemId === item.id &&
-      reminding(row),
-  );
-
-  const thread = item.thread ?? [];
-
-  const message =
-    held?.subject.messageId ??
-    thread.find((each) => each.ask?.status === INBOX_ASK_STATUS.OPEN)?.id ??
-    thread[0]?.id;
+  const message = laterItemMessage(rows, item);
 
   return message === undefined
     ? undefined
@@ -119,15 +96,16 @@ export interface Later {
   readonly rows: readonly LaterShownRow[];
   readonly standing: HeldStanding;
   readonly retry: () => Promise<void>;
-  readonly remind: (subject: LaterSubject, until: number | null) => void;
-  readonly reminds: (subject: LaterSubject) => boolean;
+  readonly later: (subject: LaterSubject, until: number | null) => void;
+  readonly remove: (subject: LaterSubject) => void;
+  readonly holds: (subject: LaterSubject) => boolean;
   readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
-  readonly threadMenu: (item: InboxItem) => RemindMenu;
+  readonly threadMenu: (item: LaterThread | InboxItem) => LaterMenu;
   readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
   readonly rowMenu: (row: LaterShownRow) => readonly LongPressGroup[];
   readonly rowSwipes: (row: LaterShownRow) => {
-    readonly leading: readonly RemindMenu[];
+    readonly leading: readonly LaterMenu[];
     readonly trailing: readonly RowAction[];
   };
   readonly sheet: ReactNode;
@@ -139,7 +117,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
   const now = useMinute();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = account === undefined ? undefined : signedInAccountId(account);
-  const { menuOf, sheet } = useRemindPick();
+  const { menuOf, sheet } = useLaterPick();
 
   useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
 
@@ -157,17 +135,25 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     [acts, write],
   );
 
-  const change = useCallback(
-    (row: LaterShownRow, params: LaterTimedChange) =>
-      void write(() => acts[ACT_KIND.LATER_CHANGE]({ ...params, id: row.id }), {
-        refused: (answer) => ("failure" in answer ? LATER_REFUSED.CHANGE : undefined),
-        retry: true,
-        subject: laterWriteOn(row.subject),
-      }),
+  const retime = useCallback(
+    (row: LaterLiveRow, subject: LaterSubject | LaterKnownSubject, until: number | null) =>
+      void write(
+        () =>
+          acts[ACT_KIND.LATER_CHANGE](
+            row.completedAt === null
+              ? { id: row.id, remindAt: until }
+              : { id: row.id, remindAt: until, completed: false },
+          ),
+        {
+          refused: (answer) => ("failure" in answer ? LATER_REFUSED.CHANGE : undefined),
+          retry: true,
+          subject: laterWriteOn(subject),
+        },
+      ),
     [acts, write],
   );
 
-  const remove = useCallback(
+  const removeRow = useCallback(
     (row: LaterShownRow) =>
       void write(() => acts[ACT_KIND.LATER_REMOVE]({ id: row.id }), {
         refused: (answer) => ("failure" in answer ? LATER_REFUSED.REMOVE : undefined),
@@ -177,73 +163,48 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     [acts, write],
   );
 
-  const remindOn = useCallback(
-    (subject: LaterSubject | undefined, row: LaterShownRow | undefined, until: number | null) => {
-      if (row !== undefined) {
-        if (until === null) remove(row);
-        else change(row, { remindAt: until, completed: false });
-      } else if (subject !== undefined && until !== null) put(subject, until);
+  const laterOn = useCallback(
+    (subject: LaterSubject, until: number | null) => {
+      const row = laterRowOn(all ?? NO_ROWS, subject);
+
+      if (row === undefined) put(subject, until);
+      else retime(row, subject, until);
     },
-    [change, put, remove],
+    [all, put, retime],
   );
 
-  const remindMenu = useCallback(
-    (subject: LaterSubject | undefined, row: LaterShownRow | undefined): RemindMenu => {
-      const sendAt = (until: number | null) => remindOn(subject, row, until);
+  const laterMenu = useCallback(
+    (subject: LaterSubject | undefined, row: LaterShownRow | undefined): LaterMenu =>
+      menuOf({
+        onLater: (until) => {
+          if (row !== undefined) retime(row, row.subject, until);
+          else if (subject !== undefined) laterOn(subject, until);
+        },
+        onRemove: row === undefined ? undefined : () => removeRow(row),
+        standing: row?.remindAt ?? undefined,
+      }),
+    [menuOf, retime, laterOn, removeRow],
+  );
 
-      const standing = reminding(row) ? row.remindAt : undefined;
-
-      return {
-        ...menuOf(sendAt, { has: standing !== undefined, words: REMIND_WORDS.REMOVE }, standing),
-        label: standing === undefined ? REMIND_WORDS.ABOUT_THIS : REMIND_WORDS.CHANGE,
-      };
-    },
-    [menuOf, remindOn],
+  const rowTimes = useCallback(
+    (row: LaterShownRow): LaterMenu =>
+      menuOf({
+        onLater: (until) => retime(row, row.subject, until),
+        onRemove: undefined,
+        standing: row.remindAt ?? undefined,
+      }),
+    [menuOf, retime],
   );
 
   const removeAct = useCallback(
     (row: LaterShownRow, tone: RowAction["tone"]): RowAction => ({
-      label: LATER_WORDS.UNSAVE,
-      heard: LATER_WORDS.UNSAVE,
-      symbol: GLYPH.UNSAVE,
+      label: LATER_WORDS.REMOVE,
+      heard: LATER_WORDS.REMOVE,
+      symbol: GLYPH.INBOX,
       tone,
-      onPress: () => remove(row),
+      onPress: () => removeRow(row),
     }),
-    [remove],
-  );
-
-  const savedAct = useCallback(
-    (subject: LaterSubject, row: LaterShownRow | undefined): RowAction =>
-      row === undefined
-        ? {
-            label: LATER_WORDS.SAVE,
-            heard: LATER_WORDS.SAVE,
-            symbol: GLYPH.SAVED,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => put(subject, null),
-          }
-        : removeAct(row, ROW_ACTION_TONE.NEUTRAL),
-    [put, removeAct],
-  );
-
-  const completeAct = useCallback(
-    (row: LaterShownRow): RowAction =>
-      row.completedAt === null
-        ? {
-            label: LATER_LIST_WORDS.COMPLETE,
-            heard: LATER_LIST_WORDS.COMPLETE,
-            symbol: GLYPH.COMPLETE,
-            tone: ROW_ACTION_TONE.DONE,
-            onPress: () => change(row, { completed: true }),
-          }
-        : {
-            label: LATER_LIST_WORDS.UNCOMPLETE,
-            heard: LATER_LIST_WORDS.UNCOMPLETE,
-            symbol: GLYPH.UNCOMPLETE,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => change(row, { completed: false }),
-          },
-    [change],
+    [removeRow],
   );
 
   return useMemo((): Later => {
@@ -257,61 +218,68 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
           () => undefined,
           () => undefined,
         ),
-      remind: (subject, until) => remindOn(subject, on(subject), until),
-      reminds: (subject) => reminding(on(subject)),
-      messageGroup: (subject) => {
-        if (!standingHolds(held.standing)) return [];
+      later: laterOn,
+      remove: (subject) => {
         const row = on(subject);
 
-        return [remindMenu(subject, row), savedAct(subject, row)];
+        if (row !== undefined) removeRow(row);
       },
+      holds: (subject) => on(subject) !== undefined,
+      messageGroup: (subject) =>
+        standingHolds(held.standing) ? [laterMenu(subject, on(subject))] : [],
       threadMenu: (item) => {
         if (!standingHolds(held.standing))
-          return { ...remindMenu(undefined, undefined), disabled: true };
+          return { ...laterMenu(undefined, undefined), disabled: true };
         const subject = laterThreadSubject(item, rows);
 
-        return remindMenu(subject, subject === undefined ? undefined : on(subject));
+        if (subject === undefined) return { ...laterMenu(undefined, undefined), disabled: true };
+
+        return laterMenu(subject, on(subject));
       },
       clearDue: (matches) => {
-        const due = rows.filter((row) => reminding(row) && isDue(row, now) && matches(row.subject));
+        const due = rows.filter(
+          (row) => row.remindAt !== null && isDue(row, now) && matches(row.subject),
+        );
 
-        for (const row of due) remove(row);
+        for (const row of due) removeRow(row);
 
         return due.length > 0;
       },
       marked: (subject) => {
         const row = on(subject);
 
-        if (row === undefined || row.completedAt !== null) return undefined;
+        if (row === undefined) return undefined;
 
-        if (row.remindAt === null) return { look: MESSAGE_MARK_LOOK.SAVED };
+        if (row.remindAt === null) return { look: MESSAGE_MARK_LOOK.SET_ASIDE };
 
         return isDue(row, now)
           ? {
               look: MESSAGE_MARK_LOOK.DUE,
               at: row.remindAt,
-              onRemove: () => remove(row),
+              onRemove: () => removeRow(row),
             }
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
       rowMenu: (row) => [
-        onOpen === undefined
-          ? []
-          : [
-              {
-                label: VERB.OPEN,
-                heard: VERB.OPEN,
-                symbol: GLYPH.OPEN,
-                tone: ROW_ACTION_TONE.NEUTRAL,
-                onPress: () => onOpen(row),
-              },
-            ],
-        [remindMenu(undefined, row), completeAct(row)],
-        [removeAct(row, ROW_ACTION_TONE.DESTRUCTIVE)],
+        [rowTimes(row)],
+        [
+          ...(onOpen === undefined
+            ? []
+            : [
+                {
+                  label: VERB.OPEN,
+                  heard: VERB.OPEN,
+                  symbol: GLYPH.OPEN,
+                  tone: ROW_ACTION_TONE.NEUTRAL,
+                  onPress: () => onOpen(row),
+                },
+              ]),
+          removeAct(row, ROW_ACTION_TONE.NEUTRAL),
+        ],
       ],
       rowSwipes: (row) => ({
-        leading: [remindMenu(undefined, row)],
-        trailing: [completeAct(row)],
+        leading: [rowTimes(row)],
+        trailing: [removeAct(row, ROW_ACTION_TONE.DESTRUCTIVE)],
       }),
       sheet,
     };
@@ -319,12 +287,11 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     rows,
     held.standing,
     acts,
-    remindOn,
-    remindMenu,
-    savedAct,
+    laterOn,
+    laterMenu,
+    rowTimes,
+    removeRow,
     removeAct,
-    completeAct,
-    remove,
     now,
     onOpen,
     sheet,

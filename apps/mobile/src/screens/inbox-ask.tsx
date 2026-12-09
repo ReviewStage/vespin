@@ -114,7 +114,7 @@ import {
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { REMIND_ME } from "./inbox-remind.js";
+import { LATER_MENU_HEAD } from "./inbox-remind.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
 
@@ -777,7 +777,7 @@ export function ThreadComposer({
 
 export interface ThreadMenuDoors {
   readonly onMark: (unread: boolean) => void;
-  readonly remind: BarMenu;
+  readonly later: BarMenu;
   readonly onCopyLink: () => void;
 }
 
@@ -805,7 +805,7 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
       },
       ...resolve,
     ],
-    submenus: [doors.remind],
+    submenus: [doors.later],
   };
 }
 
@@ -822,7 +822,7 @@ export function threadActs(
       symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
       onPress: () => doors.onMark(!unread),
     },
-    doors.remind,
+    doors.later,
     {
       label: RESOLVE,
       symbol: GLYPH.RESOLVED,
@@ -839,7 +839,7 @@ export const NO_THREAD_ACTS: readonly BarAction[] = [
     disabled: true,
     onPress: () => undefined,
   },
-  { ...REMIND_ME, disabled: true, onPress: () => undefined },
+  { ...LATER_MENU_HEAD, disabled: true, onPress: () => undefined },
   { label: RESOLVE, symbol: GLYPH.RESOLVED, disabled: true, onPress: () => undefined },
 ];
 

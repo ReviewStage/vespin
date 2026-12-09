@@ -6,6 +6,7 @@ import {
   remindPickOpensAt,
   remindWords,
 } from "@repo/features/inbox-remind-times";
+import { LATER_WORDS } from "@repo/features/later-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type BarMenu,
@@ -22,7 +23,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-export const REMIND_ME = { label: REMIND_WORDS.REMIND_ME, symbol: GLYPH.TIME } as const;
+export const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
 
 const REMIND_REFUSED = "The reminder wasn't set.";
 
@@ -32,13 +33,10 @@ const REMIND_TIME_GLYPH: ReadonlyMap<string, Glyph> = new Map([
   [REMIND_WORDS.NEXT_WEEK, GLYPH.DATE],
 ]);
 
-export type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
+export type LaterMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
 
 type UseRemindResult = {
-  readonly menu: (items: readonly InboxFields[], after?: () => void) => RemindMenu;
-  readonly itemMenu: (item: InboxFields) => RemindMenu;
   readonly removeDue: (on: ReminderTarget) => RowAction;
-  readonly sheet: ReactNode;
 };
 
 type ChatThreadReminder = {
@@ -59,18 +57,22 @@ type Held = {
   readonly opensAt?: number | undefined;
 };
 
-type Clearing = { readonly has: boolean; readonly words: string };
+type LaterChoice = {
+  readonly onLater: (until: number | null) => void;
+  readonly onRemove: (() => void) | undefined;
+  readonly standing?: number | undefined;
+};
 
-export type RemindPick = {
-  readonly menuOf: (
-    sendAt: (until: number | null) => void,
-    clearing: Clearing,
-    standing?: number | undefined,
-  ) => RemindMenu;
+type LaterPick = {
+  readonly menuOf: (choice: LaterChoice) => LaterMenu;
   readonly sheet: ReactNode;
 };
 
-export function useRemindPick(): RemindPick {
+function heardLater(label: string): string {
+  return `${LATER_WORDS.LATER} ${label.toLowerCase()}`;
+}
+
+export function useLaterPick(): LaterPick {
   const [held, setHeld] = useState<Held>();
   const today = useToday();
 
@@ -81,41 +83,50 @@ export function useRemindPick(): RemindPick {
   );
 
   const menuOf = useCallback(
-    (sendAt: (until: number | null) => void, clearing: Clearing, standing?: number) => {
+    ({ onLater, onRemove, standing }: LaterChoice): LaterMenu => {
+      const setAside: RowAction = {
+        label: LATER_WORDS.SET_ASIDE,
+        heard: LATER_WORDS.SET_ASIDE,
+        symbol: GLYPH.LATER,
+        tone: ROW_ACTION_TONE.NEUTRAL,
+        onPress: () => onLater(null),
+      };
+
       const times: RowAction[] = REMIND_TIMES.map((time, at) => ({
         label: time.label,
-        heard: `${REMIND_WORDS.REMIND_ME} ${time.label.toLowerCase()}`,
+        heard: heardLater(time.label),
         symbol: REMIND_TIME_GLYPH.get(time.label),
         detail: details[at],
         tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: () => sendAt(time.at(Date.now())),
+        onPress: () => onLater(time.at(Date.now())),
       }));
 
       const pick: RowAction = {
-        label: REMIND_WORDS.PICK,
-        heard: REMIND_WORDS.PICK,
+        label: LATER_WORDS.PICK,
+        heard: LATER_WORDS.PICK,
         symbol: GLYPH.TIME,
         tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: () => setHeld({ send: sendAt, at: Date.now(), opensAt: standing }),
+        onPress: () => setHeld({ send: onLater, at: Date.now(), opensAt: standing }),
       };
 
-      const clear: RowAction[] = clearing.has
-        ? [
-            {
-              label: clearing.words,
-              heard: clearing.words,
-              symbol: GLYPH.INBOX,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => sendAt(null),
-            },
-          ]
-        : [];
+      const remove: RowAction[] =
+        onRemove === undefined
+          ? []
+          : [
+              {
+                label: LATER_WORDS.REMOVE,
+                heard: LATER_WORDS.REMOVE,
+                symbol: GLYPH.INBOX,
+                tone: ROW_ACTION_TONE.NEUTRAL,
+                onPress: onRemove,
+              },
+            ];
 
       return {
-        ...REMIND_ME,
+        ...LATER_MENU_HEAD,
         tone: ROW_ACTION_TONE.REMIND,
         choices: [],
-        actions: [...times, pick, ...clear],
+        actions: [setAside, ...times, pick, ...remove],
       };
     },
     [details],
@@ -149,33 +160,6 @@ export function useRemind(): UseRemindResult {
   const { remind, remindMany } = useInboxActs();
   const acts = useHostActs();
   const write = useWrite();
-  const { menuOf, sheet } = useRemindPick();
-
-  const send = useCallback(
-    (items: readonly InboxFields[], until: number | null, after?: () => void) => {
-      const [only] = items;
-
-      if (items.length === 1 && only !== undefined) remind(only.id, until);
-      else
-        remindMany(
-          items.map((item) => item.id),
-          until,
-        );
-      after?.();
-    },
-    [remind, remindMany],
-  );
-
-  const menu = useCallback(
-    (items: readonly InboxFields[], after?: () => void): RemindMenu =>
-      menuOf((until) => send(items, until, after), {
-        has: items.some(hasReminder),
-        words: items.length === 1 ? REMIND_WORDS.REMOVE : REMIND_WORDS.CLEAR_ALL,
-      }),
-    [menuOf, send],
-  );
-
-  const itemMenu = useCallback((item: InboxFields) => menu([item]), [menu]);
 
   const threadSender = useCallback(
     ({ agentId, rootId, asks }: ChatThreadReminder, messageId?: string) => {
@@ -240,5 +224,5 @@ export function useRemind(): UseRemindResult {
     [remind, remindMany, threadSender],
   );
 
-  return { menu, itemMenu, removeDue, sheet };
+  return { removeDue };
 }

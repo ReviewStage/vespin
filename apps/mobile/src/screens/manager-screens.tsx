@@ -50,13 +50,13 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { openInSafari } from "../open-link.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import { agentLine, useListingAsks, useTasksListing, useWaiting } from "../tasks/use-tasks.js";
-import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
 import {
   StatusQuestionAsk,
@@ -173,7 +173,7 @@ function ManagerOverviewList({
   const waitingCounts = useWaiting(workspaceId);
   const { waiting, readerId } = useManagerWaiting(id);
   const { mark, resolve, refreshTasks } = useInboxActs();
-  const remind = useRemind();
+  const later = useLater();
   const pictureOf = useMemberPictures();
   const asking = useAgentRowAsk();
 
@@ -303,7 +303,7 @@ function ManagerOverviewList({
                 readerId={readerId}
                 pictureOf={pictureOf}
                 onMark={mark}
-                remindMenu={remind.itemMenu}
+                laterMenu={later.threadMenu}
                 onResolve={resolve}
               />
               {waitingRows.foot}
@@ -351,7 +351,7 @@ function ManagerOverviewList({
       </Screen>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
-      {remind.sheet}
+      {later.sheet}
     </>
   );
 }

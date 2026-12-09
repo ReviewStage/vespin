@@ -1,7 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { InboxDigest } from "@repo/features/inbox-digest";
-import { INBOX_ASK_STATUS, type InboxMessage } from "@repo/features/inbox-wire";
 import type { LaterLiveRow } from "@repo/features/later-live";
+import { type LaterThread, laterItemMessage } from "@repo/features/later-model";
 import type { LaterChangeParams } from "@repo/features/later-view";
 import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
@@ -32,12 +31,6 @@ export interface MessageLater {
 }
 
 export type MessageLaters = (subject: LaterSubject) => MessageLater | undefined;
-
-export interface LaterThread {
-  readonly id: string;
-  readonly thread?: readonly InboxMessage[] | undefined;
-  readonly digest?: Pick<InboxDigest, "openAsks" | "tail"> | undefined;
-}
 
 export type ItemLaters = (item: LaterThread) => MessageLater | undefined;
 
@@ -126,28 +119,6 @@ function useLaterRemove() {
   }).mutate;
 }
 
-function heldOnItem(rows: readonly LaterLiveRow[], itemId: string): string | undefined {
-  const held = rows.find(
-    (row) =>
-      row.completedAt === null &&
-      row.subject.kind === LATER_SUBJECT.MESSAGE &&
-      row.subject.itemId === itemId,
-  );
-
-  return held?.subject.kind === LATER_SUBJECT.MESSAGE ? held.subject.messageId : undefined;
-}
-
-function laterMessageOf(rows: readonly LaterLiveRow[], item: LaterThread): string | undefined {
-  const asks =
-    item.thread?.filter((each) => each.ask?.status === INBOX_ASK_STATUS.OPEN) ??
-    item.digest?.openAsks ??
-    [];
-
-  const messages = item.thread ?? item.digest?.tail ?? [];
-
-  return asks.at(-1)?.id ?? heldOnItem(rows, item.id) ?? messages.at(-1)?.id;
-}
-
 function dueOwned(row: LaterLiveRow, owns: LaterOwns, now: number): boolean {
   return (
     row.completedAt === null &&
@@ -231,7 +202,7 @@ export function useItemLaters(): ItemLaters {
   return useCallback(
     (item) => {
       if (rows === undefined || on === undefined) return undefined;
-      const messageId = laterMessageOf(rows, item);
+      const messageId = laterItemMessage(rows, item);
 
       return messageId === undefined ? undefined : on(itemLaterSubject(item.id, messageId));
     },

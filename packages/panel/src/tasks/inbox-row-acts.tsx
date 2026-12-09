@@ -1,10 +1,11 @@
+import type { LaterThread } from "@repo/features/later-model";
 import type { RefObject } from "react";
 import { useSteadyDoor } from "../steady-door.js";
 import type { InboxResolver } from "./inbox-close.js";
 import type { InboxLaterDoors } from "./inbox-item-actions.js";
 import { useInboxLatering } from "./inbox-remind.js";
 import type { InboxListMark } from "./inbox-selection.js";
-import type { ItemLaters, LaterThread } from "./message-later.js";
+import type { ItemLaters } from "./message-later.js";
 
 interface InboxListDoors {
   readonly onMark?: InboxListMark | undefined;
