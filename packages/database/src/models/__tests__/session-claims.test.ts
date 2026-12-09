@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Exit } from "effect";
+import { eq } from "drizzle-orm";
+import { Duration, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { sessionClaimTable } from "../../schemas/session-claim.js";
 import { getTestDB } from "../../testing/index.js";
-import { SESSION_CLAIM, SessionClaimBusy, withSessionClaim } from "../session-claims.js";
+import {
+  SESSION_CLAIM,
+  SessionClaimBusy,
+  SessionClaimLost,
+  withSessionClaim,
+} from "../session-claims.js";
 
 const HELD = "held";
 
@@ -33,6 +39,36 @@ it.layer(getTestDB())("a session claim", (it) => {
         { whileLive, onceLapsed },
         { whileLive: Exit.fail(new SessionClaimBusy({ sessionId })), onceLapsed: HELD },
       );
+    }),
+  );
+
+  it.effect("taken over while held ends its holder's work with the claim lost", () =>
+    Effect.gen(function* () {
+      const sessionId = `wrun_${randomUUID()}`;
+
+      const holding = yield* Effect.forkChild(
+        Effect.exit(withSessionClaim(sessionId, Effect.never)),
+      );
+
+      const heldRows = Database.use((db) =>
+        db
+          .select({ holder: sessionClaimTable.holder })
+          .from(sessionClaimTable)
+          .where(eq(sessionClaimTable.sessionId, sessionId)),
+      );
+
+      while ((yield* heldRows).length === 0) yield* Effect.yieldNow;
+
+      yield* Database.use((db) =>
+        db
+          .update(sessionClaimTable)
+          .set({ holder: randomUUID() })
+          .where(eq(sessionClaimTable.sessionId, sessionId)),
+      );
+
+      yield* TestClock.adjust(SESSION_CLAIM.RENEW);
+
+      assert.deepEqual(yield* Fiber.join(holding), Exit.fail(new SessionClaimLost({ sessionId })));
     }),
   );
 });
