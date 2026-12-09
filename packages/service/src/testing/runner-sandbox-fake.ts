@@ -38,7 +38,7 @@ const AGENT_TAG = "agentId";
 
 const KILLED_EXIT = 143;
 
-const CREATE_REFUSED = 503;
+const NOT_FOUND = 404;
 
 const READ_FAILED = 500;
 
@@ -136,7 +136,7 @@ export function runnerSandboxApi(
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
 
-        return { status: CREATE_REFUSED, message: "the create was refused" };
+        return { status: NOT_FOUND, message: "the create was refused" };
       }
 
       if (call === MEMORY_CALL.GET && unreadable.has(name)) {

@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..4d30cefaf9fbedc732cd27193e599999586f2d44 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..2bb5916be035930b3c673de85117788d3dba3cbb 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -71,6 +71,12 @@ function credentialParams(creds) {
@@ -134,7 +134,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..4d30cefaf9fbedc732cd27193e599999
 +        }
 +        if (sandbox.status === "pending" || sandbox.status === "running") {
 +          await sandbox.stop().catch((error) => {
-+            if (!isStopped(error)) throw error;
++            if (!isStopped(error) && !isNotFound(error)) throw error;
 +          });
          }
 -        await sandbox.stop().catch(() => {
@@ -174,7 +174,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..4d30cefaf9fbedc732cd27193e599999
          };
        },
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..75bff31a164892988770fff99ccd2c35fff625f7 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..f5ee68cb7a0c38555d5e5437f1f6615e490161fb 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -316,7 +316,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..75bff31a164892988770fff99ccd2c35
 +        }
 +        if (sandbox.status === "pending" || sandbox.status === "running") {
 +          await sandbox.stop().catch((error) => {
-+            if (!isStopped(error)) throw error;
++            if (!isStopped(error) && !isNotFound(error)) throw error;
 +          });
          }
 -        await sandbox.stop().catch(() => {
