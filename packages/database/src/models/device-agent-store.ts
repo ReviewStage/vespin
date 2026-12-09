@@ -189,6 +189,7 @@ function pinnedAgent(userId: string, agentId: string) {
     eq(agentTable.id, agentId),
     eq(agentTable.userId, userId),
     eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+    isNull(agentTable.sandboxProvider),
     eq(device.userId, userId),
   );
 }
@@ -253,6 +254,7 @@ const findPinOfSession = SqlSchema.findOneOption({
           and(
             eq(conversations.runtimeSessionId, runtimeSessionId),
             eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+            isNull(agentTable.sandboxProvider),
           ),
         )
         .limit(1),
@@ -267,7 +269,13 @@ const findPin = SqlSchema.findOneOption({
       db
         .select(PIN_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), eq(agentTable.machine, AGENT_MACHINE.DEVICE))),
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+            isNull(agentTable.sandboxProvider),
+          ),
+        ),
     ),
 });
 

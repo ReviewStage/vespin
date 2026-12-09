@@ -3,14 +3,20 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  LOCAL_AGENT_REFUSAL,
+} from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -19,10 +25,16 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 import { MESSAGE_CHANNEL } from "../../core.js";
-import { HOSTED_REFUSAL, repositoryNotReachable } from "../../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  localAgentRefused,
+  repositoryNotReachable,
+} from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
@@ -446,6 +458,78 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(
           opened.some((each) => each.conversationId === agent.conversationId),
           "its kickoff opened its first turn",
+        );
+      }),
+  );
+
+  it.effect(
+    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins; a Mac without VMs, or the switch off, leaves it unplaced as a folder agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        const runsVms = randomUUID();
+        const noVms = randomUUID();
+        yield* registerDevice(owner, {
+          id: runsVms,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* registerDevice(owner, {
+          id: noVms,
+          name: "Laptop",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+
+        const switched = (on: boolean) =>
+          setWorkspaceExperiment({
+            organizationId: workspaceId,
+            experiment: EXPERIMENT.HOST_VMS,
+            on,
+            by: owner,
+          });
+
+        const startedOn = (deviceId: string) =>
+          Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
+            Effect.result(
+              startAgent(agentSessions, owner, {
+                ...ask,
+                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+              }).pipe(Effect.provide(services)),
+            ),
+          );
+
+        const placed = (
+          started: Result.Result<{ readonly agent: { readonly id: string } }, unknown>,
+        ) =>
+          Effect.gen(function* () {
+            assert.ok(Result.isSuccess(started));
+            const id = started.success.agent.id;
+            const agent = Option.getOrThrow(yield* readAgent(owner, id));
+            const routing = Option.getOrThrow(yield* readAgentRouting(owner, id));
+
+            return [agent.deviceId, agent.sandboxProvider, routing.payer];
+          });
+
+        yield* switched(true);
+        const inVm = yield* startedOn(runsVms);
+        const onMac = yield* startedOn(noVms);
+        yield* switched(false);
+        const switchedOff = yield* startedOn(runsVms);
+
+        assert.deepEqual(yield* placed(inVm), [
+          runsVms,
+          SANDBOX_PROVIDER.HOST,
+          AGENT_PAYER.API_KEY,
+        ]);
+        assert.deepEqual(yield* placed(onMac), [noVms, null, AGENT_PAYER.MAC_SIGN_IN]);
+        assert.ok(Result.isFailure(switchedOff));
+        assert.deepEqual(
+          switchedOff.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN),
+          "with the switch off the Mac's own GitHub sign-in is asked for again",
         );
       }),
   );
