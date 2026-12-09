@@ -6,6 +6,7 @@ import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
 import {
+  deleteOwnManagerChatThread,
   editManagerChatMessage,
   type ManagerChatMessage,
   readManagerChatMessage,
@@ -64,6 +65,7 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
+  closeInboxItem,
   editInboxMessage,
   INBOX_MESSAGE_EDIT,
   readInboxMessageHolder,
@@ -73,7 +75,12 @@ import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } fro
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { chatEditLine, chatOfLine, inboxEditLine } from "./coder-host/manager-chat-line.js";
+import {
+  chatEditLine,
+  chatOfLine,
+  chatThreadDeleteLine,
+  inboxEditLine,
+} from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
@@ -105,6 +112,8 @@ import { reactionNamed } from "./reaction-emoji.js";
 import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
+
+const THREAD_DELETED_REASON = "The thread this was asked in was deleted.";
 
 export interface MessagesProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -664,6 +673,53 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (Option.isNone(edited)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
         return { changed: true };
+      }),
+
+    chatThreadDelete: hosted.messages
+      .use(accountMiddleware(seams.resolveUserId))
+      .chatThreadDelete.effect(function* ({ input, context }) {
+        const { userId } = context;
+        const { agent } = yield* reachedAgent(userId, input.params.id);
+
+        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+        const root = yield* hostedStoreOrUnavailable(
+          readManagerChatMessage(userId, agent.id, input.params.message),
+        );
+
+        if (Option.isNone(root) || root.value.threadRoot !== null) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        if (
+          root.value.authorKind !== MANAGER_CHAT_AUTHOR.PERSON ||
+          root.value.authorUserId !== userId ||
+          root.value.inboxMessageId !== null
+        ) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+        }
+
+        const deleted = yield* hostedStoreOrUnavailable(
+          deleteOwnManagerChatThread(userId, agent.id, root.value.id),
+        );
+
+        if (!deleted) return { deleted: false };
+
+        yield* hostedStoreOrUnavailable(
+          closeInboxItem(
+            { userId: agent.userId, agentId: agent.id },
+            root.value.id,
+            THREAD_DELETED_REASON,
+          ),
+        );
+        yield* steerMemberWords(
+          writer,
+          userId,
+          agent,
+          chatThreadDeleteLine(root.value, input.body.clientKey),
+        ).pipe(Effect.ignore);
+
+        return { deleted: true };
       }),
 
     recordVoiceLine: hosted.messages

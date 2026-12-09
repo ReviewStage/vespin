@@ -609,18 +609,44 @@ const deleteChatRows = SqlSchema.void({
     ),
 });
 
-const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema.Type) {
-  const ids = (yield* findDropped(request)).map((row) => row.id);
-
-  if (ids.length === 0) return;
-  const threads = { agentId: request.agentId, ids };
-
+const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema.Type) {
   yield* deleteKeptReactions(threads);
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
   yield* unchainKeptPins(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
+});
+
+const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema.Type) {
+  const ids = (yield* findDropped(request)).map((row) => row.id);
+
+  if (ids.length === 0) return;
+  yield* deleteThreads({ agentId: request.agentId, ids });
+});
+
+const findOwnThread = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ChatKeySchema.fields, root: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, root }) =>
+    Database.use((db) =>
+      db
+        .select({ id: sql<string>`${chatColumns.id}` })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .where(
+          ofReachedChat(
+            userId,
+            agentId,
+            eq(chatColumns.id, root),
+            isNull(chatColumns.threadRoot),
+            isNull(inboxMessage.itemId),
+            eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+            eq(chatColumns.authorUserId, userId),
+          ),
+        )
+        .for("update", { of: inboxMessage }),
+    ),
 });
 
 function repeatOf(standing: string, given: string): boolean {
@@ -1050,5 +1076,24 @@ export function deleteRewoundManagerChat(
       onNone: () => Effect.void,
       onSome: ({ id }) => deleteDroppedManagerChat(userId, id, dropped),
     }),
+  );
+}
+
+export function deleteOwnManagerChatThread(
+  userId: string,
+  agentId: string,
+  root: string,
+): AgentStoreEffect<boolean> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const ids = (yield* findOwnThread({ userId, agentId, root })).map((row) => row.id);
+
+        if (ids.length === 0) return false;
+        yield* deleteThreads({ agentId, ids });
+
+        return true;
+      }),
+    ),
   );
 }

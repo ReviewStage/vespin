@@ -295,6 +295,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatReact: SCREEN_ONLY,
     chatPin: SCREEN_ONLY,
     chatEdit: SCREEN_ONLY,
+    chatThreadDelete: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
   automations: {

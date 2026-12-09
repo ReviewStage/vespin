@@ -93,6 +93,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatThreadDeleteAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
@@ -233,9 +234,11 @@ import {
   type ManagerChatEditRequest,
   type ManagerChatPinRequest,
   type ManagerChatReactRequest,
+  type ManagerChatThreadDeleteRequest,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
@@ -1217,6 +1220,24 @@ export class HostedAgentClient {
 
     return hostedCall(
       this.#hosted.messages.chatEdit,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
+  chatThreadDelete(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatThreadDeleteRequest,
+  ): Effect.Effect<ManagerChatThreadDeleteAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(managerChatThreadDeleteRequestSchema)(request),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatThreadDelete,
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );

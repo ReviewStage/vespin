@@ -132,6 +132,21 @@ export function chatEditLine(
   };
 }
 
+function chatThreadDeleteWords(root: ManagerChatMessage): string {
+  return `${root.authorName} deleted thread ${root.id}: its opening message and every reply are gone from the chat. Treat what it asked as withdrawn, and don't reply in it.\n\nIt opened with:\n${root.text}`;
+}
+
+export function chatThreadDeleteLine(
+  root: ManagerChatMessage,
+  clientKey: string,
+): Omit<SteerLine, "sender"> {
+  return {
+    text: chatThreadDeleteWords(root),
+    clientKey,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+  };
+}
+
 function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): boolean {
   return (
     line.sender.kind === MESSAGE_SENDER.MEMBER &&

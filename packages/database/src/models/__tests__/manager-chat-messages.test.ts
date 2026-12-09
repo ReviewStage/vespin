@@ -10,12 +10,14 @@ import { inboxMessage } from "../../schemas/inbox-message.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
   openInboxItem,
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
 import {
+  deleteOwnManagerChatThread,
   editManagerChatMessage,
   growManagerChatLine,
   MANAGER_CHAT_OUTCOME,
@@ -45,6 +47,40 @@ const said = (agentId: string, write: Partial<ManagerChatWrite>): ManagerChatWri
 });
 
 it.layer(getTestDB())("a Manager's chat", (it) => {
+  it.effect("only the member who opened a thread deletes it, with every reply", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, teammate);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Stop agents opening drafts",
+        }),
+      );
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, { id: "0f0f0f0f", text: "Saved to memory", inReplyTo: "a1b2c3d4" }),
+      );
+
+      const byTeammate = yield* deleteOwnManagerChatThread(teammate, manager.id, "a1b2c3d4");
+      const kept = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const byOwner = yield* deleteOwnManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const left = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        { byTeammate, kept: kept.length, byOwner, left: left.length },
+        { byTeammate: false, kept: 2, byOwner: true, left: 0 },
+      );
+    }),
+  );
+
   it.effect(
     "a member's reply on its chat ask is one message, so an edit in the chat is what the Inbox thread reads",
     () =>
