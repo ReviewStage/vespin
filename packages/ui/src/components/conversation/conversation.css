@@ -3,6 +3,11 @@
     --conversation-log-end: var(--ui-space-20);
   }
 
+  .conversation-rows {
+    box-sizing: content-box;
+    padding-block-end: calc(var(--conversation-log-end) + var(--conversation-over-end, 0px));
+  }
+
   .conversation-log > :not(:last-child) {
     margin-block-end: var(--ui-block-gap);
   }
@@ -10,6 +15,6 @@
 
 @property --conversation-log-end {
   syntax: "<length>";
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
 }

@@ -31,8 +31,6 @@ import {
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
 
-const LOG_END_PROPERTY = "--conversation-log-end";
-
 const NEAR_TOP_SCREENS = 1;
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
@@ -83,8 +81,6 @@ interface ConversationScroll {
   readonly list: RefObject<HTMLDivElement | null>;
   readonly place: ConversationPlace | undefined;
   readonly log: RefObject<HTMLDivElement | null>;
-  readonly logEnd: number;
-  readonly sayLogEnd: (room: number) => void;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
@@ -230,13 +226,6 @@ export function Conversation({
   const own = useRef<HTMLDivElement>(null);
   const list = handed ?? own;
   const log = useRef<HTMLDivElement>(null);
-  const [logEnd, setLogEnd] = useState(0);
-
-  const sayLogEnd = useCallback(
-    (room: number) => setLogEnd((was) => (was === room ? was : room)),
-    [],
-  );
-
   const rows = useRef<RefObject<VirtualRowsHandle | null> | undefined>(undefined);
 
   const toEnd = useCallback(() => {
@@ -344,29 +333,12 @@ export function Conversation({
       list,
       place,
       log,
-      logEnd,
-      sayLogEnd,
       hold,
       onScroll,
       reader,
       older,
     }),
-    [
-      stuck,
-      landed,
-      sayKeys,
-      stick,
-      release,
-      overEnd,
-      list,
-      place,
-      logEnd,
-      sayLogEnd,
-      hold,
-      onScroll,
-      reader,
-      older,
-    ],
+    [stuck, landed, sayKeys, stick, release, overEnd, list, place, hold, onScroll, reader, older],
   );
 
   return (
@@ -410,14 +382,7 @@ export function ConversationContent({
   align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
-  const { list, log, onScroll, sayLogEnd, older } = useConversation();
-  useLayoutEffect(() => {
-    const element = log.current;
-
-    if (element === null) return;
-    const said = Number.parseFloat(getComputedStyle(element).getPropertyValue(LOG_END_PROPERTY));
-    sayLogEnd(Number.isFinite(said) ? said : 0);
-  }, [className, log, sayLogEnd]);
+  const { list, log, onScroll, older } = useConversation();
 
   return (
     <ScrollArea
@@ -470,7 +435,7 @@ export function ConversationRows({
   lines?: readonly string[] | undefined;
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
-  const { list, hold, stick, release, overEnd, logEnd, sayKeys, stuck, place } = useConversation();
+  const { list, hold, stick, release, sayKeys, stuck, place } = useConversation();
 
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
@@ -541,11 +506,10 @@ export function ConversationRows({
       overscan={overscan}
       contain={contain}
       listItems={listItems}
-      className={className}
+      className={cn("conversation-rows", className)}
       rowClassName={rowClassName}
       aria-label={label}
       handle={run}
-      paddingEnd={logEnd + overEnd}
       opensAt={place?.at}
       measurements={place?.measured}
       onMeasurements={place === undefined ? undefined : keepMeasured}
