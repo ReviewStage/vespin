@@ -268,6 +268,28 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
     );
   });
 
+  it.effect("a claimed request whose arguments do not open is settled as failed", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const deviceId = yield* openDevice(owner);
+      const id = randomUUID();
+      const request = { kind: SANDBOX_REQUEST_KIND.START, args: {} } as const;
+      yield* queueSandboxRequest(ring, owner, { id, deviceId, sandboxName: "agent-1", request });
+      const db = yield* Database;
+      yield* db
+        .update(sandboxRequest)
+        .set({ sealedArgs: "1:corrupt" })
+        .where(eq(sandboxRequest.id, id));
+
+      assert.ok(Option.isNone(yield* claimSandboxRequest(ring, owner, deviceId, id)));
+      const settled = yield* takeSandboxRequestOutcome(ring, owner, id);
+      assert.deepEqual(
+        Option.map(settled, ({ outcome }) => outcome),
+        Option.some(SANDBOX_OUTCOME.FAILED),
+      );
+    }),
+  );
+
   it.effect(
     "one account's device neither lists, claims, answers, withdraws, nor expires another's request",
     () =>
