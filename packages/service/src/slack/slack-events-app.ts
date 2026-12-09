@@ -53,6 +53,7 @@ import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
+import { slackAnswerer } from "./slack-chat-asks.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
 import { slackReactionInbound } from "./slack-reactions.js";
 import {
@@ -303,7 +304,8 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockAct
   if (teamId === undefined) return;
 
   const bot = yield* (yield* SlackBot).forWorkspace(organizationId.value);
-  const member = yield* hostedStoreOrUnavailable(bot.memberOf(teamId, press.user.id));
+  const linked = yield* hostedStoreOrUnavailable(bot.memberOf(teamId, press.user.id));
+  const member = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, linked));
 
   if (Option.isNone(member)) return;
   const { answers, line } = yield* pressedAnswer(member.value, choice, press);
@@ -371,7 +373,6 @@ function requestKey(payload: WireValue): string | undefined {
 }
 
 function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: string) {
-  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
   const press = readDelivery(BlockActionsSchema, payload);
 
   if (Result.isSuccess(press)) {
@@ -382,6 +383,8 @@ function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: strin
       work: pressedChoice(press.success) === undefined ? undefined : answerPress(press.success),
     };
   }
+
+  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
 
   return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
 }
@@ -633,7 +636,13 @@ const managerEventsEndpoint = Effect.gen(function* () {
 
 const managerInteractivityEndpoint = Effect.gen(function* () {
   const { request, agentId, body } = yield* managerRequestBody;
-  yield* verifiedManagerApp(request, agentId, body);
+  const app = yield* verifiedManagerApp(request, agentId, body);
+  const payload = yield* requestPayload(request.headers["content-type"], body);
+  const message = { payload: payload ?? null, retried: false, manager: app.agentId };
+  const heard = inboundOf(message.payload, false, app.agentId);
+  yield* heard.heard;
+
+  if (heard.work !== undefined) yield* (yield* SlackInbound).hand(message);
 
   return hostedJsonResponse(200, {});
 });

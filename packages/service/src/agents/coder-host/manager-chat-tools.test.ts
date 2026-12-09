@@ -264,7 +264,6 @@ it.layer(getTestDB())("chat_edit", (it) => {
           yield* written(manager, id, undefined, "r0r0r0r0");
           yield* postChatReplyToSlack(manager, "r0r0r0r0", "On it", {
             manager: true,
-            asks: false,
             messageId: id,
           }).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
         }
