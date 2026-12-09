@@ -1,7 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxSession } from "@repo/sandbox";
+import {
+  EndedSessionsOnDelete,
+  SANDBOX_LEASE_TTL,
+  Sandbox,
+  type SandboxSession,
+} from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -49,7 +54,7 @@ const CheckMessageSchema = Schema.Struct({ sandboxName: Schema.String });
 
 const SendMessageSchema = Schema.Struct({ chargeIds: Schema.Array(Schema.String) });
 
-const FIRST_CHECK = Duration.sum(SANDBOX_IDLE, SANDBOX_USAGE_CHECK.STOP_MARGIN);
+const FIRST_CHECK = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN);
 
 const NOTHING_PUBLISHED: UsageQueuesService = {
   check: () => Effect.void,

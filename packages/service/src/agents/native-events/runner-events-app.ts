@@ -51,7 +51,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_IDLE, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import {
   Cause,
@@ -708,7 +708,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     const untouched = state.keptAliveAt === undefined ? 0 : now - state.keptAliveAt;
 
-    if (state.turn !== undefined && untouched > Duration.toMillis(SANDBOX_IDLE)) {
+    if (state.turn !== undefined && untouched > Duration.toMillis(SANDBOX_LEASE_TTL)) {
       yield* Effect.logWarning(
         `runner-events: a running turn's sandbox went ${Math.round(untouched / 1000)}s without a touch`,
       ).pipe(Effect.annotateLogs({ agentId: applying.agentId, conversationId }));

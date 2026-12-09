@@ -101,7 +101,7 @@ export const EndedSessionsOnDelete = Context.Reference<
   (sessions: readonly SandboxSession[]) => Effect.Effect<void>
 >("@repo/sandbox/EndedSessionsOnDelete", { defaultValue: () => () => Effect.void });
 
-export const SANDBOX_IDLE = Duration.minutes(5);
+export const SANDBOX_LEASE_TTL = Duration.minutes(5);
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
