@@ -51,6 +51,7 @@ const openSavedAgent = (namespace: string) =>
             totalSteps: 1,
             snapshot: startedFrom,
             snapshotNamespace: namespace,
+            snapshotProvider: FIXTURE_PROVIDER,
           },
         })
         .where(eq(agentTable.id, agentId)),
@@ -95,6 +96,42 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("an unplaced fork's start snapshot is left to release on its source's provider", () =>
+    Effect.gen(function* () {
+      const source = yield* openSavedAgent("");
+      const userId = yield* openAccount;
+      const forkId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+      const startedFrom = `snap_start_${randomUUID()}`;
+
+      const [fork] = yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({
+            sandboxProvider: null,
+            startedFrom: {
+              agentId: source.agentId,
+              steps: 1,
+              totalSteps: 1,
+              snapshot: startedFrom,
+              snapshotNamespace: "",
+            },
+          })
+          .where(eq(agentTable.id, forkId))
+          .returning({ taskId: agentTable.taskId }),
+      );
+
+      assert.ok(fork?.taskId);
+      yield* taskDeleted(fork.taskId);
+
+      assert.deepEqual(
+        (yield* dueOf(""))
+          .filter((each) => each.snapshotId === startedFrom)
+          .map(({ provider }) => provider),
+        [FIXTURE_PROVIDER],
+      );
+    }),
   );
 
   it.effect("a deployment never reads another namespace's releases", () =>

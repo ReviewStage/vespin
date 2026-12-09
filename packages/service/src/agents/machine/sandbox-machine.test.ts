@@ -27,11 +27,12 @@ import { temporaryDirectory } from "@repo/runtime/testing";
 import { SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
-import { expect } from "vitest";
+import { Brand, Context, Deferred, Effect, Fiber, Layer, Option, Redacted, Result } from "effect";
+import { expect, vi } from "vitest";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
+import { releaseDeletedSandboxes } from "../session-sandboxes.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
@@ -208,6 +209,10 @@ const SANDBOX_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
+const SWEPT_AT = Date.parse("2100-01-01T00:00:00Z");
+
+const SWEEP_YIELDS = 200;
+
 const forkStanding = (startedFrom: string | undefined) =>
   Effect.gen(function* () {
     const sandboxes = memorySandbox();
@@ -230,6 +235,7 @@ const forkStanding = (startedFrom: string | undefined) =>
                   totalSteps: 1,
                   snapshot: startedFrom,
                   snapshotNamespace: "",
+                  snapshotProvider: MEMORY_PROVIDER,
                 },
         })
         .where(eq(agentTable.id, agentId)),
@@ -335,6 +341,47 @@ it.effect("a discard keeps the saved snapshot a waiting fork still starts from",
     yield* lifecycle.discard(found.value);
 
     expect(sandboxes.state.goneSnapshots.has(savedAs)).toBe(false);
+  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+it.effect("a sweep that lands while a discard holds its session waits for the discard", () =>
+  Effect.gen(function* () {
+    const savedAs = `snap_saved_${randomUUID()}`;
+    const { sandboxes, userId, session, standing, context } = yield* forkStanding(undefined);
+    yield* recordSessionSnapshot(session, standing.name, savedAs, RECORDED_AT);
+    const lifecycle = sandboxLifecycle(context);
+    const found = yield* lifecycle.findPlace(userId, session);
+    const releasing = yield* Deferred.make<void>();
+
+    const sweep = yield* Effect.forkChild(
+      Effect.andThen(
+        Deferred.await(releasing),
+        releaseDeletedSandboxes(SWEPT_AT).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        ),
+      ),
+    );
+
+    const sweptDuringDiscard: boolean[] = [];
+    const deleteSnapshot = sandboxes.service.deleteSnapshot;
+    vi.spyOn(sandboxes.service, "deleteSnapshot").mockImplementation((snapshotId) =>
+      Effect.gen(function* () {
+        if (snapshotId === savedAs && !(yield* Deferred.isDone(releasing))) {
+          yield* Deferred.succeed(releasing, undefined);
+          yield* Effect.repeat(Effect.yieldNow, { times: SWEEP_YIELDS });
+          sweptDuringDiscard.push(sweep.pollUnsafe() !== undefined);
+        }
+
+        return yield* deleteSnapshot(snapshotId);
+      }),
+    );
+
+    assert.ok(Option.isSome(found));
+    yield* lifecycle.discard(found.value);
+    yield* Fiber.join(sweep);
+    vi.restoreAllMocks();
+
+    expect(sweptDuringDiscard).toEqual([false]);
   }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
 );
 

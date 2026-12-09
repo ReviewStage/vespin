@@ -305,11 +305,14 @@ const startNamespace = sql<string>`coalesce(${agentTable.startedFrom}->>'snapsho
 
 const findStartSnapshot = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, namespace: Schema.String }),
-  Result: Schema.Struct({ snapshotId: Schema.String }),
+  Result: Schema.Struct({ snapshotId: Schema.String, provider: Schema.NullOr(Schema.String) }),
   execute: ({ agentId, namespace }) =>
     Database.use((db) =>
       db
-        .select({ snapshotId: sql<string>`${startSnapshot}` })
+        .select({
+          snapshotId: sql<string>`${startSnapshot}`,
+          provider: sql<string | null>`${agentTable.startedFrom}->>'snapshotProvider'`,
+        })
         .from(agentTable)
         .where(
           and(eq(agentTable.id, agentId), isNotNull(startSnapshot), eq(startNamespace, namespace)),
@@ -324,7 +327,9 @@ const clearStartSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace'` })
+        .set({
+          startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace' - 'snapshotProvider'`,
+        })
         .where(and(eq(agentTable.id, agentId), eq(startSnapshot, snapshotId))),
     ),
 });
@@ -346,6 +351,23 @@ export function sessionSandboxesOf(
   sessionIds: readonly string[],
 ): SessionSandboxEffect<readonly (SessionSandbox & { readonly sessionId: string })[]> {
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
+}
+
+export function sessionSandboxTryLocked<A, E, R>(
+  sessionId: string,
+  locked: Effect.Effect<A, E, R>,
+): Effect.Effect<Option.Option<A>, E | StoreFailure, R | DatabaseServices> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const [taken] = yield* client<{
+          readonly held: boolean;
+        }>`select pg_try_advisory_xact_lock(hashtextextended(${sessionId}, 43)) as held`;
+
+        return taken?.held === true ? Option.some(yield* locked) : Option.none();
+      }),
+    ),
+  );
 }
 
 export function sessionSandboxLocked<A, E, R>(
@@ -514,14 +536,16 @@ export function snapshotStillNeeded(
   });
 }
 
+export interface AgentStartSnapshot {
+  readonly snapshotId: string;
+  readonly provider: string | null;
+}
+
 export function agentStartSnapshotOf(
   agentId: string,
   namespace: string,
-): SessionSandboxEffect<Option.Option<string>> {
-  return Effect.map(
-    findStartSnapshot({ agentId, namespace }),
-    Option.map((row) => row.snapshotId),
-  );
+): SessionSandboxEffect<Option.Option<AgentStartSnapshot>> {
+  return findStartSnapshot({ agentId, namespace });
 }
 
 export function forgetAgentStartSnapshot(

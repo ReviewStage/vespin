@@ -138,7 +138,7 @@ const putAway = (sandboxes: MemorySandbox, sessionId: string, name: string) =>
       name,
       running: standing.running,
       session: sessionId,
-    });
+    }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
   });
 
 it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
@@ -325,7 +325,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           name,
           running: standing.running,
           session: sessionId,
-        });
+        }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
 
         assert.equal(sandboxes.state.sandboxes.has(name), false);
         assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
@@ -362,7 +362,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             ),
         };
 
-        yield* putAwaySandbox(watched, { ...resumed, session: sessionId });
+        yield* putAwaySandbox(watched, { ...resumed, session: sessionId }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        );
 
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(first !== undefined && second !== undefined && second !== first);
@@ -403,7 +405,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             ),
         };
 
-        yield* putAwaySandbox(chatting, { ...resumed, session: sessionId });
+        yield* putAwaySandbox(chatting, { ...resumed, session: sessionId }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        );
 
         const dropped = sandboxes.state.snapshots.at(-1)?.id;
         assert.ok(first !== undefined && dropped !== undefined && dropped !== first);

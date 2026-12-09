@@ -11,6 +11,7 @@ import {
   instanceSessionOf,
   instanceSnapshotOf,
   sessionSandboxLocked,
+  sessionSandboxTryLocked,
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -390,6 +391,14 @@ const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombston
     yield* dropSandboxReleaseTombstone(tombstone.id);
   });
 
+const tombstoneEmptiedUnheld = (api: SandboxService, tombstone: SandboxReleaseTombstone) =>
+  tombstone.sessionId === null
+    ? Effect.as(tombstoneEmptied(api, tombstone), true)
+    : Effect.map(
+        sessionSandboxTryLocked(tombstone.sessionId, tombstoneEmptied(api, tombstone)),
+        Option.isSome,
+      );
+
 const tombstoneDeferred = (tombstone: SandboxReleaseTombstone, now: number, kind: string) =>
   Effect.andThen(
     Effect.logWarning(`a deleted agent's sandbox was not released and will come again: ${kind}`),
@@ -408,10 +417,7 @@ const tombstoneReleased = (
     registry,
     tombstone.provider,
     (api) =>
-      Effect.as(
-        tombstoneEmptied(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
-        true,
-      ),
+      tombstoneEmptiedUnheld(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
     false,
   ).pipe(
     Effect.catch((failure) =>

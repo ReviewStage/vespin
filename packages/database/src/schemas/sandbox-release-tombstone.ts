@@ -10,7 +10,8 @@ export const sandboxReleaseTombstoneTable = pgTable(
     namespace: text("namespace").notNull().default(""),
     instanceId: text("instance_id"),
     snapshotId: text("snapshot_id"),
-    dueAt: timestamptz("due_at").notNull().default(sql`now() + interval '10 minutes'`),
+    sessionId: text("session_id"),
+    dueAt: timestamptz("due_at").notNull().defaultNow(),
   },
   (table) => [
     index("sandbox_release_tombstone_due").on(table.namespace, table.provider, table.dueAt),

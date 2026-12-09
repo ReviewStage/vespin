@@ -69,6 +69,7 @@ import {
   recordedSandboxName,
   reopenedOf,
   SANDBOX_ENV,
+  sessionReleaseHeld,
   settledSandboxName,
   startSnapshotReleased,
   withRecordedSandbox,
@@ -705,17 +706,20 @@ function lifecycleOver(
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
     discard: (found) =>
-      Effect.gen(function* () {
-        yield* api.delete(found.name);
-        yield* recordedSandboxDiscarded(found.name);
-        yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
-        const recorded = yield* recordedSandboxName(found.session);
+      sessionReleaseHeld(
+        found.session,
+        Effect.gen(function* () {
+          yield* api.delete(found.name);
+          yield* recordedSandboxDiscarded(found.name);
+          yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
+          const recorded = yield* recordedSandboxName(found.session);
 
-        if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
-        yield* discardedSessionForgotten(api, found.session, recorded ?? found.name);
+          if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
+          yield* discardedSessionForgotten(api, found.session, recorded ?? found.name);
 
-        if (found.agentId !== undefined) yield* startSnapshotReleased(api, found.agentId);
-      }).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
+          if (found.agentId !== undefined) yield* startSnapshotReleased(api, found.agentId);
+        }),
+      ).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 

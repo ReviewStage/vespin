@@ -376,7 +376,8 @@ const sourceWorkOf = (
     if (saved !== undefined) {
       return {
         on: TAKEN_ON.SNAPSHOT,
-        snapshotId: saved,
+        snapshotId: saved.snapshotId,
+        provider: saved.provider,
         namespace: (yield* SandboxRegistry).namespace,
       } satisfies SourceWork;
     }

@@ -12,6 +12,7 @@ const TombstoneSchema = Schema.Struct({
   namespace: Schema.String,
   instanceId: Schema.NullOr(Schema.String),
   snapshotId: Schema.NullOr(Schema.String),
+  sessionId: Schema.NullOr(Schema.String),
 });
 
 export type SandboxReleaseTombstone = typeof TombstoneSchema.Type;
@@ -38,6 +39,7 @@ const findDue = SqlSchema.findAll({
           namespace: sandboxReleaseTombstoneTable.namespace,
           instanceId: sandboxReleaseTombstoneTable.instanceId,
           snapshotId: sandboxReleaseTombstoneTable.snapshotId,
+          sessionId: sandboxReleaseTombstoneTable.sessionId,
         })
         .from(sandboxReleaseTombstoneTable)
         .where(
