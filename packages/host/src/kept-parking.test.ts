@@ -486,7 +486,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const answered = row(200, { updatedAt: NOW - MINUTE / 2 });
-      const clock = { at: Date.now() };
+      const clock = { at: NOW };
 
       const opened = yield* deviceOpened(
         yield* temporaryDirectoryScoped(),
