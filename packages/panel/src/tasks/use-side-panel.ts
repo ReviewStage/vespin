@@ -2,7 +2,6 @@ import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/pag
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
-  type AgentStripTab,
   type ChangesStripTab,
   type CloudBrowserStripTab,
   cloudBrowserTab,
@@ -289,17 +288,6 @@ interface PinFields {
 }
 
 type PinnedTab = PinFields & PinHolder;
-
-interface AgentPin {
-  readonly task: string;
-  readonly tab: AgentStripTab;
-  readonly label: string;
-  readonly at: number;
-  readonly position?: string;
-  readonly model: string;
-}
-
-export type SidebarPin = PinnedTab | AgentPin;
 
 const taskTabsSchema = Schema.Struct({
   opened: Schema.Array(sidePanelTabSchema),
