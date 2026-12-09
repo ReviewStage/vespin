@@ -40,6 +40,7 @@ import {
   type SandboxRequest,
   type SandboxRequestKind,
 } from "@repo/features/sandbox-request-wire";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   COMMAND_GONE,
   type CommandExit,
@@ -88,8 +89,8 @@ const HOST_SANDBOX = {
   ),
   RUN_LIMIT: Duration.minutes(10),
   EXIT_WAIT: Duration.seconds(2),
-  DEFAULT_VCPUS: 2,
-  MIB_PER_VCPU: 2048,
+  DEFAULT_VCPUS: SANDBOX_SIZE.VCPUS,
+  MIB_PER_VCPU: SANDBOX_SIZE.MEMORY_GB_PER_VCPU * 1024,
   ROOT: "root",
   STDERR_BYTES: 64 * 1024,
   STDERR_TAIL_CHARS: 600,
