@@ -28,6 +28,7 @@ export const RUN_ACTION_LOG = {
   },
   BOOT_ID: "/proc/sys/kernel/random/boot_id",
   STOP_GRACE_SECONDS: 5,
+  KILLED_EXIT: 137,
   SETTLE_POLLS: 30,
 } as const;
 
@@ -99,12 +100,13 @@ const SHELL_TIER_ALIVE_SCRIPT = [
 
 const STATE_SCRIPT = [
   SHELL_TIER_ALIVE_SCRIPT,
+  "own_claim=",
   "state() {",
   `  if [ -f "$1/${FILE.EXIT}" ]; then printf '${RUN_STATE.EXITED} %s' "$(cat "$1/${FILE.EXIT}")"`,
   `  elif [ -f "$1/${SHELL_TIER_FILE.PID}" ]; then`,
   `    if alive "$1"; then printf '${RUN_STATE.RUNNING}'; else printf '${RUN_STATE.ENDED}'; fi`,
   `  elif [ -s "$1/${FILE.COMMAND}" ]; then printf '${RUN_STATE.NATIVE}'`,
-  `  elif [ -d "$1${CLAIM_SUFFIX}" ]; then printf '${RUN_STATE.RUNNING}'`,
+  `  elif [ -z "$own_claim" ] && [ -d "$1${CLAIM_SUFFIX}" ]; then printf '${RUN_STATE.RUNNING}'`,
   `  else printf '${RUN_STATE.ENDED}'`,
   "  fi",
   "}",
@@ -145,6 +147,7 @@ const SHELL_TIER_STOP_SCRIPT = [
   'if ended "$1" || ! alive "$1"; then exit 0; fi',
   `group="-$(cat "$1/${SHELL_TIER_FILE.PID}")"`,
   'kill -TERM "$group" 2>/dev/null',
+  `setsid sh -c 'sleep ${RUN_ACTION_LOG.STOP_GRACE_SECONDS}; kill -KILL "$1" 2>/dev/null' sh "$group" > /dev/null 2>&1 < /dev/null &`,
   'settled "$1" && exit 0',
   'kill -KILL "$group" 2>/dev/null',
   'settled "$1"',
@@ -156,6 +159,7 @@ const CLAIM_SCRIPT = [
   `mkdir -p "$(dirname "$1")"`,
   `find "$claim" -maxdepth 0 -mmin +1 -exec rmdir {} + 2>/dev/null`,
   `mkdir "$claim" 2>/dev/null || exit ${RUN_LOG_EXIT.CLAIMED}`,
+  "own_claim=1",
   `[ -d "$1" ] || { printf '${RUN_STATE.ENDED} ${NO_COMMAND}'; exit 0; }`,
   `printf '%s %s' "$(state "$1" | tr ' ' ':')" "$(command_of "$1")"`,
 ].join("\n");
@@ -188,11 +192,15 @@ export const FOLLOWED_RUN_SCRIPT = [
   "  fi",
   `elif [ -f "$run/${FILE.EXIT}" ]; then cat "$run/${FILE.LOG}" 2>/dev/null`,
   "else",
-  `  tail -c +1 -F "$run/${FILE.LOG}" 2>/dev/null &`,
-  "  follower=$!",
-  `  while [ -d "$run" ] && [ ! -f "$run/${FILE.EXIT}" ]; do sleep 0.5; done`,
-  "  sleep 0.2",
-  '  kill "$follower" 2>/dev/null',
+  "  at=0",
+  "  while :; do",
+  `    ended=; { [ -f "$run/${FILE.EXIT}" ] || [ ! -d "$run" ]; } && ended=1`,
+  `    size=$(wc -c < "$run/${FILE.LOG}" 2>/dev/null || echo 0)`,
+  `    [ "$size" -gt "$at" ] && tail -c +"$((at + 1))" "$run/${FILE.LOG}" | head -c "$((size - at))"`,
+  "    at=$size",
+  '    [ -n "$ended" ] && break',
+  "    sleep 0.2",
+  "  done",
   "fi",
   `for _ in 1 2 3 4 5; do [ -f "$run/${FILE.EXIT}" ] && break; sleep 0.2; done`,
   `exit "$(cat "$run/${FILE.EXIT}" 2>/dev/null || echo 0)"`,
@@ -322,6 +330,16 @@ export function recordedCommand(runId: string, commandId: string): CommandAsk {
 
 export function stoppedShellTierRun(runId: string): CommandAsk {
   return shell(SHELL_TIER_STOP_SCRIPT, [runFolderOf(runId)]);
+}
+
+export function endRecorded(runId: string, exit: CommandExit): CommandAsk {
+  const code =
+    exit === null || exit === COMMAND_GONE || exit < 0 ? RUN_ACTION_LOG.KILLED_EXIT : exit;
+
+  return shell(
+    `[ ! -d "$1" ] || [ -f "$1/${FILE.EXIT}" ] || printf '%s' "$2" > "$1/${FILE.EXIT}"`,
+    [runFolderOf(runId), String(code)],
+  );
 }
 
 export function commandOf(runId: string): CommandAsk {
