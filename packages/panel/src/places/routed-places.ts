@@ -705,9 +705,10 @@ function windowPlaceOf(
   access: RouteAccess,
   href: string,
   search: string,
+  place: RoutedPlace | undefined = routedPlaceOf(matches, access),
 ): WindowPlace {
   return {
-    place: routedPlaceOf(matches, access),
+    place,
     href,
     leaf: matches.at(-1)?.routeId,
     params: matches.at(-1)?.params ?? {},
@@ -754,8 +755,8 @@ export function useWindowPlaceAt(place: RoutedPlace): WindowPlace | undefined {
     () =>
       entry === undefined
         ? undefined
-        : windowPlaceOf(matchesAt(router, entry.pathname), access, entry.href, entry.search),
-    [router, access, entry],
+        : windowPlaceOf(matchesAt(router, entry.pathname), access, entry.href, entry.search, place),
+    [router, access, entry, place],
   );
 }
 
