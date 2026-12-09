@@ -37,6 +37,8 @@ const OLD_SECRET = `${HOST_WIRE.DEVICE_SECRET_PREFIX}${"d".repeat(43)}`;
 
 const ENROLL_URL = `${SERVICE}/enroll`;
 const LEAVE_URL = `${SERVICE}${HOSTED_SERVICE_PATH.DEVICE_AGENT_LEAVE}`;
+const PRESENCE_URL = `${SERVICE}${HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE}`;
+const HOST_REMOVED = { error: "invalid-token", hostRemoved: true } as const;
 
 const INSTALL_URL = `${SERVICE}${HOST_WIRE.INSTALL_SCRIPT_PATH}`;
 const INSTALL_SCRIPT = "echo install fixture";
@@ -52,6 +54,7 @@ interface MacOptions {
   readonly registers?: boolean;
   readonly leaveTaken?: boolean;
   readonly lockedFolder?: string;
+  readonly presence?: () => Response;
 }
 
 const until = (holds: () => boolean) =>
@@ -171,6 +174,13 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
             }
 
             if (url === INSTALL_URL) return new Response(INSTALL_SCRIPT);
+
+            if (url === PRESENCE_URL) {
+              asked.push("presence");
+
+              return options.presence?.() ?? new Response("{}", { status: 503 });
+            }
+
             assert.equal(url, LEAVE_URL);
             asked.push("leave");
 
@@ -346,8 +356,56 @@ it.effect(
         yield* until(() => mac.asked.length > 0);
         yield* nudged(Duration.seconds(1));
 
-        assert.deepEqual(mac.asked, ["unregister", "stop-vms", "unregister smolvm"]);
+        assert.deepEqual(mac.asked, ["presence", "unregister", "stop-vms", "unregister smolvm"]);
         assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), STANDING);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect(
+  "signing out of an account whose host the service says was removed deletes its VMs and removes the host, where any other answer only drains it",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const signedOut = (presence: () => Response) =>
+          Effect.gen(function* () {
+            const stateRoot = yield* recorded(STANDING);
+
+            const mac = yield* thisMac(stateRoot, {
+              listed: [KEPT_ID],
+              status: THIS_MAC_AGENT_STATUS.ENABLED,
+              presence,
+            });
+
+            yield* until(() => mac.held() !== undefined);
+            yield* nudged(Duration.seconds(1));
+            yield* mac.signOut;
+            yield* until(() => mac.asked.length > 1);
+            yield* nudged(Duration.seconds(1));
+
+            return { asked: mac.asked, record: yield* readHostDevice(stateRoot) };
+          });
+
+        const removed = yield* signedOut(() => Response.json(HOST_REMOVED, { status: 401 }));
+
+        const refused = yield* signedOut(() =>
+          Response.json({ error: "invalid-token" }, { status: 401 }),
+        );
+
+        assert.deepEqual(removed.asked, [
+          "presence",
+          "unregister",
+          "delete-vms",
+          "unregister smolvm",
+        ]);
+        assert.equal(Option.isNone(removed.record), true);
+        assert.deepEqual(refused.asked, [
+          "presence",
+          "unregister",
+          "stop-vms",
+          "unregister smolvm",
+        ]);
+        assert.deepEqual(Option.getOrUndefined(refused.record), STANDING);
       }).pipe(Effect.provide(FILES)),
     ),
 );

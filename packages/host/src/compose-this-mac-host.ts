@@ -1,4 +1,4 @@
-import { type HostedDeviceAgentClient, OWN_ENROLL_FAILURE } from "@repo/features";
+import { HostedDeviceAgentClient, OWN_ENROLL_FAILURE } from "@repo/features";
 import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { HOST_RELEASE } from "@repo/features/host-release";
@@ -36,6 +36,7 @@ import {
   type HostVmsCommand,
 } from "./daemon/app-host-command.js";
 import { HOST_LEAVE_OUTCOME } from "./daemon/host-leave.js";
+import { hostServiceStanding } from "./daemon/host-standing.js";
 import { uninstallBundledHost } from "./daemon/host-uninstall.js";
 import { keepsQuitting, type LaunchdJob, lastRunFailure } from "./daemon/launchd-job.js";
 import { Reporter, THIS_MAC_AGENT_STATUS, ThisMacHost } from "./effect/seams.js";
@@ -44,6 +45,7 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import {
   type HostDevice,
   hostDeviceMoves,
+  markHostDeviceRefused,
   readHostDevice,
   removeHostDevice,
   writeHostDevice,
@@ -327,6 +329,26 @@ export function composeThisMacHost(
       report("this Mac's host was removed, as the service refused it");
     });
 
+    const removedSaid = (record: HostDevice) =>
+      Effect.gen(function* () {
+        const standing = yield* hostServiceStanding({
+          serviceOrigin: record.serviceOrigin,
+          version: HOST_RELEASE?.VERSION ?? "0.0.0",
+          report,
+        });
+
+        const device = new HostedDeviceAgentClient({
+          serviceBaseUrl: record.serviceOrigin,
+          credential: { authorization: () => Effect.succeed(`Bearer ${record.deviceSecret}`) },
+        });
+
+        yield* device
+          .beat(record.deviceId)
+          .pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
+
+        return yield* standing.removed;
+      });
+
     const oneAtATime = (yield* Semaphore.make(1)).withPermits(1);
 
     const standing = Effect.gen(function* () {
@@ -476,6 +498,17 @@ export function composeThisMacHost(
         if (status === THIS_MAC_AGENT_STATUS.NOT_REGISTERED) return;
 
         if (status === THIS_MAC_AGENT_STATUS.NOT_FOUND) return;
+
+        if (yield* removedSaid(record.value)) {
+          yield* markHostDeviceRefused(host.stateRoot, record.value.deviceSecret).pipe(
+            Effect.mapError((): FailedStep => ({ step: "save its record" })),
+          );
+          yield* removedRefused;
+          MutableRef.set(ownedHere, undefined);
+
+          return;
+        }
+
         yield* unregistered;
         yield* vmsReleased(HOST_VMS_COMMAND.STOP);
         MutableRef.set(ownedHere, undefined);
