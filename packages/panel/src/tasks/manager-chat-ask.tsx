@@ -10,8 +10,8 @@ import {
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
+  chatHeldAsk,
   chatThreadAsk,
-  chatWordsSettledAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -164,7 +164,7 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const asks = useContext(ManagerAsksContext);
   const item = asks?.byMessage.get(messageId);
-  const ask = item === undefined ? undefined : chatWordsSettledAsk(item);
+  const ask = item === undefined ? undefined : chatHeldAsk(inboxRowOf(item), item.thread);
 
   if (asks === undefined || item === undefined || ask === undefined) return null;
 

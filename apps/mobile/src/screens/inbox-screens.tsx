@@ -204,9 +204,9 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
   answeredParts,
+  askCardMedia,
   HeldAskCard,
   NO_THREAD_ACTS,
-  openAskMedia,
   ThreadComposer,
   threadActs,
   threadAsking,
@@ -665,7 +665,7 @@ function ThreadDetail({
   const noteSaid = useMemo(() => inboxNoteSaid(item), [item]);
 
   const media = useMemo(
-    () => [...messagesMedia(messages), ...openAskMedia(item)],
+    () => [...messagesMedia(messages), ...askCardMedia(item)],
     [messages, item],
   );
 
@@ -843,6 +843,17 @@ function ThreadDetail({
     return { menu: [later.messageGroup(subject)], reminded: later.marked(subject) };
   };
 
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+
+  const askDoors: OptionMediaDoors = {
+    source: sourceOf,
+    retry,
+    openPage: openOptionPage,
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
@@ -856,7 +867,7 @@ function ThreadDetail({
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:
         held !== undefined ? (
-          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
+          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
@@ -917,17 +928,6 @@ function ThreadDetail({
   );
 
   const chipPullRequests = useChipPullRequests(task?.id);
-
-  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
-
-  const askDoors: OptionMediaDoors = {
-    source: sourceOf,
-    retry,
-    openPage: openOptionPage,
-    openLink,
-    openVideoElsewhere: openOnWeb,
-    repository: holderRepository(holder),
-  };
 
   const threadAsk = threadAsking(item, answer, askDoors);
 

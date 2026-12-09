@@ -5,14 +5,20 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_FIELD,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
+  INBOX_STATUS,
   type InboxAnswers,
   type InboxAsk,
   type InboxAsking,
   type InboxField,
   type InboxFormValue,
+  type InboxItem,
   type InboxMessage,
+  type InboxOptionFile,
   type InboxReadAsk,
+  knownOptionMedia,
+  openAskOf,
 } from "./inbox-wire.js";
 
 export interface InboxAnsweredAsk {
@@ -156,17 +162,32 @@ function stepsShown(ask: InboxKnownAsk): boolean {
   return ask.type !== INBOX_ASK.DO || ask.steps.length > 0;
 }
 
-export function inboxWordsSettledAsks(
-  thread: readonly InboxMessage[],
-): ReadonlyMap<string, InboxKnownAsk> {
-  return asksHeldWhere(thread, (message) => settledInWords(thread, message));
-}
-
 export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
   return asksHeldWhere(
     thread,
     (message, ask) => (setAside(message) && stepsShown(ask)) || settledInWords(thread, message),
   );
+}
+
+function askOptionFiles(ask: InboxReadAsk | undefined): readonly InboxOptionFile[] {
+  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return [];
+
+  return ask.options.flatMap((option) =>
+    knownOptionMedia(option).flatMap((piece) =>
+      piece.type === INBOX_OPTION_MEDIA.FILE ? [piece] : [],
+    ),
+  );
+}
+
+export function inboxOpenAskFiles(item: InboxItem): readonly InboxOptionFile[] {
+  return item.status === INBOX_STATUS.OPEN ? askOptionFiles(openAskOf(item.thread ?? [])?.ask) : [];
+}
+
+export function inboxAskCardFiles(item: InboxItem): readonly InboxOptionFile[] {
+  return [
+    ...inboxOpenAskFiles(item),
+    ...[...inboxHeldAsks(item.thread ?? []).values()].flatMap(askOptionFiles),
+  ];
 }
 
 export interface AnswerEdit {

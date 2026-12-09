@@ -3,6 +3,7 @@ import { picksNone, withPicks } from "./inbox-draft.js";
 import {
   answerEdited,
   answerEditOf,
+  inboxAskCardFiles,
   inboxHeldAsks,
   threadAnsweredAsk,
 } from "./inbox-settled-asks.js";
@@ -11,7 +12,9 @@ import {
   INBOX_ASK_STATUS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
+  INBOX_STATUS,
   type InboxAnswers,
   type InboxMessage,
   type InboxReadAsk,
@@ -173,5 +176,50 @@ describe("answerEdited", () => {
 
     assert(edit !== undefined);
     expect(answerEdited(edit, edit.answered.draft, "Twenty is plenty")).toBe(undefined);
+  });
+});
+
+describe("inboxAskCardFiles", () => {
+  it("fetches a withdrawn ask's option files beside the open ask's, since both draw as cards", () => {
+    const withdrawnFile = "0b0e0f0a-0000-4000-8000-0000000000f1";
+    const openFile = "0b0e0f0a-0000-4000-8000-0000000000f2";
+
+    const pictured = (attachmentId: string, status: InboxReadAsk["status"]): InboxReadAsk => ({
+      type: INBOX_ASK.DECIDE,
+      options: [
+        {
+          label: "This one",
+          media: [{ type: INBOX_OPTION_MEDIA.FILE, attachmentId, mediaType: "image/png" }],
+        },
+        { label: "Neither" },
+      ],
+      status,
+    });
+
+    const files = inboxAskCardFiles({
+      id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+      agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      key: "a3c9e1f4",
+      revision: 1,
+      version: 1,
+      title: "Pick a header",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      postedAt: 0,
+      updatedAt: 1,
+      thread: [
+        { ...ASKED, ask: pictured(withdrawnFile, INBOX_ASK_STATUS.WITHDRAWN) },
+        {
+          ...ASKED,
+          id: "0b0e0f0a-0000-4000-8000-000000000002",
+          createdAt: 1,
+          ask: pictured(openFile, INBOX_ASK_STATUS.OPEN),
+        },
+      ],
+    });
+
+    expect(new Set(files.map((file) => file.attachmentId))).toEqual(
+      new Set([withdrawnFile, openFile]),
+    );
   });
 });

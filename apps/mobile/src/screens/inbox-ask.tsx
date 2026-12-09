@@ -27,7 +27,12 @@ import {
   messageStamp,
   sentStamp,
 } from "@repo/features/inbox-list-model";
-import { type InboxAnsweredAsk, inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
+import {
+  type InboxAnsweredAsk,
+  inboxAnsweredAsks,
+  inboxAskCardFiles,
+  inboxOpenAskFiles,
+} from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -35,18 +40,17 @@ import {
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
-  INBOX_OPTION_MEDIA,
   type INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
-  knownOptionMedia,
+  type InboxOptionFile,
   NONE_OF_THESE,
   openAskOf,
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf, chatWordsSettledAsk } from "@repo/features/manager-chat-ask";
+import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -130,31 +134,27 @@ function typedValue(
   return Number.isFinite(number) ? number : typed;
 }
 
-export function openAskFiles(item: InboxItem) {
-  const ask = openAsk(item);
-
-  if (ask?.type !== INBOX_ASK.DECIDE) return [];
-
-  return ask.options.flatMap((option) =>
-    knownOptionMedia(option).flatMap((piece) =>
-      piece.type === INBOX_OPTION_MEDIA.FILE ? [piece] : [],
-    ),
-  );
-}
-
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
 
   return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
 }
 
-export function openAskMedia(item: InboxItem) {
-  return openAskFiles(item).map((file) => ({
+function optionFilesMedia(files: readonly InboxOptionFile[]) {
+  return files.map((file) => ({
     kind: askFileKind(file.mediaType),
     attachmentId: file.attachmentId,
     name: "",
     mediaType: file.mediaType,
   }));
+}
+
+export function openAskMedia(item: InboxItem) {
+  return optionFilesMedia(inboxOpenAskFiles(item));
+}
+
+export function askCardMedia(item: InboxItem) {
+  return optionFilesMedia(inboxAskCardFiles(item));
 }
 
 function openAsk(item: InboxItem) {
@@ -480,14 +480,14 @@ export function rowMessageParts(
 
 export function heldChatAsk(
   row: InboxRow | undefined,
+  kept: readonly InboxMessage[] | undefined,
   readerId: string | undefined,
   links: RowMessageLinks,
   media: ((itemId: string) => HeldAskMedia) | undefined,
 ): ReactNode {
   if (row === undefined) return undefined;
-  const item = rowItem(row);
-  const ask = chatAskOf(item, readerId);
-  const shown = ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatWordsSettledAsk(item);
+  const ask = chatAskOf(rowItem(row), readerId);
+  const shown = ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatHeldAsk(row, kept);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -599,8 +599,8 @@ export interface HeldAskMedia {
   readonly openPage: OptionMediaDoors["openPage"];
 }
 
-export function rowItem(row: InboxRow): InboxItem {
-  return { ...row, thread: inboxThreadOfRow(row.digest, undefined) };
+export function rowItem(row: InboxRow, kept?: readonly InboxMessage[] | undefined): InboxItem {
+  return { ...row, thread: inboxThreadOfRow(row.digest, kept) };
 }
 
 export function HeldAskCard({

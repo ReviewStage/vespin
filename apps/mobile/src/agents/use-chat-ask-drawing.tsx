@@ -18,9 +18,9 @@ import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/m
 import { useInboxThread, useThreadsMedia } from "../inbox/use-inbox.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import {
+  askCardMedia,
   heldChatAsk,
   InPlaceAsk,
-  openAskMedia,
   type RowFiles,
   type RowMessageLinks,
   rowItem,
@@ -118,6 +118,18 @@ export function useChatAskDrawing({
 
   const kept = useThreadsMessages(useMemo(() => threadAsks.map(({ id }) => id), [threadAsks]));
 
+  const chatKept = useThreadsMessages(
+    useMemo(
+      () => (thread === undefined ? [...rows.values()].map(({ id }) => id) : []),
+      [rows, thread],
+    ),
+  );
+
+  const keptOf = useCallback(
+    (itemId: string) => (thread === undefined ? chatKept : kept).get(itemId),
+    [thread, chatKept, kept],
+  );
+
   const asked = useMemo(() => {
     const laid = threadAsks.map((item) => {
       const messages = inboxThreadOfRow(item.digest, kept.get(item.id));
@@ -131,7 +143,7 @@ export function useChatAskDrawing({
     const carded = new Map([...rows.values(), ...asking.values()].map((item) => [item.id, item]));
 
     const held = [...carded.values()].flatMap((item) => {
-      const options = openAskMedia(rowItem(item));
+      const options = askCardMedia(rowItem(item, keptOf(item.id)));
 
       return options.length === 0 ? [] : [{ itemId: item.id, media: options }];
     });
@@ -146,7 +158,7 @@ export function useChatAskDrawing({
         ...held.filter(({ itemId }) => !laidIds.has(itemId)),
       ],
     };
-  }, [threadAsks, kept, rows, asking, managerName, readerId]);
+  }, [threadAsks, kept, keptOf, rows, asking, managerName, readerId]);
 
   const pending = useCallback(
     (itemId: string, attachmentId: string) =>
@@ -190,13 +202,6 @@ export function useChatAskDrawing({
         ),
       ),
     [asked, links, rowFiles],
-  );
-
-  const chatKept = useThreadsMessages(
-    useMemo(
-      () => (thread === undefined ? [...rows.values()].map(({ id }) => id) : []),
-      [rows, thread],
-    ),
   );
 
   const asks = useMemo(
@@ -245,12 +250,18 @@ export function useChatAskDrawing({
       )
         return inPlace(row.id, null, AS_IT_STANDS, composed);
 
-      return heldChatAsk(row, readerId, links, (itemId) => ({
-        files: rowFiles(itemId),
-        openPage,
-      }));
+      return heldChatAsk(
+        row,
+        row === undefined ? undefined : keptOf(row.id),
+        readerId,
+        links,
+        (itemId) => ({
+          files: rowFiles(itemId),
+          openPage,
+        }),
+      );
     },
-    [rows, thread, readerId, links, rowFiles, openPage, inPlace],
+    [rows, thread, keptOf, readerId, links, rowFiles, openPage, inPlace],
   );
 
   const threadAsk = useCallback(
