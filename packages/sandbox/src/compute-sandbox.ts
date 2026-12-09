@@ -93,8 +93,9 @@ const STALE_SECRETS = {
 } as const;
 
 const SWAP = {
-  OFF: "swapoff -a || true",
-  ON: "swapon -a || true",
+  ACTIVE: { command: "swapon", args: ["--show=NAME", "--noheadings"] },
+  OFF: "swapoff",
+  ON: "swapon",
   BOUND: Duration.minutes(1),
 } as const;
 
@@ -493,16 +494,31 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
 
-  const swapRun = (instance: ProviderInstance, command: string) =>
+  const swapRun = (instance: ProviderInstance, words: readonly string[]) =>
     called(SANDBOX_CALL.SNAPSHOT, () =>
-      instance.runCommand(command, { timeout: Duration.toMillis(SWAP.BOUND) }),
-    ).pipe(Effect.timeout(SWAP.BOUND), Effect.ignore);
+      instance.runCommand(words.map(shellWord).join(" "), {
+        timeout: Duration.toMillis(SWAP.BOUND),
+      }),
+    ).pipe(Effect.timeout(SWAP.BOUND));
+
+  const activeSwap = (instance: ProviderInstance) =>
+    swapRun(instance, [SWAP.ACTIVE.command, ...SWAP.ACTIVE.args]).pipe(
+      Effect.map(({ exitCode, stdout }) =>
+        exitCode === 0 ? stdout.split("\n").flatMap((line) => line.trim() || []) : [],
+      ),
+      Effect.orElseSucceed((): string[] => []),
+    );
 
   const swappedOffWhile = <A, E>(instance: ProviderInstance, taking: Effect.Effect<A, E>) =>
     config.swapOffForSnapshot === true
-      ? swapRun(instance, SWAP.OFF).pipe(
-          Effect.andThen(taking),
-          Effect.ensuring(swapRun(instance, SWAP.ON)),
+      ? Effect.flatMap(activeSwap(instance), (areas) =>
+          areas.length === 0
+            ? taking
+            : swapRun(instance, [SWAP.OFF, "--", ...areas]).pipe(
+                Effect.ignore,
+                Effect.andThen(taking),
+                Effect.ensuring(Effect.ignore(swapRun(instance, [SWAP.ON, "--", ...areas]))),
+              ),
         )
       : taking;
 

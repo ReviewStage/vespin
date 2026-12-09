@@ -314,19 +314,33 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
   }),
 );
 
-it.effect("swap is off while a snapshot is taken and on again once it is", () =>
+it.effect.each([
+  {
+    said: "the swap that was on is off while a snapshot is taken, then on again",
+    active: "/swapfile\n/dev/vdb\n",
+    seen: ["swapoff -- /swapfile /dev/vdb", MEMORY_CALL.SNAPSHOT, "swapon -- /swapfile /dev/vdb"],
+  },
+  {
+    said: "a box with no swap on gets none turned on by a snapshot",
+    active: "",
+    seen: [MEMORY_CALL.SNAPSHOT],
+  },
+])("$said", ({ active, seen: expected }) =>
   Effect.gen(function* () {
     const seen: string[] = [];
 
     const memory = memorySandbox(
       {
-        run: (command) => {
-          if (command.ask.command.startsWith("swap")) seen.push(command.ask.command);
+        run: ({ ask }) => {
+          if (ask.command !== "swapon" && ask.command !== "swapoff") return undefined;
 
-          return undefined;
+          if (ask.args[0] === "--show=NAME") return { exitCode: 0, stdout: active, stderr: "" };
+          seen.push([ask.command, ...ask.args].join(" "));
+
+          return { exitCode: 0, stdout: "", stderr: "" };
         },
         refuse: (call) => {
-          if (call === MEMORY_CALL.SNAPSHOT) seen.push("snapshot");
+          if (call === MEMORY_CALL.SNAPSHOT) seen.push(call);
 
           return undefined;
         },
@@ -337,7 +351,7 @@ it.effect("swap is off while a snapshot is taken and on again once it is", () =>
 
     yield* memory.service.snapshot(yield* memory.service.create(CREATE_ASK));
 
-    assert.deepEqual(seen, ["swapoff", "snapshot", "swapon"]);
+    assert.deepEqual(seen, expected);
   }),
 );
 
