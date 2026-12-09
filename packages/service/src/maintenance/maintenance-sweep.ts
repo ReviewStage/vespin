@@ -26,6 +26,7 @@ interface MaintenanceSweeps {
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
   pruneMachineAsks: (now: number) => SweepRead<number>;
   releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
+  stopIdleHostSandboxes: (now: number) => SweepRead<number>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
   moveSessionEntriesToBlob: (now: number) => SweepRead<number>;
 }
@@ -52,6 +53,7 @@ interface MaintenanceSweepAnswer {
   commandsAway: Swept<number>;
   machineAsks: Swept<number>;
   sandboxReleases: Swept<SandboxReleaseSweep>;
+  idleHostSandboxes: Swept<number>;
   attachmentBlobs: Swept<number>;
   sessionEntryBlobs: Swept<number>;
 }
@@ -144,6 +146,9 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
       sweeps.releaseSandboxes(now),
+    ),
+    idleHostSandboxes: yield* counted("stopIdleHostSandboxes", DUE_BASIS.NONE, () =>
+      sweeps.stopIdleHostSandboxes(now),
     ),
     attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
       sweeps.purgeAttachmentBlobs(now, late),
