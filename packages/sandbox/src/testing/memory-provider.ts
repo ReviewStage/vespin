@@ -413,9 +413,15 @@ export function memoryCreatedAt(state: MemorySandboxState, now: number): number 
 }
 
 export function memorySessionOpened(state: MemorySandboxState): string {
-  state.sessions.opened += 1;
+  const taken = new Set(state.made.map((each) => each.running));
+  let session: string;
 
-  return `sbx_session_${state.sessions.opened}`;
+  do {
+    state.sessions.opened += 1;
+    session = `sbx_session_${state.sessions.opened}`;
+  } while (taken.has(session));
+
+  return session;
 }
 
 export interface MemoryProviderOptions {
@@ -428,9 +434,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   const nextCommand = counter("cmd_");
   const files = new Map<string, Map<string, string>>();
 
-  const refused = (call: MemoryCall, name: string, ask?: DetachedCommandAsk) => {
-    const refusing = hooks.refuse?.(call, name, ask);
-
+  const thrown = (refusing: MemoryRefusal | undefined) => {
     if (refusing !== undefined) {
       throw refusal(refusing.status, refusing.message, {
         ...(refusing.limit === undefined ? undefined : { limit: refusing.limit }),
@@ -439,9 +443,15 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     }
   };
 
+  const refused = (call: MemoryCall, name: string, ask?: DetachedCommandAsk) => {
+    thrown(hooks.refuse?.(call, name, ask));
+  };
+
   const notFound = (call: MemoryCall, name: string) => {
-    if (hooks.refuse?.(call, name)?.status === ANSWER.NOT_FOUND) return true;
-    refused(call, name);
+    const refusing = hooks.refuse?.(call, name);
+
+    if (refusing?.status === ANSWER.NOT_FOUND) return true;
+    thrown(refusing);
 
     return !state.sandboxes.has(name);
   };
@@ -522,7 +532,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   };
 
   const finished = async (made: MemoryCommand, record: MemorySandboxRecord) => {
-    const done = (await hooks.run?.(made, record)) ?? { exitCode: 0, stdout: "", stderr: "" };
+    const answered = (await hooks.run?.(made, record)) ?? { exitCode: 0, stdout: "", stderr: "" };
+    const done = made.exit === null ? answered : { ...answered, exitCode: made.exit };
     made.exit = done.exitCode;
     made.stdout = done.stdout;
     made.stderr = done.stderr;
