@@ -45,12 +45,7 @@ import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.j
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { homeOf } from "./sandbox-home.js";
-import {
-  agentPlacedSandbox,
-  agentSandboxPlaced,
-  onAgentSandbox,
-  sessionPlacedSandbox,
-} from "./sandbox-placement.js";
+import { agentPlacedSandbox, agentSandboxPlaced, onAgentSandbox } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { recordedSandboxOpen, recordedSandboxReplaced } from "./sandbox-use.js";
 
@@ -148,6 +143,7 @@ const listedById = (api: SandboxLookup, name: string) => {
 };
 
 export interface RecordedSandbox {
+  readonly provider: string;
   readonly name: string;
   readonly agentId: string;
   readonly savedAs: string | undefined;
@@ -162,6 +158,7 @@ const recordedWhere = (
     Effect.map((stored) =>
       Option.isSome(stored) && held(stored.value)
         ? {
+            provider: stored.value.provider,
             name: stored.value.instanceId,
             agentId: stored.value.agentId,
             savedAs: stored.value.snapshotId ?? undefined,
@@ -346,14 +343,15 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const placed = yield* sessionPlacedSandbox(sessionId);
-    const standing = yield* listedById(placed, recorded.name);
     const registry = yield* SandboxRegistry;
-    const provider = registry.cloudProviders.find((key) => key === placed.provider);
+    const provider = registry.cloudProviders.find((key) => key === recorded.provider);
 
-    if (standing !== undefined || provider === undefined) return undefined;
+    if (provider === undefined) return undefined;
+    const standing = yield* listedById(yield* registry.cloud(provider), recorded.name);
 
-    return { snapshotId: recorded.savedAs, home: { provider, namespace: placed.namespace } };
+    if (standing !== undefined) return undefined;
+
+    return { snapshotId: recorded.savedAs, home: { provider, namespace: registry.namespace } };
   });
 
 const isPutAway = (

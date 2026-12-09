@@ -103,7 +103,11 @@ import {
   runInSandbox,
 } from "../repository-shell.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
-import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
+import {
+  agentOpenedSandbox,
+  agentPlacedSandbox,
+  sessionPlacedSandbox,
+} from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedSandboxBooted,
@@ -1449,22 +1453,32 @@ export function sandboxMachine(
   run: SandboxRunner,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentMachineService {
+  const over = <A, E, R>(
+    placed: Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry>,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.flatMap(Effect.provideContext(placed, context), (api) =>
+      call(machineOver(api, run, context)),
+    );
+
   const on = <A, E, R>(
     agentId: string,
     call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
-  ) =>
-    Effect.flatMap(Effect.provideContext(agentPlacedSandbox(agentId), context), (api) =>
-      call(machineOver(api, run, context)),
-    );
+  ) => over(agentPlacedSandbox(agentId), call);
+
+  const placing = <A, E, R>(
+    agentId: string,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) => over(agentOpenedSandbox(agentId), call);
 
   return {
     ...sandboxLifecycle(context),
 
     layout: () => Effect.succeed(SANDBOX_LAYOUT),
 
-    open: (ask, use) => on(ask.agent.id, (machine) => machine.open(ask, use)),
+    open: (ask, use) => placing(ask.agent.id, (machine) => machine.open(ask, use)),
 
-    resume: (found, agent) => on(agent.id, (machine) => machine.resume(found, agent)),
+    resume: (found, agent) => placing(agent.id, (machine) => machine.resume(found, agent)),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       on(agent.id, (machine) => machine.checkOutMissing(place, target, agent, setup, setUpDue)),

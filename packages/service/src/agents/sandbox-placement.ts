@@ -110,6 +110,15 @@ export const agentPlacedSandbox = (
     return yield* (yield* SandboxRegistry).open(placement);
   });
 
+export const agentOpenedSandbox = (
+  agentId: string,
+): Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
+  Effect.gen(function* () {
+    const placement = yield* agentSandboxPlaced(agentId);
+
+    return yield* (yield* SandboxRegistry).open(placement);
+  });
+
 export const sessionPlacedSandbox = (
   sessionId: string,
 ): Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
