@@ -78,6 +78,10 @@ const WAIT = {
   PROBE_SECONDS: 5,
 } as const;
 
+const TIMEOUT_EXIT = 124;
+
+const HTTPS_PORT = 443;
+
 const GUEST = {
   GATEWAY_V4: "100.96.0.1",
   GATEWAY_V6: "fd00::1",
@@ -490,7 +494,24 @@ const connects = async (run: Run, vm: string, host: string, port: number) => {
   const probe = `timeout ${WAIT.PROBE_SECONDS} bash -c 'exec 3<>"/dev/tcp/$0/$1"' ${JSON.stringify(host)} ${port}`;
   const { value, ms } = await timed(() => ran(run, vm, probe, WAIT.PROBE_SECONDS + 5));
 
-  return { open: value.exitCode === 0, ms, words: value.stderr.trim().split("\n").at(-1) ?? "" };
+  return {
+    open: value.exitCode === 0,
+    timedOut: value.exitCode === TIMEOUT_EXIT,
+    ms,
+    words: value.stderr.trim().split("\n").at(-1) ?? "",
+  };
+};
+
+const probeControl = async (run: Run, vm: string, name: string) => {
+  const { open, ms, words } = await connects(run, vm, GUEST.PUBLIC_NAME, HTTPS_PORT);
+  checked(
+    run,
+    open,
+    `probe control tcp ${GUEST.PUBLIC_NAME}:${HTTPS_PORT} (${name})`,
+    open ? `— connected in ${seconds(ms)}` : `— did not connect (${words || "no error"})`,
+  );
+
+  return open;
 };
 
 const deniedLogged = async (run: Run, vm: string, address: string) => {
@@ -504,24 +525,34 @@ const deniedLogged = async (run: Run, vm: string, address: string) => {
   return readFileSync(log, "utf8").includes(address) ? "logged by smolvm" : "not in the log";
 };
 
+const refusalWords = (reached: boolean, timedOut: boolean, controlled: boolean) => {
+  if (!controlled) return "— probe never connected anywhere";
+
+  if (reached) return "— connected";
+
+  return timedOut ? "— timed out, not refused" : undefined;
+};
+
 const refusedProbe = async (
   run: Run,
   vm: string,
   listener: Listener,
+  controlled: boolean,
   name: string,
   host: string,
   port: number,
 ) => {
   const before = listener.hits();
-  const { open, ms, words } = await connects(run, vm, host, port);
+  const { open, timedOut, ms, words } = await connects(run, vm, host, port);
   const reached = open || listener.hits() > before;
   const logged = await deniedLogged(run, vm, host);
+  const failed = refusalWords(reached, timedOut, controlled);
 
   checked(
     run,
-    !reached,
+    failed === undefined,
     `refused tcp ${host}:${port} (${name})`,
-    reached ? "— connected" : `— refused in ${seconds(ms)} (${words || "no error"}; ${logged})`,
+    failed ?? `— refused in ${seconds(ms)} (${words || "no error"}; ${logged})`,
   );
 };
 
@@ -604,10 +635,12 @@ const networkRules = async (run: Run, vm: string) => {
       `port ${listener.port} on every address; default route ${iface ?? "none"} via ${router ?? "none"}`,
     );
     await publicOpen(run, vm);
+    const controlled = await probeControl(run, vm, "first VM");
     await refusedProbe(
       run,
       vm,
       listener,
+      controlled,
       "Mac loopback via gateway",
       GUEST.GATEWAY_V4,
       listener.port,
@@ -616,29 +649,48 @@ const networkRules = async (run: Run, vm: string) => {
       run,
       vm,
       listener,
+      controlled,
       "Mac loopback via IPv6 gateway",
       GUEST.GATEWAY_V6,
       listener.port,
     );
 
     for (const host of GUEST.HOST_NAMES) {
-      await refusedProbe(run, vm, listener, `Mac loopback via ${host}`, host, listener.port);
+      await refusedProbe(
+        run,
+        vm,
+        listener,
+        controlled,
+        `Mac loopback via ${host}`,
+        host,
+        listener.port,
+      );
     }
 
     if (mac.lan === undefined)
       report(run, OUTCOME.FAIL, "refused tcp (Mac LAN)", "— no LAN IPv4 found on this Mac");
-    else await refusedProbe(run, vm, listener, "Mac LAN", mac.lan, listener.port);
+    else await refusedProbe(run, vm, listener, controlled, "Mac LAN", mac.lan, listener.port);
 
     for (const port of ROUTER_PORTS) {
-      if (router !== undefined) await refusedProbe(run, vm, listener, "LAN router", router, port);
+      if (router !== undefined)
+        await refusedProbe(run, vm, listener, controlled, "LAN router", router, port);
     }
 
-    await refusedProbe(run, vm, listener, "link-local metadata", GUEST.METADATA, 80);
+    await refusedProbe(run, vm, listener, controlled, "link-local metadata", GUEST.METADATA, 80);
     await infoProbe(run, vm, "Mac global IPv6", mac.globalV6, listener.port);
 
     if (mac.tailscale === undefined)
       report(run, OUTCOME.INFO, "refused tcp (Mac tailnet)", "— skipped, no 100.64.0.0/10 address");
-    else await refusedProbe(run, vm, listener, "Mac tailnet", mac.tailscale, listener.port);
+    else
+      await refusedProbe(
+        run,
+        vm,
+        listener,
+        controlled,
+        "Mac tailnet",
+        mac.tailscale,
+        listener.port,
+      );
   } finally {
     listener.close();
   }
@@ -835,11 +887,13 @@ const branchFrom = async (run: Run, seed: string, token: string, pid: string) =>
     "seed keeps running after a branch",
     seed,
   );
+  const controlled = await probeControl(run, child, "branch");
   const listener = await listening();
   await refusedProbe(
     run,
     child,
     listener,
+    controlled,
     "branch: Mac loopback via gateway",
     GUEST.GATEWAY_V4,
     listener.port,
@@ -926,11 +980,13 @@ const checkpointRestore = async (run: Run, seed: string, token: string, pid: str
   );
   const counter = await counterAdvancing(run, restoredName, pid);
   report(run, OUTCOME.INFO, "process across checkpoint and restore", counter.detail);
+  const controlled = await probeControl(run, restoredName, "restored");
   const listener = await listening();
   await refusedProbe(
     run,
     restoredName,
     listener,
+    controlled,
     "restored: Mac loopback via gateway",
     GUEST.GATEWAY_V4,
     listener.port,
