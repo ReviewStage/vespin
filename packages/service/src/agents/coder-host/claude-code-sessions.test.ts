@@ -44,10 +44,10 @@ import {
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import type { Sandbox } from "@repo/sandbox";
+import { Sandbox, type SandboxCreate } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import {
@@ -100,6 +100,7 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
+import { WORKSPACE_DRIVE, workspaceDriveName } from "../workspace-drive.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER } from "./bounds.js";
@@ -143,6 +144,8 @@ const RELAY_INSTALLATION: InstallationFixture = {
 };
 
 const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
+const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
+const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -335,9 +338,29 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const recordingCreates = (api: ReturnType<typeof runnerSandboxApi>, created: SandboxCreate[]) =>
+  Layer.effect(
+    Sandbox,
+    Effect.map(Sandbox, (inner) => ({
+      ...inner,
+      getOrCreate: (ask: SandboxCreate, onCreate?: Parameters<typeof inner.getOrCreate>[1]) => {
+        created.push(ask);
+
+        return inner.getOrCreate(ask, onCreate);
+      },
+    })),
+  ).pipe(Layer.provide(vercelSandboxOver(api.respond)));
+
+const ON_A_HOST_VM = (deviceId: string) => ({
+  machine: AGENT_MACHINE.DEVICE,
+  deviceId,
+  sandboxProvider: SANDBOX_PROVIDER.HOST,
+});
+
 const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
   installation = RELAY_INSTALLATION,
+  onHostVm = false,
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -347,6 +370,16 @@ const repositoryAgent = (
     yield* savePlan(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
+    const deviceId = randomUUID();
+
+    if (onHostVm) {
+      yield* registerDevice(userId, {
+        id: deviceId,
+        name: "Studio",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+      });
+    }
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -357,6 +390,7 @@ const repositoryAgent = (
       prompt: null,
       repository: RELAY_FULL_NAME,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      ...(onHostVm ? ON_A_HOST_VM(deviceId) : undefined),
     });
 
     const agent = Option.getOrThrow(started).agent;
@@ -372,7 +406,8 @@ const repositoryAgent = (
         : undefined,
     );
 
-    const http = Layer.provideMerge(vercelSandboxOver(api.respond), github.layer);
+    const created: SandboxCreate[] = [];
+    const http = Layer.provideMerge(recordingCreates(api, created), github.layer);
 
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
       Effect.provide(
@@ -385,7 +420,7 @@ const repositoryAgent = (
       ),
     );
 
-    return { userId, agent, sessions };
+    return { userId, agent, sessions, created };
   });
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
@@ -1153,6 +1188,50 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const visible = JSON.stringify([api.commands, api.runs, api.sandboxes]);
         assert.equal(visible.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
         assert.equal(visible.includes(writeHeader), false);
+      }),
+  );
+
+  it.effect(
+    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens from its image on its own drive",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+
+        const opened = (installation: InstallationFixture, onHostVm: boolean) =>
+          Effect.gen(function* () {
+            const api = runnerSandboxApi();
+
+            const { agent, sessions, created } = yield* repositoryAgent(
+              api,
+              installation,
+              onHostVm,
+            );
+
+            const workspaceDrive = workspaceDriveName(agent.organizationId);
+            api.drives.push({ id: "drv_workspace", name: workspaceDrive, deleted: false });
+
+            const sent = yield* deliveredOpen(
+              sessions,
+              yield* writtenLine(agent, "Push a branch."),
+            );
+
+            assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+            const [ask] = created;
+            assert.ok(ask !== undefined);
+
+            return { workspaceDrive, ask };
+          });
+
+        const onHost = yield* opened(RELAY_ON_A_HOST, true);
+        const inCloud = yield* opened(RELAY_IN_THE_CLOUD, false);
+
+        assert.equal(onHost.ask.provider, SANDBOX_PROVIDER.HOST);
+        assert.deepEqual(onHost.ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
+        assert.equal(inCloud.ask.provider, undefined);
+        assert.deepEqual(inCloud.ask.drive, {
+          fork: { base: inCloud.workspaceDrive },
+          at: WORKSPACE_DRIVE.MOUNT,
+        });
       }),
   );
 

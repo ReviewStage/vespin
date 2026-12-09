@@ -11,6 +11,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Duration, Effect, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage } from "./coder-host/agent-image.js";
@@ -128,6 +129,7 @@ export interface AgentSandboxOf {
   readonly vcpus: number | undefined;
   readonly snapshot?: AgentSnapshotSource;
   readonly drive?: SandboxDrive;
+  readonly provider?: SandboxProviderKey;
 }
 
 const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
@@ -149,6 +151,7 @@ const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => 
     const sandbox = yield* (yield* Sandbox).getOrCreate(
       {
         name: agentSandboxName(of.sessionId),
+        ...(of.provider === undefined ? undefined : { provider: of.provider }),
         from,
         ...(of.drive === undefined ? undefined : { drive: of.drive }),
         tags: of.tags,
