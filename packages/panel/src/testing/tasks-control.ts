@@ -328,7 +328,6 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     pullRequests: new Map(),
     answerInbox: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     messageInbox: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    startInboxThread: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     readInboxImage: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     ...overrides,
     onMessage: outboxed(
@@ -401,6 +400,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       onMoveTask(taskId, workspaceId, { quiet }),
     ),
     activeTaskId: undefined,
+    hostTaskId: set.activeTaskId,
     taskOnScreen: false,
     boundFor: set.activeTaskId,
     onPointTask: () => {},

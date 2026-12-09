@@ -92,7 +92,7 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import { threadAskHead } from "./inbox-ask.js";
+import { answerEditHead, threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
 const NO_CHAT: AppManagerChat = { messages: [] };
@@ -136,6 +136,7 @@ function ChatThreadComposer({
 
   const head = composerHead({
     lead: replies,
+    controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
     slack,
@@ -146,6 +147,7 @@ function ChatThreadComposer({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
+    sendHeld: composer.sendHeld,
     onSend:
       onUnarchive === undefined
         ? composer.send
@@ -645,7 +647,7 @@ export function ManagerThread({
   return (
     <GlassDock
       bar={
-        ask === undefined ? (
+        ask === undefined || composer.answering !== undefined ? (
           <ChatThreadComposer
             composer={composer}
             note={undefined}

@@ -119,12 +119,7 @@ import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
 import type { ChoiceWriter } from "./use-agent-model.js";
 import { useListedPullRequests } from "./use-agent-pull-request.js";
 import type { ServersWriter } from "./use-agent-servers.js";
-import type {
-  InboxAnswerer,
-  InboxImageReader,
-  InboxMessenger,
-  InboxThreadStarter,
-} from "./use-task-inbox.js";
+import type { InboxAnswerer, InboxImageReader, InboxMessenger } from "./use-task-inbox.js";
 
 type StartFailure = Failure & { readonly cause?: unknown };
 
@@ -745,7 +740,6 @@ export interface AgentsControl {
   readSkills: SkillSource | undefined;
   answerInbox: InboxAnswerer;
   messageInbox: InboxMessenger;
-  startInboxThread: InboxThreadStarter;
   readInboxImage: InboxImageReader;
 }
 
@@ -984,6 +978,7 @@ export interface ModelsRead {
 
 export function useAgents(input: {
   taskId: string | undefined;
+  settledTaskId: string | undefined;
   repository: string | null;
   agentsFollowed: boolean;
   list?: { readonly failed: boolean; readonly onRetry: () => void } | undefined;
@@ -995,7 +990,7 @@ export function useAgents(input: {
   keywords?: readonly string[];
   mintKey?: () => string;
 }): HeldTaskAgents {
-  const { taskId, repository } = input;
+  const { taskId, settledTaskId, repository } = input;
   const queryClient = useQueryClient();
 
   const { mutateAsync: sendStart, isPending: starting } = useMutation(
@@ -1037,10 +1032,6 @@ export function useAgents(input: {
 
   const { mutateAsync: sendInboxMessage } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE),
-  );
-
-  const { mutateAsync: sendInboxStart } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INBOX_START),
   );
 
   const archiving = useIsMutating({ mutationKey: [ROW_WRITE.AGENT_ARCHIVE.kind] }) > 0;
@@ -1529,17 +1520,24 @@ export function useAgents(input: {
       return;
     }
 
-    undoable.current.add(closed.choices.id);
+    undoable.current.set(closed.choices.id, closed.on);
     pressLocal(DRAFT_CLOSING, () => draftDoors.current, closed, closed.choices.id);
   };
 
-  const undoable = useRef(new Set<string>());
+  const undoable = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [subject, on] of undoable.current) {
+      if (on === settledTaskId) continue;
+      withdrawUndo(subject);
+      undoable.current.delete(subject);
+    }
+  }, [settledTaskId]);
   useEffect(
     () => () => {
-      for (const subject of undoable.current) withdrawUndo(subject);
+      for (const subject of undoable.current.keys()) withdrawUndo(subject);
       undoable.current.clear();
     },
-    [taskId],
+    [],
   );
 
   const restoreDraft = (closed: ClosedDraft) => {
@@ -2006,11 +2004,6 @@ export function useAgents(input: {
     [sendInboxMessage],
   );
 
-  const startInboxThread = useCallback<InboxThreadStarter>(
-    (params) => sendInboxStart(params),
-    [sendInboxStart],
-  );
-
   const readSkills = useMadePer(
     taskId,
     () =>
@@ -2096,7 +2089,6 @@ export function useAgents(input: {
     readSkills,
     answerInbox,
     messageInbox,
-    startInboxThread,
     readInboxImage,
   });
 

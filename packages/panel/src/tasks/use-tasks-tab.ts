@@ -266,6 +266,7 @@ export interface TasksControl {
   onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
+  hostTaskId: string | undefined;
   taskOnScreen: boolean;
   boundFor: string | undefined;
   onPointTask: (taskId: string | undefined) => void;
@@ -413,6 +414,13 @@ export function taskMoveMutation(run: (asked: TaskMoveAsk) => Promise<boolean>) 
 }
 
 type TaskMoveMutation = ReturnType<typeof taskMoveMutation>;
+
+function drawnTasksView(hosted: TasksView, drawn: string | undefined): TasksView {
+  if (hosted.activeTaskId === drawn) return hosted;
+  const { activeTaskId: _hosted, ...rest } = hosted;
+
+  return drawn === undefined ? rest : { ...rest, activeTaskId: drawn };
+}
 
 function switchedNote(workspace: string): string {
   return `Switched to ${workspace}`;
@@ -598,7 +606,10 @@ export function useTasksTab(input: {
 
   const fixture = tasksFixture?.fixtureTasksView(input.run);
   const boundForGood = fixture !== undefined && tasksFixture?.fixtureOpensTasks(input.run) !== true;
-  const viewed = fixture ?? input.tasks;
+  const hosted = fixture ?? input.tasks;
+  const openTaskId = hosted.activeTaskId;
+  const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
+  const viewed = useMemo(() => drawnTasksView(hosted, boundFor), [hosted, boundFor]);
   const accountSignedIn = input.signedIn;
   const [drafts, setDrafts] = useState<TaskNames>(new Map());
 
@@ -738,6 +749,7 @@ export function useTasksTab(input: {
 
   const { control: agents, modelsRead } = useAgents({
     taskId: viewed.activeTaskId,
+    settledTaskId: openTaskId,
     repository:
       openDocument?.id === viewed.activeTaskId ? (openDocument?.repository ?? null) : null,
     agentsFollowed: agentsCarried && openListed !== undefined && !openAgentsPending,
@@ -1084,8 +1096,6 @@ export function useTasksTab(input: {
   const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
   useWarmAgent(warmListed || warmHeld ? warmAgent : undefined);
 
-  const openTaskId = viewed.activeTaskId;
-  const { boundFor, ask, boundNow, boundForNow } = useTaskAsk(openTaskId);
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
   const pointedHold = useRef<{ readonly taskId: string; readonly release: () => void } | undefined>(
@@ -1280,12 +1290,17 @@ export function useTasksTab(input: {
 
   const linking = useRef<LinkStep | undefined>(undefined);
 
+  const stagedElsewhere = (taskId: string | undefined): boolean =>
+    boundForGood && taskId !== undefined && taskId !== openTaskId;
+
   const standTaskPlace = (
     taskId: string | undefined,
     over = false,
     takesStepless = false,
   ): boolean => {
     if (!opensTaskPlace && !over) return false;
+
+    if (stagedElsewhere(taskId)) return false;
     const toward = boundForGood ? openTaskId : taskId;
 
     if (toward === undefined) {
@@ -1334,6 +1349,8 @@ export function useTasksTab(input: {
 
   const openTask = useCallback(
     (taskId: string, onOpened: () => void, onRefused?: () => void, stays = false) => {
+      if (boundForGood && taskId !== openTaskId) return;
+
       const moved =
         !stays &&
         (arrivedMove.current ??
@@ -2754,6 +2771,7 @@ export function useTasksTab(input: {
       leaveTask();
     },
     activeTaskId: viewed.activeTaskId,
+    hostTaskId: openTaskId,
     taskOnScreen,
     boundFor,
     onPointTask: pointTask,

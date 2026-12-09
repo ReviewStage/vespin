@@ -18,6 +18,7 @@ import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   firstMessageParts,
+  newestStepsWithin,
   REPLAY_SENDER,
   REPLAY_STEP_KIND,
   REPLAY_TOOL_STATE,
@@ -89,6 +90,7 @@ const REPLAY_BOUNDS = {
   MAX_ROWS: 10_000,
   EDITED_FILES: 50,
   CHAIN_DEPTH: 8,
+  OLDER_STEPS_FILE_BYTES: 4_000_000,
 } as const;
 
 const PAGE_ROWS = 200;
@@ -1186,9 +1188,15 @@ export interface SwitchReplay {
   readonly older: { readonly text: string; readonly steps: number } | undefined;
 }
 
-const OLDER_STEPS_PREAMBLE =
-  "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
-  "which no longer fit your window. Each is as it was said or run then.";
+function olderStepsPreamble(leftOut: number): string {
+  const lead =
+    "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
+    "which no longer fit your window. Each is as it was said or run then.";
+
+  return leftOut === 0
+    ? lead
+    : `${lead} The oldest ${leftOut} of them ${leftOut === 1 ? "is" : "are"} left out, since they no longer fit this file.`;
+}
 
 export const switchReplayOf = (
   agent: Agent,
@@ -1245,13 +1253,16 @@ export const switchReplayOf = (
 
     if (left.length === 0) return { text: textOf(held, undefined), older: undefined };
 
+    const filed = newestStepsWithin(left, REPLAY_BOUNDS.OLDER_STEPS_FILE_BYTES);
+    const whole = filed.length === left.length;
+
     const older = replayText({
       agentId: agent.id,
-      preamble: OLDER_STEPS_PREAMBLE,
-      ...(own.carried === undefined ? undefined : { summary: own.carried }),
-      steps: left,
+      preamble: olderStepsPreamble(left.length - filed.length),
+      ...(own.carried === undefined || !whole ? undefined : { summary: own.carried }),
+      steps: filed,
       totalSteps,
     });
 
-    return { text: textOf(held, left.length), older: { text: older, steps: left.length } };
+    return { text: textOf(held, filed.length), older: { text: older, steps: filed.length } };
   });

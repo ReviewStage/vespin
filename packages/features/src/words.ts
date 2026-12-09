@@ -149,8 +149,6 @@ export function showMoreWords(count: number): string {
 
 export const SHELL_EXITED_WORDS = "exited";
 
-export const CHOOSE_AN_ITEM_WORDS = "Choose an item";
-
 export function noSelectionWords(noun: Noun): string {
   return `No ${noun.one} selected`;
 }

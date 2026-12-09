@@ -1,69 +1,33 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import {
   type CatalogModel,
-  type ContextWindows,
-  MODEL_CATALOG_TTL,
   MODEL_PROVIDER,
   MODEL_SPEED,
-  MODEL_SPEED_SUFFIX,
   type ModelChoice,
   type ModelProvider,
   type ModelSpeed,
   modelSpeedOf,
   standardModelIdOf,
+  successorChoiceOf,
 } from "@repo/features/models-wire";
-import { FAST_ACCESS, type FastAccess } from "@repo/features/provider-key-wire";
 import {
-  Clock,
-  Context,
-  Data,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Ref,
-  Result,
-  Schema,
-} from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { AfterResponse } from "../http/after-response.js";
-
-const MODEL_CATALOG_URL = "https://ai-gateway.vercel.sh/v1/models";
-
-const REQUIRED_TAGS: readonly string[] = ["tool-use", "reasoning"];
-
-const EFFORT_OPTION = "effort";
+  FAST_ACCESS,
+  type FastAccess,
+  type ProviderKeyKind,
+} from "@repo/features/provider-key-wire";
+import { Context, Data, Effect, Layer, Result, Schema } from "effect";
+import { type ModelPricing, RETIRED_MODEL_PRICES, SUPPORTED_MODELS } from "./supported-models.js";
 
 const CATALOG_ID_SEPARATOR = "/";
-
-const TIER_BOUNDARY_TOKENS = 1_000;
 
 const CATALOG_VERSION_POINT = ".";
 const ANTHROPIC_VERSION_POINT = "-";
 
-const FAST_PROVIDERS: ReadonlySet<ModelProvider> = new Set([
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-]);
-
-const BATCH_SLUG_SUFFIX = "-batch";
-
 const isModelProvider = Schema.is(Schema.Literals(Object.values(MODEL_PROVIDER)));
 
-const GATEWAY_PROVIDERS: ReadonlySet<ModelProvider> = new Set([
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-]);
-
-export interface ModelPricing {
-  readonly inputUsd: number;
-  readonly outputUsd: number;
-  readonly cachedInputUsd?: number;
-  readonly cacheWriteUsd?: number;
-}
+const RETIRED_MODEL_IDS: ReadonlySet<string> = new Set(
+  RETIRED_MODEL_PRICES.map((model) => model.id),
+);
 
 export interface PricedTokens {
   readonly inputTokens: number;
@@ -75,6 +39,12 @@ export interface PricedTokens {
 export interface OfferedModel extends CatalogModel {
   readonly contextWindow?: number;
   readonly pricing?: ModelPricing;
+  readonly credentials?: readonly ProviderKeyKind[];
+}
+
+export interface PricedModel {
+  readonly id: string;
+  readonly pricing?: ModelPricing;
 }
 
 export interface ProviderModel {
@@ -83,13 +53,10 @@ export interface ProviderModel {
   readonly speed: ModelSpeed;
 }
 
-export class ModelCatalogUnavailable extends Data.TaggedError("ModelCatalogUnavailable")<{
-  readonly cause: unknown;
-}> {}
-
 const MODEL_CHOICE_REFUSAL = {
   UNKNOWN_MODEL: "unknown-model",
   UNKNOWN_EFFORT: "unknown-effort",
+  UNRUNNABLE: "unrunnable",
 } as const;
 
 export type ModelChoiceRefusal = (typeof MODEL_CHOICE_REFUSAL)[keyof typeof MODEL_CHOICE_REFUSAL];
@@ -97,81 +64,15 @@ export type ModelChoiceRefusal = (typeof MODEL_CHOICE_REFUSAL)[keyof typeof MODE
 export class ModelChoiceRefused extends Data.TaggedError("ModelChoiceRefused")<{
   readonly reason: ModelChoiceRefusal;
   readonly offered: readonly OfferedModel[];
+  readonly unrunnable?: OfferedModel | undefined;
 }> {}
 
 export class ModelCatalog extends Context.Service<
   ModelCatalog,
   {
-    readonly read: Effect.Effect<readonly OfferedModel[], ModelCatalogUnavailable>;
-    readonly held: Effect.Effect<readonly OfferedModel[]>;
+    readonly read: Effect.Effect<readonly OfferedModel[]>;
   }
 >()("ModelCatalog") {}
-
-const ReasoningOptionSchema = Schema.Struct({
-  type: Schema.String,
-  values: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-
-const PriceSchema = Schema.optionalKey(Schema.NullOr(Schema.FiniteFromString));
-
-const PricingSchema = Schema.Struct({
-  input: PriceSchema,
-  output: PriceSchema,
-  input_cache_read: PriceSchema,
-  input_cache_write: PriceSchema,
-});
-
-const PriceTierSchema = Schema.Struct({
-  cost: Schema.FiniteFromString,
-  min: Schema.optionalKey(Schema.Number),
-});
-
-const PriceTiersSchema = Schema.optionalKey(Schema.NullOr(Schema.Array(PriceTierSchema)));
-
-const TierPriceSchema = Schema.FiniteFromString;
-
-const ServiceTierPricingSchema = Schema.Struct({
-  input: TierPriceSchema,
-  output: TierPriceSchema,
-  input_cache_read: Schema.optionalKey(TierPriceSchema),
-  long_context: Schema.optionalKey(
-    Schema.Struct({
-      threshold: Schema.Number,
-      input: TierPriceSchema,
-      output: TierPriceSchema,
-    }),
-  ),
-});
-
-const UltrafastPricingSchema = Schema.Struct({
-  service_tiers: Schema.Struct({ ultrafast: ServiceTierPricingSchema }),
-});
-
-const readUltrafast = Schema.decodeUnknownOption(UltrafastPricingSchema);
-
-const TieredPricingSchema = Schema.Struct({
-  input_tiers: PriceTiersSchema,
-  output_tiers: PriceTiersSchema,
-});
-
-const readTiers = Schema.decodeUnknownOption(TieredPricingSchema);
-
-const readPricing = Schema.decodeUnknownOption(PricingSchema);
-
-const CatalogEntrySchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  tags: Schema.optionalKey(Schema.Array(Schema.String)),
-  reasoning_options: Schema.optionalKey(Schema.NullOr(Schema.Array(ReasoningOptionSchema))),
-  context_window: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  pricing: Schema.optionalKey(Schema.Unknown),
-});
-
-const CatalogAnswerSchema = Schema.Struct({
-  data: Schema.Array(CatalogEntrySchema),
-});
-
-type CatalogEntry = typeof CatalogEntrySchema.Type;
 
 function splitCatalogId(
   catalogId: string,
@@ -187,148 +88,6 @@ function providerOf(name: string): ModelProvider | undefined {
   return isModelProvider(name) ? name : undefined;
 }
 
-function pricingOf(entry: CatalogEntry): ModelPricing | undefined {
-  const pricing = Option.getOrUndefined(readPricing(entry.pricing));
-  const inputUsd = pricing?.input ?? undefined;
-  const outputUsd = pricing?.output ?? undefined;
-
-  if (inputUsd === undefined || outputUsd === undefined) return undefined;
-  const cachedInputUsd = pricing?.input_cache_read ?? undefined;
-  const cacheWriteUsd = pricing?.input_cache_write ?? undefined;
-
-  return {
-    inputUsd,
-    outputUsd,
-    ...(cachedInputUsd === undefined ? undefined : { cachedInputUsd }),
-    ...(cacheWriteUsd === undefined ? undefined : { cacheWriteUsd }),
-  };
-}
-
-type PriceTier = typeof PriceTierSchema.Type;
-
-function tierCost(tiers: readonly PriceTier[], min: number): number | undefined {
-  return tiers.find((tier) => (tier.min ?? 0) === min)?.cost;
-}
-
-function priceFactor(tiers: readonly PriceTier[], boundary: number): number | undefined {
-  const standard = tierCost(tiers, 0);
-  const long = tierCost(tiers, boundary);
-
-  if (standard === undefined || long === undefined || standard <= 0) return undefined;
-
-  return long / standard;
-}
-
-function contextWindowsOf(
-  entry: CatalogEntry,
-  contextWindow: number | undefined,
-): ContextWindows | undefined {
-  if (contextWindow === undefined) return undefined;
-  const tiers = Option.getOrUndefined(readTiers(entry.pricing));
-  const input = tiers?.input_tiers ?? [];
-  const first = tierCost(input, 0);
-
-  const boundaries = input
-    .filter((tier) => tier.cost !== first)
-    .map((tier) => tier.min ?? 0)
-    .filter((min) => min > 0);
-
-  if (boundaries.length === 0) return undefined;
-  const boundary = Math.min(...boundaries);
-  const standardTokens = Math.floor(boundary / TIER_BOUNDARY_TOKENS) * TIER_BOUNDARY_TOKENS;
-
-  if (standardTokens <= 0 || standardTokens >= contextWindow) return undefined;
-  const inputFactor = priceFactor(input, boundary);
-  const outputFactor = priceFactor(tiers?.output_tiers ?? [], boundary);
-
-  return {
-    standardTokens,
-    longTokens: contextWindow,
-    ...(inputFactor === undefined ? undefined : { longInputPriceFactor: inputFactor }),
-    ...(outputFactor === undefined ? undefined : { longOutputPriceFactor: outputFactor }),
-  };
-}
-
-function offeredModel(entry: CatalogEntry): OfferedModel | undefined {
-  const named = providerModelOf(entry.id);
-
-  if (named === undefined || entry.id.endsWith(BATCH_SLUG_SUFFIX)) return undefined;
-
-  if (!GATEWAY_PROVIDERS.has(named.provider)) return undefined;
-
-  if (named.speed === MODEL_SPEED.FAST && !FAST_PROVIDERS.has(named.provider)) return undefined;
-
-  if (named.speed === MODEL_SPEED.ULTRAFAST) return undefined;
-  const { provider } = named;
-  const tags = entry.tags ?? [];
-
-  if (!REQUIRED_TAGS.every((tag) => tags.includes(tag))) return undefined;
-
-  const efforts =
-    (entry.reasoning_options ?? []).find((option) => option.type === EFFORT_OPTION)?.values ?? [];
-
-  if (efforts.length === 0) return undefined;
-  const contextWindow = entry.context_window ?? undefined;
-  const contextWindows = contextWindowsOf(entry, contextWindow);
-  const pricing = pricingOf(entry);
-
-  return {
-    id: entry.id,
-    name: entry.name,
-    provider,
-    efforts,
-    ...(contextWindows === undefined ? undefined : { contextWindows }),
-    ...(contextWindow === undefined ? undefined : { contextWindow }),
-    ...(pricing === undefined ? undefined : { pricing }),
-  };
-}
-
-function ultrafastWindows(
-  tier: typeof ServiceTierPricingSchema.Type,
-  contextWindow: number | undefined,
-): ContextWindows | undefined {
-  const long = tier.long_context;
-
-  if (long === undefined || contextWindow === undefined) return undefined;
-  const standardTokens = Math.floor(long.threshold / TIER_BOUNDARY_TOKENS) * TIER_BOUNDARY_TOKENS;
-
-  if (standardTokens <= 0 || standardTokens >= contextWindow) return undefined;
-
-  return {
-    standardTokens,
-    longTokens: contextWindow,
-    ...(tier.input > 0 ? { longInputPriceFactor: long.input / tier.input } : undefined),
-    ...(tier.output > 0 ? { longOutputPriceFactor: long.output / tier.output } : undefined),
-  };
-}
-
-function ultrafastModelOf(entry: CatalogEntry, base: OfferedModel): OfferedModel | undefined {
-  if (base.provider !== MODEL_PROVIDER.OPENAI || modelSpeedOf(base.id) !== MODEL_SPEED.STANDARD) {
-    return undefined;
-  }
-
-  const tier = Option.getOrUndefined(readUltrafast(entry.pricing))?.service_tiers.ultrafast;
-
-  if (tier === undefined) return undefined;
-  const contextWindows = ultrafastWindows(tier, base.contextWindow);
-
-  return {
-    id: `${base.id}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
-    name: `${base.name} (Ultrafast)`,
-    provider: base.provider,
-    efforts: base.efforts,
-    ...(contextWindows === undefined ? undefined : { contextWindows }),
-    ...(base.contextWindow === undefined ? undefined : { contextWindow: base.contextWindow }),
-    pricing: {
-      inputUsd: tier.input,
-      outputUsd: tier.output,
-      ...(tier.input_cache_read === undefined
-        ? undefined
-        : { cachedInputUsd: tier.input_cache_read }),
-    },
-  };
-}
-
 export function tokensCostUsd(pricing: ModelPricing, tokens: PricedTokens): number {
   const cached = Math.min(tokens.cachedInputTokens, tokens.inputTokens);
   const written = Math.min(tokens.cacheWriteTokens ?? 0, tokens.inputTokens - cached);
@@ -341,115 +100,33 @@ export function tokensCostUsd(pricing: ModelPricing, tokens: PricedTokens): numb
   );
 }
 
-function offeredModels(answer: typeof CatalogAnswerSchema.Type): readonly OfferedModel[] {
-  const offered: OfferedModel[] = [];
-
-  for (const entry of answer.data) {
-    const model = offeredModel(entry);
-
-    if (model === undefined) continue;
-    offered.push(model);
-    const ultrafast = ultrafastModelOf(entry, model);
-
-    if (ultrafast !== undefined) offered.push(ultrafast);
-  }
-
-  return offered;
+export function pricedModels(offered: readonly PricedModel[]): readonly PricedModel[] {
+  return [...offered, ...RETIRED_MODEL_PRICES];
 }
-
-const fetchOfferedModels = /* @__PURE__ */ Effect.fnUntraced(function* (
-  client: HttpClient.HttpClient,
-): Effect.fn.Return<readonly OfferedModel[], ModelCatalogUnavailable> {
-  const request = HttpClientRequest.get(MODEL_CATALOG_URL).pipe(HttpClientRequest.acceptJson);
-
-  const answer = yield* client.execute(request).pipe(
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(CatalogAnswerSchema)),
-    Effect.scoped,
-    Effect.mapError((cause) => new ModelCatalogUnavailable({ cause })),
-  );
-
-  return offeredModels(answer);
-});
-
-interface HeldCatalog {
-  readonly offered: readonly OfferedModel[];
-  readonly readAt: number;
-}
-
-export const modelCatalogLayer: Layer.Layer<ModelCatalog, never, HttpClient.HttpClient> =
-  Layer.effect(
-    ModelCatalog,
-    Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-      const scope = yield* Effect.scope;
-      const held = yield* Ref.make<HeldCatalog | undefined>(undefined);
-
-      const fetched = yield* Effect.cachedWithTTL(
-        fetchOfferedModels(client).pipe(
-          Effect.tap((offered) =>
-            Effect.flatMap(Clock.currentTimeMillis, (readAt) => Ref.set(held, { offered, readAt })),
-          ),
-        ),
-        (exit) => (Exit.isSuccess(exit) ? MODEL_CATALOG_TTL : Duration.zero),
-      );
-
-      const refresh = Effect.gen(function* () {
-        const work = Effect.ignore(fetched);
-        const after = yield* Effect.serviceOption(AfterResponse);
-
-        if (Option.isSome(after)) return yield* after.value.keep(work);
-        yield* Effect.forkIn(work, scope, { startImmediately: true });
-      });
-
-      const read = Effect.gen(function* () {
-        const standing = yield* Ref.get(held);
-
-        if (standing === undefined) return yield* fetched;
-        const now = yield* Clock.currentTimeMillis;
-
-        if (now - standing.readAt >= Duration.toMillis(MODEL_CATALOG_TTL)) yield* refresh;
-
-        return standing.offered;
-      });
-
-      const heldOffered = Effect.map(Ref.get(held), (standing) => standing?.offered ?? []);
-
-      return { read, held: heldOffered };
-    }),
-  );
 
 export function modelCatalogOf(models: readonly OfferedModel[]): Layer.Layer<ModelCatalog> {
-  return Layer.succeed(ModelCatalog, {
-    read: Effect.succeed(models),
-    held: Effect.succeed(models),
-  });
+  return Layer.succeed(ModelCatalog, { read: Effect.succeed(models) });
 }
+
+export const modelCatalogLayer: Layer.Layer<ModelCatalog> = modelCatalogOf(SUPPORTED_MODELS);
 
 export interface AccountFastOffer {
   readonly anthropic: FastAccess | undefined;
-  readonly chatGptPlan: boolean;
 }
 
 export function offeredToAccount(
   offered: readonly OfferedModel[],
   fast: AccountFastOffer,
 ): readonly OfferedModel[] {
-  const anthropic = fast.anthropic === FAST_ACCESS.NOT_ENABLED;
-
-  if (!anthropic && !fast.chatGptPlan) return offered;
+  if (fast.anthropic !== FAST_ACCESS.NOT_ENABLED) return offered;
   const notEnabled = new Set<string>();
   const kept: OfferedModel[] = [];
 
   for (const model of offered) {
-    const speed = modelSpeedOf(model.id);
-
-    const openAiUltrafast =
-      speed === MODEL_SPEED.ULTRAFAST && model.provider === MODEL_PROVIDER.OPENAI;
-
-    if (openAiUltrafast && fast.chatGptPlan) continue;
-
-    if (speed === MODEL_SPEED.FAST && anthropic && model.provider === MODEL_PROVIDER.ANTHROPIC) {
+    if (
+      modelSpeedOf(model.id) === MODEL_SPEED.FAST &&
+      model.provider === MODEL_PROVIDER.ANTHROPIC
+    ) {
       notEnabled.add(standardModelIdOf(model.id));
     } else {
       kept.push(model);
@@ -460,6 +137,23 @@ export function offeredToAccount(
     ...model,
     ...(notEnabled.has(model.id) ? { fastNotEnabled: true } : undefined),
   }));
+}
+
+export function currentChoiceOf(
+  catalog: readonly OfferedModel[],
+  choice: ModelChoice,
+): ModelChoice {
+  const named = providerModelOf(choice.model);
+
+  if (
+    named === undefined ||
+    !RETIRED_MODEL_IDS.has(choice.model) ||
+    catalog.some((model) => model.id === choice.model)
+  ) {
+    return choice;
+  }
+
+  return successorChoiceOf(catalog, named.provider, choice) ?? choice;
 }
 
 export function validateModelChoice(
@@ -480,6 +174,41 @@ export function validateModelChoice(
     model: model.id,
     effort: choice.effort,
     ...(standard ? { contextWindow: CONTEXT_WINDOW.STANDARD } : undefined),
+  });
+}
+
+export function choiceRefusedFor(
+  listed: readonly OfferedModel[],
+  offered: readonly OfferedModel[],
+  choice: ModelChoice,
+  reason: ModelChoiceRefusal,
+): ModelChoiceRefused {
+  const unrunnable =
+    reason === MODEL_CHOICE_REFUSAL.UNKNOWN_MODEL
+      ? listed.find((model) => model.id === choice.model)
+      : undefined;
+
+  return unrunnable === undefined
+    ? new ModelChoiceRefused({ reason, offered })
+    : new ModelChoiceRefused({ reason: MODEL_CHOICE_REFUSAL.UNRUNNABLE, offered, unrunnable });
+}
+
+export function signInRefusalOf(
+  listed: readonly OfferedModel[],
+  model: string,
+  plan: ProviderKeyKind | undefined,
+): ModelChoiceRefused | undefined {
+  const runsOnSignIn = (each: OfferedModel) =>
+    plan === undefined || each.credentials === undefined || each.credentials.includes(plan);
+
+  const asked = listed.find((each) => each.id === model);
+
+  if (asked === undefined || runsOnSignIn(asked)) return undefined;
+
+  return new ModelChoiceRefused({
+    reason: MODEL_CHOICE_REFUSAL.UNRUNNABLE,
+    offered: listed.filter(runsOnSignIn),
+    unrunnable: asked,
   });
 }
 

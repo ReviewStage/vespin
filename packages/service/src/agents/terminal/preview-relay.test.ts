@@ -12,6 +12,7 @@ import {
   relayPortOf,
   restoringRelay,
 } from "./preview-relay.js";
+import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
 
 const PREVIEW_ORIGIN = "https://acme-42-a1b2c3.vespin.page";
 
@@ -22,6 +23,8 @@ const LOW_PORTS = { FIRST: 28_300, SPAN: 4_400 } as const;
 const READY_TRIES = 200;
 
 const READY_PAUSE_MS = 25;
+
+const RESTART_GRACE_MS = 1_000;
 
 interface Started {
   server?: http.Server;
@@ -126,14 +129,24 @@ it("leaves the Origin of another preview as it came", async (t) => {
   expect(seen).toMatchObject({ origin: SIBLING_ORIGIN, referer: `${SIBLING_ORIGIN}/` });
 });
 
+function answers(port: number): Promise<boolean> {
+  return fetch(`http://127.0.0.1:${port}/`).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function closed(port: number): Promise<void> {
+  for (let tried = 1; await answers(port); tried++) {
+    if (tried >= READY_TRIES) throw new Error(`${port} still answered`);
+
+    await delay(READY_PAUSE_MS);
+  }
+}
+
 async function answering(port: number): Promise<void> {
   for (let tried = 1; ; tried++) {
-    const up = await fetch(`http://127.0.0.1:${port}/`).then(
-      () => true,
-      () => false,
-    );
-
-    if (up) return;
+    if (await answers(port)) return;
 
     if (tried >= READY_TRIES) throw new Error(`nothing answered on ${port}`);
 
@@ -163,5 +176,46 @@ it.runIf(process.platform === "linux")(
     expect(JSON.parse(await readFile(record, "utf8")).env).toMatchObject({
       [PREVIEW_ORIGIN_VARIABLE]: PREVIEW_ORIGIN,
     });
+  },
+);
+
+it.runIf(process.platform === "linux")(
+  "leaves a server a run action started for the run action to start again",
+  async (t) => {
+    const probe = http.createServer();
+    const port = await listening(probe);
+    await new Promise((resolve) => probe.close(resolve));
+    const record = join(await temporaryDirectory(t, "preview-relay-"), "preview.json");
+    const serve = `require("node:http").createServer((q, a) => a.end("up")).listen(${port}, "127.0.0.1")`;
+
+    const shell = spawn(
+      "sh",
+      ["-c", `"${process.execPath}" -e '${serve}'; :`, RUN_ACTION_PROCESS_NAME],
+      { detached: true, stdio: "ignore" },
+    );
+
+    started.shell = shell;
+    await answering(port);
+
+    const { args } = recordingRelay(port);
+    const recording = spawn(process.execPath, args.with(4, record), { stdio: "ignore" });
+    started.relay = recording;
+    await answering(relayPortOf(port));
+    recording.kill();
+
+    if (shell.pid !== undefined) process.kill(-shell.pid);
+
+    delete started.shell;
+    await Promise.all([closed(port), closed(relayPortOf(port))]);
+
+    const restoring = restoringRelay();
+
+    started.relay = spawn(process.execPath, [...restoring.args.slice(0, -1), record], {
+      stdio: "ignore",
+    });
+    await answering(relayPortOf(port));
+    await delay(RESTART_GRACE_MS);
+
+    expect(await answers(port)).toBe(false);
   },
 );

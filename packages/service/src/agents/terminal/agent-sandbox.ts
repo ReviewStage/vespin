@@ -1,4 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  type Agent,
+  hasRepository,
+  readAgent,
+  readAgentStarter,
+} from "@repo/database/models/agent-store";
+import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { ListeningPortsAnswer } from "@repo/features/listening-ports-wire";
 import {
   SANDBOX_STATE,
@@ -6,6 +14,7 @@ import {
   type TerminalSummary,
   type TerminalsAnswer,
 } from "@repo/features/terminal-wire";
+import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type InteractiveShell,
   type ListedSandbox,
@@ -18,9 +27,12 @@ import {
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { HostedEnvironment } from "../../environment.js";
+import { afterResponse } from "../../http/after-response.js";
 import {
   agentSandboxName,
   agentSandboxOf,
+  agentTag,
   openAgentSandboxPromptly,
   reopenedOf,
 } from "../agent-sandbox-open.js";
@@ -31,6 +43,7 @@ import {
   sandboxFirewall,
 } from "../sandbox-firewall.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
+import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
   FORGET_RECORD,
@@ -43,8 +56,11 @@ import {
   sharedPortOf,
 } from "./preview-relay.js";
 import {
+  forgetKeptRunActions,
   holdsTerminal,
+  keptRunActionsOf,
   killTerminal,
+  listKeptRunActions,
   listTerminals,
   RUN_ACTION_EXIT,
   RUN_ACTION_SIGNAL,
@@ -163,6 +179,122 @@ function recordedPortOf(record: string): number | undefined {
   return Option.isSome(read) ? read.value.port : undefined;
 }
 
+function startedRunAction(
+  api: SandboxService,
+  running: SandboxRunning,
+  terminalId: string,
+  run: RunActionStart,
+): ShellEffect<TerminalSummary> {
+  return Effect.gen(function* () {
+    const shells = () =>
+      Effect.flatMap(api.run(running, listTerminals()), (listed) => {
+        const read = terminalsOf(listed);
+
+        return read === undefined ? Effect.fail(new SandboxUnavailable({})) : Effect.succeed(read);
+      });
+
+    const standing = (yield* shells()).find((shell) => shell.runAction === run.actionId);
+
+    if (standing?.running === true) return Result.succeed(standing);
+
+    const ask =
+      standing === undefined ? startRunAction(terminalId, run) : rerunAction(standing.id, run);
+
+    const started = yield* api.run(running, ask);
+
+    if (started.exitCode !== 0) {
+      const raced = (yield* shells()).find((shell) => shell.runAction === run.actionId);
+
+      if (raced?.running === true) return Result.succeed(raced);
+
+      return yield* Effect.fail(new SandboxUnavailable({}));
+    }
+
+    const shell = (yield* shells()).find((each) => each.id === (standing?.id ?? terminalId));
+
+    return shell === undefined
+      ? Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND })
+      : Result.succeed(shell);
+  });
+}
+
+export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
+  api: SandboxService,
+  running: SandboxRunning,
+  agent: Agent,
+) {
+  if (!hasRepository(agent)) return;
+  const kept = keptRunActionsOf(yield* api.run(running, listKeptRunActions()));
+
+  if (kept.length === 0) return;
+
+  const saved = (yield* readRunActions(agent.organizationId, agent.repository)).filter(
+    (action) => kept.includes(action.id) && runActionRunsIn(action, RUN_ACTION_PLACE.CLOUD),
+  );
+
+  const gone = kept.filter((id) => !saved.some((action) => action.id === id));
+
+  if (gone.length > 0) yield* api.run(running, forgetKeptRunActions(gone));
+
+  if (saved.length === 0) return;
+  const listed = terminalsOf(yield* api.run(running, listTerminals())) ?? [];
+  const due = saved.filter((action) => !listed.some((shell) => shell.runAction === action.id));
+
+  if (due.length === 0) return;
+  const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL);
+
+  yield* Effect.forEach(
+    due,
+    (action) => {
+      const run = {
+        actionId: action.id,
+        label: action.label,
+        command: action.command,
+        environment,
+      };
+
+      return startedRunAction(api, running, action.id, run).pipe(
+        Effect.flatMap((ran) =>
+          Result.isSuccess(ran)
+            ? recordedTerminalOpened(running.name, ran.success.id)
+            : Effect.void,
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a kept run action was not run again on wake", cause),
+        ),
+      );
+    },
+    { concurrency: "unbounded", discard: true },
+  );
+});
+
+const sandboxAgentOf = (sandbox: ListedSandbox) =>
+  Effect.gen(function* () {
+    const agentId = agentTag(sandbox.tags);
+
+    if (agentId === undefined) return Option.none<Agent>();
+    const starter = yield* readAgentStarter(agentId);
+
+    return Option.isNone(starter) ? Option.none<Agent>() : yield* readAgent(starter.value, agentId);
+  });
+
+const rerunOnWake = (api: SandboxService, woken: ListedSandbox) =>
+  Effect.gen(function* () {
+    if (woken.running === undefined) return;
+    const agent = yield* sandboxAgentOf(woken);
+
+    const hosted = yield* Effect.serviceOption(HostedEnvironment);
+
+    if (Option.isNone(agent) || agent.value.archivedAt !== null || Option.isNone(hosted)) return;
+    yield* rerunKeptActions(api, { name: woken.name, running: woken.running }, agent.value).pipe(
+      Effect.provideService(HostedEnvironment, hosted.value),
+    );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("an agent's kept run actions were not run again on wake", cause),
+    ),
+  );
+
 function agentSandboxOver(
   api: SandboxService,
   context: Context.Context<DatabaseServices>,
@@ -198,7 +330,17 @@ function agentSandboxOver(
         Effect.catchTag("ImageNotReady", () => Effect.succeed(undefined)),
       );
 
-      return opened === undefined ? SANDBOX_STATE.STARTING : stateOf(opened.sandbox);
+      if (opened === undefined) return SANDBOX_STATE.STARTING;
+      const woken = stateOf(opened.sandbox);
+
+      if (woken === SANDBOX_STATE.RUNNING) {
+        yield* afterResponse(
+          "An agent's kept run actions on wake",
+          Effect.provideContext(rerunOnWake(api, opened.sandbox), context),
+        );
+      }
+
+      return woken;
     });
 
   const inRunning = <A>(
@@ -321,43 +463,7 @@ function agentSandboxOver(
         }),
       ),
     run: (sessionId, terminalId, run) =>
-      inRunning(sessionId, (running) =>
-        Effect.gen(function* () {
-          const shells = () =>
-            Effect.flatMap(api.run(running, listTerminals()), (listed) => {
-              const read = terminalsOf(listed);
-
-              return read === undefined
-                ? Effect.fail(new SandboxUnavailable({}))
-                : Effect.succeed(read);
-            });
-
-          const standing = (yield* shells()).find((shell) => shell.runAction === run.actionId);
-
-          if (standing?.running === true) return Result.succeed(standing);
-
-          const ask =
-            standing === undefined
-              ? startRunAction(terminalId, run)
-              : rerunAction(standing.id, run);
-
-          const started = yield* api.run(running, ask);
-
-          if (started.exitCode !== 0) {
-            const raced = (yield* shells()).find((shell) => shell.runAction === run.actionId);
-
-            if (raced?.running === true) return Result.succeed(raced);
-
-            return yield* Effect.fail(new SandboxUnavailable({}));
-          }
-
-          const shell = (yield* shells()).find((each) => each.id === (standing?.id ?? terminalId));
-
-          return shell === undefined
-            ? Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND })
-            : Result.succeed(shell);
-        }),
-      ),
+      inRunning(sessionId, (running) => startedRunAction(api, running, terminalId, run)),
     stop: (sessionId, actionId) =>
       inRunning(sessionId, (running) =>
         Effect.gen(function* () {

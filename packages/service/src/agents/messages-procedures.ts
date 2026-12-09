@@ -11,16 +11,22 @@ import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
-import { MANAGER_CHAT_PIN_OUTCOME, pinManagerChat } from "@repo/database/models/manager-chat-pins";
+import {
+  MANAGER_CHAT_PIN_OUTCOME,
+  pinManagerChat,
+  pinMessage,
+} from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
+  reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
+  type StoreWriter,
   storeWriter,
 } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -39,13 +45,14 @@ import {
   agentCursorSchema,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { unparsedWire } from "../core.js";
+import { unparsedWire, wireUuidSchema } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
 import {
@@ -55,11 +62,17 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { logStoreFailure } from "../http/store-failure.js";
+import {
+  editInboxMessage,
+  INBOX_MESSAGE_EDIT,
+  undoInboxMessageEdit,
+} from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
+import { chatEditLine, chatOfLine, inboxEditLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
@@ -287,6 +300,44 @@ const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: s
     yield* postChatReplyToSlack(agent, threadRoot, text, { member });
   });
 
+const isRowId = Schema.is(wireUuidSchema);
+
+const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  agent: Agent,
+  edit: {
+    readonly messageId: string;
+    readonly text: string;
+    readonly answers: InboxAnswers | undefined;
+    readonly clientKey: string;
+  },
+) {
+  const { messageId, text, answers, clientKey } = edit;
+
+  const found = yield* hostedStoreOrUnavailable(
+    editInboxMessage(userId, { agentId: agent.id, messageId, text, answers }),
+  );
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const edited = found.value;
+
+  switch (edited.outcome) {
+    case INBOX_MESSAGE_EDIT.REFUSED:
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    case INBOX_MESSAGE_EDIT.SAME:
+      return { changed: false };
+    case INBOX_MESSAGE_EDIT.CHANGED:
+      yield* steerMemberWords(writer, userId, agent, inboxEditLine(edited, clientKey)).pipe(
+        Effect.onError(() =>
+          undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+        ),
+      );
+
+      return { changed: true };
+  }
+});
+
 const isTooLong = Schema.is(
   Schema.Struct({
     body: Schema.Struct({
@@ -460,23 +511,29 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .chatReact.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
+        const named = input.params.message;
+        const byRow = isRowId(named);
 
-        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
 
         const reaction = reactionNamed(input.body.kind);
 
         if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
+        const write = {
+          agentId: agent.id,
+          messageId: named,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: reaction.name,
+          emoji: reaction.emoji,
+          reacted: input.body.reacted,
+          now: yield* DateTime.nowAsDate,
+        };
+
         const outcome = yield* hostedStoreOrUnavailable(
-          reactManagerChat(context.userId, {
-            agentId: agent.id,
-            messageId: input.params.message,
-            by: MANAGER_CHAT_AUTHOR.PERSON,
-            kind: reaction.name,
-            emoji: reaction.emoji,
-            reacted: input.body.reacted,
-            now: yield* DateTime.nowAsDate,
-          }),
+          byRow ? reactMessage(context.userId, write) : reactManagerChat(context.userId, write),
         );
 
         if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
@@ -491,17 +548,23 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       context,
     }) {
       const { agent } = yield* reachedAgent(context.userId, input.params.id);
+      const named = input.params.message;
+      const byRow = isRowId(named);
 
-      if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
+      const write = {
+        agentId: agent.id,
+        messageId: named,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        pinned: input.body.pinned,
+        now: yield* DateTime.nowAsDate,
+      };
 
       const outcome = yield* hostedStoreOrUnavailable(
-        pinManagerChat(context.userId, {
-          agentId: agent.id,
-          messageId: input.params.message,
-          by: MANAGER_CHAT_AUTHOR.PERSON,
-          pinned: input.body.pinned,
-          now: yield* DateTime.nowAsDate,
-        }),
+        byRow ? pinMessage(context.userId, write) : pinManagerChat(context.userId, write),
       );
 
       if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {
@@ -517,13 +580,22 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .chatEdit.effect(function* ({ input, context }) {
         const { userId } = context;
         const { agent } = yield* reachedAgent(userId, input.params.id);
+        const { text, clientKey, answers } = input.body;
+        const named = input.params.message;
+
+        if (isRowId(named)) {
+          return yield* itemMessageEdit(writer, userId, agent, {
+            messageId: named,
+            text,
+            answers,
+            clientKey,
+          });
+        }
 
         if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
         const standing = Option.getOrUndefined(
-          yield* hostedStoreOrUnavailable(
-            readManagerChatMessage(userId, agent.id, input.params.message),
-          ),
+          yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
         );
 
         if (standing === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -535,7 +607,16 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
         }
 
-        const { text, clientKey } = input.body;
+        if (standing.inboxMessageId !== null) {
+          return yield* itemMessageEdit(writer, userId, agent, {
+            messageId: standing.inboxMessageId,
+            text,
+            answers,
+            clientKey,
+          });
+        }
+
+        if (answers !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         if (standing.text === text) return { changed: false };
 

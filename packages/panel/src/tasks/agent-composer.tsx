@@ -73,6 +73,7 @@ export interface ComposerWords {
   readonly label: string;
   readonly send: string;
   readonly chord?: ShortcutChord | undefined;
+  readonly inWords?: boolean | undefined;
 }
 
 export const BUTTON = {
@@ -117,9 +118,8 @@ export function ComposerCard({
   );
 }
 
-interface ComposerAnswer {
+export interface ComposerAnswer {
   readonly question: ReactNode;
-  readonly under: ReactNode;
   readonly sendable: boolean;
   readonly inWords: boolean;
   readonly refuses: ComposerRefusal | undefined;
@@ -621,7 +621,7 @@ export function AgentComposer({
         send={{
           label: sendWay?.label ?? sendLabel,
           ...(sendWay === undefined ? undefined : { icon: sendWay.icon }),
-          inWords: answer?.inWords,
+          inWords: answer?.inWords === true || wording?.inWords === true,
           refuses: answer?.refuses,
           chord: wording?.chord,
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
@@ -637,7 +637,6 @@ export function AgentComposer({
         }
         notes={[answer?.note, boxNote]}
       />
-      {answer?.under}
     </ComposerCard>
   );
 }

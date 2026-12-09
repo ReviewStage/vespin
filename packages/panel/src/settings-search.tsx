@@ -9,8 +9,6 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
-  EXPERIMENT,
-  experimentOn,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -280,7 +278,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           ],
         }
       : undefined,
-    input.accountDrawn && experimentOn(input.settings.experiments, EXPERIMENT.CURSOR)
+    input.accountDrawn
       ? {
           id: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
           label: "Cursor",

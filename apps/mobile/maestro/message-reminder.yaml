@@ -58,7 +58,8 @@ env:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
 - assertVisible: "Remind me about this"
-- assertVisible: "Remove from Later"
+- assertVisible: "Save for later"
+- assertNotVisible: "Remove from Later"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:

@@ -33,6 +33,7 @@ import {
   accountExperimentChoices,
   type ExperimentChoices,
   experimentOn,
+  experimentSwitchOn,
   type HostCapability,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
@@ -342,6 +343,23 @@ export function selectExperiment(experiment: AccountExperiment): (state: AppStat
     experimentOn(selectExperimentChoices(state), experiment);
 
   experimentSelects.set(experiment, select);
+
+  return select;
+}
+
+const switchSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+
+export function selectExperimentSwitch(
+  experiment: AccountExperiment,
+): (state: AppState) => boolean {
+  const held = switchSelects.get(experiment);
+
+  if (held !== undefined) return held;
+
+  const select = (state: AppState): boolean =>
+    experimentSwitchOn(selectExperimentChoices(state), experiment);
+
+  switchSelects.set(experiment, select);
 
   return select;
 }

@@ -77,6 +77,7 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
+  SPINNER_MEANS,
   SPINNER_SIZE,
   Spinner,
   SplitButton,
@@ -300,7 +301,14 @@ function ChaptersSkeleton({ label }: { label: string }): React.JSX.Element {
 function Generating({ startedAt, live }: { startedAt: number; live: boolean }): React.JSX.Element {
   return (
     <EmptyState
-      icon={<Spinner label={CHAPTERS_WORDS.GENERATING} size={SPINNER_SIZE.REGION} delay={false} />}
+      icon={
+        <Spinner
+          label={CHAPTERS_WORDS.GENERATING}
+          size={SPINNER_SIZE.REGION}
+          delay={false}
+          means={SPINNER_MEANS.PROGRESS}
+        />
+      }
       title={CHAPTERS_WORDS.GENERATING}
     >
       {live ? <Time at={startedAt} look={TIME_LOOK.DURATION} /> : undefined}

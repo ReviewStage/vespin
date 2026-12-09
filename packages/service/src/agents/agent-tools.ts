@@ -77,7 +77,7 @@ import {
 } from "@repo/features/agent-wire";
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
-import { harnessOfProvider } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -86,11 +86,14 @@ import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import {
   type ContextWindows,
   type ModelChoice,
+  type ModelProvider,
   modelChoiceSchema,
+  pickableMacs,
   type TeammateMac,
 } from "@repo/features/models-wire";
 import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { PROVIDER_KEY_KIND, type ProviderKeyKind } from "@repo/features/provider-key-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BOUNDS,
@@ -151,13 +154,17 @@ import {
 } from "./agent-change.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
+import {
+  macOffers,
+  modelPayerKinds,
+  teammateMacOffers,
+} from "./coder-host/agent-runtime-choice.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
-import { fromMessageOf } from "./coder-host/from-message.js";
+import { causeOfCall } from "./coder-host/from-message.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -990,6 +997,8 @@ export const START_AGENT_TOOL = {
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
     "The agent messages you when it finishes or needs you. " +
+    "Leave model and effort out, so it runs on your own, unless the developer asked for a model or " +
+    "an effort, or their instructions or memory name one. " +
     `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
     "With from, it starts from another agent instead: it continues an agent (or worker) that failed, " +
     "ended, or ran out of context, with mode continue, which stops it, or forks one with mode fork at a " +
@@ -1011,8 +1020,8 @@ export const LIST_MODELS_TOOL = {
     "turn of a cloud agent takes the first with room; " +
     "and the member's default, with the window it runs on, which the app's own Starts run on; " +
     `a ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on your own, never on it. ` +
-    "Call it before you name a model, an effort, or a context window, such as one the developer " +
-    `named in their own words. Name an agentId to list instead what that agent may move to with ` +
+    "Call it before you name a model, an effort, or a context window, which you name only where the " +
+    `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
     `${AGENT_TOOL.UPDATE_AGENT}: an agent on Claude Code runs Claude models alone, and one on ` +
     "Codex GPT models alone, with no fast version, and neither takes a choice of context window.",
   inputSchema: LIST_MODELS_INPUT,
@@ -1439,7 +1448,7 @@ const standingsOf = (agents: readonly Agent[]) =>
     };
   });
 
-const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.held);
+const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.read);
 
 const newestJournalsOf = (agents: readonly Agent[]) =>
   newestJournalsOfReached(
@@ -1621,7 +1630,7 @@ export function startRefusalWords(refusal: HostedRefusal): string {
   );
 }
 
-export function choiceRefusal(
+function choiceRefusal(
   choice: ModelChoice | undefined,
   offered: readonly OfferedModel[],
   lead = "Not started",
@@ -1634,11 +1643,51 @@ export function choiceRefusal(
   return `${lead}: ${refused}. ${offeredChoicesWords(offered)}`;
 }
 
+export function modelChoiceRefusalWords(
+  choice: ModelChoice | undefined,
+  refused: Pick<ModelChoiceRefused, "offered" | "unrunnable">,
+  lead?: string,
+): string {
+  return refused.unrunnable === undefined
+    ? choiceRefusal(choice, refused.offered, lead)
+    : unrunnableRefusal(refused.unrunnable, refused.offered, lead);
+}
+
 function ownChoiceRefusal(choice: ModelChoice, offered: readonly OfferedModel[]): string {
   return (
     `Not started: your own model, ${choice.model} at effort ${choice.effort}, which a start ` +
     "leaving model and effort out runs on, is not offered for this start, so name model and " +
     `effort. ${offeredChoicesWords(offered)}`
+  );
+}
+
+const CREDENTIAL_WORDS = {
+  [PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN]: "a Claude plan",
+  [PROVIDER_KEY_KIND.CHATGPT_OAUTH]: "a ChatGPT plan",
+  [PROVIDER_KEY_KIND.GEMINI_PLAN]: "a Gemini plan",
+} as const satisfies Record<Exclude<ProviderKeyKind, typeof PROVIDER_KEY_KIND.API_KEY>, string>;
+
+const VOWEL_LEAD = /^[AEIOU]/;
+
+function credentialWords(provider: ModelProvider, kind: ProviderKeyKind): string {
+  if (kind !== PROVIDER_KEY_KIND.API_KEY) return CREDENTIAL_WORDS[kind];
+  const { keyName } = HARNESS_SPEC[harnessOfProvider(provider)];
+
+  return `${VOWEL_LEAD.test(keyName) ? "an" : "a"} ${keyName}`;
+}
+
+function unrunnableRefusal(
+  model: OfferedModel,
+  offered: readonly OfferedModel[],
+  lead = "Not started",
+): string {
+  const runs = (model.credentials ?? [])
+    .map((kind) => credentialWords(model.provider, kind))
+    .join(" or ");
+
+  return (
+    `${lead}: ${model.name} runs only on ${runs}, which is not what pays for your ` +
+    `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
   );
 }
 
@@ -2439,7 +2488,9 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
-      const fromMessage = yield* fromMessageOf(calling, asked.success.fromMessage);
+      const cause = yield* causeOfCall(calling, asked.success.fromMessage);
+
+      if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
       const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
@@ -2455,7 +2506,7 @@ export function runStartAgent(
         permissionMode,
         summaryModel: call.summaryModel,
         byTool: true,
-        fromMessage,
+        cause: cause.success,
         ...(calling === undefined
           ? undefined
           : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
@@ -2470,9 +2521,11 @@ export function runStartAgent(
 
         if (refusal instanceof ModelChoiceRefused) {
           return agentToolRejected(
-            asked.success.model === undefined && choice !== undefined
-              ? ownChoiceRefusal(choice, refusal.offered)
-              : choiceRefusal(choice, refusal.offered),
+            refusal.unrunnable !== undefined
+              ? unrunnableRefusal(refusal.unrunnable, refusal.offered)
+              : asked.success.model === undefined && choice !== undefined
+                ? ownChoiceRefusal(choice, refusal.offered)
+                : choiceRefusal(choice, refusal.offered),
           );
         }
 
@@ -3315,7 +3368,19 @@ const modelsListed = (userId: string, route: NativeRoute | undefined) =>
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
     const { offered, defaultChoice } = choices;
-    const listed = runtimeModels(offered, route?.runtime, route?.payer);
+    const now = yield* Clock.currentTimeMillis;
+
+    const macs = pickableMacs(yield* macOffers(userId)).filter(
+      (mac) => mac.setup === undefined && (mac.seenAt ?? 0) >= now - MAC_PRESENCE.FRESH_MS,
+    );
+
+    const runnable = offered.filter(
+      (model) =>
+        model.credentialMissing !== true ||
+        macs.some((mac) => mac.providers.includes(model.provider)),
+    );
+
+    const listed = runtimeModels(runnable, route?.runtime, route?.payer);
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -3324,7 +3389,7 @@ const modelsListed = (userId: string, route: NativeRoute | undefined) =>
         name: modelLabel(model.id, offered),
         efforts: [...model.efforts],
         contextWindows: contextWindowsListed(model.contextWindows),
-        payers: [...(payers.get(model.provider) ?? [])],
+        payers: [...modelPayerKinds(model, payers.get(model.provider) ?? [])],
       })),
       default: {
         model: defaultChoice.model,

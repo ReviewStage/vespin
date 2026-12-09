@@ -1,4 +1,4 @@
-import { SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
+import { SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 const LEAD_ROW = "flex items-start gap-ui-12";
@@ -11,7 +11,12 @@ export function WaitingLine({ children }: { children: string }): React.JSX.Eleme
   return (
     <div className={`ui-waiting-line ${LEAD_ROW}`}>
       <span className={LEAD_SLOT}>
-        <Spinner label={children} size={SPINNER_SIZE.INLINE} delay={false} />
+        <Spinner
+          label={children}
+          size={SPINNER_SIZE.INLINE}
+          delay={false}
+          means={SPINNER_MEANS.PROGRESS}
+        />
       </span>
       <div className={LEAD_WORDS}>
         <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL} aria-hidden="true">

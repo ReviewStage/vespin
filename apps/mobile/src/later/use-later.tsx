@@ -46,6 +46,10 @@ const NO_ROWS: readonly LaterShownRow[] = [];
 
 export type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
 
+type LaterTimedChange = Omit<LaterChangeParams, "id" | "remindAt"> & {
+  readonly remindAt?: number;
+};
+
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
 
 const LATER_OPENS = {
@@ -154,7 +158,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
   );
 
   const change = useCallback(
-    (row: LaterShownRow, params: Omit<LaterChangeParams, "id">) =>
+    (row: LaterShownRow, params: LaterTimedChange) =>
       void write(() => acts[ACT_KIND.LATER_CHANGE]({ ...params, id: row.id }), {
         refused: (answer) => ("failure" in answer ? LATER_REFUSED.CHANGE : undefined),
         retry: true,
@@ -176,13 +180,11 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
   const remindOn = useCallback(
     (subject: LaterSubject | undefined, row: LaterShownRow | undefined, until: number | null) => {
       if (row !== undefined) {
-        change(row, {
-          remindAt: until,
-          ...(until === null ? undefined : { completed: false }),
-        });
+        if (until === null) remove(row);
+        else change(row, { remindAt: until, completed: false });
       } else if (subject !== undefined && until !== null) put(subject, until);
     },
-    [change, put],
+    [change, put, remove],
   );
 
   const remindMenu = useCallback(
@@ -273,7 +275,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       clearDue: (matches) => {
         const due = rows.filter((row) => reminding(row) && isDue(row, now) && matches(row.subject));
 
-        for (const row of due) change(row, { remindAt: null });
+        for (const row of due) remove(row);
 
         return due.length > 0;
       },
@@ -288,7 +290,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
           ? {
               look: MESSAGE_MARK_LOOK.DUE,
               at: row.remindAt,
-              onRemove: () => change(row, { remindAt: null }),
+              onRemove: () => remove(row),
             }
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
@@ -322,7 +324,7 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
     savedAct,
     removeAct,
     completeAct,
-    change,
+    remove,
     now,
     onOpen,
     sheet,

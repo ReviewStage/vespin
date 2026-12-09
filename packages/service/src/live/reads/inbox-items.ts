@@ -6,7 +6,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { TOPIC } from "@repo/database/sync/notification";
 import { attachmentSync, inboxItemSync, inboxMessageSync } from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
-import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS } from "@repo/features/live-wire";
 import { and, eq } from "drizzle-orm";
@@ -25,6 +25,7 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { wordlessShownTo } from "../manager-chat-rows.js";
 import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 25;
@@ -32,8 +33,13 @@ const ITEMS_A_PAGE = 25;
 export function itemsReaderOf(params: {
   readonly userId: string;
   readonly settledSince: string;
+  readonly wordless: string;
 }): AccountItemsReader {
-  return { userId: params.userId, settledSince: instantParam(params.settledSince) };
+  return {
+    userId: params.userId,
+    settledSince: instantParam(params.settledSince),
+    wordless: params.wordless === WORDLESS_NOTES.SHOWN,
+  };
 }
 
 const THREADS_PAGED = "1";
@@ -72,6 +78,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
     Effect.map(Clock.currentTimeMillis, (now) => ({
       settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
       threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
+      wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
     })),
   admit: (_params, query) => {
     const since = query[ACCOUNT_INBOX_ITEMS.SINCE];

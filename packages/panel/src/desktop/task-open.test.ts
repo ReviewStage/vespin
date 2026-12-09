@@ -13,12 +13,15 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
+import { runAppCommand } from "../app-commands.js";
 import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
 import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
@@ -27,8 +30,10 @@ import { useWindowPlace } from "../places/routed-places.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
 import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
+import { useTaskWorkspaceOf } from "../tasks/use-task-relation-writes.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
@@ -43,6 +48,7 @@ import {
 import { windowRouter } from "../testing/window-router.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
+import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -148,6 +154,8 @@ async function settle(): Promise<void> {
 
 test("a task opened on an agent whose list is still read follows the agent's transcript at once", async () => {
   const held = heldTranscript();
+
+  await prefetchAgentPlaces();
   mount(opened({ read: true, listed: false }));
   await settle();
 
@@ -204,10 +212,15 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-function mountTab(listed: TasksView = LISTED) {
+const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
+
+const IDLE_RUN = { fixtureMode: false, profile: "idle" };
+
+function mountTab(listed: TasksView = LISTED, run = IDLE_RUN, drawsPage = false) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let tasks = listed;
+  const drawn: (string | undefined)[] = [];
 
   function Probe() {
     const placeLeave = usePlaceLeave();
@@ -215,7 +228,7 @@ function mountTab(listed: TasksView = LISTED) {
 
     control = useTasksTab({
       tasks,
-      run: { fixtureMode: false, profile: "idle" },
+      run,
       signedIn: true,
       account: "dev@example.com",
       shown: true,
@@ -237,8 +250,9 @@ function mountTab(listed: TasksView = LISTED) {
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();
+    drawn.push(control.activeTaskId);
 
-    return null;
+    return drawsPage ? createElement(DesktopTasks, { looks: NO_LOOKS, tasks: control }) : null;
   }
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -252,6 +266,9 @@ function mountTab(listed: TasksView = LISTED) {
     router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+    drawnFrom: (at: number) =>
+      drawn.slice(at).filter((taskId, index, all) => index === 0 || all[index - 1] !== taskId),
+    draws: () => drawn.length,
     list: (next: TasksView) => {
       tasks = next;
       act(draw);
@@ -339,6 +356,93 @@ test("a task opened from a list in a wide room lands on its details, not on an a
   await settle();
 
   assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
+});
+
+const BILLING_ROW = { ...ROW, id: BILLING_EXPORT, workspaceId: ACME.id, name: "Billing export" };
+
+const ALERTS_OPEN = { ...LISTED, tasks: [...LISTED.tasks, BILLING_ROW], activeTaskId: "alerts" };
+
+test("a pressed task draws before the service answers its select, and the open task's keys act on it, not on the task left", async () => {
+  const settled: string[] = [];
+  handState({}, { tasks: ALERTS_OPEN });
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => new Promise<boolean>(() => undefined),
+    [ACT_KIND.TASKS_SET_STANDING]: ({ taskId }) => {
+      settled.push(taskId);
+
+      return Promise.resolve(true);
+    },
+  });
+
+  const tab = mountTab(ALERTS_OPEN, IDLE_RUN, true);
+  await settle();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+
+  assert.equal(tab.control().activeTaskId, BILLING_EXPORT);
+  assert.equal(document.querySelector("h1")?.textContent, BILLING_ROW.name);
+  act(() => assert.ok(runAppCommand(APP_COMMAND.MARK_TASK_DONE)));
+  await settle();
+
+  assert.deepEqual(settled, [BILLING_EXPORT]);
+});
+
+test("a select the service refuses draws the task left again, and no other task between", async () => {
+  handState({}, { tasks: ALERTS_OPEN });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(false) });
+
+  const tab = mountTab(ALERTS_OPEN);
+  await settle();
+  const pressedAt = tab.draws();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  await settle();
+
+  assert.deepEqual(tab.drawnFrom(pressedAt), [BILLING_EXPORT, "alerts"]);
+});
+
+test("a second press made before the service answers the first keeps the second task drawn when the first's answer lands", async () => {
+  const payroll = { ...ROW, id: "payroll", workspaceId: ACME.id, name: "Payroll" };
+  const open = { ...ALERTS_OPEN, tasks: [...ALERTS_OPEN.tasks, payroll] };
+  handState({}, { tasks: open });
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => new Promise<boolean>(() => undefined),
+  });
+
+  const tab = mountTab(open);
+  await settle();
+  const pressedAt = tab.draws();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  act(() => tab.control().onSelect(payroll.id));
+  tab.list({ ...open, activeTaskId: BILLING_EXPORT });
+  await settle();
+
+  assert.deepEqual(tab.drawnFrom(pressedAt), [BILLING_EXPORT, payroll.id]);
+});
+
+test("a pressed task the list does not carry names its workspace from its held record before the service answers its select", async () => {
+  const held = { ...TASK, id: BILLING_EXPORT, workspaceId: ACME.id };
+  let workspaceOf: ((taskId: string) => string | undefined) | undefined;
+  handState(
+    {},
+    {
+      tasks: { ...LISTED, activeTaskId: "alerts" },
+      [LIVE_READ.HELD_TASK]: { [held.id]: { rows: { task: held } } },
+    },
+  );
+
+  function Probe() {
+    workspaceOf = useTaskWorkspaceOf();
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+  await settle();
+
+  assert.equal(workspaceOf?.(held.id), ACME.id);
 });
 
 test("a link to a Manager's page opened from elsewhere opens the page beside the Manager's chat", async () => {
@@ -531,4 +635,18 @@ test("a page beside the task that its own task no longer lists leaves no tab hol
   await settle();
 
   assert.equal(sidePanel?.open, false);
+});
+
+test("a press on a row a staged fixture cannot open stays where it is, rather than opening the fixture's open task", async () => {
+  await loadTasksFixture();
+  handState({}, { tasks: LISTED });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(LISTED, { fixtureMode: true, profile: RUN_PROFILE.TASKS });
+  await settle();
+  const before = tab.router.addresses();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  await settle();
+
+  assert.deepEqual(tab.router.addresses(), before);
 });

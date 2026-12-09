@@ -88,6 +88,7 @@ type TitleTasksControl = Pick<
   | "typedNames"
   | "boundFor"
   | "activeTaskId"
+  | "hostTaskId"
   | "agents"
   | "pages"
   | "mainTabs"
@@ -125,7 +126,7 @@ function stateStepTitle(tasks: StepTitleTasks): StepTitle | undefined {
 
   if (name === undefined) return undefined;
 
-  if (tasks.activeTaskId !== tasks.boundFor) return { label: name };
+  if (tasks.hostTaskId !== tasks.boundFor) return { label: name };
   const { boundFor } = tasks;
   const columnTab = tasks.mainTabs.tab;
   const columnAgent = agentOfTab(columnTab);

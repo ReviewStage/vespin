@@ -11,6 +11,8 @@ export const GATEWAY_METHOD = {
   AGENTS_ACCOUNT_INBOX_UNFOLLOW: "agents.accountInboxUnfollow",
   AGENTS_MANAGER_THREADS_HOLD: "agents.managerThreadsHold",
   AGENTS_MANAGER_THREADS_UNHOLD: "agents.managerThreadsUnhold",
+  ACCOUNT_LATER_HOLD: "account.laterHold",
+  ACCOUNT_LATER_UNHOLD: "account.laterUnhold",
   TERMINALS_LIST: "terminals.list",
   TERMINALS_CREATE: "terminals.create",
   TERMINALS_RENAME: "terminals.rename",

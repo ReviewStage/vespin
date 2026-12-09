@@ -428,6 +428,20 @@
           ]
         },
         {
+          "src": "/(?!api/|assets/).*",
+          "has": [
+            {
+              "type": "header",
+              "key": "sec-fetch-dest",
+              "value": "document"
+            }
+          ],
+          "headers": {
+            "Set-Cookie": "__vdpl=; Path=/assets; Max-Age=0; Secure; SameSite=Strict"
+          },
+          "continue": true
+        },
+        {
           "src": "/app\\.html",
           "status": 308,
           "headers": {
@@ -517,13 +531,6 @@
           }
         },
         {
-          "src": "/assets/[^/]+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2?)",
-          "headers": {
-            "Cache-Control": "public, max-age=31536000, immutable"
-          },
-          "continue": true
-        },
-        {
           "src": "/(?!api/|assets/).*",
           "headers": {
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
@@ -585,6 +592,16 @@
           "src": "/[A-Za-z0-9_-]+/?",
           "dest": "/404.html",
           "status": 404
+        },
+        {
+          "handle": "hit"
+        },
+        {
+          "src": "/assets/[^/]+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2?)",
+          "headers": {
+            "Cache-Control": "public, max-age=31536000, immutable"
+          },
+          "continue": true
         }
       ]
     }

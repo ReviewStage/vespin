@@ -32,7 +32,7 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
-import { transcriptRow } from "../../testing/agents-app-support.js";
+import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   RIG_ENVIRONMENT,
@@ -46,6 +46,7 @@ import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
+import { switchReplayOf } from "./replay.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { switchedAgent } from "./switch.js";
@@ -56,6 +57,8 @@ const CLAUDE = "anthropic/claude-opus-5.5";
 const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
 const GEMINI = "google/gemini-4-neon";
+
+const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
 function runtimeOfModel(model: string) {
   if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
@@ -339,5 +342,32 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         row.kept,
       );
     }),
+  );
+
+  it.effect(
+    "files a long conversation's older steps where a runner line can still be read back",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* accountWith({ keys: KEYS, model: CLAUDE });
+        const said = "a long answer ".repeat(15_000);
+
+        yield* Effect.forEach(
+          Array.from({ length: 80 }, (_, index) => index + 1),
+          (seq) => transcriptRow(agent, seq, MESSAGE_ROLE.ASSISTANT, [text(said)]),
+          { discard: true },
+        );
+
+        const replay = yield* switchReplayOf(
+          agent,
+          { windowTokens: 200_000, instructionsTokens: 24_000, besideBytes: 0 },
+          { olderSteps: 0 },
+          () => "The developer switched you.",
+        );
+
+        const older = replay.older ?? assert.fail("no older steps were filed");
+        const stored = Buffer.from(older.text).toString("base64").length;
+
+        assert.ok(older.steps > 0 && stored < PG_MESSAGE_LIMIT_BYTES, `${stored} bytes stored`);
+      }),
   );
 });

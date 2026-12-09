@@ -8,20 +8,23 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openManagerAgent,
   openTaskAgent,
   startTask,
 } from "@repo/database/testing";
-import { PAGE_FRAME_STATUS, PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
+import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { agentPagesProcedures } from "../agents/agent-pages-procedures.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { taskFilesProcedures } from "../tasks/task-files-procedures.js";
-import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { PAGE_LINK_ROUTE, PageLinks, type PageSandbox } from "./page-links.js";
 import { pageSandboxApp } from "./page-sandbox-app.js";
 
@@ -91,7 +94,7 @@ const standing = (sandbox: PageSandbox | undefined) =>
         Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
       );
 
-    const procedures = hostedFetchAsClient({
+    const procedures = hostedFetch({
       agentPages: agentPagesProcedures({ resolveUserId }),
       taskFiles: taskFilesProcedures({ resolveUserId }),
     });
@@ -119,7 +122,10 @@ const standing = (sandbox: PageSandbox | undefined) =>
   });
 
 const framePath = (taskId: string, pageId: string, version: number) =>
-  `/api/tasks/${taskId}/pages/${pageId}/versions/${version}/frame`;
+  hostedPageFramePath({ taskId, pageId, version });
+
+const agentFramePath = (agentId: string, pageId: string, version: number) =>
+  hostedPageFramePath({ agentId, pageId, version });
 
 function linkOf(answer: Response): string {
   assert.equal(answer.status, PAGE_FRAME_STATUS);
@@ -170,6 +176,28 @@ it.layer(getTestDB())("a page framed on the web", (it) => {
         assert.equal(served.headers.get("cache-control"), "private, no-store");
         assert.equal(served.headers.get("set-cookie"), null);
       }),
+  );
+
+  it.effect("a Manager's page on no task is framed for a member of its workspace", () =>
+    Effect.gen(function* () {
+      const { frame, follow } = yield* standing(SANDBOX);
+      const { starter, teammate, task } = yield* pageOnTask;
+      const managerId = (yield* openManagerAgent(starter, task.workspaceId)).id;
+
+      const plan = Option.getOrThrow(
+        yield* writePage(starter, agentPageOwner(managerId), CHART, {
+          kind: PAGE_SHOWER.AGENT,
+          agentId: managerId,
+        }),
+      );
+
+      const served = yield* follow(
+        linkOf(yield* frame(teammate, agentFramePath(managerId, plan.id, 1))),
+      );
+
+      assert.equal(served.status, HOSTED_HTTP_STATUS.OK);
+      assert.ok((yield* Effect.promise(() => served.text())).endsWith("<p>Invites by week</p>"));
+    }),
   );
 
   it.effect(

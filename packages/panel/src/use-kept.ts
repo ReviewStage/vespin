@@ -25,6 +25,10 @@ const UNWRITTEN = new Map<string, string | null>();
 
 const HOLDERS = new Map<string, Set<(kept: never) => void>>();
 
+export function keptNow<A>(key: KeptKey<A>, initial: A): A {
+  return readKept(key.name, key.schema, initial);
+}
+
 export function useKept<A>(
   key: KeptKey<A>,
   initial: A,

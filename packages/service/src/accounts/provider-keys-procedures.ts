@@ -1,4 +1,3 @@
-import { accountExperimentOn } from "@repo/database/models/account-store";
 import { dropChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
 import {
   type KeyRing,
@@ -37,7 +36,6 @@ import {
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Clock, DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
@@ -255,13 +253,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const { provider } = input;
       const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
       const key = Redacted.make(input.key);
-
-      if (
-        provider === PROVIDER_KEY_PROVIDER.CURSOR &&
-        !(yield* hostedStoreOrUnavailable(accountExperimentOn(userId, EXPERIMENT.CURSOR)))
-      ) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
 
       if (provider === PROVIDER_KEY_PROVIDER.GOOGLE && !readsGemini(context.request)) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

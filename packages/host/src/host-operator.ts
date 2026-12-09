@@ -103,6 +103,8 @@ export interface HostOperator {
   agentAccountInboxUnfollow(): Effect.Effect<void>;
   managerThreadsHold(): Effect.Effect<void>;
   managerThreadsUnhold(): Effect.Effect<void>;
+  laterHold(): Effect.Effect<void>;
+  laterUnhold(): Effect.Effect<void>;
   onAccountInboxChanged(listener: (answer: AgentAccountInboxAnswerView) => void): () => void;
   onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
@@ -268,6 +270,8 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW, {})),
     managerThreadsHold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD, {})),
     managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
+    laterHold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_HOLD, {})),
+    laterUnhold: () => fire(client.call(GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD, {})),
     onAccountInboxChanged: (listener) =>
       on(
         GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED,

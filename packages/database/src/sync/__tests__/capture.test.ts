@@ -226,7 +226,7 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
         const agent = [TOPIC.AGENT, agentId] as const;
         const chats = [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId] as const;
-        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1" };
+        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1", inbox_message_id: null };
 
         yield* expectTopicsFire(
           sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,
@@ -325,6 +325,21 @@ it.layer(getTestDB())("a task's reach", (it) => {
   );
 });
 
+it.layer(getTestDB())("a task's description save", (it) => {
+  it.effect("wakes the task's own readers and never its workspace's", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = yield* openAccount;
+      const { id } = yield* startTask(owner, { name: "Payroll" });
+
+      yield* expectTopicsFire(
+        sql`update task set description = 'Pay on the first', updated_at = now() where id = ${id}`,
+        [[TOPIC.TASK, id]],
+      );
+    }),
+  );
+});
+
 it.layer(getTestDB())("a browser tab's capture", (it) => {
   it.effect("wakes and logs a cursor move under its agent's topic as well as its task's", () =>
     Effect.gen(function* () {
@@ -359,6 +374,46 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
         [TOPIC.AGENT, agentId],
         [TOPIC.TASK, taskId],
       ]);
+    }),
+  );
+});
+
+const openChildConversation = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const owner = yield* openAccount;
+  const workspaceId = yield* openWorkspace(owner);
+  const parent = yield* openAgentConversation(owner, workspaceId);
+  const child = yield* openAgentConversation(owner, workspaceId);
+
+  yield* sql`update conversations set parent_conversation_id = ${parent} where id = ${child}`;
+  yield* sql`insert into messages (user_id, conversation_id, seq, client_id, role, parts, placed_at) values (${owner}, ${child}, 0, 'streamed', 'assistant', '[]'::jsonb, now())`;
+
+  return { sql, parent, child };
+});
+
+it.layer(getTestDB())("a child conversation's journal", (it) => {
+  it.effect("wakes its own transcript on a streamed part and never its parent's", () =>
+    Effect.gen(function* () {
+      const { sql, child } = yield* openChildConversation;
+
+      yield* expectTopicsFire(
+        sql`with bumped as (update conversations set journal_revision = journal_revision + 1 where id = ${child} returning id) update messages set parts = '[{"type":"text","text":"Hello"}]'::jsonb where conversation_id in (select id from bumped)`,
+        [[TOPIC.CONVERSATION, child]],
+      );
+    }),
+  );
+
+  it.effect("wakes its parent when a line is withdrawn", () =>
+    Effect.gen(function* () {
+      const { sql, parent, child } = yield* openChildConversation;
+
+      yield* expectTopicsFire(
+        sql`update conversations set journal_revision = journal_revision + 1, rewound_revision = journal_revision + 1 where id = ${child}`,
+        [
+          [TOPIC.CONVERSATION, child],
+          [TOPIC.CONVERSATION, parent],
+        ],
+      );
     }),
   );
 });

@@ -21,7 +21,7 @@ import {
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
 
-export const DOCS_URL = "/docs";
+const DOCS_URL = "/docs";
 
 export const WEB_APP_URL = PANEL_PATH;
 

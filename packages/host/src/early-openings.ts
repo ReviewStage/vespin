@@ -5,6 +5,7 @@ export interface Closable {
 export interface EarlyOpenings<Database extends Closable> {
   readonly taken: (place: string) => Promise<Database> | undefined;
   readonly forgone: (kept?: ReadonlySet<string>) => Promise<void>;
+  readonly closed: (place: string) => Promise<void>;
 }
 
 async function closedOnceOpen(opening: Promise<Closable>): Promise<void> {
@@ -18,13 +19,25 @@ export function earlyOpenings<Database extends Closable>(
   open: (place: string) => Promise<Database>,
 ): EarlyOpenings<Database> {
   const openings = new Map<string, Promise<Database>>();
-  const closing = new Set<Promise<void>>();
+  const closing = new Map<string, Promise<void>>();
 
   for (const place of places) {
     const opening = open(place);
     opening.catch(() => undefined);
     openings.set(place, opening);
   }
+
+  const closeOf = (place: string): Promise<void> => {
+    const opening = openings.get(place);
+
+    if (opening === undefined) return closing.get(place) ?? Promise.resolve();
+    openings.delete(place);
+    const closed = closedOnceOpen(opening);
+    closing.set(place, closed);
+    void closed.then(() => closing.delete(place));
+
+    return closed;
+  };
 
   return {
     taken: (place) => {
@@ -34,16 +47,10 @@ export function earlyOpenings<Database extends Closable>(
       return opening;
     },
     forgone: async (kept = new Set()) => {
-      const unwanted = [...openings].filter(([place]) => !kept.has(place));
+      for (const place of [...openings.keys()]) if (!kept.has(place)) closeOf(place);
 
-      for (const [place, opening] of unwanted) {
-        openings.delete(place);
-        const closed = closedOnceOpen(opening);
-        closing.add(closed);
-        void closed.then(() => closing.delete(closed));
-      }
-
-      await Promise.all(closing);
+      await Promise.all(closing.values());
     },
+    closed: closeOf,
   };
 }

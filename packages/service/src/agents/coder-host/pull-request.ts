@@ -25,7 +25,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -33,7 +33,7 @@ import {
 } from "../../events/server-events.js";
 import { GitHubApp, type GitHubBearer, githubRead } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
+import { agentRepositoryToken, agentRequesters, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
 
 const PULL_REQUEST_BOUNDS = {
@@ -83,9 +83,9 @@ export const OPEN_PULL_REQUEST_TOOL = {
     "Open the pull request for a branch you pushed: head is the branch, body its description in Markdown, and base the branch it " +
     "merges into: the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request; " +
     "draft false opens it ready for review, true as a draft. " +
-    `Use this rather than \`gh pr create\`: it opens as the developer who started you where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
-    "App otherwise, and adds nothing to the description. Where GitHub refuses the developer's own access, it opens as the App " +
-    "and the answer says so, and your later pull requests open as the App too; tell the developer, who can sign in with GitHub again.",
+    `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
+    "App otherwise, and adds nothing to the description. Where GitHub refuses that member's own access, it opens as the App " +
+    "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.",
   inputSchema: openPullRequestInputSchema,
 } as const;
 
@@ -147,9 +147,9 @@ export function pullRequestRejected(reason: string): PullRequestToolResult {
 
 const FALLBACK_NOTE = {
   [AGENT_AUTHOR.APP_UNLINKED]:
-    `Opened as ${PRODUCT_NAME}'s GitHub App: the developer's GitHub sign-in was refused. Tell them; signing in with GitHub again ` +
-    "lets a later agent open its pull requests as them.",
-  [AGENT_AUTHOR.APP_NO_PUSH]: `Opened as ${PRODUCT_NAME}'s GitHub App: the developer's own GitHub account may not open a pull request on this repository. Tell them.`,
+    `Opened as ${PRODUCT_NAME}'s GitHub App: the GitHub sign-in of the member who asked for this work was refused. Tell the developer; ` +
+    "that member signing in with GitHub again lets a later agent open its pull requests as them.",
+  [AGENT_AUTHOR.APP_NO_PUSH]: `Opened as ${PRODUCT_NAME}'s GitHub App: the own GitHub account of the member who asked for this work may not open a pull request on this repository. Tell the developer.`,
 } as const satisfies Partial<Record<AgentAuthor, string>>;
 
 type FallbackReason = keyof typeof FALLBACK_NOTE;
@@ -226,8 +226,11 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
 ): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
   if (agent.author !== AGENT_AUTHOR.DEVELOPER) return undefined;
   const app = yield* GitHubApp;
+  const requesters = yield* Effect.option(Effect.tapError(agentRequesters(agent), logStoreFailure));
 
-  return yield* app.userToken(target.userId).pipe(
+  if (Option.isNone(requesters)) return undefined;
+
+  return yield* app.userToken(requesters.value.author).pipe(
     Effect.flatMap((bearer) => attempt(bearer, fullName, pullRequest)),
     Effect.catchTag("GitHubSignInRequired", () =>
       Effect.succeed<Attempt>({
@@ -238,7 +241,7 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(
-          `A member's GitHub token for conversation ${target.conversationId} was not read: ${failure._tag}`,
+          `The requester's GitHub token for conversation ${target.conversationId} was not read: ${failure._tag}`,
         ),
         { kind: ATTEMPT.REFUSED, reason: PULL_REQUEST_REFUSAL.UNAVAILABLE } satisfies Attempt,
       ),

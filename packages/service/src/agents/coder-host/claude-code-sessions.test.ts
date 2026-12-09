@@ -30,7 +30,9 @@ import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
+import { runnerLine } from "@repo/database/schemas/runner-line";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -47,6 +49,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { eq } from "drizzle-orm";
 import {
   Clock,
   Duration,
@@ -60,9 +63,12 @@ import {
   Schema,
 } from "effect";
 import type { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { BlobStore } from "../../storage/blob-store.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
@@ -829,6 +835,120 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's stdin was unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused`,
         );
+      }),
+  );
+
+  it.effect(
+    "a launch that keeps failing in a way worth another try fails its turn with that cause once its line has waited past the retry window",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStdin.status = 429;
+        api.failStdin.retryAfter = 60;
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const early = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        assert.ok(Result.isFailure(early));
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.QUEUED);
+        yield* TestClock.adjust(Duration.minutes(3));
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(handed, TURN_HANDOVER.FAILED);
+        assert.equal(
+          yield* newestFailureDetail(agent),
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} the sandbox's stdin was unavailable: Vercel answered 429: stdin_refused: the command's stdin was refused`,
+        );
+      }),
+  );
+
+  it.effect(
+    "a waiting line's file kept in the blob store reaches the sandbox, one no longer kept is passed over, and both are tombstoned when the row goes",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const blobs = memoryBlobStore();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), blobs.layer)),
+        );
+
+        const report = "%PDF-1.7 the quarterly report";
+        const written = yield* writtenLine(agent, "Read the report.");
+
+        const opened = yield* sessions.open({
+          ...written,
+          message: [
+            { type: "text", text: "Read the report." },
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              filename: "report.pdf",
+              data: Buffer.from(report).toString("base64"),
+            },
+          ],
+        });
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const inline = yield* Effect.flatMap(Database, (db) =>
+          db.select({ files: runnerLine.files }).from(runnerLine),
+        );
+
+        const [carried] = inline.flatMap((row) => row.files ?? []);
+        assert.ok(carried !== undefined);
+        const blobKey = "runner-line-files/kept";
+        const goneKey = "runner-line-files/gone";
+
+        yield* Effect.flatMap(BlobStore, (store) =>
+          store.put(blobKey, Buffer.from(report), "application/pdf"),
+        ).pipe(Effect.provide(blobs.layer));
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(runnerLine)
+            .set({
+              files: [
+                { path: carried.path, mode: carried.mode, blobKey, byteCount: report.length },
+                { path: "/tmp/gone.txt", mode: carried.mode, blobKey: goneKey, byteCount: 4 },
+              ],
+            })
+            .where(eq(runnerLine.agentId, agent.id)),
+        );
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.notEqual(handed, TURN_HANDOVER.FAILED);
+
+        const landed = api.uploads.flatMap((files) =>
+          [...files].flatMap(([path, text]) =>
+            path.endsWith("report.pdf") || path.endsWith("gone.txt") ? [text] : [],
+          ),
+        );
+
+        assert.deepEqual(landed, [report]);
+
+        const tombstones = yield* Effect.flatMap(Database, (db) =>
+          Effect.andThen(
+            db.delete(runnerLine).where(eq(runnerLine.agentId, agent.id)),
+            db.select({ key: attachmentBlobTombstone.key }).from(attachmentBlobTombstone),
+          ),
+        );
+
+        assert.deepEqual(tombstones.map((each) => each.key).sort(), [goneKey, blobKey]);
       }),
   );
 

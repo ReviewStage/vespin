@@ -1,7 +1,12 @@
 import type { ContractedRouter } from "@orpc/server";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readSyncWindow, SYNC_LOG, syncStanding } from "@repo/database/models/sync-log";
+import {
+  readSyncWindow,
+  SYNC_LOG,
+  syncStanding,
+  syncWindowOf,
+} from "@repo/database/models/sync-log";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -45,6 +50,15 @@ import {
   hosted,
 } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
+import {
+  countLook,
+  LOOK_KIND,
+  type LookGate,
+  lookGate,
+  SyncTail,
+  tailCovers,
+  tailRowsFrom,
+} from "../sync/tail.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
@@ -188,9 +202,10 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   moved: (standing: ReadParts<Part>) => boolean,
   topics: readonly SyncTopic[],
   look: Duration.Duration,
+  gated: Effect.Effect<Option.Option<LookGate>>,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
-  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD);
+  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD, gated);
 
   if (!held.moved) return held.read;
   const answer = yield* read;
@@ -207,9 +222,26 @@ function standingDigest<Part extends string>(
   return heldOn === undefined ? liveDigestOf(queries) : liveDigestOn(queries, heldOn);
 }
 
+interface HeldLook {
+  readonly read: string;
+  readonly gated: Effect.Effect<Option.Option<LookGate>>;
+}
+
+function heldLookOf<Read extends AnyLiveRead>(
+  query: BoundLiveRead<Read>,
+  topics: readonly SyncTopic[],
+): HeldLook {
+  return { read: query.name, gated: lookGate({ name: query.name, tables: query.reads, topics }) };
+}
+
+function ownLook<A, E, R>(held: HeldLook, look: Effect.Effect<A, E, R>) {
+  return Effect.tap(look, () => countLook(held.read, LOOK_KIND.OWN));
+}
+
 const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
+  held: HeldLook,
   topics: readonly SyncTopic[] = NO_TOPICS,
   look: Duration.Duration = LIVE_POLL_HOLD.LOOK,
   heldOn?: readonly Part[],
@@ -221,13 +253,17 @@ const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends st
   if (after === undefined) return yield* read;
 
   return yield* heldParts(
-    readParts(statements, (sealer) => sealer.digest),
+    ownLook(
+      held,
+      readParts(statements, (sealer) => sealer.digest),
+    ),
     read,
     (standing) =>
       standingDigest(standing.queries, heldOn) !== after &&
       (olderParts === undefined || liveDigestOn(standing.queries, olderParts) !== after),
     topics,
     look,
+    held.gated,
   );
 });
 
@@ -256,7 +292,15 @@ const queryParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const held = asked[LIVE_POLL.AFTER] !== undefined;
   const topics = held ? yield* topicsOf(query, params) : NO_TOPICS;
 
-  return yield* sealedParts(statements.value, asked, topics, look, heldOn, olderParts);
+  return yield* sealedParts(
+    statements.value,
+    asked,
+    heldLookOf(query, topics),
+    topics,
+    look,
+    heldOn,
+    olderParts,
+  );
 });
 
 function cursorMoved<Part extends string>(
@@ -337,13 +381,18 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
+  const held = heldLookOf(query, topics);
 
   return yield* heldParts(
-    polled((sealer) => sealer.digest),
+    ownLook(
+      held,
+      polled((sealer) => sealer.digest),
+    ),
     read,
     (standing) => cursorMoved(standing, after, followedParts),
     topics,
     look,
+    held.gated,
     onWoken,
   );
 });
@@ -560,21 +609,39 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
-      const { settled, behind, window } = yield* hostedStoreOrUnavailable(
-        Effect.gen(function* () {
-          const standing = yield* syncStanding();
+      const reach = {
+        tables: query.reads.map((table) => table.name),
+        anyTopic: delta.anyTopic.map((table) => table.name),
+        topics: reached,
+      };
 
-          const window = yield* readSyncWindow({
-            past: from ?? standing.settled,
-            settled: standing.settled,
-            tables: query.reads.map((table) => table.name),
-            anyTopic: delta.anyTopic.map((table) => table.name),
-            topics: reached,
-          });
+      const fresh = yield* (yield* SyncTail).fresh;
+      const tailed = Option.filter(fresh, (view) => from === undefined || tailCovers(view, from));
 
-          return { ...standing, window };
-        }),
-      );
+      const { settled, behind, window } = Option.isSome(tailed)
+        ? {
+            settled: tailed.value.settled,
+            behind: tailed.value.behind,
+            window: {
+              floor: tailed.value.floor,
+              ...syncWindowOf(tailRowsFrom(tailed.value, from ?? tailed.value.settled), reach),
+            },
+          }
+        : yield* hostedStoreOrUnavailable(
+            Effect.gen(function* () {
+              const standing = Option.isSome(fresh) ? fresh.value : yield* syncStanding();
+
+              const window = yield* readSyncWindow({
+                past: from ?? standing.settled,
+                settled: standing.settled,
+                ...reach,
+              });
+
+              return { settled: standing.settled, behind: standing.behind, window };
+            }),
+          );
+
+      yield* countLook(query.name, Option.isSome(tailed) ? LOOK_KIND.TAILED : LOOK_KIND.FALLBACK);
 
       const admissionMoved =
         window.rows.some(

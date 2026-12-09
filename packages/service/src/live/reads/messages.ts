@@ -1,6 +1,6 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
+import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -55,7 +55,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
-  itemVisibleTo,
   itemWindowMessages,
   readInboxItemHome,
   WAITS_ON,
@@ -277,6 +276,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
           string | null
         >`coalesce(${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
         text: inboxMessage.text,
+        itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,
         answers: inboxMessage.answers,
         addresseeId: inboxMessage.addresseeId,
@@ -452,30 +452,22 @@ function repliedByOf(renamed: readonly string[]): SQL {
   )`;
 }
 
+const REACTION_ON_MESSAGE = sql`(${eq(managerChatReaction.inboxMessageId, inboxMessage.id)} or (${eq(managerChatReaction.agentId, inboxMessage.agentId)} and ${eq(managerChatReaction.messageId, inboxMessage.chatId)}))`;
+
+const PIN_ON_MESSAGE = sql`(${eq(managerChatPin.inboxMessageId, inboxMessage.id)} or (${eq(managerChatPin.agentId, inboxMessage.agentId)} and ${eq(managerChatPin.messageId, inboxMessage.chatId)}))`;
+
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
   const reacted = queryBuilder
     .select({ one: managerChatReaction.messageId })
     .from(managerChatReaction)
-    .where(
-      and(
-        eq(managerChatReaction.agentId, inboxMessage.agentId),
-        eq(managerChatReaction.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatReaction.reactorUserId, renamed),
-      ),
-    );
+    .where(and(REACTION_ON_MESSAGE, liveKeysIn(managerChatReaction.reactorUserId, renamed)));
 
   const pinned = queryBuilder
     .select({ one: managerChatPin.messageId })
     .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, inboxMessage.agentId),
-        eq(managerChatPin.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatPin.pinnedByUserId, renamed),
-      ),
-    );
+    .where(and(PIN_ON_MESSAGE, liveKeysIn(managerChatPin.pinnedByUserId, renamed)));
 
   return or(
     and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
@@ -484,6 +476,13 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     exists(pinned),
     repliedByOf(renamed),
   );
+}
+
+function markedByIdOf(moved: SyncMoved): SQL {
+  return liveKeysIn(inboxMessage.id, [
+    ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
+    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
+  ]);
 }
 
 export function movedMessages(moved: SyncMoved): SQL {
@@ -498,6 +497,7 @@ export function movedMessages(moved: SyncMoved): SQL {
   return (
     or(
       messages,
+      markedByIdOf(moved),
       liveKeysIn(inboxMessage.chatId, marked),
       markedByManagerOf(renamedManagersOf(moved)),
       namedMemberOf(moved.keys(userSync, user.id)),
@@ -525,6 +525,7 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
 
   const askMoved = or(
     liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
     and(
       or(
         liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),

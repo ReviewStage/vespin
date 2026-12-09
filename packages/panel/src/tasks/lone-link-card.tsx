@@ -1,6 +1,5 @@
 import { CHECK_SUMMARY } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { INBOX_BLOCK } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, readLink, taskNumberOf } from "@repo/features/link-grammar";
 import {
@@ -10,40 +9,19 @@ import {
   type Mention,
   mentionName,
 } from "@repo/features/mention-link";
-import { pagePlaceOf } from "@repo/features/page-wire";
 import { placeChipLook } from "@repo/features/place-chip-model";
 import { LIST_VARIANT, List, ListRow, ProviderMark, RowHint, RowHintOptions } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext } from "react";
+import type { ReactNode } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { pagesQuery } from "../live-reads.js";
 import { pullRequestStateWord } from "./agent-model.js";
 import { LinesChanged, PUBLISHED_META_CLASS } from "./agent-published.js";
-import { InboxCodeCard, type InboxCodeDoors } from "./inbox-code-card.js";
 import { LONE_LINK, type LoneLink, loneLinkOf } from "./lone-link.js";
 import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
-import { ShownPage } from "./shown-page.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useLinkStanding, useNumberedTaskId } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
-
-export interface LoneLinkDoors {
-  readonly code: InboxCodeDoors;
-}
-
-const LoneLinkDoorsContext = createContext<LoneLinkDoors | undefined>(undefined);
-
-export function LoneLinkCards({
-  doors,
-  children,
-}: {
-  doors: LoneLinkDoors;
-  children: ReactNode;
-}): React.JSX.Element {
-  return <LoneLinkDoorsContext value={doors}>{children}</LoneLinkDoorsContext>;
-}
 
 const CARD_LABEL = {
   PULL_REQUEST: "Pull request",
@@ -147,12 +125,10 @@ function PullRequestRowCard({
 
 function PageRowCard({
   page,
-  title,
   target,
   words,
 }: {
   page: Extract<LoneLink, { kind: typeof LONE_LINK.PAGE }>;
-  title: string | undefined;
   target: string;
   words: string;
 }): React.JSX.Element {
@@ -161,7 +137,7 @@ function PageRowCard({
   const known = useKnownNames();
 
   const place = { ...page, kind: LINK_DESTINATION.PAGE };
-  const name = title ?? placeChipLook(place, writtenWords(target, words), known).name;
+  const name = placeChipLook(place, writtenWords(target, words), known).name;
   const glyph = <EntityGlyph kind={ENTITY_KIND.PAGE} />;
   const mention = { ...page, kind: MENTION_KIND.PAGE };
 
@@ -197,12 +173,10 @@ function PageCards({
   page,
   target,
   words,
-  live,
 }: {
   page: Extract<LoneLink, { kind: typeof LONE_LINK.PAGE }>;
   target: string;
   words: string;
-  live: boolean;
 }): React.JSX.Element {
   const read = readLink(target);
 
@@ -212,17 +186,8 @@ function PageCards({
   );
 
   const named = "taskId" in page && numbered !== undefined ? { ...page, taskId: numbered } : page;
-  const place = live ? pagePlaceOf(named) : undefined;
-  const shown = useQuery(pagesQuery(place)).data?.find((each) => each.id === named.pageId);
 
-  return (
-    <>
-      <PageRowCard page={named} title={shown?.title} target={target} words={words} />
-      {place === undefined || shown === undefined ? null : (
-        <ShownPage place={place} pageId={shown.id} version={shown.version} title={shown.title} />
-      )}
-    </>
-  );
+  return <PageRowCard page={named} target={target} words={words} />;
 }
 
 export function LoneLinkCard({
@@ -234,13 +199,11 @@ export function LoneLinkCard({
   words: string;
   fallback: ReactNode;
 }): ReactNode {
-  const doors = useContext(LoneLinkDoorsContext);
   const lone = loneLinkOf(target);
 
   switch (lone?.kind) {
     case LONE_LINK.PULL_REQUEST: {
-      const repository = doors?.code.repository ?? null;
-      const mention = decodeMention(target, repository);
+      const mention = decodeMention(target, null);
 
       if (mention === undefined) return fallback;
 
@@ -250,19 +213,8 @@ export function LoneLinkCard({
     }
 
     case LONE_LINK.PAGE:
-      return <PageCards page={lone} target={target} words={words} live={doors !== undefined} />;
-    case LONE_LINK.CODE: {
-      if (doors === undefined) return fallback;
-      const { repo, path, sha, startLine, endLine } = lone;
-      const block = { type: INBOX_BLOCK.CODE, repo, path, sha, startLine, endLine };
-
-      return (
-        <div className="lone-link-card my-block-gap" data-lone-link={LONE_LINK.CODE}>
-          <InboxCodeCard block={block} code={doors.code} />
-        </div>
-      );
-    }
-
+      return <PageCards page={lone} target={target} words={words} />;
+    case LONE_LINK.CODE:
     case undefined:
       return fallback;
   }

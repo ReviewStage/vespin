@@ -294,7 +294,11 @@ const findOpenAskAt = SqlSchema.findOneOption({
   execute: ({ itemId, channel, ts }) =>
     Database.use((db) =>
       db
-        .select({ id: inboxMessage.id, text: inboxMessage.text, ask: inboxMessage.ask })
+        .select({
+          id: inboxMessage.id,
+          text: sql<string>`coalesce(${inboxMessage.itemText}, ${inboxMessage.text})`,
+          ask: inboxMessage.ask,
+        })
         .from(inboxMessage)
         .where(
           and(

@@ -21,6 +21,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -50,6 +51,7 @@ import {
   type MenuRow,
   MenuRowList,
   ONE_LINE_END,
+  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -75,7 +77,7 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
@@ -109,6 +111,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
+  type ComponentProps,
   Fragment,
   memo,
   type ReactNode,
@@ -138,7 +141,7 @@ import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { agentName, subagentActor } from "../tasks/agent-model.js";
 import { AgentActorRef, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
-import { AgentSubagentTab, type BriefTask, type TranscriptCards } from "../tasks/agent-tab.js";
+import type { BriefTask, TranscriptCards } from "../tasks/agent-tab.js";
 import {
   AgentTabCard,
   type CardReading,
@@ -147,6 +150,7 @@ import {
   heldLatest,
   lastFinished,
 } from "../tasks/agent-tab-card.js";
+import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
@@ -231,7 +235,13 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
 import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
-import { PULL_REQUEST_TAB, pullRequestTabLoaded, TURN_CHANGES_TAB } from "./pages-on-demand.js";
+import {
+  AGENT_SUBAGENT_TAB,
+  agentTabLoaded,
+  PULL_REQUEST_TAB,
+  pullRequestTabLoaded,
+  TURN_CHANGES_TAB,
+} from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
@@ -255,6 +265,10 @@ import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
+
+const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
+
+const NO_SURFACES = [] as const;
 
 interface StripActivity {
   readonly slot: HTMLElement | null;
@@ -358,7 +372,7 @@ function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
 
-export interface TaskOfTab {
+interface TaskOfTab {
   readonly typedNames: TaskNames;
   readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
 }
@@ -1269,7 +1283,7 @@ function stripTabs(input: {
   ];
 }
 
-export interface TranscriptDoors {
+interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
   readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
@@ -2009,7 +2023,11 @@ function UnlistedPageTab({
     if (gone) goneNow();
   }, [gone, goneNow]);
 
-  return <SpinnerRegion delay label={readingWords("the page")} />;
+  return (
+    <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
+      <SpinnerRegion delay label={readingWords("the page")} />
+    </PlaceholderScope>
+  );
 }
 
 function TabContent({
@@ -2232,29 +2250,35 @@ function TabContent({
         const { subagent } = tab;
 
         return (
-          <AgentSubagentTab
+          <LazyBoundary
             key={tab.subagent}
-            sender={
-              <AgentActorRef
-                subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
-                models={agents.models}
-                onOpen={() => {
-                  onOpenTarget(parent);
-                  seekCall(subagent);
-                }}
-              />
-            }
-            agentId={tab.delegation.agent}
-            callId={tab.subagent}
-            task={tab.delegation.task}
-            status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
-            control={agents}
-            shown={shown}
-            onStatus={(status) => onWorkerStatus(tab.subagent, status)}
-            onHeld={onWorkerHeld}
-            onOpenTarget={onOpenTarget}
-            cards={cards.agent(tab.delegation.agent)}
-          />
+            fallback={<AgentTabSkeleton reading />}
+            loaded={agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <AGENT_SUBAGENT_TAB
+              sender={
+                <AgentActorRef
+                  subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
+                  models={agents.models}
+                  onOpen={() => {
+                    onOpenTarget(parent);
+                    seekCall(subagent);
+                  }}
+                />
+              }
+              agentId={tab.delegation.agent}
+              callId={tab.subagent}
+              task={tab.delegation.task}
+              status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
+              control={agents}
+              shown={shown}
+              onStatus={(status) => onWorkerStatus(tab.subagent, status)}
+              onHeld={onWorkerHeld}
+              onOpenTarget={onOpenTarget}
+              cards={cards.agent(tab.delegation.agent)}
+            />
+          </LazyBoundary>
         );
       }
 
@@ -2349,7 +2373,15 @@ export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
   return { panel: panel.open ? panel : undefined, edge };
 }
 
-export function SidePanel({
+export function SidePanel(props: ComponentProps<typeof SidePanelBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={NO_SURFACES}>
+      <SidePanelBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function SidePanelBody({
   panel,
   edge,
   unread,

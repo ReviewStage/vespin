@@ -12,6 +12,7 @@ import {
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
   inboxItemAtNow,
+  inboxItemPutOff,
   inboxSettledStanding,
   isUnread,
   readersItem,
@@ -227,9 +228,7 @@ function mentionsReader(text: string, readerId: string): boolean {
 }
 
 function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  const putOff = item.remindAt !== undefined && item.remindAt > now;
-
-  return threadNeedsReader(item, readerId) && !putOff;
+  return threadNeedsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 function threadAskStanding(
@@ -328,11 +327,13 @@ function managerThreadNeeds(
   readerId: string | undefined,
   now: number,
 ): FeedNeeds {
-  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) {
-    return { ask: false, mention: false, due: false };
-  }
+  const none = { ask: false, mention: false, due: false };
+
+  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+
+  if (!ask && thread?.setAside === true) return none;
 
   const mention =
     thread !== undefined &&
@@ -344,7 +345,7 @@ function managerThreadNeeds(
 
   const due =
     (thread !== undefined && threadReminder(thread, now).due) ||
-    asks.some((item) => itemReminder(item, now).due);
+    asks.some((item) => item.setAside !== true && itemReminder(item, now).due);
 
   return { ask, mention, due };
 }
@@ -603,7 +604,7 @@ function managerEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
-    unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
+    unread: thread.unread || reminder.due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
       due,
@@ -640,13 +641,13 @@ function itemEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.TASK_THREAD,
     key: item.id,
     activityAt: reminder.activityAt,
-    unread: isUnread(item) || reminder.due,
+    unread: isUnread(item),
     ...reminderFields(reminder),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
       mention:
-        readerId !== undefined && reminder.remindAt === undefined && itemMentions(item, readerId),
-      due: reminder.due,
+        readerId !== undefined && !inboxItemPutOff(item, now) && itemMentions(item, readerId),
+      due: reminder.due && item.setAside !== true,
     }),
     holder,
     item: inboxItemAtNow(item, now),
@@ -751,50 +752,6 @@ export interface MessageReminder {
   readonly messageId: string;
   readonly due: boolean;
   readonly at?: number;
-}
-
-export function itemMessageReminder(
-  item: Pick<InboxFields, "remindAt" | "remindMessageId">,
-  now: number,
-  dueAt?: number | undefined,
-): MessageReminder | undefined {
-  const { remindAt, remindMessageId } = item;
-
-  if (remindMessageId === undefined) return undefined;
-
-  if (remindAt !== undefined) {
-    return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
-  }
-
-  return dueAt === undefined
-    ? { messageId: remindMessageId, due: true }
-    : { messageId: remindMessageId, due: true, at: dueAt };
-}
-
-export function threadMessageReminder(
-  thread: Pick<
-    ManagerThreadView,
-    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt" | "readThrough"
-  >,
-  now: number,
-): MessageReminder | undefined {
-  const { remindAt, remindThrough, remindMessageId, lastActivityAt, readThrough } = thread;
-  const ended = remindThrough !== null && lastActivityAt > remindThrough;
-
-  const settled =
-    remindAt !== null && remindAt <= now && readThrough !== null && readThrough >= remindAt;
-
-  if (
-    remindAt === null ||
-    ended ||
-    settled ||
-    remindMessageId === undefined ||
-    remindMessageId === null
-  ) {
-    return undefined;
-  }
-
-  return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
 }
 
 export interface FeedOrder {

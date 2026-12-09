@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, lte, min, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, min, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -125,6 +125,17 @@ const updateCompletedAt = SqlSchema.findAll({
         .set({ completedAt })
         .where(and(eq(laterItem.userId, userId), eq(laterItem.id, id)))
         .returning(TXID_RETURNING),
+    ),
+});
+
+const completeOnMessages = SqlSchema.void({
+  Request: Schema.Struct({ messageIds: Schema.Array(Schema.String), now: Schema.Date }),
+  execute: ({ messageIds, now }) =>
+    Database.use((db) =>
+      db
+        .update(laterItem)
+        .set({ remindAt: null, notifiedAt: null, completedAt: now })
+        .where(and(inArray(laterItem.messageId, [...messageIds]), isNull(laterItem.completedAt))),
     ),
 });
 
@@ -275,6 +286,15 @@ export function uncompleteLaterItem(
 
 export function removeLaterItem(userId: string, id: string): LaterItemsEffect<string | undefined> {
   return Effect.map(deleteOwnItem({ userId, id }), txidOf);
+}
+
+export function completeLaterItemsOn(
+  messages: ReadonlyArray<{ readonly id: string }>,
+  now: Date,
+): LaterItemsEffect<void> {
+  if (messages.length === 0) return Effect.void;
+
+  return completeOnMessages({ messageIds: messages.map((message) => message.id), now });
 }
 
 export function listLaterItems(userId: string): LaterItemsEffect<readonly LaterItem[]> {

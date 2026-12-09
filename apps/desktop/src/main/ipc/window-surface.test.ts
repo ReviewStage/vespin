@@ -98,6 +98,7 @@ function fixture() {
         art: async () => ({ appIcon: "", symbols: NO_SYMBOLS }),
       },
       notificationPrompt: { ask: () => void heard.push("notifications asked") },
+      resetStaleGrant: async (permission) => void heard.push(`reset:${permission}`),
       notificationSettingsUrl: () => "x-apple.systempreferences:notifications",
     }),
   );

@@ -3,14 +3,16 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
   text,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt } from "./_helpers.js";
+import { createdAt, timestamptz } from "./_helpers.js";
 import { conversations } from "./storage.js";
 
 export const RESUME_ROLE = {
@@ -36,6 +38,8 @@ export const claudeSessionEntries = pgTable(
     resumeRole: text("resume_role").$type<ResumeRole>(),
     entryUuid: text("entry_uuid"),
     resumeFrom: bigint("resume_from", { mode: "number" }),
+    blobKeys: text("blob_keys").array(),
+    blobBytes: bigint("blob_bytes", { mode: "number" }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -62,4 +66,26 @@ export const claudeBrokenSessions = pgTable(
     createdAt: createdAt(),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.sessionId] })],
+);
+
+export const claudeSessionBlob = pgTable(
+  "claude_session_blob",
+  {
+    key: text("key").primaryKey(),
+    refs: integer("refs").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [check("claude_session_blob_refs", sql`${table.refs} >= 0`)],
+);
+
+export const claudeSessionBlobBackfill = pgTable(
+  "claude_session_blob_backfill",
+  {
+    id: integer("id").primaryKey().default(1),
+    after: bigint("after", { mode: "number" }).notNull().default(0),
+    pass: integer("pass").notNull().default(1),
+    passed: text("passed").array().notNull().default(sql`'{}'::text[]`),
+    leasedUntil: timestamptz("leased_until"),
+  },
+  (table) => [check("claude_session_blob_backfill_one", sql`${table.id} = 1`)],
 );

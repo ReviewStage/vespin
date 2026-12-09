@@ -98,7 +98,6 @@
     "packages/panel/src/tasks/agent-ref.tsx",
     "packages/panel/src/tasks/agent-tab-card.tsx",
     "packages/panel/src/tasks/chip-cards.tsx",
-    "packages/panel/src/tasks/file-ref.tsx",
     "packages/panel/src/tasks/page-card.tsx",
     "packages/panel/src/tasks/pull-request-card.tsx"
   ],
@@ -130,7 +129,6 @@
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/desktop/tab-card.tsx",
     "packages/panel/src/tasks/chip-cards.tsx",
-    "packages/panel/src/tasks/file-ref.tsx",
     "packages/panel/src/tasks/inbox-item-chip.tsx",
     "packages/panel/src/tasks/mac-app-card.tsx",
     "packages/panel/src/tasks/mentioned-agent-card.tsx",
@@ -256,13 +254,11 @@
     "packages/panel/src/tasks/agent-ref.tsx"
   ],
   "packages/panel/src/tasks/editor-pictures.tsx": ["packages/panel/src/tasks/document-frame.tsx"],
-  "packages/panel/src/tasks/file-ref.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
   "packages/panel/src/tasks/following-chip.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/member-rows.tsx"
   ],
   "packages/panel/src/tasks/fork-action.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/tasks/inbox-code-card.tsx": ["packages/panel/src/tasks/file-ref.tsx"],
   "packages/panel/src/tasks/inbox-item-chip.tsx": ["packages/panel/src/tasks/inbox-item-parts.tsx"],
   "packages/panel/src/tasks/inbox-item-parts.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -273,9 +269,7 @@
   ],
   "packages/panel/src/tasks/lone-link-card.tsx": [
     "packages/panel/src/tasks/agent-published.tsx",
-    "packages/panel/src/tasks/inbox-code-card.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/shown-page.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/mac-app-card.tsx": [
@@ -356,7 +350,6 @@
     "packages/panel/src/tasks/message-box.tsx",
     "packages/panel/src/tasks/pending-comments.tsx"
   ],
-  "packages/panel/src/tasks/shown-page.tsx": ["packages/panel/src/tasks/page-pane.tsx"],
   "packages/panel/src/tasks/skill-chip.tsx": [
     "packages/panel/src/tasks/agent-pictures.tsx",
     "packages/panel/src/tasks/transcript-blocks.tsx"

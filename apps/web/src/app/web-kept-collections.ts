@@ -5,9 +5,11 @@ import {
   type KeptCollectionsDatabase,
   type KeptKinds,
   type KeptWordsDatabase,
+  keepsInboxWords,
   keepsNoKind,
   keptCollectionsAt,
   type LocalDatabaseFailed,
+  sqliteFilesOf,
   unkeptCollectionsDropped,
   warmStringCollation,
 } from "@repo/host/local-database";
@@ -17,15 +19,19 @@ import { Duration, Effect, Option, Schema, type Scope } from "effect";
 
 const WEB_HELD_ROWS = 20_000;
 
-const ACCOUNTS_FOLDER = "vespin-collections";
+const ACCOUNTS_FOLDER = "vc";
 
-const DATABASE_FILE = "collections.sqlite";
+const DATABASE_FILE = "c.sqlite";
 
-const WORDS_FILE = "words.sqlite";
+const WORDS_FILE = "w.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 
+const PROBE_TIMEOUT = Duration.seconds(1);
+
 const KEPT_ACCOUNT_KEY = "app.kept.account";
+
+const KEPT_WORDS_KEY = "app.kept.words";
 
 const EARLY_CLOSE_WAIT = Duration.sum(OPEN_TIMEOUT, Duration.seconds(5));
 
@@ -43,9 +49,16 @@ const decodeWorkerFailure = Schema.decodeUnknownOption(
   }),
 );
 
-interface AccountsFolder {
-  readonly keys: () => AsyncIterable<string>;
+interface AccountFolder {
   readonly removeEntry: (name: string, options: { readonly recursive: boolean }) => Promise<void>;
+}
+
+interface AccountsFolder extends AccountFolder {
+  readonly keys: () => AsyncIterable<string>;
+  readonly getDirectoryHandle: (
+    name: string,
+    options: { readonly create: boolean },
+  ) => Promise<AccountFolder>;
 }
 
 interface CollectionsRoot {
@@ -57,7 +70,8 @@ interface CollectionsRoot {
 
 interface KeptEarly {
   readonly forgone: (keptAccountId?: string) => Promise<void>;
-  readonly remembered: (accountId: string) => void;
+  readonly wordsForgone: (accountId: string) => Promise<void>;
+  readonly remembered: (accountId: string, wordsKept: boolean) => void;
   readonly forgotten: () => void;
 }
 
@@ -83,8 +97,10 @@ function databasePath(accountId: string, file = DATABASE_FILE): string {
   return `${ACCOUNTS_FOLDER}/${accountId}/${file}`;
 }
 
-function accountPaths(accountId: string): readonly string[] {
-  return [databasePath(accountId), databasePath(accountId, WORDS_FILE)];
+function accountPaths(accountId: string, wordsKept = true): readonly string[] {
+  return wordsKept
+    ? [databasePath(accountId), databasePath(accountId, WORDS_FILE)]
+    : [databasePath(accountId)];
 }
 
 function isGone(cause: unknown): boolean {
@@ -149,8 +165,12 @@ export function earlyDisk<Raw extends Closable>(
   const remembered = stored(() => memory.getItem(KEPT_ACCOUNT_KEY)) ?? null;
   const free = remembered === null ? Promise.resolve(false) : terms.free(remembered);
 
-  const early = earlyOpenings(remembered === null ? [] : accountPaths(remembered), (place) =>
-    free.then((isFree) => (isFree ? disk.raw(place) : Promise.reject(new Error(HELD_ELSEWHERE)))),
+  const wordsRemembered = stored(() => memory.getItem(KEPT_WORDS_KEY)) === remembered;
+
+  const early = earlyOpenings(
+    remembered === null ? [] : accountPaths(remembered, wordsRemembered),
+    (place) =>
+      free.then((isFree) => (isFree ? disk.raw(place) : Promise.reject(new Error(HELD_ELSEWHERE)))),
   );
 
   terms.expire(() => void early.forgone());
@@ -173,8 +193,19 @@ export function earlyDisk<Raw extends Closable>(
     early: {
       forgone: (keptAccountId) =>
         early.forgone(new Set(keptAccountId === undefined ? [] : accountPaths(keptAccountId))),
-      remembered: (accountId) => stored(() => memory.setItem(KEPT_ACCOUNT_KEY, accountId)),
-      forgotten: () => stored(() => memory.removeItem(KEPT_ACCOUNT_KEY)),
+      wordsForgone: (accountId) => early.closed(databasePath(accountId, WORDS_FILE)),
+      remembered: (accountId, wordsKept) =>
+        stored(() => {
+          memory.setItem(KEPT_ACCOUNT_KEY, accountId);
+
+          if (wordsKept) memory.setItem(KEPT_WORDS_KEY, accountId);
+          else memory.removeItem(KEPT_WORDS_KEY);
+        }),
+      forgotten: () =>
+        stored(() => {
+          memory.removeItem(KEPT_ACCOUNT_KEY);
+          memory.removeItem(KEPT_WORDS_KEY);
+        }),
     },
   };
 }
@@ -189,6 +220,34 @@ export function opfsDisk(
       setTimeout(unclaimed, Duration.toMillis(OPEN_TIMEOUT));
     },
   });
+}
+
+export interface OpfsStorage {
+  readonly getDirectory: () => Promise<CollectionsRoot>;
+}
+
+export async function usableOpfsDisk(
+  storage: OpfsStorage | undefined,
+  memory: AccountMemory,
+  free: (accountId: string) => Promise<boolean>,
+): Promise<CollectionsDisk | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const probed = Promise.resolve()
+    .then(() => storage?.getDirectory())
+    .then(
+      () => storage !== undefined,
+      () => false,
+    );
+
+  const usable = await Promise.race([
+    probed,
+    new Promise<boolean>((settle) => {
+      timer = setTimeout(() => settle(false), Duration.toMillis(PROBE_TIMEOUT));
+    }),
+  ]).finally(() => clearTimeout(timer));
+
+  return usable ? opfsDisk(memory, free) : undefined;
 }
 
 export async function forgetAccountFolders(
@@ -214,6 +273,28 @@ export async function forgetAccountFolders(
       whileUnheld(accountId, async () => {
         await folder.removeEntry(accountId, { recursive: true }).catch(unlessGone);
       }),
+    ),
+  );
+}
+
+async function wordsForgotten(
+  disk: CollectionsDisk,
+  accountId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  await disk.early?.wordsForgone(accountId);
+  const root = await disk.root();
+
+  const account = await root
+    .getDirectoryHandle(ACCOUNTS_FOLDER, { create: false })
+    .then((folder) => folder.getDirectoryHandle(accountId, { create: false }))
+    .catch(unlessGone);
+
+  signal.throwIfAborted();
+
+  await Promise.all(
+    sqliteFilesOf(WORDS_FILE).map((name) =>
+      account?.removeEntry(name, { recursive: false }).catch(unlessGone),
     ),
   );
 }
@@ -298,7 +379,20 @@ export const webKeptCollections = (
       return undefined;
     }
 
-    const openWords = disk.words;
+    const wordsKept = keepsInboxWords(kept, keeps);
+    const openWords = wordsKept ? disk.words : undefined;
+
+    if (!wordsKept) {
+      const forgotten = yield* Effect.tryPromise((signal) =>
+        wordsForgotten(disk, accountId, signal),
+      ).pipe(
+        Effect.timeoutOption(OPEN_TIMEOUT),
+        Effect.map(Option.isSome),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+
+      if (!forgotten) yield* Effect.logWarning("the Inbox's unkept words store was not removed");
+    }
 
     const [opening, words] = yield* Effect.all(
       [
@@ -324,16 +418,18 @@ export const webKeptCollections = (
     }
 
     const database = opening.value;
-    disk.early?.remembered(accountId);
+    disk.early?.remembered(accountId, wordsKept);
 
     return yield* keptCollectionsAt(
       { open: () => Promise.resolve(database), kept, heldRows: WEB_HELD_ROWS },
       path,
       accountId,
       keeps,
-      {
-        place: databasePath(accountId, WORDS_FILE),
-        open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,
-      },
+      wordsKept
+        ? {
+            place: databasePath(accountId, WORDS_FILE),
+            open: Option.isSome(words) ? () => Promise.resolve(words.value) : undefined,
+          }
+        : undefined,
     );
   });

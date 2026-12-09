@@ -696,11 +696,12 @@ function keepChatSend(
   stageFixture(state);
 }
 
-function keepChatReaction(
+function keepChatPress(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
 ): void {
-  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT || act.kind === ACT_KIND.AGENTS_CHAT_EDIT)
+    stageFixture(state);
 }
 
 function chatSentAppState(
@@ -938,7 +939,11 @@ export function stageFixture(
 
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
-  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const landed = heldReadManagers(
+    flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),
+    reading,
+  );
+
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
 
@@ -1032,6 +1037,39 @@ function landedRunsAppState(
 
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+const FLIPPED_MARKS = new WeakMap<object, number>();
+
+type ListedTask = TaskListParts["tasks"][number];
+
+function flippedTask(task: ListedTask, blocked: boolean): ListedTask {
+  if (blocked) return { ...task, blocked: true };
+  const { blocked: _blocked, ...unblocked } = task;
+
+  return unblocked;
+}
+
+function flippedMarksList(lists: TaskListParts, flips: number): TaskListParts {
+  const blocked = flips % 2 === 1;
+
+  const settled = lists.tasks.every(
+    (task) => task.id !== FIXTURE_IDS.TASK || (task.blocked === true) === blocked,
+  );
+
+  if (flips === 0 || settled) return lists;
+
+  return {
+    ...lists,
+    tasks: lists.tasks.map((task) =>
+      task.id === FIXTURE_IDS.TASK ? flippedTask(task, blocked) : task,
+    ),
+  };
+}
+
+export function flipMarks(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  FLIPPED_MARKS.set(state, (FLIPPED_MARKS.get(state) ?? 0) + 1);
   stageFixture(state);
 }
 
@@ -1701,7 +1739,7 @@ export function fixtureActs(
         keepInboxPastFeed(state, act.kind);
         keepSend(state, act, false);
         keepChatSend(state, act);
-        keepChatReaction(state, act);
+        keepChatPress(state, act);
 
         return Promise.resolve(staged.answer);
       };

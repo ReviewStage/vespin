@@ -108,16 +108,27 @@ function ownLine(
   return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
+const WHOSE_IDENTITY = {
+  [COMMIT_BY.REQUESTER]: "the GitHub account of the member who asked for this work",
+  [COMMIT_BY.TOKEN]: "the developer's GitHub account",
+  [COMMIT_BY.APP]: `the ${PRODUCT_NAME} GitHub App's bot`,
+} as const satisfies Record<(typeof COMMIT_BY)[keyof typeof COMMIT_BY], string>;
+
+function trailerLines(coAuthors: readonly string[]): string {
+  const quoted = coAuthors.map((each) => `\`${each}\``);
+
+  return quoted.length === 1 ? quoted.join("") : `these lines, one each: ${quoted.join(", ")}`;
+}
+
 function authorshipLine(authorship: CommitAuthorship | undefined): string {
-  const whose =
-    authorship?.by === COMMIT_BY.DEVELOPER
-      ? "the developer's GitHub account"
-      : `the ${PRODUCT_NAME} GitHub App's bot`;
+  const whose = WHOSE_IDENTITY[authorship?.by ?? COMMIT_BY.APP];
+
+  const coAuthors = authorship?.coAuthors ?? [];
 
   const trailer =
-    authorship?.coAuthor === undefined
+    coAuthors.length === 0
       ? "Add no `Co-authored-by` trailer."
-      : `End every commit message with a blank line and \`${authorship.coAuthor}\`.`;
+      : `End every commit message with a blank line and ${trailerLines(coAuthors)}.`;
 
   return `Your git identity is set to ${whose}; leave it alone. ${trailer}`;
 }
@@ -347,7 +358,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, leaving \`model\` and \`effort\` out so it runs on your own model, which already runs on the member's credentials, unless the member asked for a model or an effort, or their instructions or memory name one (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
     ...managerRepositoryLines(place),
     `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `When you create a task, start an agent, or make a Manager because of a member's message, pass that message's id as \`fromMessage\`.`,

@@ -335,7 +335,14 @@
         "apps/mobile/notification-content/",
         "apps/mobile/notification-service/"
       ],
-      "flows": ["notification-ask", "notification", "answer", "answer-field-focus", "ask-scroll"]
+      "flows": [
+        "notification-ask",
+        "notification",
+        "answer",
+        "answer-field-focus",
+        "ask-scroll",
+        "answer-edit"
+      ]
     },
 
     {
@@ -404,7 +411,7 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
         "packages/ui-native/src/later-row.tsx"
       ],
-      "flows": ["later"]
+      "flows": ["later", "message-reminder"]
     },
     {
       "paths": [
@@ -549,7 +556,6 @@
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
-        "patches/@shopify__flash-list",
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
@@ -561,6 +567,20 @@
         "manager-chat-gap",
         "manager-thread-apart",
         "link-same-route"
+      ]
+    },
+    {
+      "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
+      "flows": [
+        "agent",
+        "agent-description",
+        "transcript-open",
+        "transcript-switch",
+        "manager-chat-gap",
+        "manager-thread-apart",
+        "link-same-route",
+        "managers",
+        "message-reminder"
       ]
     },
     {
@@ -579,7 +599,8 @@
         "start-work",
         "suggestion",
         "manager-chat-dock",
-        "ask-scroll"
+        "ask-scroll",
+        "answer-edit"
       ]
     },
     {
@@ -630,7 +651,8 @@
         "manager-chat",
         "manager-thread",
         "manager-chat-dock",
-        "manager-thread-apart"
+        "manager-thread-apart",
+        "answer-edit"
       ]
     },
     {
@@ -870,7 +892,8 @@
         "share-page",
         "parent-row-menu",
         "description-blank",
-        "automations"
+        "automations",
+        "task-row-marks"
       ]
     },
     {

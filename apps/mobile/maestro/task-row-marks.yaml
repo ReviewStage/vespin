@@ -1,0 +1,26 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      flipMarks: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: task-row-marks-a
+- extendedWaitUntil:
+    visible: "Never on screen"
+    timeout: 4000
+    optional: true
+- assertVisible: "Teammate invitations"
+- takeScreenshot: task-row-marks-b

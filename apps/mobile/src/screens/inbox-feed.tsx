@@ -35,6 +35,7 @@ import {
   isUnread,
   knownAsk,
   readersItem,
+  SETTLED_SAID,
 } from "@repo/features/inbox-list-model";
 import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
@@ -52,14 +53,13 @@ import {
   chatThreadAsk,
   chatThreadLines,
   inboxNoteSaid,
-  SETTLED_SAID,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
+import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadClientKeys,
-  withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -68,7 +68,11 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  selectManagerChat,
+  selectManagerChatThread,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
 import {
   ASK_GLYPH,
   type ChatCardPicture,
@@ -795,9 +799,13 @@ function ManagerThreadCard({
   const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
 
+  const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
+
+  const threadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
+
   const read = useMemo(
-    () => withChatReplies(entry.thread, chat?.messages, readerId),
-    [entry.thread, chat?.messages, readerId],
+    () => cardThreadOf(entry.thread, chat?.messages, threadRead, readerId),
+    [entry.thread, chat?.messages, threadRead, readerId],
   );
 
   const heldReplies = doors.shownReplies.shown(entry.key, true, read.replies, {

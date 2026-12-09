@@ -308,6 +308,7 @@ import {
 } from "./manager-threads-follow.js";
 import { messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
+import type { InboxAnswers } from "./outbox-landed.js";
 import {
   agentPullRequests,
   keptAgentPublished,
@@ -470,6 +471,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pool: EntityPool;
   messagesOn?: () => boolean;
   messagesStood?: Effect.Effect<void>;
+  inboxAnswered?: Pick<InboxAnswers, "told" | "cleared">;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -928,6 +930,9 @@ export function composeAgents(
             ? undefined
             : { keptWords: dependencies.keptWords }),
           carried: older.carried,
+          ...(dependencies.inboxAnswered === undefined
+            ? undefined
+            : { answers: dependencies.inboxAnswered }),
           ...(dependencies.tasksListed === undefined
             ? undefined
             : { tasksListed: dependencies.tasksListed }),
@@ -2250,6 +2255,7 @@ function composed(
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
+    held: accountWide.held,
     tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
     on: () => dependencies.messagesOn?.() === true,

@@ -9,6 +9,7 @@ import {
 } from "@repo/features/link-grammar";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -23,6 +24,7 @@ import {
   Fill,
   NOT_FOUND_THING,
   NotFound,
+  PlaceholderScope,
   Skeleton,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
@@ -111,7 +113,8 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
-import { AgentThreads } from "./agent-threads.js";
+import { ChiefOfStaffHome } from "./agent-page-frame.js";
+import { AgentInboxFeed } from "./agent-threads.js";
 import {
   AutomationRunSteps,
   automationTrail,
@@ -123,7 +126,6 @@ import {
   useAutomationRunPlace,
   useTaskRun,
 } from "./automation-agent-run.js";
-import { ChiefOfStaffHome } from "./desktop-agent-page.js";
 import {
   AgentPane,
   MainTabBars,
@@ -168,6 +170,8 @@ import {
   taskPaneOf,
 } from "./task-pane-switcher.js";
 import { useStandingDoor } from "./task-row-parts.js";
+
+const TASK_PAGE_SURFACES = [SURFACE_KIND.TASK] as const;
 
 const NO_WAITING: readonly InboxItem[] = [];
 
@@ -1151,17 +1155,17 @@ function DescriptionDocument({
 
   const agentThreadsView =
     tabAgent === undefined || threadsShown === undefined || taskId === undefined ? undefined : (
-      <AgentThreads
+      <AgentInboxFeed
         key={tabAgent}
         agentId={tabAgent}
         holder={taskHolder(listed)}
+        workspaceId={listed.workspaceId}
         tasks={tasks}
-        agentsOf={tasks.agents}
         inbox={inbox}
         chosen={threadsShown.itemId}
         shown={tasks.shown && !sidePanel.fullScreen}
         active={tasks.shown && !sideFocused}
-        onChoose={(itemId) => agentThreads.onOpen(taskId, tabAgent, itemId)}
+        onFeedKeys={() => setFocus(COLUMN.MAIN)}
         onBack={() => leaveThreads(tabAgent)}
       />
     );
@@ -1584,25 +1588,29 @@ export const DesktopTasks = memo(function DesktopTasks({
   room = SHELL_ROOM.WIDE,
   away,
 }: WorkColumnProps): React.JSX.Element {
-  return tasks.page === TASKS_PAGE.HOME ? (
-    <TaskOpening tasks={tasks} room={room} away={away} />
-  ) : (
-    <SkillFiles
-      source={tasks.agents.readSkills}
-      onOpen={(skill) =>
-        pressTab(
-          { ...tasks, onKeys: tasks.onTabKeys },
-          { kind: TAB_PRESS.FILE, ref: { path: skill.path } },
-        )
-      }
-    >
-      <DescriptionDocument
-        tasks={tasks}
-        looks={looks}
-        room={room}
-        away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
-      />
-    </SkillFiles>
+  return (
+    <PlaceholderScope surfaces={TASK_PAGE_SURFACES}>
+      {tasks.page === TASKS_PAGE.HOME ? (
+        <TaskOpening tasks={tasks} room={room} away={away} />
+      ) : (
+        <SkillFiles
+          source={tasks.agents.readSkills}
+          onOpen={(skill) =>
+            pressTab(
+              { ...tasks, onKeys: tasks.onTabKeys },
+              { kind: TAB_PRESS.FILE, ref: { path: skill.path } },
+            )
+          }
+        >
+          <DescriptionDocument
+            tasks={tasks}
+            looks={looks}
+            room={room}
+            away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
+          />
+        </SkillFiles>
+      )}
+    </PlaceholderScope>
   );
 }, sameWorkColumn);
 

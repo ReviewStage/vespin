@@ -23,6 +23,7 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
+  chatEditPressed,
   type ManagerChatAttachment,
   type ManagerChatReactionCount,
   withReaction,
@@ -82,6 +83,7 @@ interface SendInput<Params> {
 interface SendPlan<Params, Answer> {
   readonly sent: (params: Params) => SentMessage;
   readonly send: Pressed<Params, Answer>;
+  readonly takenAt?: (answer: Answer) => number | undefined;
 }
 
 interface SendQueue<Params, Answer> {
@@ -293,10 +295,17 @@ function standsAs<Params, Answer>(
 function deliveredAs<Params, Answer>(
   plan: SendPlan<Params, Answer>,
   input: SendInput<Params>,
+  answer: Answer,
 ): MessageChange {
   const drawn = drawnSend(plan.sent(input.params), input.sender ?? undefined, input.at);
+  const takenAt = plan.takenAt?.(answer);
 
-  return { sent: { ...drawn, delivered: true } };
+  return {
+    sent:
+      takenAt === undefined
+        ? { ...drawn, delivered: true }
+        : { ...drawn, delivered: true, takenAt },
+  };
 }
 
 function besideOf<Params, Answer>(
@@ -337,7 +346,7 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
           return {
             answer,
             txid: undefined,
-            taken: deliveredAs(plan, input),
+            taken: deliveredAs(plan, input, answer),
           } satisfies Written<MessageChange, Answer>;
         }
 
@@ -362,6 +371,10 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
 
 function refusalOf<Answer extends object>(answer: Answer | MessageRefusal) {
   return "failure" in answer ? answer : undefined;
+}
+
+function itemTouched(answer: AgentInboxMessagedView): number | undefined {
+  return "item" in answer ? answer.item.touched : undefined;
 }
 
 const deleteDeclaration: WriteDeclaration<PooledMessage, MessageChange, DeleteInput, boolean> = {
@@ -410,6 +423,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
     {
       sent: inboxSent,
       send: (params) => Effect.andThen(stood, dependencies.messageOnce(inboxWithId(params))),
+      takenAt: itemTouched,
     },
     refusalOf<AgentInboxMessagedView>,
     {
@@ -444,17 +458,20 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   };
 
   const editing = pressDeclaration<ManagerChatEditParams, ManagerChatEditAnswerView>(
-    ({ text }) => {
+    (press) => {
       const editedAt = now();
 
-      return (row) => (row.text === text ? {} : { text, editedAt });
+      return (row) => chatEditPressed(row, press, editedAt);
     },
     {
       name: MESSAGE_QUEUED_WRITE.CHAT_EDIT,
       params: managerChatEditParamsSchema,
       send: dependencies.edit,
       queued: UNANSWERED,
-      coalesced: latest,
+      coalesced: (queued, next) =>
+        next.answers === undefined && queued.answers !== undefined
+          ? { ...next, answers: queued.answers }
+          : next,
     },
   );
 
@@ -530,7 +547,7 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
         declaredWrite(
           pool,
           sendDeclaration(
-            { sent: inboxSent, send: (params) => send(inboxWithId(params)) },
+            { sent: inboxSent, send: (params) => send(inboxWithId(params)), takenAt: itemTouched },
             refusalOf<AgentInboxMessagedView>,
           ),
           { read: inboxInput },

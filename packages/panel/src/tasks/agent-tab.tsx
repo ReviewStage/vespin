@@ -175,6 +175,7 @@ import {
   MovedLine,
   NewSessionLine,
   OneLine,
+  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -360,7 +361,7 @@ import {
   ReplyToSelection,
   useBoxReplyDoor,
 } from "./reply-to-selection.js";
-import { RewindProvider, useMessageEdit } from "./rewind-action.js";
+import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
 import { ShownPage } from "./shown-page.js";
@@ -411,6 +412,8 @@ import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
 interface TranscriptLead {
   label: string;
@@ -2516,6 +2519,16 @@ function AgentTranscriptView({
     [entries],
   );
 
+  const editingId = useEditingMessageId();
+
+  const rowContainOf = useCallback(
+    (index: number) =>
+      editingId !== undefined && entries[index]?.row.message.id === editingId
+        ? VIRTUAL_ROW_CONTAIN.NONE
+        : VIRTUAL_ROW_CONTAIN.PAINT,
+    [editingId, entries],
+  );
+
   useVirtualFind({
     root: log,
     rows: findRows,
@@ -2677,7 +2690,7 @@ function AgentTranscriptView({
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
                   gap={0}
-                  contain={VIRTUAL_ROW_CONTAIN.PAINT}
+                  contain={rowContainOf}
                   rowClassName={rowClassOf}
                   handle={rowsHandle}
                   ownLast={ownLast}
@@ -3391,6 +3404,14 @@ type AgentTabProps = AgentTabDoors &
   );
 
 export function AgentTab(props: AgentTabProps): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+      <AgentTabScoped {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function AgentTabScoped(props: AgentTabProps): React.JSX.Element {
   const { agent, control, shown, onHeld, agentId: _agentId, ...rest } = props;
   const agentId = props.agentId === undefined ? props.agent.id : props.agentId;
 

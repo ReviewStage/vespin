@@ -23,6 +23,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
@@ -118,6 +119,7 @@ import {
 import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
@@ -733,7 +735,7 @@ function ChannelSaid({
     <View style={styles.message}>
       {bare ? (
         <HeldMenu
-          acts={threadAct}
+          acts={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
           groups={reacting}
           width={rowWidth(drawing.column)}
           ground={ground}
@@ -2493,6 +2495,7 @@ export type OlderPages = {
 
 function OlderRow({ older }: { readonly older: OlderPages }) {
   const colors = useColors();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, older.reading);
 
   if (older.reading) {
     return (
@@ -2835,12 +2838,12 @@ export function AgentTranscript({
   const scrolledTo = useRef(0);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
   const anchored = useRef(reveal === undefined);
-  const [followsEnd, setFollowing] = useState(true);
-  const followsNow = useRef(true);
+  const [followsEnd, setFollowing] = useState(reveal === undefined);
+  const holding = useRef(false);
 
-  const setFollowsEnd = useCallback((follows: boolean) => {
-    followsNow.current = follows;
-    setFollowing(follows);
+  const setAnchored = useCallback((atEnd: boolean) => {
+    anchored.current = atEnd;
+    setFollowing(atEnd);
   }, []);
 
   const [away, setAway] = useState(false);
@@ -2894,14 +2897,14 @@ export function AgentTranscript({
 
   const letGo = useCallback(
     (item: TranscriptItem) => {
-      anchored.current = false;
-      setFollowsEnd(false);
+      setAnchored(false);
+      holding.current = true;
       const key = itemKey(item);
       const top = rowTop(key);
 
       opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
     },
-    [rowTop],
+    [rowTop, setAnchored],
   );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
@@ -2967,17 +2970,17 @@ export function AgentTranscript({
 
   useOwnSend(items, sending, () => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
   const jumpToLatest = useCallback(() => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [reduceMotion]);
+  }, [reduceMotion, setAnchored]);
 
   const keys = useMemo(() => items.map(itemKey), [items]);
   const landedBelowReader = useLandedBelow(keys, away);
@@ -3010,8 +3013,8 @@ export function AgentTranscript({
         if (bounds === undefined) return;
         const fits = bounds.height < bounds.window - footNow.current - ASK_SEEN_REACH;
         opened.current = undefined;
-        anchored.current = false;
-        setFollowsEnd(false);
+        holding.current = true;
+        setAnchored(false);
         void list.current?.scrollToIndex({
           index: bounds.at,
           viewPosition: fits ? 0 : 1,
@@ -3022,7 +3025,7 @@ export function AgentTranscript({
     });
 
     return () => offerAsk(undefined);
-  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setFollowsEnd, askBounds]);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setAnchored, askBounds]);
 
   useEffect(() => {
     lookForAsk();
@@ -3033,7 +3036,7 @@ export function AgentTranscript({
 
     if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
     opened.current = undefined;
-    setFollowsEnd(true);
+    holding.current = false;
   }, []);
 
   useEffect(() => {
@@ -3074,10 +3077,10 @@ export function AgentTranscript({
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
-    anchored.current = false;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(false);
     setReached(true);
-  }, []);
+  }, [setAnchored]);
 
   const olderNow = useRef(older);
   useEffect(() => {
@@ -3099,10 +3102,13 @@ export function AgentTranscript({
     [lookForAsk],
   );
 
-  const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!followsNow.current) return;
-    anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
-  }, []);
+  const onScrollSettled = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (holding.current) return;
+      setAnchored(fromEnd(event.nativeEvent) < ANCHOR_REACH);
+    },
+    [setAnchored],
+  );
 
   const onDragEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -3138,7 +3144,7 @@ export function AgentTranscript({
 
     if (row === undefined) return;
     opened.current = { key: itemKey(row), revealed: true };
-    anchored.current = false;
+    setAnchored(false);
     const top = rowTop(itemKey(row));
     const layout = list.current?.getLayout(index);
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
@@ -3157,9 +3163,9 @@ export function AgentTranscript({
       top + height <= from + view - footNow.current;
 
     if (wholeAtEnd) {
-      anchored.current = true;
-      setFollowsEnd(true);
-    } else if (index < newest) setFollowsEnd(false);
+      holding.current = false;
+      setAnchored(true);
+    } else if (index < newest) holding.current = true;
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3182,7 +3188,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setFollowsEnd]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
 
   useEffect(() => {
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });

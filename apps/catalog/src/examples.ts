@@ -3,7 +3,6 @@ import { ACCOUNT_WORDS_EXAMPLE } from "./examples/account-words";
 import { ADDRESS_FIELDS_EXAMPLE } from "./examples/address-fields";
 import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
-import { ANSWER_SUMMARIES_EXAMPLE } from "./examples/answer-summaries";
 import { APP_ASK_EXAMPLE } from "./examples/app-ask";
 import { APPROVAL_ACTIONS_EXAMPLE } from "./examples/approval-actions";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
@@ -83,6 +82,7 @@ import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
 import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
 import { LANDING_EXAMPLE } from "./examples/landing";
+import { LATER_ROWS_EXAMPLE } from "./examples/later-rows";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
@@ -191,7 +191,6 @@ export const EXAMPLES: readonly Example[] = [
   ARTWORK_EXAMPLE,
   ANCHORED_POPOVER_EXAMPLE,
   ANNOUNCER_EXAMPLE,
-  ANSWER_SUMMARIES_EXAMPLE,
   APPROVAL_ACTIONS_EXAMPLE,
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
@@ -283,6 +282,7 @@ export const EXAMPLES: readonly Example[] = [
   TABS_EXAMPLE,
   TAB_NOTICES_EXAMPLE,
   LIST_ROW_EXAMPLE,
+  LATER_ROWS_EXAMPLE,
   SHOW_MORE_ROWS_EXAMPLE,
   EVENT_NOTES_EXAMPLE,
   SIDEBAR_PARTS_EXAMPLE,

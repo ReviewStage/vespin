@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
@@ -21,7 +20,6 @@ import {
   type ProviderKeysAnswer,
   providerKeysAnswerSchema,
 } from "@repo/features/provider-key-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -265,9 +263,6 @@ function request(
 
 const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
   request(userId, { method: "PUT", body: { provider, key }, apiVersion });
-
-const turnCursorOn = (userId: string) =>
-  writeAccountPreferences(userId, { experiments: { [EXPERIMENT.CURSOR]: true } });
 
 const remove = (userId: string, provider: string, kind?: string) =>
   request(userId, {
@@ -517,7 +512,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           provider: new Map([[failing, HTTP_STATUS.SERVER_ERROR]]),
         });
 
-        yield* turnCursorOn(owner);
         const invalid = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, refused));
         const unreachable = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, failing));
         const misplaced = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.ANTHROPIC));

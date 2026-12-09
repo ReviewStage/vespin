@@ -4,6 +4,7 @@ import { ReloadState } from "@repo/ui/error-boundary";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  type AnyRoute,
   createRootRouteWithContext,
   createRoute,
   createRouter,
@@ -16,7 +17,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
@@ -33,12 +34,19 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import {
+  PLACE_ON_DEMAND,
+  type PlaceOnDemand,
+  prefetchAgentPlaces,
+} from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
   pathUnder,
   type RouteAccess,
+  routeAccessIn,
+  sameRouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
@@ -598,9 +606,55 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
 
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
-export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
+const PLACES_DRAWN_ON_DEMAND: ReadonlyMap<AnyRoute, PlaceOnDemand> = new Map<
+  AnyRoute,
+  PlaceOnDemand
+>([
+  [agentRoute, PLACE_ON_DEMAND.PAGE],
+  [taskIndexRoute, PLACE_ON_DEMAND.TAB],
+  [taskAgentRoute, PLACE_ON_DEMAND.TAB],
+  [inboxRoute, PLACE_ON_DEMAND.CHAT],
+]);
+
+export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
+  const [matchedRoutes] = router.getMatchedRoutes(pathname);
+
+  const landing = matchedRoutes
+    .map((route) => PLACES_DRAWN_ON_DEMAND.get(route))
+    .find((place) => place !== undefined);
+
+  if (landing !== undefined) void prefetchAgentPlaces(landing);
+
+  return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+export interface LandingRoute {
+  readonly access: RouteAccess;
+  readonly loaded: Promise<void>;
+  readonly release: () => void;
+}
+
+export function landRoute(router: PanelRouter): LandingRoute {
+  const access = routeAccessIn(router.options.context.queryClient);
+  router.update({ ...router.options, context: { ...router.options.context, access } });
+  const release = router.history.subscribe(() => router.load());
+
+  return { access, loaded: router.load(), release };
+}
+
+export function PanelRouterProvider({
+  router,
+  landing,
+}: {
+  router: PanelRouter;
+  landing?: LandingRoute | undefined;
+}): React.JSX.Element {
   const access = useRouteAccess();
-  const asked = useRef(access);
+  const asked = useRef(landing?.access ?? access);
+  useLayoutEffect(() => landing?.release(), [landing]);
   useEffect(() => {
     const stopAsked = router.subscribe("onBeforeNavigate", (moved) => {
       notePlaceAsked();
@@ -615,7 +669,7 @@ export function PanelRouterProvider({ router }: { router: PanelRouter }): React.
     };
   }, [router]);
   useEffect(() => {
-    if (asked.current === access) return;
+    if (sameRouteAccess(asked.current, access)) return;
     asked.current = access;
     void router.invalidate();
   }, [router, access]);

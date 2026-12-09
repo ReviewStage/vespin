@@ -740,7 +740,14 @@ it.layer(SUITE)("our Slack route", (it) => {
             .set({ turnId })
             .where(eq(messages.conversationId, manager.conversationId));
 
-          return { ...target, turnId, status: TURN_STATUS.FAILED, failure: null, ranMs: 0 };
+          return {
+            ...target,
+            turnId,
+            status: TURN_STATUS.FAILED,
+            failure: null,
+            failureDetail: null,
+            ranMs: 0,
+          };
         });
 
         const notices = () =>

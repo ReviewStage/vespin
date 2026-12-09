@@ -46,7 +46,7 @@ import {
   toggleOf,
 } from "../media-controls/media-controls.js";
 import { SLIDER_LENGTH, Slider } from "../slider/slider.js";
-import { SPINNER_INK, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
+import { SPINNER_INK, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const VIDEO_LABEL = {
@@ -625,6 +625,7 @@ export function VideoPlayer({
             label={VIDEO_LABEL.LOADING}
             size={SPINNER_SIZE.REGION}
             ink={SPINNER_INK.ON_VEIL}
+            means={SPINNER_MEANS.PROGRESS}
           />
         </span>
       )}
