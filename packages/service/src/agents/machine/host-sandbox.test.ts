@@ -11,7 +11,6 @@ import {
 } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
-import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
@@ -233,35 +232,23 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect(
-    "keeps a released VM's disk, and forgets the VM only once its Mac answers the delete",
-    () =>
-      Effect.gen(function* () {
-        const { api, ask, mac, answering } = yield* openHostAgent(true);
+  it.effect("deletes a VM with its disk, and forgets it only once its Mac answers the delete", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
 
-        yield* answeredUntilDone(api.getOrCreate(ask), answering);
-        yield* answeredUntilDone(api.delete(ask.name), answering);
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
 
-        const released = yield* hostSandboxNamed(ask.name);
+      mac.refuses.add(SANDBOX_REQUEST_KIND.DELETE);
+      yield* Effect.result(answeredUntilDone(api.delete(ask.name), answering));
+      const refused = yield* api.ownDriveStands(ask.name);
 
-        assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.STOPPED);
-        assert.equal(yield* api.ownDriveStands(ask.name), true);
+      mac.refuses.delete(SANDBOX_REQUEST_KIND.DELETE);
+      yield* answeredUntilDone(api.delete(ask.name), answering);
 
-        mac.refuses.add(SANDBOX_REQUEST_KIND.DELETE);
-        yield* Effect.result(answeredUntilDone(api.deleteDrive(ask.name), answering));
-        const refused = yield* api.ownDriveStands(ask.name);
-
-        mac.refuses.delete(SANDBOX_REQUEST_KIND.DELETE);
-        yield* answeredUntilDone(api.deleteDrive(ask.name), answering);
-
-        assert.deepEqual(
-          Option.map(released, (each) => each.desiredState),
-          Option.some(HOST_SANDBOX_STATE.STOPPED),
-        );
-        assert.equal(refused, true);
-        assert.equal(mac.vms.has(ask.name), false);
-        assert.equal(yield* api.ownDriveStands(ask.name), false);
-      }),
+      assert.equal(refused, true);
+      assert.equal(mac.vms.has(ask.name), false);
+      assert.equal(yield* api.ownDriveStands(ask.name), false);
+    }),
   );
 
   it.effect("stops a VM only through its current run, and records it stopped once its Mac is", () =>
