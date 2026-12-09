@@ -45,7 +45,6 @@ import {
   AGENT_CURSOR_START,
   AGENT_DELEGATE_TOOL,
   AGENT_LAUNCH,
-  AGENT_MACHINE,
   AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
@@ -226,13 +225,11 @@ const launchOf = (
   turn: NewestTurn,
   status: AgentStatus,
 ): TranscriptEffect<AgentLaunch | undefined> => {
-  if (own?.machine === AGENT_MACHINE.DEVICE && status === AGENT_STATUS.FAILED) {
-    return Effect.succeed(launchStoppedOf(turn));
-  }
+  if (own === undefined || runsInSandbox(own)) return Effect.succeed(undefined);
 
-  if (own?.machine !== AGENT_MACHINE.DEVICE || !agentAtWork(status)) {
-    return Effect.succeed(undefined);
-  }
+  if (status === AGENT_STATUS.FAILED) return Effect.succeed(launchStoppedOf(turn));
+
+  if (!agentAtWork(status)) return Effect.succeed(undefined);
 
   return Effect.map(latestDeviceAgentLaunch(target.userId, own.id), (newest) => {
     if (Option.isNone(newest)) return undefined;
@@ -527,9 +524,7 @@ const withUsage = (
     );
 
     const launchUnstarted =
-      launch !== undefined &&
-      own?.machine === AGENT_MACHINE.DEVICE &&
-      page.status === AGENT_STATUS.FAILED
+      launch !== undefined && page.status === AGENT_STATUS.FAILED
         ? launchUnstartedOf(turn)
         : undefined;
 

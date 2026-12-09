@@ -144,7 +144,12 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
-import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  DEVICE_PLATFORM,
+} from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
@@ -257,7 +262,7 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
-import { HOST_VM_AWAY_DETAIL } from "../agents/coder-host/status.js";
+import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -1348,6 +1353,47 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           [{ host: "Studio Mac" }, {}],
         );
       }),
+  );
+
+  it.effect("a host VM agent's failed turn heads its transcript with no Mac launch line", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+      const started = yield* createAgent(owner, {
+        taskId: task.id,
+        idempotencyKey: randomUUID(),
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: "acme/relay",
+        descriptionSnapshot: null,
+        prompt: "Fix the invitations.",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      });
+
+      const { agent } = Option.getOrThrow(started);
+      yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const target = { userId: owner, conversationId: agent.conversationId };
+      yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+
+      yield* settleRunnerLostTurns(
+        writer,
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
+      );
+
+      const { body } = yield* askTranscript({
+        bearer: owner,
+        agentId: agent.id,
+        head: TRANSCRIPT_HEAD.ASKED,
+      });
+
+      const head = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head;
+
+      assert.deepEqual([head?.launch, head?.launchUnstarted], [undefined, undefined]);
+    }),
   );
 
   const delegatedAt = (agent: { readonly conversationId: string; readonly userId: string }) =>
