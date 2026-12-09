@@ -21,8 +21,6 @@ const UID = 501;
 
 const JOB = `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`;
 
-const PROCESSES = ["ps", "-A", "-o", "command="];
-
 const TEMPLATES = ["overlay-template.ext4.zst", "storage-template.ext4.zst"];
 
 const ROUTES = [SMOLVM_SERVE_ROUTE.LAUNCHD, SMOLVM_SERVE_ROUTE.SYSTEMD] as const;
@@ -72,7 +70,7 @@ describe("smolvmServeInstalled", () => {
 
       expect(asked).toEqual(
         route === SMOLVM_SERVE_ROUTE.LAUNCHD
-          ? [["launchctl", "print", JOB], PROCESSES]
+          ? [["launchctl", "print", JOB]]
           : [["systemctl", "--user", "is-active", "--quiet", SMOLVM_SERVE_SERVICE.UNIT]],
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
@@ -105,7 +103,6 @@ describe("smolvmServeInstalled", () => {
               ["launchctl", "print", JOB],
               ["launchctl", "bootout", JOB],
               ["launchctl", "bootstrap", `gui/${UID}`, older.path],
-              PROCESSES,
             ]
           : [
               ["systemctl", "--user", "daemon-reload"],

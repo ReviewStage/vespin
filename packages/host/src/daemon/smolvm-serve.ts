@@ -2,7 +2,7 @@ import path from "node:path";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Effect, Stream } from "effect";
+import { Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
 
@@ -39,6 +39,8 @@ const SMOLVM_STATE = {
 const TEMPLATE_ARCHIVE = ".zst";
 
 const PROCESSES = ["-A", "-o", "command="] as const;
+
+const PRUNE_WITHIN = Duration.seconds(10);
 
 const UNIT_FOLDER = {
   [SMOLVM_SERVE_ROUTE.LAUNCHD]: ["Library", "LaunchAgents"],
@@ -309,7 +311,7 @@ export const smolvmEngineServed = Effect.fnUntraced(function* (input: {
   const partial = `${places.serveEngine}${PARTIAL}`;
   yield* fileSystem.writeFileString(partial, SMOLVM_VERSION);
   yield* fileSystem.rename(partial, places.serveEngine);
-  yield* Effect.ignore(enginesPruned(places));
+  yield* Effect.ignore(enginesPruned(places).pipe(Effect.timeoutOption(PRUNE_WITHIN)));
 
   return engine;
 });
@@ -371,7 +373,6 @@ export const smolvmServeInstalled = Effect.fnUntraced(function* (install: Smolvm
     { domain, job: `${domain}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}` },
     changed,
   );
-  yield* Effect.ignore(enginesPruned(places));
 });
 
 export const smolvmServeRestarted = Effect.fnUntraced(function* (
