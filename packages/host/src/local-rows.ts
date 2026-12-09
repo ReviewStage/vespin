@@ -207,7 +207,11 @@ const storedOf = Effect.fnUntraced(function* (connection: LocalDatabaseConnectio
 const LOAD_SLICE_KEYS = { FIRST: 32, FEWEST: 16, MOST: 4096 } as const;
 
 const SLICE_ROWS =
-  "SELECT r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]') ORDER BY j.key";
+  "SELECT j.key AS at, r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]')";
+
+function inSliceOrder(found: readonly LocalDatabaseRow[]): readonly LocalDatabaseRow[] {
+  return found.toSorted((one, other) => Number(one["at"]) - Number(other["at"]));
+}
 
 interface Parsed {
   readonly at: number;
@@ -236,7 +240,7 @@ const sliceLoaded = Effect.fnUntraced(function* (
   rows: unknown[],
 ) {
   const keys = JSON.stringify(slice.map(({ kind, key }) => [kind, key]));
-  const found = yield* rowsRead(connection, SLICE_ROWS, [keys]);
+  const found = inSliceOrder(yield* rowsRead(connection, SLICE_ROWS, [keys]));
   let at = 0;
   let characters = 0;
 
