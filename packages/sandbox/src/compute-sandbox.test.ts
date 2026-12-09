@@ -17,14 +17,11 @@ const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
 
-const UPLOAD_WRITES_TAKEN = 4;
-
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 const BOX_FILES: readonly (readonly [string, number])[] = [
   ["/tmp/.sandbox-env/stale", 30],
   ["/tmp/.sandbox-env/in-flight", 2],
-  ["/tmp/.sandbox-uploads/stale.sh", 45],
   ["/home/agent/.config/kept", 90],
 ];
 
@@ -245,24 +242,16 @@ it.effect(
 
 it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
   Effect.gen(function* () {
-    const box = boxOfAgedFiles(
-      [
-        ["/workspace/old-work", 30],
-        ["/tmp/.sandbox-uploads/stale.sh", 45],
-        ["/tmp/.sandbox-uploads/in-flight.sh", 2],
-      ],
-      { "/tmp/.sandbox-env": "/workspace" },
-    );
+    const box = boxOfAgedFiles([["/workspace/old-work", 30]], {
+      "/tmp/.sandbox-env": "/workspace",
+    });
 
     const memory = memorySandbox({ run: box.run });
     yield* memory.service.create(CREATE_ASK);
 
     yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.deepEqual(
-      [...box.left.keys()],
-      ["/workspace/old-work", "/tmp/.sandbox-uploads/in-flight.sh"],
-    );
+    assert.deepEqual([...box.left.keys()], ["/workspace/old-work"]);
   }),
 );
 
@@ -567,38 +556,6 @@ it.effect(
 
       assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
     }),
-);
-
-it.effect("a skill tree of many files is written whole in a few writes", () =>
-  Effect.gen(function* () {
-    let writes = 0;
-
-    const memory = memorySandbox({
-      refuse: (call) => {
-        if (call !== MEMORY_CALL.WRITE) return undefined;
-        writes += 1;
-
-        return writes > UPLOAD_WRITES_TAKEN
-          ? { status: 429, message: "too many writes" }
-          : undefined;
-      },
-    });
-
-    const opened = yield* memory.service.create(CREATE_ASK);
-
-    const files = Array.from({ length: 1500 }, (_, index) => ({
-      path: `/home/agent/.claude/skills/a-skill-with-a-long-name/references/section-${index}.md`,
-      contents: new TextEncoder().encode(`section ${index}`),
-      mode: 0o644,
-    }));
-
-    yield* memory.service.writeFiles(opened, files);
-
-    assert.deepEqual(
-      memory.state.files.map(({ file }) => file),
-      files,
-    );
-  }),
 );
 
 it.effect("a reopen of a sandbox its provider reports starting reuses it", () =>

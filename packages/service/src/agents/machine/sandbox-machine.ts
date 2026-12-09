@@ -382,14 +382,6 @@ const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
 const HOME_NOT_WRITTEN = "the agent's home files could not be written";
 
-const READ_EXIT = { NO_FILE: 3 } as const;
-
-const READ_SCRIPT = [
-  "set -o pipefail",
-  `[ -f "$1" ] && [ -r "$1" ] || exit ${READ_EXIT.NO_FILE}`,
-  `head -c "$2" -- "$1" | base64 | tr -d '\\n'`,
-].join("\n");
-
 export interface SandboxMachineOptions {
   readonly run: SandboxRunner;
 }
@@ -553,13 +545,6 @@ function foundOf(
 function keptOf(found: FoundPlace): KeptPlace {
   // SAFETY: a place this machine found keeps what `foundOf` kept.
   return found.kept as MachineKept & KeptPlace;
-}
-
-function readFileCommand(path: string, maxBytes: number) {
-  return {
-    command: "bash",
-    args: ["-c", READ_SCRIPT, "read-file", path, String(maxBytes)],
-  };
 }
 
 const AGENT_HOME = `/home/${AGENT_USER}`;
@@ -756,11 +741,7 @@ function lifecycleOver(
     kill: (handle) => api.kill(handle, handle.command),
 
     readFile: (session, path, bound) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, readFileCommand(path, bound + 1)), (ran) =>
-          ran.exitCode === 0 ? new Uint8Array(Buffer.from(ran.stdout, "base64")) : undefined,
-        ),
-      ),
+      Effect.flatMap(runningSession(session), (running) => api.readFile(running, path, bound + 1)),
 
     checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
 

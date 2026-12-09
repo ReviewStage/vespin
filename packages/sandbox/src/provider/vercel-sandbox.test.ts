@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -298,4 +299,47 @@ it.effect("a create hands Vercel the ask's tags", () =>
 
     assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
   }),
+);
+
+it.effect("files reach the box through Vercel's own write, bytes and mode whole", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+    const written = vi.spyOn(box, "writeFiles").mockResolvedValue();
+    const contents = new Uint8Array([0, 1, 2, 250, 255]);
+
+    yield* (yield* vercelSandbox).writeFiles(NAME, [
+      { path: "/home/agent/.token", contents, mode: 0o600 },
+    ]);
+
+    assert.deepEqual(written.mock.calls[0]?.[0], [
+      { path: "/home/agent/.token", content: contents, mode: 0o600 },
+    ]);
+  }),
+);
+
+it.effect(
+  "a file reads from Vercel's own read, cut at the bound, and a missing one is nothing",
+  () =>
+    Effect.gen(function* () {
+      const box = runningBox();
+      vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+      vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+      vi.spyOn(box, "readFile").mockImplementation(async ({ path }) =>
+        path === "/tmp/out.bin"
+          ? Readable.from([Buffer.from([9, 8]), Buffer.from([7, 6, 5])])
+          : null,
+      );
+
+      const sandbox = yield* vercelSandbox;
+
+      assert.deepEqual(
+        {
+          bounded: yield* sandbox.readFile(NAME, "/tmp/out.bin", 3),
+          missing: yield* sandbox.readFile(NAME, "/tmp/none.bin", 3),
+        },
+        { bounded: new Uint8Array([9, 8, 7]), missing: undefined },
+      );
+    }),
 );
