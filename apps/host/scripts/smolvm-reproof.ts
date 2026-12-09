@@ -1,23 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   createReadStream,
   createWriteStream,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
 } from "node:fs";
-import { request } from "node:http";
 import { createServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { buffer } from "node:stream/consumers";
-import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
+import { NodeSink, NodeStream } from "@effect/platform-node";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
@@ -28,25 +25,55 @@ import {
   HOST_VM_GUEST_GATEWAY,
   HOST_VM_GUEST_SUBNET,
 } from "@repo/host/daemon";
-import { Schema } from "effect";
-
-const SMOLVM_MACHINES = "/api/v1/machines";
+import {
+  SMOLVM_ACTED,
+  SMOLVM_EXEC_STATE,
+  SMOLVM_MACHINE_STATE,
+  SMOLVM_RESUMED,
+  SMOLVM_STREAM,
+  type SmolvmMachine,
+  smolvmCreate,
+  smolvmExec,
+  smolvmExecSessionKill,
+  smolvmExecSessionRead,
+  smolvmExecSessionStart,
+  smolvmExecSessions,
+  smolvmGenerated,
+  smolvmHealth,
+  smolvmMachine,
+  smolvmMachineNames,
+  smolvmPause,
+  smolvmResume,
+  smolvmStart,
+  smolvmStop,
+} from "@repo/host/smolvm";
+import { Cause, Effect, Exit, Predicate, Result, Schema, Stream } from "effect";
+import { HttpClientRequest } from "effect/http";
 
 const SMOLVM_STATE = {
   FOLDER: "smolvm",
   SOCKET: ["run", "serve.sock"],
-  MACHINES: "machines",
-  ROOTFS: "agent-rootfs",
-  CACHES: [
-    ["Library", "Caches", "smolvm"],
-    [".cache", "smolvm"],
-  ],
-  VMS: "vms",
-  SEEDS: "image-seeds",
-  PAUSED_RESUME: ".paused-resume",
-  EGRESS_DENIALS: "egress-denials.log",
   SEED_BUILDER_PREFIX: "image-seed-",
 } as const;
+
+const SMOLVM_READ = {
+  HEALTH: "GET /health",
+  MACHINES: "GET /api/v1/machines",
+  MACHINE: "GET /api/v1/machines/{name}",
+  METRICS: "GET /api/v1/machines/{name}/metrics",
+  EGRESS_EVENTS: "GET /api/v1/machines/{name}/egress-events",
+  STOP: "POST /api/v1/machines/{name}/stop",
+  START: "POST /api/v1/machines/{name}/start",
+  RESUME: "POST /api/v1/machines/{name}/resume",
+  BRANCH: "POST /api/v1/machines/{name}/branches",
+  RESTORE: "PUT /api/v1/machines/{name}/checkpoint",
+  EXEC_SESSION: "GET /api/v1/machines/{id}/execs/{exec}",
+  EXEC_SESSION_START: "POST /api/v1/machines/{id}/execs",
+} as const;
+
+const SMOLVM_CITED = `smolVM v${SMOLVM_VERSION}`;
+
+const cited = (read: (typeof SMOLVM_READ)[keyof typeof SMOLVM_READ]) => `${read}, ${SMOLVM_CITED}`;
 
 const BASELINE_POINT = "0";
 
@@ -78,34 +105,30 @@ const VM_SIZE = {
 
 const NAME_PREFIX = "reproof";
 
-const MACHINE_STATE = { RUNNING: "running", PAUSED: "paused", STOPPED: "stopped" } as const;
-
-const SESSION_STATE = { RUNNING: "running" } as const;
-
 const QUIET_SESSION = "non-interactive exec session survives pause";
 
-const HTTP = { OK: 200, CREATED: 201, NO_CONTENT: 204, NOT_FOUND: 404 } as const;
+const HTTP = { OK: 200, NOT_FOUND: 404, CONFLICT: 409 } as const;
 
 const OUTCOME = { PASS: "PASS", FAIL: "FAIL", INFO: "INFO" } as const;
 
 type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
 const WAIT = {
-  EXEC_READY_MS: 180_000,
-  EXEC_EVERY_MS: 250,
+  EXEC_SECONDS: 30,
+  FIRST_EXEC_SECONDS: 5,
+  PROBE_SECONDS: 5,
+  SESSION_SECONDS: 10,
+  COUNTER_SECONDS: 5,
   ARCHIVE_MS: 5 * 60_000,
   ARCHIVE_EVERY_MS: 5_000,
-  COUNTER_ADVANCE_MS: 2_500,
-  SESSION_PID_MS: 15_000,
-  PROBE_SECONDS: 5,
 } as const;
 
 const DEADLINE = {
-  CALL_MS: 2 * 60_000,
-  BOOT_MS: 10 * 60_000,
-  EXEC_MARGIN_MS: 15_000,
+  RUN_MS: 60 * 60_000,
   CLEANUP_MS: 60_000,
 } as const;
+
+const EGRESS_EVENTS_LIMIT = 200;
 
 const INTERRUPTED_EXIT = 130;
 
@@ -122,8 +145,6 @@ const GUEST = {
   PUBLIC_NAME: "example.com",
   FILE: "/var/tmp/reproof-file",
   COUNTER: "/var/tmp/reproof-counter",
-  SESSION_PID: "/var/tmp/reproof-session.pid",
-  QUIET_SESSION_PID: "/var/tmp/reproof-quiet-session.pid",
 } as const;
 
 const ROUTER_PORTS = [80, 53] as const;
@@ -137,72 +158,17 @@ const IPV4_OCTET = 256;
 const GUEST_READ = {
   BOOT_ID: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
   COUNT: /^\d+$/u,
+  COUNTS: /^\d+ \d+$/u,
+  SESSION_PID: /^(\d+)\n/u,
 } as const;
 
-const MachineSchema = Schema.Struct({
-  name: Schema.String,
-  state: Schema.String,
-  runtime: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        pid: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-        startTime: Schema.optionalKey(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
-      }),
-    ),
-  ),
-});
-
-type Machine = typeof MachineSchema.Type;
-
-const decodeMachine = Schema.decodeUnknownSync(Schema.fromJsonString(MachineSchema));
-
-const decodeMachines = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ machines: Schema.Array(MachineSchema) })),
-);
-
-const decodeExec = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({ exitCode: Schema.Int, stdout: Schema.String, stderr: Schema.String }),
-  ),
-);
-
-const decodeSession = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      state: Schema.optionalKey(Schema.String),
-      done: Schema.Boolean,
-      exitCode: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-      error: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    }),
-  ),
-);
-
-const decodeHealth = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
-);
+const SESSION_COMMAND = ["sh", "-c", "echo $$; exec sleep 100000"] as const;
 
 const decodeListening = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 
 const decodePin = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ image: Schema.String })),
 );
-
-type Exec = ReturnType<typeof decodeExec>;
-
-type SmolvmField = string | number | boolean | readonly string[] | typeof HOST_VM_EGRESS_RULES;
-
-type SmolvmBody = Readonly<Record<string, SmolvmField>>;
-
-interface Ask {
-  readonly body?: SmolvmBody;
-  readonly within?: number;
-  readonly whileStopping?: boolean;
-}
-
-interface Answer {
-  readonly status: number;
-  readonly body: string;
-}
 
 interface Settings {
   readonly root: string;
@@ -216,11 +182,8 @@ interface Settings {
 interface DiskPoint {
   readonly point: string;
   readonly label: string;
-  readonly rootfs: number;
-  readonly seeds: number | undefined;
-  readonly vms: number | undefined;
-  readonly pausedRam: number | undefined;
-  readonly rest: number | undefined;
+  readonly smolvm: number;
+  readonly vmsMb: number | undefined;
   readonly outside: number;
   readonly used: number;
   readonly avail: number;
@@ -238,7 +201,12 @@ interface Run {
   readonly disk: DiskPoint[];
   readonly scratch: string;
   readonly stop: AbortController;
+  readonly deadline: AbortSignal;
   failures: number;
+}
+
+interface SessionOutput {
+  readonly output: ReadonlyArray<{ readonly data: string; readonly stream: string }>;
 }
 
 const report = (run: Run, outcome: Outcome, name: string, detail: string) => {
@@ -262,115 +230,122 @@ const timed = async <A>(work: () => Promise<A>) => {
   return { value, ms: performance.now() - started };
 };
 
-const failureWords = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const answeredStatus = (cause: unknown) =>
+  Predicate.hasProperty(cause, "response") && Predicate.hasProperty(cause.response, "status")
+    ? String(cause.response.status)
+    : undefined;
+
+const failureWords = (cause: unknown): string => {
+  if (Predicate.isTagged(cause, "SmolvmRefused") && Predicate.hasProperty(cause, "status")) {
+    const words = Predicate.hasProperty(cause, "error") ? String(cause.error) : "no words";
+
+    return `smolVM answered ${String(cause.status)}: ${words}`;
+  }
+
+  if (Predicate.isTagged(cause, "SmolvmUnanswered") && Predicate.hasProperty(cause, "cause")) {
+    return `no answer from smolVM: ${failureWords(cause.cause)}`;
+  }
+
+  const status = answeredStatus(cause);
+
+  if (status !== undefined && Predicate.hasProperty(cause, "_tag")) {
+    const refusal =
+      Predicate.hasProperty(cause, "cause") && Predicate.hasProperty(cause.cause, "error")
+        ? `: ${String(cause.cause.error)}`
+        : "";
+
+    return `smolVM answered ${status} (${String(cause._tag)})${refusal}`;
+  }
+
+  return cause instanceof Error ? cause.message : String(cause);
+};
 
 const interrupted = () => new Error("interrupted by Ctrl-C");
 
+const ranOut = () => new Error(`the re-test's one deadline of ${seconds(DEADLINE.RUN_MS)} passed`);
+
 const guarded = <A>(run: Run, name: string, work: () => Promise<A>) =>
   work().catch((cause: unknown) => {
-    if (run.stop.signal.aborted) throw cause;
+    if (run.stop.signal.aborted || run.deadline.aborted) throw cause;
     report(run, OUTCOME.FAIL, name, `— ${failureWords(cause)}`);
 
     return undefined;
   });
 
-const deadlineOf = (run: Run, method: string, path: string, ask: Ask) => {
-  if (run.stop.signal.aborted && ask.whileStopping !== true) throw interrupted();
-  const within = Math.max(1, Math.ceil(ask.within ?? DEADLINE.CALL_MS));
-  const signal = AbortSignal.timeout(within);
+const settled = async <A, E>(
+  effect: Effect.Effect<A, E>,
+  signal: AbortSignal,
+  late: () => Error,
+) => {
+  const exit = await Effect.runPromiseExit(effect, { signal });
 
-  return {
-    signal,
-    late: (cause: unknown) =>
-      signal.aborted ? new Error(`${method} ${path} had no answer in ${seconds(within)}`) : cause,
-  };
+  if (Exit.isSuccess(exit)) return exit.value;
+
+  if (Cause.hasInterruptsOnly(exit.cause)) throw late();
+
+  throw new Error(failureWords(Cause.squash(exit.cause)));
 };
 
-const called = (run: Run, method: string, path: string, ask: Ask = {}) =>
-  new Promise<Answer>((resolve, reject) => {
-    const { signal, late } = deadlineOf(run, method, path, ask);
-    const payload = ask.body === undefined ? undefined : JSON.stringify(ask.body);
+const smolvm = <A, E>(run: Run, effect: Effect.Effect<A, E>) => {
+  if (run.stop.signal.aborted) return Promise.reject(interrupted());
 
-    const headers =
-      payload === undefined
-        ? undefined
-        : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) };
-
-    const sent = request(
-      { socketPath: run.settings.socket, path, method, headers, signal },
-      (response) =>
-        buffer(response).then(
-          (bytes) => resolve({ status: response.statusCode ?? 0, body: bytes.toString("utf8") }),
-          (cause: unknown) => reject(late(cause)),
-        ),
-    );
-
-    sent.on("error", (cause) => reject(late(cause)));
-    sent.end(payload);
-  });
-
-const answeredOk = async (run: Run, method: string, path: string, ask: Ask = {}) => {
-  const answer = await called(run, method, path, ask);
-
-  if (answer.status !== HTTP.OK && answer.status !== HTTP.CREATED) {
-    throw new Error(`${method} ${path} answered ${answer.status}: ${answer.body.trim()}`);
-  }
-
-  return answer.body;
+  return settled(effect, run.deadline, ranOut);
 };
 
-const machinePath = (name: string, action?: string) =>
-  `${SMOLVM_MACHINES}/${encodeURIComponent(name)}${action === undefined ? "" : `/${action}`}`;
+const cleanupBound = () => AbortSignal.timeout(DEADLINE.CLEANUP_MS);
 
-const machineOf = async (run: Run, name: string): Promise<Machine | undefined> => {
-  const answer = await called(run, "GET", machinePath(name));
+const cleanupLate = () => new Error(`cleanup had no answer in ${seconds(DEADLINE.CLEANUP_MS)}`);
 
-  return answer.status === HTTP.NOT_FOUND ? undefined : decodeMachine(answer.body);
-};
+const vmName = (run: Run, suffix: string) => `${NAME_PREFIX}-${run.settings.runId}-${suffix}`;
 
-const machinesListed = async (run: Run, ask: Ask = {}) =>
-  decodeMachines(await answeredOk(run, "GET", SMOLVM_MACHINES, ask)).machines;
+const machineOf = (run: Run, name: string): Promise<SmolvmMachine | undefined> =>
+  smolvm(run, smolvmMachine(run.settings.socket, name));
 
 const created = async (run: Run, suffix: string) => {
-  const name = `${NAME_PREFIX}-${run.settings.runId}-${suffix}`;
+  const name = vmName(run, suffix);
   run.created.push(name);
 
-  await answeredOk(run, "POST", SMOLVM_MACHINES, {
-    body: {
+  await smolvm(
+    run,
+    smolvmCreate(run.settings.socket, {
       name,
       image: run.settings.image,
       cpus: VM_SIZE.CPUS,
       memoryMb: VM_SIZE.MEMORY_MB,
       network: true,
+      env: {},
       egressRules: HOST_VM_EGRESS_RULES,
       storageGb: HOST_VM_DISK.STORAGE_GB,
       overlayGb: HOST_VM_DISK.OVERLAY_GB,
       diskVolumes: HOST_VM_DISK.VOLUMES,
       guestSubnet: HOST_VM_GUEST_SUBNET,
-    },
-    within: DEADLINE.BOOT_MS,
-  });
+    }),
+  );
 
   return name;
 };
 
-const started = (run: Run, name: string, branchable: boolean) =>
-  answeredOk(run, "POST", `${machinePath(name, "start")}${branchable ? "?branchable=true" : ""}`, {
-    within: DEADLINE.BOOT_MS,
-  });
+const started = async (run: Run, name: string) => {
+  const machine = await smolvm(run, smolvmStart(run.settings.socket, name));
 
-const ran = async (
-  run: Run,
-  name: string,
-  script: string,
-  timeoutSeconds = 30,
-  within = timeoutSeconds * 1000 + DEADLINE.EXEC_MARGIN_MS,
-): Promise<Exec> =>
-  decodeExec(
-    await answeredOk(run, "POST", machinePath(name, "exec"), {
-      body: { command: ["bash", "-c", script], autoStart: false, timeoutSeconds },
-      within,
-    }),
+  if (machine === undefined)
+    throw new Error(`${cited(SMOLVM_READ.START)} answered 404 for ${name}`);
+
+  return machine;
+};
+
+const startedBranchable = (run: Run, name: string) =>
+  smolvm(
+    run,
+    smolvmGenerated(run.settings.socket, (api) =>
+      api.startMachine(name, { payload: { branchable: true } }),
+    ),
+  );
+
+const ran = (run: Run, name: string, script: string, timeoutSeconds: number = WAIT.EXEC_SECONDS) =>
+  smolvm(
+    run,
+    smolvmExec(run.settings.socket, name, { command: ["bash", "-c", script], timeoutSeconds }),
   );
 
 const printed = async (run: Run, name: string, script: string) => {
@@ -394,36 +369,37 @@ const readOf = async (run: Run, name: string, script: string, expected: RegExp) 
   return value;
 };
 
-const answersExec = async (run: Run, name: string) => {
-  const deadline = performance.now() + WAIT.EXEC_READY_MS;
+const firstExec = async (run: Run, name: string) => {
+  const { value, ms } = await timed(() => ran(run, name, "true", WAIT.FIRST_EXEC_SECONDS));
 
-  while (performance.now() < deadline) {
-    if (run.stop.signal.aborted) throw interrupted();
-
-    const answered = await ran(run, name, "true", 5, deadline - performance.now()).then(
-      (exec) => exec.exitCode === 0,
-      () => false,
+  if (value.exitCode !== 0) {
+    throw new Error(
+      `${name}: smolVM answered 200, yet the first exec exited ${value.exitCode}: ${value.stderr.trim() || "no stderr"}`,
     );
-
-    if (answered) return;
-    await sleep(Math.max(0, Math.min(WAIT.EXEC_EVERY_MS, deadline - performance.now())));
   }
 
-  throw new Error(`${name} did not answer an exec in ${seconds(WAIT.EXEC_READY_MS)}`);
+  return ms;
 };
 
 const deleted = async (run: Run, name: string) => {
-  const answer = await called(run, "DELETE", `${machinePath(name)}?force=true`, {
-    within: DEADLINE.CLEANUP_MS,
-    whileStopping: true,
-  }).catch((cause: unknown) => ({ status: 0, body: failureWords(cause) }));
+  const answer = await settled(
+    Effect.result(
+      smolvmGenerated(run.settings.socket, (api) =>
+        api.deleteMachine(name, { params: { force: true } }),
+      ),
+    ),
+    cleanupBound(),
+    cleanupLate,
+  ).catch((cause: unknown) => new Error(failureWords(cause)));
 
-  if (answer.status !== HTTP.OK && answer.status !== HTTP.NOT_FOUND) {
-    report(run, OUTCOME.FAIL, `delete ${name}`, `answered ${answer.status}: ${answer.body}`);
+  if (answer instanceof Error) {
+    return report(run, OUTCOME.FAIL, `delete ${name}`, `— ${answer.message}`);
+  }
+
+  if (Result.isFailure(answer) && answeredStatus(answer.failure) !== String(HTTP.NOT_FOUND)) {
+    report(run, OUTCOME.FAIL, `delete ${name}`, `— ${failureWords(answer.failure)}`);
   }
 };
-
-const vmDirHash = (name: string) => createHash("sha256").update(name).digest("hex").slice(0, 16);
 
 const kib = (path: string) => {
   if (!existsSync(path)) return 0;
@@ -439,21 +415,6 @@ const dfKib = (path: string) => {
   return { used: Number(used), avail: Number(avail) };
 };
 
-const smolvmCache = (state: string) =>
-  SMOLVM_STATE.CACHES.map((parts) => join(state, SMOLVM_STATE.MACHINES, ...parts)).find((path) =>
-    existsSync(join(path, SMOLVM_STATE.VMS)),
-  );
-
-const entries = (path: string) => (existsSync(path) ? readdirSync(path) : []);
-
-const pausedHash = (entry: string) =>
-  entry.startsWith(".") && entry.endsWith(SMOLVM_STATE.PAUSED_RESUME)
-    ? entry.slice(1, -SMOLVM_STATE.PAUSED_RESUME.length)
-    : undefined;
-
-const pausedRamDir = (cache: string, vm: string) =>
-  join(cache, SMOLVM_STATE.VMS, `.${vmDirHash(vm)}${SMOLVM_STATE.PAUSED_RESUME}`);
-
 const diskLine = (point: string, item: string, value: string) =>
   process.stdout.write(`${OUTCOME.INFO} disk ${point} ${item} ${value}\n`);
 
@@ -466,26 +427,32 @@ const sized = (point: string, item: string, path: string) => {
 
 const sum = (sizes: readonly number[]) => sizes.reduce((total, size) => total + size, 0);
 
-const sizedIn = (
-  point: string,
-  folder: string | undefined,
-  label: (entry: string) => string | undefined,
-) =>
-  folder === undefined
-    ? undefined
-    : sum(
-        entries(folder).flatMap((entry) => {
-          const item = label(entry);
+const known = (value: number | null | undefined, unit: string) =>
+  value === null || value === undefined ? "unknown" : `${value} ${unit}`;
 
-          return item === undefined ? [] : [sized(point, item, join(folder, entry))];
-        }),
-      );
+const metricsOf = (run: Run, name: string) =>
+  smolvm(
+    run,
+    smolvmGenerated(run.settings.socket, (api) => api.getMachineMetrics(name, undefined)),
+  );
 
-const knownNames = async (run: Run) => {
-  const listed = await machinesListed(run).catch(() => []);
-  const names = [...new Set([...listed.map((machine) => machine.name), ...run.created])];
+const metricsWords = (metrics: Awaited<ReturnType<typeof metricsOf>>) =>
+  `state ${metrics.state}, disk used ${known(metrics.diskUsedMb, "MiB")}, memory ${known(metrics.memoryMb, "MiB")} of ${metrics.memoryLimitMb} MiB, egress ${known(metrics.egressBytes, "B")} (${cited(SMOLVM_READ.METRICS)})`;
 
-  return new Map(names.map((name) => [vmDirHash(name), name]));
+const vmDisk = async (run: Run, point: string, name: string) => {
+  const metrics = await metricsOf(run, name).catch(
+    (cause: unknown) => new Error(failureWords(cause)),
+  );
+
+  if (metrics instanceof Error) {
+    diskLine(point, `vm ${name}`, `unknown: ${metrics.message}`);
+
+    return undefined;
+  }
+
+  diskLine(point, `vm ${name}`, metricsWords(metrics));
+
+  return metrics.diskUsedMb ?? undefined;
 };
 
 const outsideKib = (point: string) =>
@@ -499,66 +466,40 @@ const outsideKib = (point: string) =>
 
 const measured = async (run: Run, point: string, label: string) => {
   const { state } = run.settings;
-  const cache = smolvmCache(state);
-  const vmFolder = cache === undefined ? undefined : join(cache, SMOLVM_STATE.VMS);
-  const names = await knownNames(run);
   diskLine(point, "at", `${new Date().toISOString()} (${label})`);
-  const rootfs = sized(point, "agent-rootfs", join(state, SMOLVM_STATE.ROOTFS));
+  const smolvmKib = sized(point, "smolvm-state", state);
+  const names = await smolvm(run, smolvmMachineNames(run.settings.socket)).catch(() => []);
+  const vmSizes: (number | undefined)[] = [];
 
-  const seeds = sizedIn(
+  for (const name of names) vmSizes.push(await vmDisk(run, point, name));
+
+  const vmsMb = vmSizes.every((size) => size !== undefined)
+    ? sum(vmSizes.flatMap((size) => size ?? []))
+    : undefined;
+
+  diskLine(
     point,
-    cache === undefined ? undefined : join(cache, SMOLVM_STATE.SEEDS),
-    (entry) => `seed ${entry}`,
+    "vms",
+    vmsMb === undefined
+      ? `unknown: ${SMOLVM_CITED} answered no diskUsedMb for ${vmSizes.filter((size) => size === undefined).length} of ${names.length} VMs`
+      : `${vmsMb} MiB across ${names.length} VMs`,
   );
-
-  const vms = sizedIn(point, vmFolder, (entry) =>
-    pausedHash(entry) === undefined ? `vm ${names.get(entry) ?? `unknown ${entry}`}` : undefined,
-  );
-
-  const pausedRam = sizedIn(point, vmFolder, (entry) => {
-    const hash = pausedHash(entry);
-
-    return hash === undefined ? undefined : `paused-ram ${names.get(hash) ?? `unknown ${hash}`}`;
-  });
-
-  const rest =
-    seeds === undefined || vms === undefined || pausedRam === undefined
-      ? undefined
-      : kib(state) - rootfs - seeds - vms - pausedRam;
-
-  diskLine(point, "rest-of-smolvm", rest === undefined ? "unknown" : `${rest} KiB`);
-
-  if (cache === undefined) {
-    const where = `no ${SMOLVM_STATE.VMS} folder in ${SMOLVM_STATE.CACHES.map((parts) => join(state, SMOLVM_STATE.MACHINES, ...parts)).join(" or ")}`;
-    diskLine(point, "vm-storage", `unknown: ${where}`);
-
-    if (point !== BASELINE_POINT) {
-      report(
-        run,
-        OUTCOME.FAIL,
-        "vm-storage",
-        `— point ${point}: smolvm's cache was not found (${where}), so seeds, VMs and paused RAM are unknown`,
-      );
-    }
-  }
 
   const outside = outsideKib(point);
   const { used, avail } = dfKib(state);
   diskLine(point, "df", `Used ${used} KiB, Avail ${avail} KiB`);
-  run.disk.push({ point, label, rootfs, seeds, vms, pausedRam, rest, outside, used, avail });
+  run.disk.push({ point, label, smolvm: smolvmKib, vmsMb, outside, used, avail });
 };
 
-const knownKib = (size: number | undefined) => (size === undefined ? "unknown" : String(size));
-
 const diskTable = (run: Run) => {
-  heading("Disk summary (KiB; df is the true cost, du counts APFS clones in full)");
+  heading("Disk summary (KiB but vms; df is the true cost, du counts APFS clones in full)");
   const [baseline] = run.disk;
 
   for (const each of run.disk) {
     const delta = baseline === undefined ? 0 : each.used - baseline.used;
 
     process.stdout.write(
-      `${OUTCOME.INFO} disk-summary ${each.point} rootfs=${each.rootfs} seeds=${knownKib(each.seeds)} vms=${knownKib(each.vms)} paused-ram=${knownKib(each.pausedRam)} rest=${knownKib(each.rest)} outside=${each.outside} df-used=${each.used} df-avail=${each.avail} used-since-baseline=${delta >= 0 ? "+" : ""}${delta} (${each.label})\n`,
+      `${OUTCOME.INFO} disk-summary ${each.point} smolvm-state=${each.smolvm} vms=${known(each.vmsMb, "MiB")} outside=${each.outside} df-used=${each.used} df-avail=${each.avail} used-since-baseline=${delta >= 0 ? "+" : ""}${delta} (${each.label})\n`,
     );
   }
 };
@@ -642,14 +583,19 @@ const probeControl = async (run: Run, vm: string, name: string) => {
 };
 
 const deniedLogged = async (run: Run, vm: string, address: string) => {
-  const cache = smolvmCache(run.settings.state);
+  const answer = await smolvm(
+    run,
+    smolvmGenerated(run.settings.socket, (api) =>
+      api.getMachineEgressEvents(vm, { params: { limit: EGRESS_EVENTS_LIMIT } }),
+    ),
+  ).catch((cause: unknown) => new Error(failureWords(cause)));
 
-  if (cache === undefined) return "no smolvm cache found";
-  const log = join(cache, SMOLVM_STATE.VMS, vmDirHash(vm), SMOLVM_STATE.EGRESS_DENIALS);
+  if (answer instanceof Error) return `egress events unread: ${answer.message}`;
+  const denial = answer.events.findLast((event) => event.dest.includes(address));
 
-  if (!existsSync(log)) return "no egress-denials.log";
-
-  return readFileSync(log, "utf8").includes(address) ? "logged by smolvm" : "not in the log";
+  return denial === undefined
+    ? `not among smolVM's egress denials (${cited(SMOLVM_READ.EGRESS_EVENTS)})`
+    : `smolVM denied ${denial.operation} to ${denial.dest} at ${denial.timestamp || "an unknown time"} (${cited(SMOLVM_READ.EGRESS_EVENTS)})`;
 };
 
 const refusalWords = (reached: boolean, timedOut: boolean, controlled: boolean) => {
@@ -849,150 +795,206 @@ const fileHeld = async (run: Run, vm: string, token: string) => {
   return exitCode === 0 && stdout.trim() === token;
 };
 
-const counterSample = async (run: Run, vm: string) =>
-  Number(await readOf(run, vm, `cat ${GUEST.COUNTER}`, GUEST_READ.COUNT));
-
 const counterAdvancing = async (run: Run, vm: string, pid: string) => {
   const alive = (await ran(run, vm, `kill -0 ${pid}`)).exitCode === 0;
-  const first = await counterSample(run, vm);
-  await sleep(WAIT.COUNTER_ADVANCE_MS);
-  const second = await counterSample(run, vm);
+
+  const counts = await readOf(
+    run,
+    vm,
+    `a=$(cat ${GUEST.COUNTER}); timeout ${WAIT.COUNTER_SECONDS} bash -c 'while [ "$(cat "$1")" = "$0" ]; do sleep 0.1; done' "$a" ${GUEST.COUNTER}; echo "$a $(cat ${GUEST.COUNTER})"`,
+    GUEST_READ.COUNTS,
+  );
+
+  const [first, second] = counts.split(" ").map(Number);
 
   return {
     alive,
-    advancing: second > first,
+    advancing: first !== undefined && second !== undefined && second > first,
     detail: `pid ${pid} ${alive ? "alive" : "gone"}, counter ${first} → ${second}`,
   };
 };
 
-const execPath = (vm: string, execId: string) =>
-  machinePath(vm, `execs/${encodeURIComponent(execId)}`);
+const stdoutOf = (session: SessionOutput) =>
+  session.output
+    .filter((chunk) => chunk.stream === SMOLVM_STREAM.STDOUT)
+    .map((chunk) => Buffer.from(chunk.data, "base64").toString("utf8"))
+    .join("");
 
-const sessionStarted = async (
+const sessionPid = async (
   run: Run,
   vm: string,
   execId: string,
-  interactive: boolean,
-  pidFile: string,
-) =>
-  answeredOk(run, "POST", machinePath(vm, "execs"), {
-    body: {
-      command: ["sh", "-c", `echo $$ > ${pidFile}; exec sleep 100000`],
-      execId,
-      interactive,
-      tty: false,
-      autoStart: false,
-    },
-  });
+  from: { readonly after: number; readonly printed: string },
+): Promise<string> => {
+  const pid = GUEST_READ.SESSION_PID.exec(from.printed)?.[1];
 
-const sessionRead = async (run: Run, vm: string, execId: string) => {
-  const answer = await called(run, "GET", `${execPath(vm, execId)}?after=0&wait=0`);
+  if (pid !== undefined) return pid;
 
-  return { answer, session: answer.status === HTTP.OK ? decodeSession(answer.body) : undefined };
-};
+  const session = await smolvm(
+    run,
+    smolvmExecSessionRead(run.settings.socket, vm, execId, {
+      after: from.after,
+      waitSeconds: WAIT.SESSION_SECONDS,
+    }),
+  );
 
-const sessionPid = async (run: Run, vm: string, pidFile: string) => {
-  const deadline = performance.now() + WAIT.SESSION_PID_MS;
-
-  while (performance.now() < deadline) {
-    const { exitCode, stdout } = await ran(run, vm, `cat ${pidFile}`);
-
-    if (exitCode === 0 && GUEST_READ.COUNT.test(stdout.trim())) return stdout.trim();
-    await sleep(WAIT.EXEC_EVERY_MS);
+  if (session === undefined) {
+    throw new Error(`${vm}: ${cited(SMOLVM_READ.EXEC_SESSION)} answered 404 for ${execId}`);
   }
 
-  throw new Error(`${vm}: ${pidFile} held no pid after ${seconds(WAIT.SESSION_PID_MS)}`);
+  if (session.done && GUEST_READ.SESSION_PID.exec(from.printed + stdoutOf(session)) === null) {
+    throw new Error(
+      `exec ${execId} ended before printing its pid: ${session.error ?? `exit ${session.exitCode ?? "unknown"}`}`,
+    );
+  }
+
+  return sessionPid(run, vm, execId, {
+    after: session.next,
+    printed: from.printed + stdoutOf(session),
+  });
+};
+
+const sessionStarted = async (run: Run, vm: string, execId: string) => {
+  await smolvm(
+    run,
+    smolvmExecSessionStart(run.settings.socket, vm, { command: SESSION_COMMAND, execId }),
+  );
+
+  return sessionPid(run, vm, execId, { after: 0, printed: "" });
 };
 
 const quietSessionStarted = async (run: Run, vm: string, execId: string) => {
-  await sessionStarted(run, vm, execId, false, GUEST.QUIET_SESSION_PID);
+  const session = await smolvm(
+    run,
+    smolvmGenerated(run.settings.socket, (api) =>
+      api.createExecSession(vm, {
+        payload: {
+          command: SESSION_COMMAND,
+          execId,
+          interactive: false,
+          tty: false,
+          autoStart: false,
+          waitSeconds: WAIT.SESSION_SECONDS,
+        },
+      }),
+    ),
+  );
 
-  return sessionPid(run, vm, GUEST.QUIET_SESSION_PID);
+  return sessionPid(run, vm, execId, { after: session.next, printed: stdoutOf(session) });
+};
+
+const sessionStanding = async (run: Run, vm: string, execId: string, pid: string) => {
+  const session = await smolvm(
+    run,
+    smolvmExecSessionRead(run.settings.socket, vm, execId, { after: 0, waitSeconds: 0 }),
+  );
+
+  const listed = (await smolvm(run, smolvmExecSessions(run.settings.socket, vm))).find(
+    (each) => each.execId === execId,
+  );
+
+  const inGuest = await ran(run, vm, `kill -0 ${pid} && tr '\\0' ' ' < /proc/${pid}/cmdline`);
+
+  return {
+    running: session !== undefined && !session.done && listed?.state === SMOLVM_EXEC_STATE.RUNNING,
+    alive: inGuest.exitCode === 0 && inGuest.stdout.includes("sleep"),
+    words: `${cited(SMOLVM_READ.EXEC_SESSION)} ${session === undefined ? "answered 404" : `done ${session.done}${session.error ? `, ${session.error}` : ""}`}; GET execs lists it ${listed === undefined ? "not at all" : listed.state}; pid ${pid} from before the pause ${inGuest.exitCode === 0 ? `alive (${inGuest.stdout.trim()})` : "gone"}`,
+  };
 };
 
 const quietSessionHeld = async (run: Run, vm: string, execId: string, pid: string) => {
-  const { answer, session } = await sessionRead(run, vm, execId);
-  const listed = await called(run, "GET", machinePath(vm, "execs"));
-  const inGuest = await ran(run, vm, `kill -0 ${pid} && tr '\\0' ' ' < /proc/${pid}/cmdline`);
-  const sessionRunning = session?.state === SESSION_STATE.RUNNING && !session.done;
-  const processAlive = inGuest.exitCode === 0 && inGuest.stdout.includes("sleep");
+  const standing = await sessionStanding(run, vm, execId, pid);
   checked(
     run,
-    sessionRunning && processAlive && listed.body.includes(execId),
+    standing.running && standing.alive,
     QUIET_SESSION,
-    `— exec ${execId}: ${session === undefined ? `GET answered ${answer.status}` : JSON.stringify(session)}; ${listed.body.includes(execId) ? "listed" : "not listed"} in GET execs; pid ${pid} from before the pause ${processAlive ? `alive (${inGuest.stdout.trim()})` : "gone"}`,
+    `— exec ${execId}: ${standing.words}`,
   );
-  await called(run, "DELETE", execPath(vm, execId));
+  await smolvm(run, smolvmExecSessionKill(run.settings.socket, vm, execId));
 };
 
-const sessionAfterResume = async (run: Run, vm: string, execId: string) => {
-  const { answer, session } = await sessionRead(run, vm, execId);
-
-  const read = session === undefined ? `answered ${answer.status}` : JSON.stringify(session);
-
-  const listed = await called(run, "GET", machinePath(vm, "execs"));
-  const alive = (await ran(run, vm, `kill -0 "$(cat ${GUEST.SESSION_PID})"`)).exitCode === 0;
+const sessionAfterResume = async (run: Run, vm: string, execId: string, pid: string) => {
+  const standing = await sessionStanding(run, vm, execId, pid);
   report(
     run,
     OUTCOME.INFO,
     "exec-session-across-pause",
-    `— interactive: true and unread, so smolvm kills it once nobody reads it for its detach grace (120 s); this pause lasts seconds, so the line shows only how such a session reads after one resume and asserts nothing. Process ${alive ? "ALIVE" : "gone"} after resume; GET execs/${execId} ${read}; GET execs ${listed.status} ${listed.body.trim().slice(0, 300)}`,
+    `— interactive: true and unread since its pid, so smolvm kills it once nobody reads it for its detach grace (120 s); this pause lasts seconds, so the line shows only how such a session reads after one resume and asserts nothing. ${standing.words}`,
   );
-  await called(run, "DELETE", execPath(vm, execId));
+  await smolvm(run, smolvmExecSessionKill(run.settings.socket, vm, execId));
 };
 
-const runtimeOf = async (run: Run, vm: string) => (await machineOf(run, vm))?.runtime ?? undefined;
+const paused = async (run: Run, vm: string) => {
+  const acted = await smolvm(run, smolvmPause(run.settings.socket, vm));
+
+  if (acted !== SMOLVM_ACTED.DONE) throw new Error(`pause answered 404 for ${vm}`);
+};
+
+const resumed = async (run: Run, vm: string) => {
+  const answer = await smolvm(run, smolvmResume(run.settings.socket, vm));
+
+  if (answer.kind !== SMOLVM_RESUMED.RESUMED) {
+    throw new Error(`${cited(SMOLVM_READ.RESUME)} answered ${answer.kind} for ${vm}`);
+  }
+
+  return answer.machine;
+};
+
+const pausedRamReported = async (run: Run, vm: string, usedBefore: number) => {
+  const metrics = await metricsOf(run, vm).then(
+    metricsWords,
+    (cause: unknown) => `metrics unread: ${failureWords(cause)}`,
+  );
+
+  report(
+    run,
+    OUTCOME.INFO,
+    "paused-ram-image",
+    `— df Used +${dfKib(run.settings.state).used - usedBefore} KiB across the pause (${VM_SIZE.MEMORY_MB} MiB RAM); paused VM: ${metrics}`,
+  );
+};
 
 const pauseResume = async (run: Run, vm: string) => {
   heading("Pause and resume, started as the daemon starts (no branchable)");
   const token = randomBytes(8).toString("hex");
   const pid = await workload(run, vm, token);
-  const execId = `${NAME_PREFIX}-${run.settings.runId}-session`;
-  await sessionStarted(run, vm, execId, true, GUEST.SESSION_PID);
-  const quietId = `${NAME_PREFIX}-${run.settings.runId}-quiet`;
-  const quietPid = await guarded(run, QUIET_SESSION, () => quietSessionStarted(run, vm, quietId));
-  const boot = await bootId(run, vm);
-  const runtimeBefore = await runtimeOf(run, vm);
+  const execId = vmName(run, "session");
 
-  const usedBefore = dfKib(run.settings.state).used;
-
-  const pause = await timed(() => answeredOk(run, "POST", machinePath(vm, "pause")));
-
-  const cache = smolvmCache(run.settings.state);
-  report(
-    run,
-    OUTCOME.INFO,
-    "paused-ram-image",
-    `— ${cache === undefined ? "no smolvm cache found" : `${kib(pausedRamDir(cache, vm))} KiB du`}, df Used +${dfKib(run.settings.state).used - usedBefore} KiB across the pause (${VM_SIZE.MEMORY_MB} MiB RAM)`,
+  const sessionPidRead = await guarded(run, "exec-session-across-pause", () =>
+    sessionStarted(run, vm, execId),
   );
 
-  const paused = await machineOf(run, vm);
+  const quietId = vmName(run, "quiet");
+  const quietPid = await guarded(run, QUIET_SESSION, () => quietSessionStarted(run, vm, quietId));
+
+  const boot = await bootId(run, vm);
+  const runtimeBefore = (await machineOf(run, vm))?.runtime ?? undefined;
+  const usedBefore = dfKib(run.settings.state).used;
+  const pause = await timed(() => paused(run, vm));
+  await pausedRamReported(run, vm, usedBefore);
+  const standing = await machineOf(run, vm);
   checked(
     run,
-    paused?.state === MACHINE_STATE.PAUSED,
+    standing?.state === SMOLVM_MACHINE_STATE.PAUSED,
     "pause",
-    `took ${seconds(pause.ms)}, state ${paused?.state} (${VM_SIZE.MEMORY_MB} MiB RAM)`,
+    `took ${seconds(pause.ms)}, state ${standing?.state} (${VM_SIZE.MEMORY_MB} MiB RAM)`,
   );
   await measured(run, "1b", "first VM paused");
-
-  const resume = await timed(() => answeredOk(run, "POST", machinePath(vm, "resume")));
-
-  const ready = await timed(() => answersExec(run, vm));
+  const resume = await timed(() => resumed(run, vm));
+  const ready = await firstExec(run, vm);
   checked(
     run,
-    true,
+    resume.value.state === SMOLVM_MACHINE_STATE.RUNNING,
     "resume",
-    `200 after ${seconds(resume.ms)}, first exec answered ${seconds(ready.ms)} later`,
+    `answered ${resume.value.state} after ${seconds(resume.ms)}, first exec answered ${seconds(ready)} later`,
   );
   checked(run, (await bootId(run, vm)) === boot, "resume keeps boot_id", boot);
-  const runtimeAfter = await runtimeOf(run, vm);
-  const startBefore = runtimeBefore?.startTime ?? undefined;
-  const startAfter = runtimeAfter?.startTime ?? undefined;
+  const runtimeAfter = resume.value.runtime ?? undefined;
   checked(
     run,
-    startBefore !== undefined &&
-      startAfter !== undefined &&
-      String(startBefore) !== String(startAfter),
+    runtimeBefore !== undefined &&
+      runtimeAfter !== undefined &&
+      runtimeBefore.startTime !== runtimeAfter.startTime,
     "runtime.startTime changes across resume",
     `— before ${JSON.stringify(runtimeBefore ?? null)}, after ${JSON.stringify(runtimeAfter ?? null)}`,
   );
@@ -1004,7 +1006,12 @@ const pauseResume = async (run: Run, vm: string) => {
     counter.detail,
   );
   checked(run, await fileHeld(run, vm, token), "file survives pause", GUEST.FILE);
-  await sessionAfterResume(run, vm, execId);
+
+  if (sessionPidRead !== undefined) {
+    await guarded(run, "exec-session-across-pause", () =>
+      sessionAfterResume(run, vm, execId, sessionPidRead),
+    );
+  }
 
   if (quietPid !== undefined)
     await guarded(run, QUIET_SESSION, () => quietSessionHeld(run, vm, quietId, quietPid));
@@ -1012,8 +1019,41 @@ const pauseResume = async (run: Run, vm: string) => {
   return token;
 };
 
+const stopRefusal = async (run: Run, vm: string) => {
+  const answer = await smolvm(run, Effect.result(smolvmStop(run.settings.socket, vm)));
+
+  if (Result.isSuccess(answer)) {
+    return {
+      status: answer.success === SMOLVM_ACTED.DONE ? HTTP.OK : HTTP.NOT_FOUND,
+      words: answer.success,
+    };
+  }
+
+  const { failure } = answer;
+
+  return Predicate.isTagged(failure, "SmolvmRefused")
+    ? { status: failure.status, words: failure.error }
+    : { status: undefined, words: failureWords(failure) };
+};
+
+const coldStart = async (run: Run, vm: string, boot: string, token: string) => {
+  const start = await timed(async () => {
+    await started(run, vm);
+
+    return firstExec(run, vm);
+  });
+
+  checked(
+    run,
+    (await bootId(run, vm)) !== boot,
+    "start after a stop boots cold",
+    `start answered in ${seconds(start.ms - start.value)}, first exec ${seconds(start.value)} later`,
+  );
+  checked(run, await fileHeld(run, vm, token), "disk survives a stop", GUEST.FILE);
+};
+
 const stoppedWhilePaused = async (run: Run, vm: string, token: string) => {
-  heading("Paused VM stopped, then started: the second half of the daemon's 409 fallback");
+  heading("A stop on a paused VM answers 409, which the daemon's resume fallback reads");
   report(
     run,
     OUTCOME.INFO,
@@ -1021,42 +1061,59 @@ const stoppedWhilePaused = async (run: Run, vm: string, token: string) => {
     "— untested live: smolvm documents no way to lose a paused RAM image on demand",
   );
   const boot = await bootId(run, vm);
-  await answeredOk(run, "POST", machinePath(vm, "pause"));
-  const stop = await timed(() => answeredOk(run, "POST", machinePath(vm, "stop")));
-  checked(run, true, "stop a paused VM", `took ${seconds(stop.ms)}`);
-
-  const start = await timed(async () => {
-    await started(run, vm, false);
-    await answersExec(run, vm);
-  });
-
+  await paused(run, vm);
+  const stop = await timed(() => stopRefusal(run, vm));
   checked(
     run,
-    (await bootId(run, vm)) !== boot,
-    "start after a paused stop boots cold",
-    `first exec answered ${seconds(start.ms)} after start`,
+    stop.value.status === HTTP.CONFLICT,
+    "stop on a paused VM answers 409",
+    `— ${cited(SMOLVM_READ.STOP)} answered ${stop.value.status ?? "nothing"} (${stop.value.words}) in ${seconds(stop.ms)}`,
   );
-  checked(run, await fileHeld(run, vm, token), "disk survives a paused stop", GUEST.FILE);
+
+  if (stop.value.status === HTTP.CONFLICT) {
+    const standing = await machineOf(run, vm);
+    checked(
+      run,
+      standing?.state === SMOLVM_MACHINE_STATE.PAUSED,
+      "a refused stop leaves the VM paused",
+      `state ${standing?.state} (${cited(SMOLVM_READ.MACHINE)})`,
+    );
+    await resumed(run, vm);
+    await firstExec(run, vm);
+    checked(
+      run,
+      (await bootId(run, vm)) === boot,
+      "resume after a refused stop keeps boot_id",
+      boot,
+    );
+    const acted = await smolvm(run, smolvmStop(run.settings.socket, vm));
+
+    if (acted !== SMOLVM_ACTED.DONE) throw new Error(`stop answered 404 for ${vm}`);
+  }
+
+  await coldStart(run, vm, boot, token);
 };
 
 const branchFrom = async (run: Run, seed: string, token: string, pid: string) => {
   heading("Branch from a branchable seed VM");
-  const child = `${NAME_PREFIX}-${run.settings.runId}-branch`;
+  const child = vmName(run, "branch");
   run.created.push(child);
 
   const branch = await timed(() =>
-    answeredOk(run, "POST", machinePath(seed, "branches"), {
-      body: { name: child },
-      within: DEADLINE.BOOT_MS,
-    }),
+    smolvm(
+      run,
+      smolvmGenerated(run.settings.socket, (api) =>
+        api.branchMachine(seed, { payload: { name: child } }),
+      ),
+    ),
   );
 
-  const ready = await timed(() => answersExec(run, child));
+  const ready = await firstExec(run, child);
   checked(
     run,
-    true,
+    branch.value.state === SMOLVM_MACHINE_STATE.RUNNING,
     "branch",
-    `200 after ${seconds(branch.ms)}, child answered an exec ${seconds(ready.ms)} later`,
+    `${cited(SMOLVM_READ.BRANCH)} answered ${branch.value.state} after ${seconds(branch.ms)}, child answered an exec ${seconds(ready)} later`,
   );
   checked(run, await fileHeld(run, child, token), "branch boots with the seed's files", GUEST.FILE);
   const counter = await counterAdvancing(run, child, pid);
@@ -1086,64 +1143,35 @@ const branchFrom = async (run: Run, seed: string, token: string, pid: string) =>
   await deleted(run, child);
 };
 
-const checkpointCaptured = async (run: Run, seed: string, file: string) =>
-  new Promise<void>((resolve, reject) => {
-    const path = machinePath(seed, "checkpoint");
-    const { signal, late } = deadlineOf(run, "POST", path, { within: DEADLINE.BOOT_MS });
+const checkpointCaptured = (run: Run, seed: string, file: string) =>
+  smolvm(
+    run,
+    smolvmGenerated(run.settings.socket, (api) =>
+      Stream.run(
+        api.capturePortableCheckpointStream(seed),
+        NodeSink.fromWritable({
+          evaluate: () => createWriteStream(file),
+          onError: (cause) => cause,
+        }),
+      ),
+    ),
+  );
 
-    const sent = request(
-      { socketPath: run.settings.socket, path, method: "POST", signal },
-      (response) => {
-        if (response.statusCode !== HTTP.OK) {
-          reject(new Error(`checkpoint answered ${response.statusCode}`));
-          response.resume();
-
-          return;
-        }
-
-        pipeline(response, createWriteStream(file)).then(resolve, (cause: unknown) =>
-          reject(late(cause)),
-        );
-      },
-    );
-
-    sent.on("error", (cause) => reject(late(cause)));
-    sent.end();
-  });
-
-const checkpointRestored = async (run: Run, name: string, file: string) =>
-  new Promise<void>((resolve, reject) => {
-    const path = machinePath(name, "checkpoint");
-    const { signal, late } = deadlineOf(run, "PUT", path, { within: DEADLINE.BOOT_MS });
-
-    const sent = request(
-      {
-        socketPath: run.settings.socket,
-        path,
-        method: "PUT",
-        signal,
-        headers: {
-          "content-type": "application/octet-stream",
-          "content-length": statSync(file).size,
+const checkpointRestored = (run: Run, name: string, file: string) =>
+  smolvm(
+    run,
+    smolvmGenerated(
+      run.settings.socket,
+      (api) => api.restorePortableCheckpoint(name, undefined),
+      HttpClientRequest.bodyStream(
+        NodeStream.fromReadable({ evaluate: () => createReadStream(file) }),
+        {
+          contentType: "application/octet-stream",
+          contentLength: statSync(file).size,
         },
-      },
-      (response) =>
-        buffer(response).then(
-          (answered) =>
-            response.statusCode === HTTP.OK
-              ? resolve()
-              : reject(
-                  new Error(
-                    `restore answered ${response.statusCode}: ${answered.toString("utf8")}`,
-                  ),
-                ),
-          (cause: unknown) => reject(late(cause)),
-        ),
-    );
-
-    sent.on("error", (cause) => reject(late(cause)));
-    pipeline(createReadStream(file), sent).catch((cause: unknown) => reject(late(cause)));
-  });
+      ),
+    ),
+  );
 
 const checkpointRestore = async (run: Run, seed: string, token: string, pid: string) => {
   heading("Checkpoint and restore");
@@ -1155,15 +1183,15 @@ const checkpointRestore = async (run: Run, seed: string, token: string, pid: str
     "checkpoint",
     `took ${seconds(capture.ms)}, ${Math.round(statSync(file).size / 1024)} KiB`,
   );
-  const restoredName = `${NAME_PREFIX}-${run.settings.runId}-restored`;
+  const restoredName = vmName(run, "restored");
   run.created.push(restoredName);
   const restore = await timed(() => checkpointRestored(run, restoredName, file));
-  const ready = await timed(() => answersExec(run, restoredName));
+  const ready = await firstExec(run, restoredName);
   checked(
     run,
-    true,
+    restore.value.state === SMOLVM_MACHINE_STATE.RUNNING,
     "restore",
-    `took ${seconds(restore.ms)}, first exec ${seconds(ready.ms)} later`,
+    `${cited(SMOLVM_READ.RESTORE)} answered ${restore.value.state} after ${seconds(restore.ms)}, first exec ${seconds(ready)} later`,
   );
   checked(
     run,
@@ -1188,74 +1216,60 @@ const checkpointRestore = async (run: Run, seed: string, token: string, pid: str
   await deleted(run, restoredName);
 };
 
-const appMachines = async (run: Run, within: number) =>
-  (await machinesListed(run, { within }))
-    .map((machine) => machine.name)
-    .filter(
-      (name) =>
-        !name.startsWith(`${NAME_PREFIX}-`) && !name.startsWith(SMOLVM_STATE.SEED_BUILDER_PREFIX),
-    );
+const appMachines = async (run: Run) =>
+  (await smolvm(run, smolvmMachineNames(run.settings.socket))).filter(
+    (name) =>
+      !name.startsWith(`${NAME_PREFIX}-`) && !name.startsWith(SMOLVM_STATE.SEED_BUILDER_PREFIX),
+  );
 
-const vmFolders = (run: Run, name: string) => {
-  const cache = smolvmCache(run.settings.state);
+const archiveWatched = async (
+  run: Run,
+  before: readonly string[],
+  started: number,
+): Promise<{ readonly names: readonly string[]; readonly ms: number } | undefined> => {
+  const now = await appMachines(run);
+  const names = before.filter((name) => !now.includes(name));
+  const ms = performance.now() - started;
 
-  return cache === undefined
-    ? undefined
-    : [join(cache, SMOLVM_STATE.VMS, vmDirHash(name)), pausedRamDir(cache, name)];
+  if (names.length > 0) return { names, ms };
+
+  if (ms >= WAIT.ARCHIVE_MS || run.stop.signal.aborted) return undefined;
+  await sleep(Math.min(WAIT.ARCHIVE_EVERY_MS, WAIT.ARCHIVE_MS - ms));
+
+  return archiveWatched(run, before, started);
 };
 
-const archiveWatched = async (run: Run, before: readonly string[]) => {
-  const started = performance.now();
-  const left = () => started + WAIT.ARCHIVE_MS - performance.now();
-  let gone: { names: readonly string[]; ms: number } | undefined;
-
-  while (left() > 0) {
-    if (gone === undefined) {
-      const now = await appMachines(run, left());
-      const names = before.filter((name) => !now.includes(name));
-      gone = names.length === 0 ? undefined : { names, ms: performance.now() - started };
-    }
-
-    const [only] = gone?.names ?? [];
-    const folders = gone?.names.length === 1 && only !== undefined ? vmFolders(run, only) : [];
-
-    if (gone !== undefined && !(folders ?? []).some((folder) => existsSync(folder))) {
-      return { gone, ms: performance.now() - started };
-    }
-
-    await sleep(Math.max(0, Math.min(WAIT.ARCHIVE_EVERY_MS, left())));
-  }
-
-  return { gone, ms: performance.now() - started };
-};
-
-const archiveDiskReported = (run: Run, name: string, kibBefore: number | undefined) => {
-  const folders = vmFolders(run, name);
-
-  if (folders === undefined || kibBefore === undefined) {
-    return report(
-      run,
-      OUTCOME.FAIL,
-      "archive frees the VM's disk",
-      `— unknown, smolvm's cache folder was not found under ${run.settings.state}`,
-    );
-  }
-
-  const standing = folders.filter((folder) => existsSync(folder));
+const archiveDiskReported = async (run: Run, name: string) => {
+  const standing = await machineOf(run, name);
 
   checked(
     run,
-    standing.length === 0,
+    standing === undefined,
     "archive frees the VM's disk",
-    standing.length === 0
-      ? `${name}'s folders are gone (${kibBefore} KiB by du before the archive)`
-      : `still on disk: ${standing.join(", ")}`,
+    standing === undefined
+      ? `${cited(SMOLVM_READ.MACHINE)} answers 404 for ${name}, and smolVM keeps a machine's record until its data directory is removed`
+      : `${name} still stands, ${standing.state}`,
   );
+};
+
+const archivePrompted = async (run: Run) => {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  prompt.on("SIGINT", () => interruptedBy(run));
+
+  return prompt
+    .question(
+      "Archive exactly one host agent in the app and nothing else, then press Enter at once (s then Enter skips): ",
+      { signal: AbortSignal.any([run.stop.signal, run.deadline]) },
+    )
+    .catch(() => {
+      throw run.deadline.aborted ? ranOut() : interrupted();
+    })
+    .finally(() => prompt.close());
 };
 
 const archiveStep = async (run: Run) => {
   heading("Archive in the app deletes its VM");
-  const before = await appMachines(run, DEADLINE.CALL_MS);
+  const before = await appMachines(run);
 
   if (!run.settings.archive || !process.stdin.isTTY || before.length === 0) {
     return report(
@@ -1270,30 +1284,15 @@ const archiveStep = async (run: Run) => {
 
   const dfBefore = dfKib(run.settings.state);
 
-  const kibBefore = new Map(
-    before.map((name) => {
-      const folders = vmFolders(run, name);
-
-      return [name, folders === undefined ? undefined : sum(folders.map(kib))];
-    }),
-  );
+  for (const name of before) await vmDisk(run, "3-before", name);
 
   process.stdout.write(`The app's VMs now: ${before.join(", ")}\n`);
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  prompt.on("SIGINT", () => interruptedBy(run));
-
-  const answer = await prompt
-    .question(
-      "Archive exactly one host agent in the app and nothing else, then press Enter at once (s then Enter skips): ",
-      { signal: run.stop.signal },
-    )
-    .catch(() => {
-      throw interrupted();
-    })
-    .finally(() => prompt.close());
+  const answer = await archivePrompted(run);
 
   if (answer.trim() === "s") return report(run, OUTCOME.INFO, "archive", "— skipped at the prompt");
-  const { gone, ms } = await archiveWatched(run, before);
+  const started = performance.now();
+  const gone = await archiveWatched(run, before, started);
+  const ms = performance.now() - started;
   const dfAfter = dfKib(run.settings.state);
   const [only] = gone?.names ?? [];
 
@@ -1302,7 +1301,7 @@ const archiveStep = async (run: Run) => {
       run,
       OUTCOME.FAIL,
       "archive deletes the VM within 5 minutes",
-      `— no VM left smolvm's list in ${seconds(ms)}`,
+      `— no VM left ${cited(SMOLVM_READ.MACHINES)} in ${seconds(ms)}`,
     );
   } else if (gone.names.length > 1) {
     report(
@@ -1316,9 +1315,9 @@ const archiveStep = async (run: Run) => {
       run,
       OUTCOME.PASS,
       "archive deletes the VM within 5 minutes",
-      `${only} left smolvm's list ${seconds(gone.ms)} after Enter`,
+      `${only} left ${cited(SMOLVM_READ.MACHINES)} ${seconds(gone.ms)} after Enter`,
     );
-    archiveDiskReported(run, only, kibBefore.get(only));
+    await archiveDiskReported(run, only);
   }
 
   report(
@@ -1336,20 +1335,18 @@ const cleanedUp = async (run: Run) => {
 
   for (const name of [...run.created].reverse()) await deleted(run, name);
 
-  const listed = await machinesListed(run, {
-    within: DEADLINE.CLEANUP_MS,
-    whileStopping: true,
-  }).then(
-    (machines) => machines.map((machine) => machine.name),
-    (cause: unknown) => new Error(failureWords(cause)),
-  );
+  const listed = await settled(
+    smolvmMachineNames(run.settings.socket),
+    cleanupBound(),
+    cleanupLate,
+  ).catch((cause: unknown) => new Error(failureWords(cause)));
 
   if (listed instanceof Error) {
     return report(
       run,
       OUTCOME.FAIL,
       "cleanup",
-      `— unconfirmed, smolvm's machine list failed (${listed.message}); still owned: ${run.created.join(", ")}`,
+      `— unconfirmed, ${cited(SMOLVM_READ.MACHINES)} failed (${listed.message}); still owned: ${run.created.join(", ")}`,
     );
   }
 
@@ -1408,28 +1405,34 @@ const settingsOf = (): Settings | undefined => {
 
 const preflight = async (run: Run) => {
   heading("smolvm");
-  const { version } = decodeHealth(await answeredOk(run, "GET", "/health"));
+  const { version } = await smolvm(run, smolvmHealth(run.settings.socket));
   checked(
     run,
     version.replace(/^v/u, "") === SMOLVM_VERSION,
     "smolvm serve version",
-    `${version} at ${run.settings.socket} (the host app pins ${SMOLVM_VERSION})`,
+    `${version} at ${run.settings.socket} (${SMOLVM_READ.HEALTH}; the host app pins ${SMOLVM_VERSION})`,
   );
   report(run, OUTCOME.INFO, "image", run.settings.image);
   report(run, OUTCOME.INFO, "VM size", `${VM_SIZE.CPUS} vCPU, ${VM_SIZE.MEMORY_MB} MiB`);
+  report(
+    run,
+    OUTCOME.INFO,
+    "deadline",
+    `${seconds(DEADLINE.RUN_MS)} for the whole run, cleanup apart`,
+  );
 };
 
 const firstVm = async (run: Run) => {
   heading("First VM");
   const create = await timed(() => created(run, "first"));
   const vm = create.value;
-  const start = await timed(() => started(run, vm, false));
-  const ready = await timed(() => answersExec(run, vm));
+  const start = await timed(() => started(run, vm));
+  const ready = await firstExec(run, vm);
   checked(
     run,
-    true,
+    start.value.state === SMOLVM_MACHINE_STATE.RUNNING,
     "first VM",
-    `create ${seconds(create.ms)}, start ${seconds(start.ms)} (pulls the image if new), first exec ${seconds(ready.ms)} later`,
+    `create ${seconds(create.ms)}, start ${seconds(start.ms)} answered ${start.value.state} (pulls the image if new), first exec ${seconds(ready)} later`,
   );
   await measured(run, "1", "first VM pulled the image and ran");
 
@@ -1440,13 +1443,13 @@ const seedVm = async (run: Run) => {
   heading("Second VM, a branchable seed");
   const create = await timed(() => created(run, "seed"));
   const seed = create.value;
-  const start = await timed(() => started(run, seed, true));
-  await answersExec(run, seed);
+  const start = await timed(() => startedBranchable(run, seed));
+  const ready = await firstExec(run, seed);
   checked(
     run,
-    true,
+    start.value.branchable === true,
     "seed VM",
-    `create ${seconds(create.ms)}, branchable start ${seconds(start.ms)}`,
+    `create ${seconds(create.ms)}, ${cited(SMOLVM_READ.START)} with branchable: true answered branchable ${String(start.value.branchable)} after ${seconds(start.ms)}, first exec ${seconds(ready)} later`,
   );
   await measured(run, "2", "second VM created");
   const token = randomBytes(8).toString("hex");
@@ -1510,6 +1513,7 @@ const main = async () => {
     disk: [],
     scratch: mkdtempSync(join(tmpdir(), "vespin-reproof-")),
     stop: new AbortController(),
+    deadline: AbortSignal.timeout(DEADLINE.RUN_MS),
     failures: 0,
   };
 
