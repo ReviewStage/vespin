@@ -16,7 +16,17 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Layer, Logger, Schema, Stream, SubscriptionRef } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
@@ -142,6 +152,7 @@ interface FakeSmolvmOptions {
   readonly readsFailed?: number;
   readonly startedOnResume?: string;
   readonly execDeletesFailed?: boolean;
+  readonly resumesHeld?: number;
 }
 
 const chunkOf = (
@@ -316,6 +327,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
       const reserved = new Set<string>();
       let stdinLostAt = options.stdinReplyLostAt;
       let readsFailing = options.readsFailed ?? 0;
+      let resumesHeld = options.resumesHeld ?? 0;
 
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? "/", "http://smolvm");
@@ -404,6 +416,12 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         }
 
         if (action === undefined) return answer(200, machineOf(vm, decoded));
+
+        if (action === "resume" && resumesHeld > 0) {
+          resumesHeld -= 1;
+
+          return answer(409, { error: "machine is busy with another operation", code: "CONFLICT" });
+        }
 
         const refusal = lifecycleRefusal(vm, decoded, action);
 
@@ -1492,6 +1510,39 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(vm.machines.get(SANDBOX)).toBe("running");
     }),
+  );
+
+  it.effect(
+    "resumes a paused VM again after a conflict that kept its pause, never stopping it",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        let finished = false;
+
+        const resuming = yield* Effect.forkChild(
+          answeringAll(vm, [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }], "paused", {
+            resumesHeld: 1,
+          }).pipe(Effect.tap(() => Effect.sync(() => (finished = true)))),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1)).pipe(
+          Effect.repeat({ while: () => !finished }),
+        );
+        const { outcomes, calls } = yield* Fiber.join(resuming);
+
+        expect(outcomes).toEqual([
+          done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: false, session: "1" }),
+        ]);
+        expect(touched(calls)).toEqual([
+          `GET ${MACHINES}/${SANDBOX}`,
+          `GET ${MACHINES}/${SANDBOX}/execs`,
+          `POST ${MACHINES}/${SANDBOX}/resume`,
+          `POST ${MACHINES}/${SANDBOX}/stop`,
+          `GET ${MACHINES}/${SANDBOX}`,
+          `POST ${MACHINES}/${SANDBOX}/resume`,
+        ]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+      }),
   );
 
   it.effect("applies a resent stdin write once, and the next write after it", () =>
