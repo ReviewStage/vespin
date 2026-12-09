@@ -709,6 +709,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
             homeFolders: [...user.homeFolders],
             tags: { ...ask.tags },
             branchable: false,
+            env: { ...ask.env },
           },
         },
         HOST_SANDBOX.CREATE_WAIT,
