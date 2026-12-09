@@ -218,7 +218,9 @@ export function capabilitiesOf(provider: Provider): SandboxCapabilities {
     snapshot:
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
-    sizes: isInstanceSizeManager(provider.sizes),
+    sizes:
+      isInstanceSizeManager(provider.sizes) &&
+      provider.sizes.list().some((resolution) => resolution.status === "supported"),
     pause: provider.instances.pause !== undefined,
   };
 }
@@ -337,6 +339,11 @@ export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export type SnapshotCreatedReader = (taken: TakenSnapshot) => boolean;
 
+export type SandboxVcpusReader = (
+  instance: ProviderInstance,
+  info: InstanceInfo,
+) => number | undefined;
+
 interface Standing {
   readonly instance: ProviderInstance;
   readonly info: InstanceInfo;
@@ -347,6 +354,7 @@ export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
+  readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -404,7 +412,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     name: instance.instanceId,
     status: statusOf(info),
     createdAt: info.createdAt.getTime(),
-    vcpus: instance.sizing?.resolved.vcpus,
+    vcpus: instance.sizing?.resolved.vcpus ?? config.vcpusOf?.(instance, info) ?? config.vcpus,
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
@@ -444,7 +452,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     lifetime?.extendable === true ? { timeout: Duration.toMillis(SANDBOX_STOP_AFTER) } : undefined;
 
   const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
-    !isInstanceSizeManager(provider.sizes) ||
+    isInstanceSizeManager(provider.sizes) &&
     provider.sizes.resolve(sizeClass, source).status === "supported";
 
   const createOptions = (ask: SandboxCreate, sizeClass: InstanceSizeClass | undefined) => {
@@ -465,13 +473,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const created = (call: SandboxCall, ask: SandboxCreate) =>
     Effect.gen(function* () {
-      const sizeClass = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
+      const asked = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
 
-      if (ask.vcpus !== undefined && sizeClass === undefined) {
+      if (ask.vcpus !== undefined && asked === undefined) {
         return yield* unavailable(call, `no size has ${ask.vcpus} vCPUs`);
       }
 
-      if (sizeClass !== undefined && !capabilities.sizes) {
+      const sizeClass = capabilities.sizes ? asked : undefined;
+
+      if (sizeClass !== undefined && !("snapshotId" in ask.from) && !sizeHeld(sizeClass, {})) {
         return yield* unsupported(call, SANDBOX_CAPABILITY.SIZES);
       }
 
