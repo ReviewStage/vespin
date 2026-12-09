@@ -75,7 +75,9 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
     return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
   }
 
-  if (!mac.vms.has(name) && (kind === KIND.START || kind === KIND.RESUME)) {
+  const wakesOrPutsAway = [KIND.START, KIND.RESUME, KIND.PAUSE, KIND.STOP] as const;
+
+  if (!mac.vms.has(name) && wakesOrPutsAway.some((each) => each === kind)) {
     return { outcome: SANDBOX_OUTCOME.MISSING };
   }
 

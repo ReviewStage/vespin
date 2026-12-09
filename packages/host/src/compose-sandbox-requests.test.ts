@@ -151,7 +151,7 @@ interface FakeSmolvmOptions {
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
   readonly pausesFailed?: boolean;
-  readonly goneOnResume?: boolean;
+  readonly goneOn?: "start" | "resume" | "pause" | "stop";
 }
 
 const chunkOf = (
@@ -410,7 +410,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           return answer(409, { error: "machine is busy with another operation", code: "CONFLICT" });
         }
 
-        if (action === "resume" && options.goneOnResume === true) {
+        if (action !== undefined && action === options.goneOn) {
           machines.delete(decoded);
 
           return missing();
@@ -1544,30 +1544,62 @@ describe("composeSandboxRequests", () => {
   it.effect.each([
     {
       name: "answers a wake of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.RESUME,
       before: undefined,
       options: {},
       sent: [`GET ${MACHINES}/${SANDBOX}`],
     },
     {
       name: "answers a wake of a VM deleted as it resumed as missing",
+      kind: SANDBOX_REQUEST_KIND.RESUME,
       before: SMOLVM_MACHINE_STATE.PAUSED,
-      options: { goneOnResume: true },
+      options: { goneOn: "resume" },
       sent: [
         `GET ${MACHINES}/${SANDBOX}`,
         `GET ${MACHINES}/${SANDBOX}/execs`,
         `POST ${MACHINES}/${SANDBOX}/resume`,
       ],
     },
-  ] as const)("$name", ({ before, options, sent }) =>
+    {
+      name: "answers a start of a VM deleted as it started as missing",
+      kind: SANDBOX_REQUEST_KIND.START,
+      before: SMOLVM_MACHINE_STATE.STOPPED,
+      options: { goneOn: "start" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/start`],
+    },
+    {
+      name: "answers a pause of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a pause of a VM deleted as it paused as missing",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: SMOLVM_MACHINE_STATE.RUNNING,
+      options: { goneOn: "pause" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "answers a stop of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.STOP,
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a stop of a VM deleted as it stopped as missing",
+      kind: SANDBOX_REQUEST_KIND.STOP,
+      before: SMOLVM_MACHINE_STATE.RUNNING,
+      options: { goneOn: "stop" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+    },
+  ] as const)("$name", ({ kind, before, options, sent }) =>
     Effect.gen(function* () {
       const vm = fakeVm();
 
-      const { outcomes, calls } = yield* answeringAll(
-        vm,
-        [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }],
-        before,
-        options,
-      );
+      const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], before, options);
 
       expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
       expect(touched(calls)).toEqual(sent);
