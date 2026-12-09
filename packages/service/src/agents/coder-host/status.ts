@@ -45,7 +45,7 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
-import { SANDBOX_CAPABILITY, sandboxProviderCan } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxCapability, sandboxProviderCan } from "@repo/sandbox";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { type SandboxedAgent, sandboxProviderOfAgent } from "../machine/in-sandbox.js";
@@ -388,10 +388,10 @@ export function summaryDevices(
   );
 }
 
-function routesNoPorts(agent: SandboxedAgent): boolean {
+function sandboxLacks(agent: SandboxedAgent, capability: SandboxCapability): boolean {
   const provider = sandboxProviderOfAgent(agent);
 
-  return provider !== undefined && !sandboxProviderCan(provider, SANDBOX_CAPABILITY.PORTS);
+  return provider !== undefined && !sandboxProviderCan(provider, capability);
 }
 
 function summaryFields(
@@ -432,7 +432,10 @@ function summaryFields(
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
-    ...(routesNoPorts(agent) ? { portsUnavailable: true } : undefined),
+    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
+    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
+      ? { interactiveUnavailable: true }
+      : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,
