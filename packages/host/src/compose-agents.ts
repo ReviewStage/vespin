@@ -58,6 +58,7 @@ import {
   type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
+  type ManagerChatThreadDeleteParams,
   type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
 import {
@@ -382,6 +383,7 @@ export type AgentClient = Pick<
   | "chatReact"
   | "chatPin"
   | "chatEdit"
+  | "chatThreadDelete"
   | "chatSend"
   | "choose"
   | "rename"
@@ -1837,6 +1839,11 @@ function composed(
     asked(client.chatEdit(agentId, messageId, request)),
   );
 
+  const chatThreadDeleted = queues.inTurn(
+    ({ agentId, messageId, clientKey }: ManagerChatThreadDeleteParams) =>
+      asked(client.chatThreadDelete(agentId, messageId, { clientKey })),
+  );
+
   const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
     asked(client.pressReplyButton(params)),
   );
@@ -2380,6 +2387,7 @@ function composed(
     AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
+    AGENTS_CHAT_THREAD_DELETE: declaredWrite(dependencies.pool, chatThreadDeleted),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),

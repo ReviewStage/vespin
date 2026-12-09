@@ -72,6 +72,7 @@ import {
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import {
   MEMORY_QUERY,
@@ -787,6 +788,20 @@ export type ManagerChatEditParams = typeof managerChatEditParamsSchema.Type;
 export const managerChatEditAnswerViewSchema = answerView(messagesContract.chatEdit);
 
 export type ManagerChatEditAnswerView = typeof managerChatEditAnswerViewSchema.Type;
+
+export const managerChatThreadDeleteParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatThreadDeleteRequestSchema.fields,
+});
+
+export type ManagerChatThreadDeleteParams = typeof managerChatThreadDeleteParamsSchema.Type;
+
+export const managerChatThreadDeleteAnswerViewSchema = answerView(
+  messagesContract.chatThreadDelete,
+);
+
+export type ManagerChatThreadDeleteAnswerView = typeof managerChatThreadDeleteAnswerViewSchema.Type;
 
 export const agentQueueParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

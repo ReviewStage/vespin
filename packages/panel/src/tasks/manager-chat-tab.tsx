@@ -188,6 +188,11 @@ import {
   useManagerChatReads,
 } from "./manager-chat-reads.js";
 import {
+  type ChatThreadDelete,
+  threadDeleteOffer,
+  useChatThreadDelete,
+} from "./manager-chat-thread-delete.js";
+import {
   ChatSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
@@ -242,6 +247,7 @@ interface ChatDoors {
   readonly react: ChatReact;
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
+  readonly deleteThread: ChatThreadDelete;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: MessagesMade;
@@ -518,6 +524,14 @@ function PersonMessageRow({
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
     later,
+    deleteThread: own
+      ? threadDeleteOffer(
+          message,
+          message.authorUserId ?? undefined,
+          Math.max(message.thread?.count ?? 0, doors.thread?.replies.get(message.id)?.length ?? 0),
+          doors.deleteThread,
+        )
+      : undefined,
   });
 
   return (
@@ -1217,6 +1231,7 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
+  const deleteThread = useChatThreadDelete(agent.id);
   const later = useMessageLaters();
   const made = useMessagesMade(agent.id);
 
@@ -1229,10 +1244,11 @@ function useManagerChatBox({
       react,
       pin,
       edit,
+      deleteThread,
       later,
       made,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, later, made],
+    [agent.id, manager, control.me, delegation, react, pin, edit, deleteThread, later, made],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>

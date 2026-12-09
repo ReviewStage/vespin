@@ -95,6 +95,16 @@ export const managerChatEditAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
+export const managerChatThreadDeleteRequestSchema = EffectSchema.Struct({
+  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
+});
+
+export type ManagerChatThreadDeleteRequest = typeof managerChatThreadDeleteRequestSchema.Type;
+
+export const managerChatThreadDeleteAnswerSchema = EffectSchema.Struct({
+  deleted: EffectSchema.Boolean,
+});
+
 const REACTION_ORDER: readonly string[] = Object.values(MANAGER_CHAT_REACTION);
 
 function reactionRank(kind: string): number {

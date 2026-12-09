@@ -26,6 +26,8 @@ import {
   managerChatPinRequestSchema,
   managerChatReactAnswerSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteAnswerSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "../manager-chat-live.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
@@ -166,6 +168,16 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatEditRequestSchema))
     .output(EffectSchema.flip(managerChatEditAnswerSchema)),
+  chatThreadDelete: messageProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.DELETE,
+        path: "/api/agents/{id}/chat-messages/{message}/thread",
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatThreadDeleteRequestSchema))
+    .output(EffectSchema.flip(managerChatThreadDeleteAnswerSchema)),
   queue: messageProcedure
     .meta(bodyCap(MESSAGE_BODY_BYTES))
     .meta(

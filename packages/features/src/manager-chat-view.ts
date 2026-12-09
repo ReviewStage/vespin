@@ -14,7 +14,7 @@ import {
 } from "./manager-chat-live.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
-import { andList, countWords } from "./words.js";
+import { andList, countWords, IRREVERSIBLE_WORDS, TERM } from "./words.js";
 
 const CHAT_RUN_GAP_MS = 10 * 60 * 1000;
 
@@ -201,6 +201,25 @@ export const CHAT_PIN_WORDS = {
   PIN_REFUSED: "Could not pin the message.",
   UNPIN_REFUSED: "Could not unpin the message.",
 } as const;
+
+export const CHAT_THREAD_DELETE_WORDS = {
+  THREAD: "Delete thread",
+  MESSAGE: "Delete message",
+  THREAD_TITLE: "Delete this thread?",
+  MESSAGE_TITLE: "Delete this message?",
+  RUNNING: "Deleting",
+  REFUSED: "Could not delete the thread.",
+  AGENT_KEEPS: "The agent keeps what it already read, and is told it was deleted.",
+} as const;
+
+export function chatThreadDeleteBody(replies: number): string {
+  const gone =
+    replies === 0
+      ? "The message is deleted for everyone."
+      : `The opening message and its ${countWords(replies, TERM.REPLY)} are deleted for everyone.`;
+
+  return `${gone} ${CHAT_THREAD_DELETE_WORDS.AGENT_KEEPS} ${IRREVERSIBLE_WORDS}`;
+}
 
 export const CHAT_PINS_TAB_WORDS = {
   TAB: "Pinned",

@@ -4,18 +4,21 @@ import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
+  joinWorkspace,
   openAccount,
   openInboxItem,
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
 import {
+  deleteOwnManagerChatThread,
   editManagerChatMessage,
   growManagerChatLine,
   MANAGER_CHAT_OUTCOME,
@@ -45,6 +48,53 @@ const said = (agentId: string, write: Partial<ManagerChatWrite>): ManagerChatWri
 });
 
 it.layer(getTestDB())("a Manager's chat", (it) => {
+  it.effect("only the member who opened a thread deletes it, with every reply", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, teammate);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Stop agents opening drafts",
+        }),
+      );
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, { id: "0f0f0f0f", text: "Save this to memory?", inReplyTo: "a1b2c3d4" }),
+      );
+
+      const db = yield* Database;
+      const askId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* db.update(inboxItem).set({ key: "0f0f0f0f" }).where(eq(inboxItem.id, askId));
+      yield* db
+        .update(inboxMessage)
+        .set({ itemId: askId })
+        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "0f0f0f0f")));
+
+      const byTeammate = yield* deleteOwnManagerChatThread(teammate, manager.id, "a1b2c3d4");
+      const kept = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const byOwner = yield* deleteOwnManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const left = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        { byTeammate, kept: kept.length, byOwner, left: left.length },
+        {
+          byTeammate: Option.none(),
+          kept: 2,
+          byOwner: Option.some({ itemKeys: ["0f0f0f0f"] }),
+          left: 0,
+        },
+      );
+    }),
+  );
+
   it.effect(
     "a member's reply on its chat ask is one message, so an edit in the chat is what the Inbox thread reads",
     () =>
