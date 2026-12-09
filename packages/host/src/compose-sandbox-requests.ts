@@ -35,7 +35,12 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
-import { HOST_VM_EGRESS_RULES, type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
+import {
+  HOST_VM_EGRESS_RULES,
+  type HostVmsServe,
+  hostVmEgressRulesKept,
+  SMOLVM_SERVE_STATE,
+} from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_ACTED,
@@ -247,25 +252,6 @@ const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_S
 
 const isPaused = (machine: SmolvmMachine) =>
   machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
-
-const keepsHostVmEgressRules = (machine: SmolvmMachine) => {
-  const rules = machine.egressRules ?? [];
-
-  return (
-    rules.length === HOST_VM_EGRESS_RULES.length &&
-    HOST_VM_EGRESS_RULES.every((kept, index) => {
-      const rule = rules[index];
-
-      return (
-        rule !== undefined &&
-        rule.cidr === kept.cidr &&
-        rule.action === kept.action &&
-        rule.transport === undefined &&
-        rule.ports === undefined
-      );
-    })
-  );
-};
 
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
@@ -849,7 +835,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const woken = (name: string) =>
     Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-      if (!keepsHostVmEgressRules(machine)) {
+      if (!hostVmEgressRulesKept(machine)) {
         return Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
       }
 
