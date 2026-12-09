@@ -2,7 +2,7 @@ import path from "node:path";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Clock, Duration, Effect, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
 
@@ -49,8 +49,6 @@ const OWNER_ONLY = 0o700;
 const PARTIAL = ".partial";
 
 const STDERR_TAIL = 2048;
-
-const SERVE_RESTART_TOLERANCE = Duration.seconds(2);
 
 export interface SmolvmPlaces {
   readonly state: string;
@@ -321,15 +319,11 @@ export const smolvmServeInstalled = Effect.fnUntraced(function* (install: Smolvm
 
 export const smolvmServeRestarted = Effect.fnUntraced(function* (
   places: SmolvmPlaces,
-  uptimeSeconds: number | undefined,
+  bootId: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-
-  if (uptimeSeconds === undefined) return true;
-  const now = yield* Clock.currentTimeMillis;
-  const started = now - uptimeSeconds * 1000;
   const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(places.serveSeen), () => "");
-  yield* fileSystem.writeFileString(places.serveSeen, String(started));
+  yield* fileSystem.writeFileString(places.serveSeen, bootId);
 
-  return !(Math.abs(Number(kept) - started) <= Duration.toMillis(SERVE_RESTART_TOLERANCE));
+  return kept !== bootId;
 });

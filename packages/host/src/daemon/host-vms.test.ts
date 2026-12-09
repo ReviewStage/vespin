@@ -9,11 +9,11 @@ import {
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
-import { smolvmHealth } from "../node/smolvm-client.js";
+import { smolvmHealth, smolvmMachineNames } from "../node/smolvm-client.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
   type HostVmsServe,
@@ -41,7 +41,7 @@ interface Asked {
   readonly url: string;
 }
 
-const smolvmAnswering = (socket: string, asked: Asked[] = [], uptime: () => number = () => 0) =>
+const smolvmAnswering = (socket: string, asked: Asked[] = [], bootId = "boot-1") =>
   Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
@@ -51,7 +51,9 @@ const smolvmAnswering = (socket: string, asked: Asked[] = [], uptime: () => numb
           JSON.stringify(
             request.url === MACHINES && request.method === "GET"
               ? { machines: [{ name: "agent-a" }, { name: "agent-b" }] }
-              : { status: "ok", version: SMOLVM_VERSION, uptime_seconds: uptime() },
+              : request.url === "/capacity"
+                ? { boot_id: bootId }
+                : { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 },
           ),
         );
       });
@@ -281,18 +283,6 @@ describe("hostVms", () => {
         program === "launchctl" ? { exitCode: 0 } : {},
       );
 
-      const clock = { now: 0 };
-
-      const advanced = (by: Duration.Input) =>
-        TestClock.adjust(by).pipe(
-          Effect.andThen(Clock.currentTimeMillis),
-          Effect.tap((now) =>
-            Effect.sync(() => {
-              clock.now = now;
-            }),
-          ),
-        );
-
       return Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const stateRoot = yield* temporaryDirectoryScoped();
@@ -312,20 +302,16 @@ describe("hostVms", () => {
 
         yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
         yield* fileSystem.writeFileString(unit.path, unit.contents);
-        const born = yield* Clock.currentTimeMillis;
-        clock.now = born;
-        yield* fileSystem.writeFileString(places.serveSeen, String(born));
+        yield* fileSystem.writeFileString(places.serveSeen, "boot-1");
         const first = yield* Scope.make();
         const probe = yield* Effect.forkChild(hostVms(options));
 
         while (spawner.spawned.length === 0) yield* Effect.yieldNow;
 
-        yield* smolvmAnswering(places.socket, [], () => Math.floor((clock.now - born) / 1000)).pipe(
-          Scope.provide(first),
-        );
+        yield* smolvmAnswering(places.socket, [], "boot-1").pipe(Scope.provide(first));
 
         while (probe.pollUnsafe() === undefined) {
-          yield* advanced(Duration.millis(250));
+          yield* TestClock.adjust(Duration.millis(250));
           yield* Effect.ignore(smolvmHealth(places.socket));
         }
 
@@ -340,16 +326,14 @@ describe("hostVms", () => {
         yield* Scope.close(first, Exit.void);
 
         while (!seen.some((state) => state.state === SMOLVM_SERVE_STATE.UNANSWERED)) {
-          yield* advanced(Duration.seconds(1));
+          yield* TestClock.adjust(Duration.seconds(1));
           yield* Effect.ignore(smolvmHealth(places.socket));
         }
 
-        const again = clock.now;
-
-        yield* smolvmAnswering(places.socket, [], () => Math.floor((clock.now - again) / 1000));
+        yield* smolvmAnswering(places.socket, [], "boot-2");
 
         while (seen.length < 3) {
-          yield* advanced(Duration.millis(250));
+          yield* TestClock.adjust(Duration.millis(250));
           yield* Effect.ignore(smolvmHealth(places.socket));
         }
 
@@ -372,6 +356,68 @@ describe("hostVms", () => {
       );
     },
   );
+
+  it.effect("holds serve as the same one across a sleep its uptime does not count", () => {
+    const spawner = scriptedSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
+
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const stateRoot = yield* temporaryDirectoryScoped();
+      yield* readyState(stateRoot);
+      const options = optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD);
+      const places = smolvmPlaces(stateRoot);
+      const engine = path.join(places.engines, SMOLVM_VERSION);
+      yield* fileSystem.makeDirectory(engine, { recursive: true });
+
+      const unit = smolvmServeUnit({
+        route: SMOLVM_SERVE_ROUTE.LAUNCHD,
+        home: options.home,
+        engine,
+        places,
+        log: options.log,
+      });
+
+      yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
+      yield* fileSystem.writeFileString(unit.path, unit.contents);
+      const asked: Asked[] = [];
+      const probe = yield* Effect.forkChild(hostVms(options));
+
+      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      yield* smolvmAnswering(places.socket, asked, "boot-1");
+
+      while (probe.pollUnsafe() === undefined) {
+        yield* TestClock.adjust(Duration.millis(250));
+        yield* Effect.ignore(smolvmMachineNames(places.socket));
+      }
+
+      const vms = yield* Fiber.join(probe);
+      const seen: HostVmsServe[] = [];
+
+      yield* Effect.forkChild(
+        Stream.runForEach(vms.serve, (state) => Effect.sync(() => seen.push(state))),
+      );
+
+      yield* Effect.yieldNow;
+      const slept = asked.length;
+      const healthAsked = () => asked.slice(slept).filter((ask) => ask.url === "/health").length;
+
+      while (healthAsked() < 3) {
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Effect.ignore(smolvmMachineNames(places.socket));
+      }
+
+      expect(seen).toEqual([{ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: true }]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeFileSystem.layer,
+          spawner.layer,
+          reporterLayer(() => undefined),
+        ),
+      ),
+    );
+  });
 
   it.effect(
     "stops every VM through smolvm's drain, deleting none, when the host is turned off",

@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
+  smolvmBootId,
   smolvmDelete,
   smolvmDrain,
   smolvmHealth,
@@ -188,13 +189,18 @@ const healthyOf = (places: SmolvmPlaces) =>
       (health) => health.version === SMOLVM_VERSION,
       (health) => `smolvm serve answers version ${health.version}, not ${SMOLVM_VERSION}`,
     ),
+    Effect.andThen(
+      smolvmBootId(places.socket).pipe(
+        Effect.mapError((failure) => `smolvm /capacity unanswered: ${String(failure)}`),
+      ),
+    ),
     Effect.retry({ schedule: Schedule.spaced(HEALTH_EVERY) }),
   );
 
 const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
   const exited = yield* serveStarted(options, places);
-  const health = yield* Effect.raceFirst(healthyOf(places), exited);
-  const restarted = yield* smolvmServeRestarted(places, health.uptime_seconds);
+  const bootId = yield* Effect.raceFirst(healthyOf(places), exited);
+  const restarted = yield* smolvmServeRestarted(places, bootId);
 
   return { restarted, exited };
 });
@@ -215,8 +221,8 @@ const answeredWithin = (places: SmolvmPlaces) =>
       orElse: () =>
         Effect.fail(`smolvm serve did not answer /health for ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
-    Effect.flatMap((health) =>
-      smolvmServeRestarted(places, health.uptime_seconds).pipe(
+    Effect.flatMap((bootId) =>
+      smolvmServeRestarted(places, bootId).pipe(
         Effect.mapError((failure) => `smolvm serve-seen unreadable: ${String(failure)}`),
       ),
     ),

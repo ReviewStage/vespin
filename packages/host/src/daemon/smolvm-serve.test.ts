@@ -2,9 +2,8 @@ import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Duration, Effect } from "effect";
+import { Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { TestClock } from "effect/testing";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
   SMOLVM_SERVE_ROUTE,
@@ -19,8 +18,6 @@ import {
 const UID = 501;
 
 const JOB = `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`;
-
-const NOW = Date.UTC(2026, 11, 9, 4, 0, 0);
 
 const ROUTES = [SMOLVM_SERVE_ROUTE.LAUNCHD, SMOLVM_SERVE_ROUTE.SYSTEMD] as const;
 
@@ -129,36 +126,24 @@ describe("smolvmServeInstalled", () => {
 });
 
 describe("smolvmServeRestarted", () => {
-  const seenThen = Effect.fnUntraced(function* (seen: number | undefined, uptime: number) {
+  const seenThen = Effect.fnUntraced(function* (seen: string | undefined, bootId: string) {
     const fileSystem = yield* FileSystem.FileSystem;
     const places = smolvmPlaces(yield* temporaryDirectoryScoped());
     yield* fileSystem.makeDirectory(places.state, { recursive: true });
 
-    if (seen !== undefined) yield* fileSystem.writeFileString(places.serveSeen, String(seen));
-    yield* TestClock.setTime(NOW);
+    if (seen !== undefined) yield* fileSystem.writeFileString(places.serveSeen, seen);
 
-    return yield* smolvmServeRestarted(places, uptime);
+    return yield* smolvmServeRestarted(places, bootId);
   });
 
-  it.effect("holds serve as the same one when its start is within the rounding of a second", () =>
+  it.effect.each([
+    ["the same boot id", "4242-1765252800000000000", false],
+    ["another boot id", "4243-1765256400000000000", true],
+    ["a start time an older host saved", "1765252800000", true],
+    ["nothing", undefined, true],
+  ] as const)("after %s was seen, holds serve restarted: %s", ([, seen, restarted]) =>
     Effect.gen(function* () {
-      const started = NOW - Duration.toMillis(Duration.minutes(30));
-
-      expect(yield* seenThen(started - 1500, 30 * 60)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-  );
-
-  it.effect("holds serve as restarted when it started after the start last seen", () =>
-    Effect.gen(function* () {
-      const started = NOW - Duration.toMillis(Duration.minutes(30));
-
-      expect(yield* seenThen(started - 2500, 30 * 60)).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-  );
-
-  it.effect("holds serve as restarted when no start was seen before", () =>
-    Effect.gen(function* () {
-      expect(yield* seenThen(undefined, 60)).toBe(true);
+      expect(yield* seenThen(seen, "4242-1765252800000000000")).toBe(restarted);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
