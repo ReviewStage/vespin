@@ -1014,7 +1014,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const [launch, sources, environment, integrations] = yield* Effect.all(
           [
             made,
-            delivered.swaps.size === 0
+            !runsInSandbox(agent)
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
                 ? launchFirewallSources(target, agent)

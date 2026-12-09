@@ -131,6 +131,7 @@ import {
   type FoundPlace,
   HOME_FILE_MODE,
   type HomeFile,
+  handedAsValues,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -1126,7 +1127,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
     layout: () => Effect.succeed(SANDBOX_LAYOUT),
 
-    deliverCredentials: (_agent, credentials) => heldAtFirewall(credentials),
+    deliverCredentials: (agent, credentials) =>
+      sandboxProviderCan(
+        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
+      )
+        ? heldAtFirewall(credentials)
+        : handedAsValues(credentials),
 
     open: (ask, use) =>
       Effect.gen(function* () {
