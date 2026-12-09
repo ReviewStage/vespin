@@ -33,7 +33,10 @@ import {
   readBodyBytesEffect,
 } from "../../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
-import { restoredSessionEntries } from "../../storage/session-entry-blobs.js";
+import {
+  restoredSessionEntries,
+  writtenSessionEntries,
+} from "../../storage/session-entry-blobs.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
@@ -60,7 +63,12 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
 ) {
   switch (call.call) {
     case RUNNER_TRANSCRIPTS.CALL.APPEND:
-      yield* appendSessionEntries(userId, conversationId, call.key, call.entries);
+      yield* appendSessionEntries(
+        userId,
+        conversationId,
+        call.key,
+        yield* writtenSessionEntries(call.entries),
+      );
 
       return {};
     case RUNNER_TRANSCRIPTS.CALL.LOAD: {

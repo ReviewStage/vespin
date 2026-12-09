@@ -49,6 +49,7 @@ import {
   listSessionEntrySessions,
   loadSessionEntries,
   loadSessionEntryPage,
+  type SessionEntry,
   type SessionEntryPage,
 } from "../claude-session-entries.js";
 import {
@@ -328,6 +329,9 @@ it.layer(getTestDB())(
         message: { role: "user", content: uuid },
       });
 
+      const written = (entries: readonly SessionEntry[]) =>
+        entries.map((entry) => ({ entry, blobKeys: [], blobBytes: 0 }));
+
       const loaded = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         loadSessionEntries(userId, conversationId, key).pipe(
           Effect.map(Option.getOrElse(() => [])),
@@ -385,9 +389,19 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const owner = yield* openAgent;
           const other = yield* openAgent;
-          yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, [entry("a")]);
+          yield* appendSessionEntries(
+            owner.userId,
+            owner.conversationId,
+            MAIN,
+            written([entry("a")]),
+          );
 
-          yield* appendSessionEntries(other.userId, owner.conversationId, MAIN, [entry("x")]);
+          yield* appendSessionEntries(
+            other.userId,
+            owner.conversationId,
+            MAIN,
+            written([entry("x")]),
+          );
           yield* deleteSessionEntries(other.userId, owner.conversationId, MAIN);
           assert.deepEqual(yield* loaded(other.userId, owner.conversationId, MAIN), []);
           assert.deepEqual(
@@ -410,7 +424,7 @@ it.layer(getTestDB())(
               toolOutput: uuid.repeat(3 * 1024 * 1024),
             }));
 
-            yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, large);
+            yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, written(large));
 
             const pages = yield* paged(owner.userId, owner.conversationId, MAIN);
             assert.ok(pages.length > 1);

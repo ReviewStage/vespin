@@ -5,6 +5,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import {
   claudeBrokenSessions,
+  claudeSessionBlob,
   claudeSessionEntries,
   RESUME_ROLE,
   type ResumeRole,
@@ -57,6 +58,12 @@ export interface SessionEntryKey {
   readonly subpath?: string | undefined;
 }
 
+export interface SessionEntryWrite {
+  readonly entry: SessionEntry;
+  readonly blobKeys: readonly string[];
+  readonly blobBytes: number;
+}
+
 export interface StoredSessionEntry {
   readonly entry: SessionEntry;
   readonly blobKeys: readonly string[];
@@ -104,15 +111,21 @@ const findConversation = SqlSchema.findOneOption({
     ),
 });
 
+const EntryWriteSchema = Schema.Struct({
+  entry: EntrySchema,
+  blobKeys: Schema.Array(Schema.String),
+  blobBytes: Schema.Number,
+});
+
 const insertEntries = SqlSchema.findAll({
-  Request: Schema.Struct({ ...KeyFields, entries: Schema.Array(EntrySchema) }),
+  Request: Schema.Struct({ ...KeyFields, entries: Schema.Array(EntryWriteSchema) }),
   Result: Schema.Struct({ id: Schema.Number, entryUuid: Schema.NullOr(Schema.String) }),
   execute: ({ conversationId, projectKey, sessionId, subpath, entries }) =>
     Database.use((db) =>
       db
         .insert(claudeSessionEntries)
         .values(
-          entries.map((entry) => ({
+          entries.map(({ entry, blobKeys, blobBytes }) => ({
             conversationId,
             projectKey,
             sessionId,
@@ -120,6 +133,8 @@ const insertEntries = SqlSchema.findAll({
             entry,
             opens: opensTranscript(projectKey, subpath, entry),
             ...resumeMarks(projectKey, entry),
+            blobKeys: blobKeys.length === 0 ? null : [...blobKeys],
+            blobBytes: blobKeys.length === 0 ? null : blobBytes,
           })),
         )
         .returning({ id: claudeSessionEntries.id, entryUuid: claudeSessionEntries.entryUuid }),
@@ -627,7 +642,7 @@ export function appendSessionEntries(
   userId: string,
   conversationId: string,
   key: SessionEntryKey,
-  entries: readonly SessionEntry[],
+  entries: readonly SessionEntryWrite[],
 ): EntryEffect<void> {
   if (entries.length === 0) return Effect.void;
 
@@ -637,7 +652,12 @@ export function appendSessionEntries(
     if (Option.isNone(own)) return;
     const inserted = yield* insertEntries({ ...keyFields(userId, conversationId, key), entries });
 
-    if (key.subpath === undefined) yield* resolvedCompactions(inserted, entries);
+    if (key.subpath === undefined) {
+      yield* resolvedCompactions(
+        inserted,
+        entries.map((write) => write.entry),
+      );
+    }
   });
 }
 
@@ -819,4 +839,40 @@ export function copySessionEntries(
 
     yield* copiedBreaks(request);
   }).pipe(Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)));
+}
+
+export function holdSessionBlobKeys(keys: readonly string[], heldAt: Date): EntryEffect<void> {
+  if (keys.length === 0) return Effect.void;
+
+  return Effect.asVoid(
+    Database.use((db) =>
+      db
+        .insert(claudeSessionBlob)
+        .values(keys.map((key) => ({ key, createdAt: heldAt })))
+        .onConflictDoNothing(),
+    ),
+  );
+}
+
+const releaseUnnamedBlobs = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date }),
+  Result: Schema.Struct({ key: Schema.String }),
+  execute: ({ before }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        with released as (
+          delete from claude_session_blob
+            where refs = 0 and created_at < ${before}
+            returning key
+        )
+        insert into attachment_blob_tombstone (key)
+          select key from released
+          on conflict (key) do nothing
+          returning key`,
+    ),
+});
+
+export function releaseUnnamedSessionBlobs(before: Date): EntryEffect<number> {
+  return Effect.map(releaseUnnamedBlobs({ before }), (rows) => rows.length);
 }
