@@ -755,6 +755,80 @@ it.effect("a kill whose SIGTERM is ignored sends SIGKILL after a grace and waits
   }),
 );
 
+it.effect("a kill whose SIGTERM the provider refuses still sends SIGKILL", () =>
+  Effect.gen(function* () {
+    const refusals = { term: 1 };
+
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.KILL || refusals.term === 0) return undefined;
+        refusals.term -= 1;
+
+        return { status: 500, message: "the signal was not delivered" };
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "node",
+      args: ["server.js"],
+      sudo: false,
+    });
+
+    const killing = yield* Effect.forkChild(memory.service.kill(opened, commandId));
+    yield* TestClock.adjust(Duration.seconds(10));
+    yield* Fiber.join(killing);
+
+    const killed = memory.state.commands.find((each) => each.id === commandId);
+
+    assert.deepEqual(
+      { signals: killed?.signals, exit: killed?.exit },
+      { signals: ["SIGKILL"], exit: 137 },
+    );
+  }),
+);
+
+it.effect("a finished run whose output is not read in time fails rather than answering empty", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: () => ({ exitCode: 0, stdout: "file bytes", stderr: "" }),
+      output: () => new Promise(() => {}),
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "cat", args: [] }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(11));
+
+    const failure = yield* Effect.flip(Fiber.join(running));
+
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
+);
+
+it.effect("a start that lands after its caller gave up is killed, never left running", () =>
+  Effect.gen(function* () {
+    const landing = Promise.withResolvers<void>();
+    const memory = memorySandbox({ start: () => landing.promise });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const starting = yield* Effect.forkChild(
+      memory.service.start(opened, { command: "node", args: ["runner.js"], sudo: false }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* Fiber.interrupt(starting);
+    landing.resolve();
+    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+
+    assert.deepEqual(memory.state.commands[0]?.signals, ["SIGKILL"]);
+  }),
+);
+
 it.effect("a run interrupted while its command runs stops the command", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({ run: () => new Promise(() => {}) });

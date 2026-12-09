@@ -100,6 +100,7 @@ export interface MemorySandboxHooks {
     sandbox: MemorySandboxRecord,
   ) => CommandRun | undefined | Promise<CommandRun | undefined>;
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void | Promise<void>;
+  readonly output?: (command: MemoryCommand) => void | Promise<void>;
   readonly outlives?: (command: MemoryCommand, sent: CommandSignal) => boolean;
   readonly creating?: (label: string) => Promise<void>;
   readonly execs?: (
@@ -431,6 +432,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     output: async () => {
       refused(MEMORY_CALL.READ, made.name);
+      await hooks.output?.(made);
 
       return { stdout: made.stdout, stderr: made.stderr };
     },
