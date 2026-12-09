@@ -65,10 +65,18 @@ const SmolvmRuntimeSchema = Schema.Struct({
   startTime: Schema.Number,
 });
 
+const SmolvmEgressRuleReadSchema = Schema.Struct({
+  transport: Schema.optionalKey(Schema.String),
+  cidr: Schema.optionalKey(Schema.String),
+  ports: Schema.optionalKey(Schema.Struct({ start: Schema.Int, end: Schema.Int })),
+  action: Schema.String,
+});
+
 const SmolvmMachineSchema = Schema.Struct({
   name: Schema.String,
   state: Schema.String,
   runtime: Schema.optionalKey(SmolvmRuntimeSchema),
+  egressRules: Schema.optionalKey(Schema.Array(SmolvmEgressRuleReadSchema)),
 });
 
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
