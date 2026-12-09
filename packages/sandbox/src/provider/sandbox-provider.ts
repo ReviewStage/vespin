@@ -12,6 +12,12 @@ import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
+import {
+  instaboxSnapshotProgressOf,
+  sailSnapshotProgressOf,
+  vercelSnapshotProgressOf,
+  vercelSnapshotSourceOf,
+} from "./snapshot-progress.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
@@ -32,6 +38,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   classify: vercelRefusal,
   stateOf: undefined,
+  snapshotSourceOf: vercelSnapshotSourceOf,
+  snapshotProgressOf: vercelSnapshotProgressOf,
   createOptions: { tags: true, restoreEnv: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
@@ -46,6 +54,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   classify: sailRefusal,
   stateOf: sailStateOf,
+  snapshotProgressOf: sailSnapshotProgressOf,
   createOptions: { tags: false, restoreEnv: false },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
@@ -60,6 +69,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 4,
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
+  snapshotProgressOf: instaboxSnapshotProgressOf,
   createOptions: { tags: true, restoreEnv: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,

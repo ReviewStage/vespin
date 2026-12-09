@@ -17,6 +17,8 @@ import type {
   SandboxRoute,
   SandboxTarget,
   SandboxUnsupported,
+  SnapshotProgress,
+  SnapshotTaking,
 } from "./vocabulary.js";
 
 export interface SandboxService {
@@ -60,6 +62,15 @@ export interface SandboxService {
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
   readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
+  readonly snapshotSource: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
+  readonly snapshotStarted: (
+    target: SandboxTarget,
+    source: string,
+  ) => Effect.Effect<string, SandboxError>;
+  readonly snapshotProgress: (
+    name: string,
+    taking: SnapshotTaking,
+  ) => Effect.Effect<SnapshotProgress, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
 }
 

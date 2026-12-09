@@ -34,6 +34,7 @@ import {
   recordedSandbox,
   recordedSandboxName,
   reopenedOf,
+  withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
@@ -681,20 +682,23 @@ function agentSandboxOver(
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
-      api.writeFiles(
-        { name: session.name, running: session.sandboxSessionId },
-        githubCredentialFiles(credential).flatMap(({ path, contents }) =>
-          contents === undefined
-            ? []
-            : [
-                {
-                  path: `${TERMINAL_HOME}/${path}`,
-                  contents: new TextEncoder().encode(Redacted.value(contents)),
-                  mode: TERMINAL_CREDENTIAL_MODE,
-                },
-              ],
+      withNoSnapshotTaking(
+        session.sessionId,
+        api.writeFiles(
+          { name: session.name, running: session.sandboxSessionId },
+          githubCredentialFiles(credential).flatMap(({ path, contents }) =>
+            contents === undefined
+              ? []
+              : [
+                  {
+                    path: `${TERMINAL_HOME}/${path}`,
+                    contents: new TextEncoder().encode(Redacted.value(contents)),
+                    mode: TERMINAL_CREDENTIAL_MODE,
+                  },
+                ],
+          ),
         ),
-      ),
+      ).pipe(Effect.provideContext(context)),
     resume: resumed,
   };
 }

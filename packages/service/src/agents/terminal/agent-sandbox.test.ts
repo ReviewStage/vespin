@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import {
+  adoptedSessionSandbox,
+  markSessionSnapshotTaking,
+  recordSessionSnapshotTaken,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
@@ -131,6 +135,59 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           [GH_TOKEN]: "ghs_fixture",
           [GIT_CONFIG]: `[http "https://github.com/"]\n\textraheader = Authorization: Basic ${basic}\n`,
         });
+      }),
+  );
+
+  it.effect(
+    "a renewal while a put-away's snapshot is marked writes nothing, and writes once the put-away is recorded",
+    () =>
+      Effect.gen(function* () {
+        const api = standing(SANDBOX_STATUS.RUNNING);
+        const userId = yield* openAccount;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        const at = yield* DateTime.nowAsDate;
+        const taking = { sessionId: SESSION_RUNNING.sessionId, source: "put-away-fixture" };
+
+        yield* adoptedSessionSandbox(
+          { sessionId: taking.sessionId, agentId, recordedAt: at },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
+
+        yield* markSessionSnapshotTaking(taking, SANDBOX, at);
+
+        const renewed = Effect.flatMap(AgentSandbox, (sandbox) =>
+          sandbox.setCredential(SESSION_RUNNING, {
+            token: Redacted.make("ghs_fixture"),
+            fullName: REPOSITORY,
+            access: { kind: GITHUB_ACCESS.APP },
+          }),
+        ).pipe(Effect.provide(api.layer));
+
+        const whileTaking = yield* Effect.flip(renewed);
+        const writtenWhileTaking = Object.keys(writtenFiles(api));
+
+        yield* recordSessionSnapshotTaken({
+          ...taking,
+          instanceId: SANDBOX,
+          snapshotId: "snap_fixture",
+          at,
+        });
+
+        yield* renewed;
+
+        assert.deepEqual(
+          {
+            whileTaking: whileTaking._tag,
+            writtenWhileTaking,
+            written: Object.keys(writtenFiles(api)).sort(),
+          },
+          {
+            whileTaking: "SandboxEnding",
+            writtenWhileTaking: [],
+            written: [GIT_CONFIG, GH_TOKEN].sort(),
+          },
+        );
       }),
   );
 

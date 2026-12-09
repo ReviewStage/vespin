@@ -2,6 +2,7 @@ import { DEVICE_ARCH, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wi
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
+import { instaboxSnapshotProgressOf } from "../provider/snapshot-progress.js";
 import {
   type SandboxProviderEntry,
   SandboxRegistry,
@@ -46,6 +47,7 @@ export function memorySandboxEntry(
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     stateOf: memoryStateOf,
+    snapshotProgressOf: instaboxSnapshotProgressOf,
     createOptions: { tags: true, restoreEnv: true },
     declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
@@ -103,6 +105,7 @@ export function memorySandbox(
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     stateOf: memoryStateOf,
+    snapshotProgressOf: instaboxSnapshotProgressOf,
     ...config,
   });
 

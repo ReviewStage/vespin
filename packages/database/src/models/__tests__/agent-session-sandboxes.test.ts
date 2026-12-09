@@ -27,10 +27,12 @@ import {
 import {
   forgetSessionSnapshot,
   instanceSnapshotOf,
+  markSessionSnapshotTaking,
   openedSessionSandbox,
   recordSessionSnapshot,
   sessionSandboxOf,
   settledSessionSandbox,
+  takingSessionSandboxes,
 } from "../agent-session-sandboxes.js";
 import { SESSION_CLAIM } from "../session-claims.js";
 
@@ -348,7 +350,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
   );
 
   it.effect(
-    "reads as idle only the deployment's own live sandboxes last used between the bounds, or with no lower bound before the upper, and not put away since",
+    "reads as idle only the deployment's own live sandboxes last used between the bounds, or with no lower bound before the upper, and not put away since nor being put away",
     () =>
       Effect.gen(function* () {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
@@ -362,6 +364,13 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* putAway(yield* opened("2026-12-04T11:53:00Z"), "2026-12-04T11:54:00Z");
         const resumed = yield* opened("2026-12-04T11:51:00Z");
         yield* putAway(resumed, "2026-12-04T11:50:00Z");
+        const taking = yield* opened("2026-12-04T11:52:00Z");
+
+        yield* markSessionSnapshotTaking(
+          { sessionId: taking.sessionId, source: randomUUID() },
+          taking.sandboxName,
+          new Date("2026-12-04T11:54:00Z"),
+        );
 
         const read = yield* idleAgentSandboxes(
           FIXTURE_HOME,
@@ -387,12 +396,18 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     () =>
       Effect.gen(function* () {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }) =>
-          recordAgentSandboxPutAway(
-            sandbox.sessionId,
-            sandbox.sandboxName,
-            `snap_${randomUUID()}`,
-            new Date("2026-12-04T11:55:00Z"),
-          );
+          Effect.gen(function* () {
+            const at = new Date("2026-12-04T11:55:00Z");
+            const taking = { sessionId: sandbox.sessionId, source: randomUUID() };
+            yield* markSessionSnapshotTaking(taking, sandbox.sandboxName, at);
+
+            yield* recordAgentSandboxPutAway({
+              ...taking,
+              instanceId: sandbox.sandboxName,
+              snapshotId: `snap_${randomUUID()}`,
+              at,
+            });
+          });
 
         const waiting = yield* opened("2026-12-04T11:50:00Z");
         yield* putAway(waiting);
@@ -412,6 +427,53 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(yield* deletePendingAgentSandboxes(FIXTURE_HOME, 10), [
           { sandboxName: waiting.sandboxName, agentId: waiting.agentId },
         ]);
+      }),
+  );
+  it.effect(
+    "reads as taking a snapshot only the deployment's own sessions marked by the bound and not yet recorded",
+    () =>
+      Effect.gen(function* () {
+        const marked = (at: string, home = FIXTURE_HOME) =>
+          Effect.gen(function* () {
+            const sandbox = yield* opened("2026-12-04T11:40:00Z", home);
+            const taking = { sessionId: sandbox.sessionId, source: randomUUID() };
+            yield* markSessionSnapshotTaking(taking, sandbox.sandboxName, new Date(at));
+
+            return { ...sandbox, taking };
+          });
+
+        const stale = yield* marked("2026-12-04T11:50:00Z");
+        const fresh = yield* marked("2026-12-04T11:58:00Z");
+        const elsewhere = yield* marked("2026-12-04T11:50:00Z", PREVIEW_HOME);
+        const recorded = yield* marked("2026-12-04T11:50:00Z");
+        const made = new Set([stale, fresh, elsewhere, recorded].map((each) => each.sessionId));
+
+        yield* recordAgentSandboxPutAway({
+          ...recorded.taking,
+          instanceId: recorded.sandboxName,
+          snapshotId: "snap_recorded",
+          at: new Date("2026-12-04T11:51:00Z"),
+        });
+
+        const read = yield* takingSessionSandboxes(
+          FIXTURE_HOME,
+          new Date("2026-12-04T11:55:00Z"),
+          100,
+        );
+
+        assert.deepEqual(
+          read.filter((each) => made.has(each.sessionId)),
+          [
+            {
+              sessionId: stale.sessionId,
+              agentId: stale.agentId,
+              instanceId: stale.sandboxName,
+              takingSince: new Date("2026-12-04T11:50:00Z"),
+              takingSource: stale.taking.source,
+              takingSnapshotId: null,
+            },
+          ],
+        );
       }),
   );
 });

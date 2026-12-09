@@ -55,7 +55,10 @@ import {
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
+  SNAPSHOT_PROGRESS,
   SnapshotGone,
+  type SnapshotProgress,
+  type SnapshotTaking,
 } from "./vocabulary.js";
 
 const STATUS_OF_INSTANCE = {
@@ -208,6 +211,7 @@ export function capabilitiesOf(provider: Provider): SandboxCapabilities {
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
     snapshotKeepsSource: snapshotKeepsSource(snapshots?.capabilities),
+    snapshotEventual: snapshots?.capabilities?.readiness === "eventual",
     sizes: isInstanceSizeManager(provider.sizes),
     pause: provider.instances.pause !== undefined,
   };
@@ -323,6 +327,16 @@ export type SandboxStateReader = (
   info: InstanceInfo,
 ) => SandboxStatus | undefined;
 
+export type SnapshotSourceReader = (instance: ProviderInstance) => string | undefined;
+
+export interface SnapshotProgressRead {
+  readonly instance: ProviderInstance | undefined;
+  readonly listed: () => Promise<readonly unknown[]>;
+  readonly taking: SnapshotTaking;
+}
+
+export type SnapshotProgressReader = (read: SnapshotProgressRead) => Promise<SnapshotProgress>;
+
 export interface SandboxCreateOptions {
   readonly tags: boolean;
   readonly restoreEnv: boolean;
@@ -341,6 +355,8 @@ export interface ComputeSandboxConfig {
   readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly stateOf?: SandboxStateReader | undefined;
+  readonly snapshotSourceOf?: SnapshotSourceReader | undefined;
+  readonly snapshotProgressOf?: SnapshotProgressReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -349,6 +365,12 @@ export interface ComputeSandboxConfig {
 
 function secondsOf(duration: Duration.Duration): string {
   return `${Math.ceil(Duration.toSeconds(duration))}s`;
+}
+
+function progressTakenOr(taking: SnapshotTaking): SnapshotProgress {
+  return taking.snapshotId === undefined
+    ? { status: SNAPSHOT_PROGRESS.NONE }
+    : { status: SNAPSHOT_PROGRESS.TAKEN, snapshotId: taking.snapshotId };
 }
 
 function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
@@ -674,6 +696,34 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { exitCode: BOUND_PASSED_EXIT, stdout: "", stderr: "the command outlasted its bound" };
     });
 
+  const snapshotsOf = () =>
+    Effect.suspend(() => {
+      const snapshots = provider.snapshot;
+
+      return snapshots === undefined || !capabilities.snapshot
+        ? Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT))
+        : Effect.succeed(snapshots);
+    });
+
+  const snapshotTaken = (target: SandboxTarget, options: { readonly name?: string }) =>
+    Effect.gen(function* () {
+      const snapshots = yield* snapshotsOf();
+
+      yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
+
+      const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+        snapshots.create(nameOf(target), options),
+      );
+
+      const id = Option.getOrUndefined(takenOf(taken))?.id;
+
+      if (id === undefined) {
+        return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
+      }
+
+      return id;
+    });
+
   return {
     provider: providerName,
     namespace: "",
@@ -781,31 +831,45 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     snapshot: (target) =>
       neutral(
         Effect.gen(function* () {
-          const snapshots = provider.snapshot;
-
-          if (snapshots === undefined || !capabilities.snapshot) {
-            return yield* unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT);
-          }
-
+          const snapshots = yield* snapshotsOf();
           const { waitUntilReady } = snapshots;
-
-          yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
-
-          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-            snapshots.create(nameOf(target)),
-          );
-
-          const id = Option.getOrUndefined(takenOf(taken))?.id;
-
-          if (id === undefined) {
-            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
-          }
+          const id = yield* snapshotTaken(target, {});
 
           if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
             yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
           }
 
           return id;
+        }),
+      ),
+    snapshotSource: (target) =>
+      neutral(
+        Effect.map(
+          reached(SANDBOX_CALL.SNAPSHOT, target),
+          (instance) => config.snapshotSourceOf?.(instance) ?? randomUUID(),
+        ),
+      ),
+    snapshotStarted: (target, source) => neutral(snapshotTaken(target, { name: source })),
+    snapshotProgress: (name, taking) =>
+      neutral(
+        Effect.gen(function* () {
+          const snapshots = yield* snapshotsOf();
+          const read = config.snapshotProgressOf;
+
+          if (read === undefined) return progressTakenOr(taking);
+
+          const instance = yield* instanceOf(SANDBOX_CALL.SNAPSHOT, name).pipe(
+            Effect.map(Option.some),
+            Effect.catchIf(isGone, () => Effect.succeed(Option.none<ProviderInstance>())),
+          );
+
+          return yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+            read({
+              instance: Option.getOrUndefined(instance),
+              listed: () => snapshots.list({ instanceId: name }),
+              taking,
+            }),
+          );
         }),
       ),
     deleteSnapshot: (snapshotId) =>
