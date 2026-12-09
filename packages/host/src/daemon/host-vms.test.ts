@@ -1,4 +1,3 @@
-import { createServer } from "node:http";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
@@ -16,7 +15,14 @@ import { reporterLayer } from "../effect/seams.js";
 import { smolvmHealth, smolvmMachineNames } from "../node/smolvm-client.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
-  HOST_VM_EGRESS_RULES,
+  isSmolvmCreate,
+  SMOLVM_BOOT_REFUSED,
+  SMOLVM_MACHINES,
+  SMOLVM_REFUSES,
+  type SmolvmAsked,
+  smolvmAnswering,
+} from "../testing/smolvm-answering.js";
+import {
   type HostVmsServe,
   hostVms,
   hostVmsDeleted,
@@ -32,104 +38,6 @@ import {
 } from "./smolvm-serve.js";
 
 const UID = 501;
-
-const SMOLVM_API = "/api";
-
-const MACHINES = `${SMOLVM_API}/v1/machines`;
-
-interface Asked {
-  readonly method: string;
-  readonly url: string;
-}
-
-const BOOT_REFUSED = "agent did not become ready within 30 seconds";
-
-const DELETE_REFUSED = "machine is busy";
-
-const SMOLVM_REFUSES = {
-  START: "start",
-  LEFTOVER_DELETE: "leftover-delete",
-  FIRST_CLEANUP_DELETE: "first-cleanup-delete",
-  EGRESS_RULES: "egress-rules",
-} as const;
-
-type SmolvmRefuses = (typeof SMOLVM_REFUSES)[keyof typeof SMOLVM_REFUSES];
-
-const isCreate = (ask: Asked) => ask.method === "POST" && ask.url === MACHINES;
-
-const deleteRefused = (asked: readonly Asked[], refuses: SmolvmRefuses | undefined) => {
-  const firstCreate = asked.findIndex(isCreate);
-
-  if (refuses === SMOLVM_REFUSES.LEFTOVER_DELETE) return firstCreate === -1;
-
-  if (refuses !== SMOLVM_REFUSES.FIRST_CLEANUP_DELETE || firstCreate === -1) return false;
-
-  return asked.slice(firstCreate).filter((ask) => ask.method === "DELETE").length === 1;
-};
-
-const answerTo = (
-  method: string,
-  url: string,
-  bootId: string,
-  refuses: SmolvmRefuses | undefined,
-  asked: readonly Asked[],
-) => {
-  if (url === MACHINES && method === "GET") {
-    return { status: 200, body: { machines: [{ name: "agent-a" }, { name: "agent-b" }] } };
-  }
-
-  if (url === MACHINES && method === "POST") return { status: 200, body: {} };
-
-  if (method === "DELETE") {
-    return deleteRefused(asked, refuses)
-      ? { status: 500, body: { error: DELETE_REFUSED } }
-      : { status: 200, body: {} };
-  }
-
-  if (url.startsWith(`${MACHINES}/`) && method === "GET") {
-    const egressRules = refuses === SMOLVM_REFUSES.EGRESS_RULES ? [] : HOST_VM_EGRESS_RULES;
-
-    return { status: 200, body: { name: url.split("/").at(-1), state: "created", egressRules } };
-  }
-
-  if (url.endsWith("/start")) {
-    return refuses === SMOLVM_REFUSES.START
-      ? { status: 500, body: { error: BOOT_REFUSED } }
-      : { status: 200, body: { name: url.split("/").at(-2), state: "running" } };
-  }
-
-  if (url.endsWith("/exec")) return { status: 200, body: { exitCode: 0, stdout: "", stderr: "" } };
-
-  if (url === "/capacity") return { status: 200, body: { boot_id: bootId } };
-
-  return { status: 200, body: { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 } };
-};
-
-const smolvmAnswering = (
-  socket: string,
-  asked: Asked[] = [],
-  bootId = "boot-1",
-  refuses?: SmolvmRefuses,
-) =>
-  Effect.acquireRelease(
-    Effect.callback<ReturnType<typeof createServer>>((resume) => {
-      const server = createServer((request, response) => {
-        const method = request.method ?? "";
-        const url = request.url ?? "";
-        asked.push({ method, url });
-        const answer = answerTo(method, url, bootId, refuses, asked);
-        response.writeHead(answer.status, { "content-type": "application/json" });
-
-        response.end(JSON.stringify(answer.body));
-      });
-
-      server.listen(socket, () => resume(Effect.succeed(server)));
-    }),
-    (server) =>
-      Effect.callback<void>((resume) => {
-        server.close(() => resume(Effect.void));
-      }),
-  );
 
 const healthAnswered = (socket: string) => smolvmAnswering(socket);
 
@@ -243,7 +151,7 @@ describe("hostVms", () => {
         const stateRoot = yield* temporaryDirectoryScoped();
         yield* readyState(stateRoot);
         const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
-        const asked: Asked[] = [];
+        const asked: SmolvmAsked[] = [];
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
@@ -258,10 +166,10 @@ describe("hostVms", () => {
         expect(yield* Fiber.join(probe)).toMatchObject({
           unavailable: DEVICE_VMS_UNAVAILABLE.BOOT_FAILED,
         });
-        expect(asked.some(isCreate)).toBe(true);
-        const last = asked.filter((ask) => ask.url.startsWith(`${MACHINES}/`)).at(-1);
+        expect(asked.some(isSmolvmCreate)).toBe(true);
+        const last = asked.filter((ask) => ask.url.startsWith(`${SMOLVM_MACHINES}/`)).at(-1);
         expect(last?.method).toBe("DELETE");
-        expect(reasons.join("\n")).toContain(BOOT_REFUSED);
+        expect(reasons.join("\n")).toContain(SMOLVM_BOOT_REFUSED);
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -285,7 +193,7 @@ describe("hostVms", () => {
         const stateRoot = yield* temporaryDirectoryScoped();
         yield* readyState(stateRoot);
         const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
-        const asked: Asked[] = [];
+        const asked: SmolvmAsked[] = [];
 
         yield* (yield* FileSystem.FileSystem).writeFileString(
           path.join(stateRoot, "smolvm", "boot-proven.json"),
@@ -306,7 +214,7 @@ describe("hostVms", () => {
           unavailable: DEVICE_VMS_UNAVAILABLE.BOOT_FAILED,
         });
         expect(asked.some((ask) => ask.url.endsWith("/start"))).toBe(false);
-        const last = asked.filter((ask) => ask.url.startsWith(`${MACHINES}/`)).at(-1);
+        const last = asked.filter((ask) => ask.url.startsWith(`${SMOLVM_MACHINES}/`)).at(-1);
         expect(last?.method).toBe("DELETE");
         expect(reasons.join("\n")).toContain("egress rules");
       }).pipe(
@@ -331,7 +239,7 @@ describe("hostVms", () => {
         const stateRoot = yield* temporaryDirectoryScoped();
         yield* readyState(stateRoot);
         const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
-        const asked: Asked[] = [];
+        const asked: SmolvmAsked[] = [];
 
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
@@ -346,7 +254,7 @@ describe("hostVms", () => {
         expect(yield* Fiber.join(probe)).toMatchObject({
           unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
         });
-        expect(asked.some(isCreate)).toBe(false);
+        expect(asked.some(isSmolvmCreate)).toBe(false);
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -367,7 +275,7 @@ describe("hostVms", () => {
       const stateRoot = yield* temporaryDirectoryScoped();
       yield* readyState(stateRoot);
       const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
-      const asked: Asked[] = [];
+      const asked: SmolvmAsked[] = [];
 
       const started = Effect.fnUntraced(function* () {
         const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
@@ -387,7 +295,7 @@ describe("hostVms", () => {
 
       expect(yield* Fiber.join(first)).toMatchObject({ socket });
       expect(yield* started()).toMatchObject({ socket });
-      expect(asked.filter(isCreate)).toHaveLength(2);
+      expect(asked.filter(isSmolvmCreate)).toHaveLength(2);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -615,7 +523,7 @@ describe("hostVms", () => {
 
       yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
       yield* fileSystem.writeFileString(unit.path, unit.contents);
-      const asked: Asked[] = [];
+      const asked: SmolvmAsked[] = [];
       const probe = yield* Effect.forkChild(hostVms(options));
 
       while (spawner.spawned.length === 0) yield* Effect.yieldNow;
@@ -664,7 +572,7 @@ describe("hostVms", () => {
         const places = smolvmPlaces(stateRoot);
         yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
         yield* fileSystem.writeFileString(places.serveSeen, "1000");
-        const asked: Asked[] = [];
+        const asked: SmolvmAsked[] = [];
         yield* smolvmAnswering(places.socket, asked);
 
         yield* hostVmsStopped(stateRoot);
@@ -680,15 +588,15 @@ describe("hostVms", () => {
       const stateRoot = yield* temporaryDirectoryScoped();
       const places = smolvmPlaces(stateRoot);
       yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
-      const asked: Asked[] = [];
+      const asked: SmolvmAsked[] = [];
       yield* smolvmAnswering(places.socket, asked);
 
       yield* hostVmsDeleted(stateRoot);
 
       expect(asked).toEqual([
-        { method: "GET", url: MACHINES },
-        { method: "DELETE", url: `${MACHINES}/agent-a` },
-        { method: "DELETE", url: `${MACHINES}/agent-b` },
+        { method: "GET", url: SMOLVM_MACHINES },
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
