@@ -3,12 +3,13 @@ import { beginTaskWork, readTaskHeader } from "@repo/database/models/task-store"
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isTaskSettled, TASK_STATUS_ORDER } from "@repo/features/task-wire";
 import { failureKind } from "@repo/runtime/effect";
+import type { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import { archivedWithDoneTask } from "../agents/agent-change.js";
 
 const OPEN_STATUSES = TASK_STATUS_ORDER.filter((status) => !isTaskSettled(status));
 
-function logged<A>(what: string, move: Effect.Effect<A, unknown, DatabaseServices>) {
+function logged<A, R>(what: string, move: Effect.Effect<A, unknown, R>) {
   return move.pipe(
     Effect.asVoid,
     Effect.catch((failure) =>
@@ -21,7 +22,7 @@ export function settleTaskAfterTurn(
   userId: string,
   taskId: string,
   agentId: string,
-): Effect.Effect<void, never, DatabaseServices> {
+): Effect.Effect<void, never, DatabaseServices | Sandbox> {
   return logged("a done task's agent archive", archivedWithDoneTask(userId, taskId, agentId));
 }
 

@@ -14,6 +14,7 @@
     "packages/service/src/accounts/workspace-deletion.ts": "A deleted workspace's agents' sandboxes and base drives, deleted through `session-sandboxes.ts`'s `deletedWithWorkspace`.",
     "packages/service/src/agents/machine/sandbox-machine.ts": "The sandbox machine's `discard`, which a session's reset and a launch whose agent is gone ask of it.",
     "packages/service/src/accounts/gemini-plan-login.ts": "A Google AI plan login's own short-lived sandbox, which no agent owns, deleted once its sign-in is sealed, it fails or lapses, or the member cancels or starts again.",
-    "packages/service/src/agents/machine/sandbox-providers.ts": "The provider seam: `Sandbox`'s `delete` and `deleteDrive` forwarded to the provider that holds the named sandbox, as the sandbox package forwards them to Vercel."
+    "packages/service/src/agents/machine/sandbox-providers.ts": "The provider seam: `Sandbox`'s `delete` and `deleteDrive` forwarded to the provider that holds the named sandbox, as the sandbox package forwards them to Vercel.",
+    "packages/service/src/agents/device-discard.ts": "An archived host VM agent's VMs, deleted at once under its runner lease as a folder agent's checkout is discarded from its Mac; a cloud agent's sandbox is left to the release sweep."
   }
 }

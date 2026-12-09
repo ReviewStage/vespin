@@ -3,10 +3,39 @@ import {
   queueDeviceAgentLine,
   queueGoneDeviceAgentDiscard,
 } from "@repo/database/models/device-agent-store";
+import { hostSandboxesTagged } from "@repo/database/models/host-sandboxes";
+import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
+import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
+import { AGENT_TAG } from "./agent-sandbox-open.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
-import { runsInSandbox } from "./machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
+
+const hostVmsDeleted = /* @__PURE__ */ Effect.fnUntraced(function* (agentId: string) {
+  const sandbox = yield* Sandbox;
+  const rows = yield* hostSandboxesTagged(AGENT_TAG, agentId);
+  const standing = rows.filter((row) => row.desiredState !== HOST_SANDBOX_STATE.DELETED);
+
+  yield* Effect.forEach(standing, ({ name }) => sandbox.deleteDrive(name), { discard: true });
+});
+
+const hostVmsDeletedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Pick<Agent, "id" | "userId">,
+) {
+  const read = yield* readAgent(agent.userId, agent.id);
+
+  if (Option.isNone(read) || !runsOnHostVm(read.value)) return;
+  yield* holdingRunner(
+    agent.id,
+    Effect.gen(function* () {
+      const current = yield* readAgent(agent.userId, agent.id);
+
+      if (Option.isNone(current) || current.value.archivedAt === null) return;
+      yield* hostVmsDeleted(agent.id);
+    }),
+  );
+});
 
 const discardedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "userId">,
@@ -37,6 +66,13 @@ export const discardedOrLogged = (agent: Pick<Agent, "id" | "userId">) =>
         Effect.logWarning(`an archived agent was not discarded from its device: ${failure._tag}`),
         false,
       ),
+    ),
+  );
+
+export const hostVmsDeletedOrLogged = (agent: Pick<Agent, "id" | "userId">) =>
+  hostVmsDeletedWhileArchived(agent).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an archived agent's host VM was not deleted: ${failure._tag}`),
     ),
   );
 

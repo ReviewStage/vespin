@@ -46,7 +46,7 @@ import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
 import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
-import { discardedOrLogged } from "./device-discard.js";
+import { discardedOrLogged, hostVmsDeletedOrLogged } from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
 export const AUTOMATIC_ARCHIVE_REASON = {
@@ -293,6 +293,7 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!archived || Option.isNone(written)) return written;
   yield* archivedInBackground(reach, [agent]);
+  yield* reach.keepAwake(hostVmsDeletedOrLogged(agent));
 
   if (written.value.archivedNow) {
     yield* recordServerEvent(
@@ -317,11 +318,21 @@ export const doneTaskArchive = (archivedBy: StoredArchive, stopped: ReadonlySet<
 export const archivedWithTaskLetGo = (
   reach: SandboxDeleteReach,
   archived: readonly TaskArchivedAgent[],
-) => (archived.length > 0 ? archivedInBackground(reach, archived) : Effect.void);
+) =>
+  archived.length > 0
+    ? Effect.andThen(
+        archivedInBackground(reach, archived),
+        reach.keepAwake(Effect.forEach(archived, hostVmsDeletedOrLogged, { discard: true })),
+      )
+    : Effect.void;
 
 export const archivedWithDoneTask = (userId: string, taskId: string, agentId: string) =>
   Effect.flatMap(archiveAgentOfDoneTask(userId, taskId, agentId, idleStandingAgents), (archived) =>
-    Effect.forEach(archived, discardedOrLogged, { discard: true }),
+    Effect.forEach(
+      archived,
+      (agent) => Effect.andThen(discardedOrLogged(agent), hostVmsDeletedOrLogged(agent)),
+      { discard: true },
+    ),
   );
 
 export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
