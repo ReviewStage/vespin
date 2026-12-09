@@ -19,7 +19,9 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
+import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { archivedWithDoneTask } from "./agent-change.js";
 import { hostVmsDeletedOrLogged } from "./device-discard.js";
 import { providedSandbox } from "./machine/sandbox-providers.js";
@@ -153,5 +155,26 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
         assert.deepEqual(onHost.state.deletedDrives, ofTask.vms);
       }),
+  );
+
+  it.effect("are deleted with their account before its rows go, and another account's stay", () =>
+    Effect.gen(function* () {
+      const onHost = memorySandbox();
+      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const leaving = yield* openAccount;
+      const staying = yield* openAccount;
+      const left = yield* hostVmAgent(yield* openHost(leaving), 2);
+      const kept = yield* hostVmAgent(yield* openHost(staying));
+
+      standingOn(onHost, [...left.vms, ...kept.vms]);
+
+      yield* beforeAccountDeletion(leaving).pipe(
+        Effect.provideService(Sandbox, sandbox),
+        Effect.provide(accountDeletionTestServices),
+      );
+
+      assert.deepEqual([...onHost.state.deletedDrives].sort(), [...left.vms].sort());
+      assert.deepEqual(cloud.state.deletedDrives, []);
+    }),
   );
 });
