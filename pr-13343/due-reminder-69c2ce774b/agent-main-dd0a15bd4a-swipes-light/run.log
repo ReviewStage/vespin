@@ -1,0 +1,7 @@
+1796791788.160 04:49:48 | start ag-main-dd0a15bd4a-cap agent 1-479 + swipes3 light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/base head=dd0a15bd4ab1251ac581b464a1f4d102e6c9de95 udid=6A1F39BC-0132-4FBE-A679-7B0E6BD2E4FA origin=https://rig.invalid
+1796791788.169 04:49:48 | lock acquired
+1796791789.698 04:49:49 | pollers 39322 39323 39327; maestro start
+1796792220.583 04:57:00 | maestro rc=0
+1796792221.617 04:57:01 | lock released
+1796792221.892 04:57:01 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796792221.904 04:57:01 | DONE

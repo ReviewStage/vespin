@@ -1,0 +1,4 @@
+0-selected: target 1796792205.200; screenshot 1796792204.842-1796792205.245; hierarchy 1796792205.073-1796792205.290; {"capsule": 704.7, "field": 795.0, "last": [696.7, 735.7, "Always allow won't ask again"], "n": 73}
+1-after-swipe1: target 1796792209.450; screenshot 1796792209.117-1796792209.492; hierarchy 1796792209.203-1796792209.436; {"capsule": 704.7, "field": 795.0, "last": [496.7, 520.3, "member Grace Hopper asked fo"], "n": 69}
+2-after-swipe2: target 1796792211.750; screenshot 1796792211.422-1796792211.801; hierarchy 1796792211.775-1796792211.983; {"capsule": 704.7, "field": 795.0, "last": [608.0, 631.7, "member Grace Hopper asked fo"], "n": 70}
+3-after-swipe3: target 1796792213.950; screenshot 1796792213.739-1796792214.102; hierarchy 1796792213.738-1796792213.939; {"capsule": 704.7, "field": 795.0, "last": [640.7, 701.7, "A resend mints a fresh link "], "n": 70}
