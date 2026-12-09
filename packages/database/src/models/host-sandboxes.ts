@@ -271,6 +271,38 @@ const setInRun = SqlSchema.findAll({
     ),
 });
 
+const RunSchema = Schema.Struct({
+  desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  startedAt: Schema.Date,
+});
+
+const findRunLocked = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: RunSchema,
+  execute: (name) =>
+    Database.use((db) =>
+      db
+        .select({
+          desiredState: hostSandboxTable.desiredState,
+          startedAt: hostSandboxTable.startedAt,
+        })
+        .from(hostSandboxTable)
+        .where(eq(hostSandboxTable.name, name))
+        .for("update"),
+    ),
+});
+
+const setRunBegun = SqlSchema.void({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ startedAt: at })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted)),
+    ),
+});
+
 const setTags = SqlSchema.findAll({
   Request: Schema.Struct({
     name: Schema.String,
@@ -389,6 +421,16 @@ export function reopenHostSandboxIdleClaim(
     setInRun({ name, startedAt, from: HOST_SANDBOX_STATE.STOPPED, to: HOST_SANDBOX_STATE.RUNNING }),
     (rows) => rows.length > 0,
   );
+}
+
+export function lockedHostSandboxRun(
+  name: string,
+): HostSandboxEffect<Option.Option<typeof RunSchema.Type>> {
+  return findRunLocked(name);
+}
+
+export function beginHostSandboxRun(name: string, at: Date): HostSandboxEffect<void> {
+  return setRunBegun({ name, at });
 }
 
 export function idleHostSandboxes(
