@@ -290,7 +290,7 @@ it.effect(
 );
 
 it.effect(
-  "on a host, runs the machine's own agy on its own sign-in, copied into a folder of the agent's own, with no key from the machine's shell, and leaves the machine's agy config untouched",
+  "on a host, runs the machine's own agy on its own sign-in, copied afresh into a folder of the agent's own, with no key from the machine's shell, and leaves the machine's agy config untouched",
   () =>
     Effect.gen(function* () {
       const service = fakeService(RUNNER_EVENT.IDLE);
@@ -302,10 +302,15 @@ it.effect(
       const signedIn = join(machine.HOME, ".gemini/antigravity-cli");
       mkdirSync(join(signedIn, "cache"), { recursive: true });
       writeFileSync(join(signedIn, AGY_PIN.LOGIN_FILES.TOKEN), "machine-sign-in");
-      writeFileSync(
-        join(signedIn, AGY_PIN.LOGIN_FILES.AUTH_STATE),
-        '{"methodId":"oauth-personal"}',
+
+      const stale = join(
+        agentFolder,
+        "agy/.gemini/antigravity-cli",
+        AGY_PIN.LOGIN_FILES.AUTH_STATE,
       );
+
+      mkdirSync(dirname(stale), { recursive: true });
+      writeFileSync(stale, '{"methodId":"oauth-personal"}');
 
       const env = {
         ...machine,
@@ -318,6 +323,7 @@ it.effect(
         service,
         env,
       );
+
       const executable = "/Users/fixture/.local/bin/agy";
 
       yield* write({ ...CONFIG, cwd, executable, warm: true });
@@ -338,6 +344,7 @@ it.effect(
         readFileSync(join(geminiDir, "antigravity-cli", AGY_PIN.LOGIN_FILES.TOKEN), "utf8"),
         "machine-sign-in",
       );
+      assert.ok(!existsSync(stale), "a sign-in file the machine no longer holds is not kept");
       assert.ok(existsSync(join(geminiDir, "config/mcp_config.json")));
       assert.ok(!existsSync(join(machine.HOME, ".gemini/config")));
     }),

@@ -117,6 +117,8 @@ const NOT_STARTED = 1;
 
 const SIGN_IN_CHECK_DEADLINE = Duration.minutes(2);
 
+const POSIX_SHELL = "/bin/sh";
+
 const VARIABLE = {
   HOME: "HOME",
   TMPDIR: "TMPDIR",
@@ -126,6 +128,8 @@ const VARIABLE = {
   LANG: "LANG",
   PATH: "PATH",
   SSH_AUTH_SOCK: "SSH_AUTH_SOCK",
+  DBUS_SESSION_BUS_ADDRESS: "DBUS_SESSION_BUS_ADDRESS",
+  XDG_RUNTIME_DIR: "XDG_RUNTIME_DIR",
 } as const;
 
 const HANDED_ON = [
@@ -135,6 +139,8 @@ const HANDED_ON = [
   VARIABLE.LOGNAME,
   VARIABLE.LANG,
   VARIABLE.TMPDIR,
+  VARIABLE.DBUS_SESSION_BUS_ADDRESS,
+  VARIABLE.XDG_RUNTIME_DIR,
 ];
 
 const GATEWAY_NAMES: readonly string[] = Object.values(GATEWAY_ENV);
@@ -398,22 +404,25 @@ export function composeLocalAgents(
       Effect.orElseSucceed(() => Option.none<string>()),
     );
 
-    const agyFound = Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* ChildProcess.make(shell, ["-l", "-c", AGY_PROBE], {
-          stdin: "ignore",
-        });
+    const agyFoundOn = (variables: Readonly<Record<string, string>>) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* ChildProcess.make(POSIX_SHELL, ["-c", AGY_PROBE], {
+            env: variables,
+            extendEnv: false,
+            stdin: "ignore",
+          });
 
-        const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
-        yield* handle.exitCode;
+          const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
+          const code = yield* handle.exitCode;
 
-        return agyFromProbe(printed);
-      }),
-    ).pipe(
-      Effect.timeoutOption(Duration.seconds(10)),
-      Effect.map(Option.getOrUndefined),
-      Effect.orElseSucceed(() => undefined),
-    );
+          return code === 0 ? agyFromProbe(printed) : undefined;
+        }),
+      ).pipe(
+        Effect.timeoutOption(Duration.seconds(10)),
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
 
     const shellEnvironment = Effect.map(
       loginPath,
@@ -1191,8 +1200,12 @@ export function composeLocalAgents(
 
         if (!(yield* readyForOpening(registered))) return true;
 
-        const [shellVariables, gateway, agyExecutable] = yield* Effect.all(
-          [shellEnvironment, gatewayVariables, agyFound],
+        const shellAndAgy = Effect.flatMap(shellEnvironment, (variables) =>
+          Effect.map(agyFoundOn(variables), (agy) => [variables, agy] as const),
+        );
+
+        const [[shellVariables, agyExecutable], gateway] = yield* Effect.all(
+          [shellAndAgy, gatewayVariables],
           { concurrency: "unbounded" },
         );
 

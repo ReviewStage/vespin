@@ -92,6 +92,7 @@ const contextHook = Effect.promise(() => text(process.stdin)).pipe(
             process.argv[3] ?? "",
             input,
           );
+
           process.stdout.write(answer, (failed) =>
             done(failed === undefined || failed === null ? RUNNER_EXIT.ENDED : RUNNER_EXIT.FAILED),
           );

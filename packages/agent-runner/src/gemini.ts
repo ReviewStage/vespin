@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -481,10 +480,15 @@ function copyMachineSignIn(machineHome: string, home: string): void {
     const from = join(machineHome, AGY_FOLDER.IN_HOME, file);
     const to = join(home, AGY_FOLDER.IN_HOME, file);
 
-    if (!existsSync(from)) continue;
+    if (!existsSync(from)) {
+      rmSync(to, { force: true });
+      continue;
+    }
+
+    const copying = `${to}.${randomUUID()}`;
     mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-    copyFileSync(from, to);
-    chmodSync(to, 0o600);
+    writeFileSync(copying, readFileSync(from), { flag: "wx", mode: 0o600 });
+    renameSync(copying, to);
   }
 }
 
@@ -1459,8 +1463,10 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
   const machineHome = env.HOME;
 
   if (machineHome === undefined || machineHome === "") return ended(RUNNER_END.FAILED, NO_HOME);
+
   const home =
     login.kind === GEMINI_LOGIN.MACHINE ? join(dirname(config.cwd), AGY_HOST_HOME) : machineHome;
+
   const approvals = yield* openApprovals(context.sink);
 
   const outcome = yield* Effect.gen(function* () {
