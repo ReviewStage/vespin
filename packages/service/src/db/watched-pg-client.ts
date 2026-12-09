@@ -75,7 +75,7 @@ export const watchedPgClient = Effect.fnUntraced(function* (
   );
 
   const get = watched(pool.get);
-  const reserve = watched(pool.reserve);
+  const reserve = Effect.flatMap(get, (connection) => connection.pin);
   const acquirer = Effect.map(get, connectionOver);
 
   const transformRows =

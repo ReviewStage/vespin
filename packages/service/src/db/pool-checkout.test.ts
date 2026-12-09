@@ -28,7 +28,7 @@ it.effect(
       const { tracer, spans } = recordingTracer();
       const permits = yield* Semaphore.make(POOL_SIZE);
       const take = Effect.acquireRelease(Effect.as(permits.take(1), {}), () => permits.release(1));
-      const checkout = watchedCheckouts(POOL_SIZE, "postgresql");
+      const checkout = watchedCheckouts(POOL_SIZE, "postgres");
 
       const holding = (procedure: string, holdMillis: number) =>
         Effect.scoped(Effect.andThen(checkout(take), Effect.sleep(holdMillis))).pipe(
