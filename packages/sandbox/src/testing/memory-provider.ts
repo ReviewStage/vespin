@@ -100,6 +100,7 @@ export interface MemorySandboxHooks {
   readonly unseen?: (name: string) => boolean;
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
+  readonly extendsLifetime?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -775,6 +776,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
               resume: async (handle: MemoryHandle) => {
                 resumed(recordOf(handle));
               },
+            }
+          : undefined),
+        ...(hooks.extendsLifetime === true
+          ? {
+              extendLifetime: async () => undefined,
             }
           : undefined),
         getInfo: async (handle) => infoOf(handle),

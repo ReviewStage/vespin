@@ -131,6 +131,7 @@ function openedOver(
   return computeSandbox(entry.open(placement), {
     name: entry.key,
     lifetime: cappedLifetime(entry.lifetime ?? options.unextendedCap, options.cap),
+    lifetimeCap: options.cap?.lifetime,
     ids: entry.ids,
     vcpus: entry.vcpus,
     classify: entry.classify,
