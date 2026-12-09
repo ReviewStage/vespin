@@ -33,6 +33,18 @@ import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
 
 const encodeBytes = Schema.encodeSync(Schema.Uint8ArrayFromBase64);
 
+function wireAnswer(answer: DeviceAgentAnswer) {
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE) {
+    return { ...answer, bytes: answer.bytes === null ? null : encodeBytes(answer.bytes) };
+  }
+
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
+    return { ...answer, head: encodeBytes(answer.head) };
+  }
+
+  return answer;
+}
+
 export const DEVICE_AGENT_NOT_CLAIMED = { claimed: false } as const;
 
 export interface DeviceAgentClaimedLine {
@@ -332,10 +344,7 @@ export class HostedDeviceAgentClient {
     id: string,
     answer: DeviceAgentAnswer,
   ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-    const wire =
-      answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE
-        ? { ...answer, bytes: answer.bytes === null ? null : encodeBytes(answer.bytes) }
-        : answer;
+    const wire = wireAnswer(answer);
 
     return Effect.map(
       hostedCall(this.#hosted.deviceAgents.answerRequest, { deviceId, id, answer: wire }),
