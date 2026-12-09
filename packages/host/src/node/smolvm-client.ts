@@ -98,7 +98,6 @@ export interface SmolvmCreate {
   readonly cpus: number;
   readonly memoryMb: number;
   readonly network: boolean;
-  readonly diskVolumes: readonly string[];
 }
 
 export interface SmolvmExecAsk {
