@@ -10,7 +10,6 @@ import {
   forgetSessionSandbox,
   instanceSessionOf,
   instanceSnapshotOf,
-  sessionSandboxLocked,
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -20,6 +19,7 @@ import {
   dueSandboxReleaseTombstones,
   type SandboxReleaseTombstone,
 } from "@repo/database/models/sandbox-release-tombstones";
+import { withSessionClaim } from "@repo/database/models/session-claims";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -304,7 +304,9 @@ const releasedHolding = (sandboxName: string) =>
     const session = yield* instanceSessionOf(homeOf(api), row.value.agentId, sandboxName);
     const deleted = deletedIfStillDue(api, sandboxName, session);
 
-    return yield* Option.isSome(session) ? sessionSandboxLocked(session.value, deleted) : deleted;
+    return yield* Option.isSome(session)
+      ? withSessionClaim(session.value, deleted, Duration.zero)
+      : deleted;
   });
 
 const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(

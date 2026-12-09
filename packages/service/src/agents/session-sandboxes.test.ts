@@ -8,6 +8,7 @@ import {
   sessionSandboxOf,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { withSessionClaim } from "@repo/database/models/session-claims";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
@@ -15,13 +16,14 @@ import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo
 import { PUT_AWAY, SANDBOX_STATUS, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Option } from "effect";
+import { Deferred, Duration, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { agentSandboxOf, openAgentSandbox, reopenedOf } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
+import { recordedSandboxUse } from "./sandbox-use.js";
 import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "./session-sandboxes.js";
 
 const USED_AT = new Date("2026-12-01T12:00:00Z");
@@ -116,12 +118,13 @@ const wokenOn = (sandboxes: ReturnType<typeof memorySandbox>, sessionId: string)
     Effect.provideService(AgentImage, fixtureAgentImage()),
   );
 
+const releasedAt = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
+
 const releasedUnused = (sandboxes: ReturnType<typeof memorySandbox>) =>
   Effect.gen(function* () {
-    const now = USED_AT.getTime() + Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR) + 1;
-    yield* TestClock.setTime(now);
+    yield* TestClock.setTime(releasedAt);
 
-    yield* releaseUnusedSandboxes(now).pipe(
+    yield* releaseUnusedSandboxes(releasedAt).pipe(
       Effect.provideService(SandboxRegistry, sandboxes.registry),
     );
   });
@@ -179,6 +182,51 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
           release: Option.getOrThrow(yield* agentSandboxRelease(name)).state,
         },
         { status: SANDBOX_STATUS.RUNNING, release: AGENT_SANDBOX_STATE.LIVE },
+      );
+    }),
+  );
+
+  it.effect("leaves a paused sandbox to a wake that holds its session's claim", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox({ pauses: true }, { putAway: PUT_AWAY.PAUSE });
+      const name = `box_${randomUUID()}`;
+      sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
+      const agentId = yield* openAgent();
+      const sessionId = yield* recordedOn(agentId, name);
+      yield* unusedSince(agentId, name);
+      yield* TestClock.setTime(releasedAt);
+      const held = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+
+      const waking = yield* Effect.forkChild(
+        withSessionClaim(
+          sessionId,
+          Effect.gen(function* () {
+            yield* Deferred.succeed(held, undefined);
+            yield* Deferred.await(go);
+            yield* recordedSandboxUse(name);
+            yield* sandboxes.service.resume(name);
+          }),
+        ),
+      );
+
+      yield* Deferred.await(held);
+      yield* releasedUnused(sandboxes);
+      const standingAfterRelease = sandboxes.state.sandboxes.has(name);
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(waking);
+
+      assert.deepEqual(
+        {
+          standingAfterRelease,
+          status: sandboxes.state.sandboxes.get(name)?.status,
+          release: Option.getOrThrow(yield* agentSandboxRelease(name)).state,
+        },
+        {
+          standingAfterRelease: true,
+          status: SANDBOX_STATUS.RUNNING,
+          release: AGENT_SANDBOX_STATE.RELEASING,
+        },
       );
     }),
   );
