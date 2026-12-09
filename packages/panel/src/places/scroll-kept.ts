@@ -22,9 +22,14 @@ export class DocumentPlaces implements ScrollPlaces {
     this.#history = history;
   }
 
-  #entryHere(): EntryPlaces {
+  #entryKey(): string {
     const { state, href } = this.#history.location;
-    const entry = state.__TSR_key ?? href;
+
+    return state.__TSR_key ?? href;
+  }
+
+  #entryHere(): EntryPlaces {
+    const entry = this.#entryKey();
     const places: EntryPlaces = this.#entries.get(entry) ?? new Map();
     this.#entries.delete(entry);
     this.#entries.set(entry, places);
@@ -34,6 +39,20 @@ export class DocumentPlaces implements ScrollPlaces {
     }
 
     return places;
+  }
+
+  follow(): () => void {
+    let standing = this.#entryKey();
+
+    return this.#history.subscribe(({ action }) => {
+      const left = standing;
+      standing = this.#entryKey();
+      const places = this.#entries.get(left);
+
+      if (action.type !== "REPLACE" || places === undefined || left === standing) return;
+      this.#entries.delete(left);
+      this.#entries.set(standing, places);
+    });
   }
 
   here(name: string, document: string | undefined, first: () => number): ScrollPlace {
