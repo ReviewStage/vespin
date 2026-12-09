@@ -15,7 +15,11 @@ import {
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
-import type { SessionClaimBusy, SessionClaimLost } from "@repo/database/models/session-claims";
+import {
+  type SessionClaimBusy,
+  type SessionClaimLost,
+  withSessionClaim,
+} from "@repo/database/models/session-claims";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   isSandboxError,
@@ -474,7 +478,7 @@ const isPausing = (api: SandboxService) =>
   );
 
 const pausedResumed = (api: SandboxService, sessionId: string) =>
-  sessionSandboxLocked(
+  withSessionClaim(
     sessionId,
     Effect.gen(function* () {
       if (!(yield* isPausing(api))) return undefined;
@@ -485,13 +489,7 @@ const pausedResumed = (api: SandboxService, sessionId: string) =>
 
       return id === undefined ? undefined : yield* api.resume(id);
     }),
-  ).pipe(
-    Effect.mapError((failure) =>
-      isSandboxError(failure)
-        ? failure
-        : new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
-    ),
-  );
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 
 const resumedBeforeImage = (of: AgentSandboxOf) =>
   Effect.gen(function* () {
