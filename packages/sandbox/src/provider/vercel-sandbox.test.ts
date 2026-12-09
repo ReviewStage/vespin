@@ -326,10 +326,14 @@ it.effect(
       const box = runningBox();
       vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
       vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+      async function* cutShortAfterTheBound() {
+        yield Buffer.from([9, 8]);
+        yield Buffer.from([7, 6, 5]);
+        throw new Error("the read pulled past its bound");
+      }
+
       vi.spyOn(box, "readFile").mockImplementation(async ({ path }) =>
-        path === "/tmp/out.bin"
-          ? Readable.from([Buffer.from([9, 8]), Buffer.from([7, 6, 5])])
-          : null,
+        path === "/tmp/out.bin" ? Readable.from(cutShortAfterTheBound()) : null,
       );
 
       const sandbox = yield* vercelSandbox;

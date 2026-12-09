@@ -282,11 +282,16 @@ export type SandboxSessionReader = (
 export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export interface SandboxFileBytes {
-  readonly write: (instance: ProviderInstance, files: readonly SandboxFile[]) => Promise<void>;
+  readonly write: (
+    instance: ProviderInstance,
+    files: readonly SandboxFile[],
+    signal: AbortSignal,
+  ) => Promise<void>;
   readonly read: (
     instance: ProviderInstance,
     path: string,
     maxBytes: number,
+    signal: AbortSignal,
   ) => Promise<Uint8Array | undefined>;
 }
 
@@ -333,7 +338,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const capabilities = capabilitiesOf(provider);
   const putAway = putAwayOf(capabilities, config.putAway);
 
-  const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
+  const called = <A>(
+    call: SandboxCall,
+    run: (signal: AbortSignal) => Promise<A>,
+  ): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
       catch: (cause) =>
@@ -565,7 +573,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     );
 
   const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    called(SANDBOX_CALL.FS_WRITE, () => config.files.write(instance, files)).pipe(
+    called(SANDBOX_CALL.FS_WRITE, (signal) => config.files.write(instance, files, signal)).pipe(
       Effect.timeoutOrElse({
         duration: FILE_BYTES_BOUND,
         orElse: () =>
@@ -585,7 +593,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
     Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
-      called(SANDBOX_CALL.FS_READ, () => config.files.read(instance, path, maxBytes)).pipe(
+      called(SANDBOX_CALL.FS_READ, (signal) =>
+        config.files.read(instance, path, maxBytes, signal),
+      ).pipe(
         Effect.timeoutOrElse({
           duration: FILE_BYTES_BOUND,
           orElse: () =>
