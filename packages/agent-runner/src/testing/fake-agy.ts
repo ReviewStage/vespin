@@ -62,13 +62,18 @@ const decodeConfig = Schema.decodeUnknownOption(
   ),
 );
 
-function listServers(env: Readonly<Record<string, string | undefined>>): void {
+function listServers(
+  env: Readonly<Record<string, string | undefined>>,
+  args: readonly string[],
+): void {
   const folder = env[AGY_RELAY_LISTED_DIR];
-  const home = env.HOME;
+  const named = args.indexOf("--gemini-dir");
+  const geminiDir = named === -1 ? join(env.HOME ?? "", ".gemini") : args[named + 1];
 
-  const path = join(home ?? "", ".gemini", "config", "mcp_config.json");
+  if (folder === undefined || geminiDir === undefined) return;
+  const path = join(geminiDir, "config", "mcp_config.json");
 
-  if (folder === undefined || home === undefined || !existsSync(path)) return;
+  if (!existsSync(path)) return;
 
   const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
 
@@ -315,7 +320,7 @@ export function fakeAgy(
 
       spawned.push(record);
 
-      if (script.lists !== false) listServers(record.env);
+      if (script.lists !== false) listServers(record.env, record.args);
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
       let canceled = Deferred.makeUnsafe<void>();

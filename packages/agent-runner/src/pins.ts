@@ -116,6 +116,7 @@ export const AGY_PIN = {
 } as const;
 
 export const AGY_FOLDER = {
+  GEMINI: ".gemini",
   IN_HOME: ".gemini/antigravity-cli",
   SESSIONS: ["conversations", "brain"],
 } as const;
