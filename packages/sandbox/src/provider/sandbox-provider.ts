@@ -13,6 +13,7 @@ import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
+import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
@@ -32,7 +33,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   classify: vercelRefusal,
   stateOf: undefined,
-  createOptions: { tags: true, restoreEnv: true },
+  vcpusOf: vercelVcpusOf,
+  createOptions: { tags: true, restoreEnv: true, sizes: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
@@ -46,7 +48,8 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   classify: sailRefusal,
   stateOf: sailStateOf,
-  createOptions: { tags: false, restoreEnv: false },
+  vcpusOf: sailVcpusOf,
+  createOptions: { tags: false, restoreEnv: false, sizes: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
@@ -60,7 +63,8 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 4,
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
-  createOptions: { tags: true, restoreEnv: true },
+  vcpusOf: instaboxVcpusOf,
+  createOptions: { tags: true, restoreEnv: true, sizes: false },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,

@@ -11,6 +11,7 @@ import {
   computeSandbox,
   type SandboxCreateOptions,
   type SandboxStateReader,
+  type SandboxVcpusReader,
 } from "./compute-sandbox.js";
 import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
@@ -58,6 +59,7 @@ export interface SandboxProviderEntry {
   readonly vcpus: number;
   readonly classify: RefusalClassifier;
   readonly stateOf: SandboxStateReader | undefined;
+  readonly vcpusOf: SandboxVcpusReader | undefined;
   readonly createOptions: SandboxCreateOptions;
   readonly declared: SandboxProviderDeclared;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
@@ -111,6 +113,7 @@ function openedOver(
     vcpus: entry.vcpus,
     classify: entry.classify,
     stateOf: entry.stateOf,
+    vcpusOf: entry.vcpusOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
   });
