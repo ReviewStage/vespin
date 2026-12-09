@@ -379,7 +379,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
             ? Effect.succeed(undefined)
             : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
         ],
-        { concurrency: 2 },
+        { concurrency: reading === PARTS_READ.ONE_CONNECTION ? 1 : 2 },
       );
 
       const read =
@@ -744,7 +744,13 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
   if (standing.whole && paged && delta.page !== undefined) {
-    return yield* pagedParts(delta.page, params, standing.settled, undefined);
+    return yield* pagedParts(
+      delta.page,
+      params,
+      standing.settled,
+      undefined,
+      partsReadOf(past === undefined),
+    );
   }
 
   if (standing.whole) {
@@ -787,13 +793,14 @@ const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   at: number,
   after: readonly string[] | undefined,
+  reading: PartsRead,
 ) {
   const parents = yield* pageParents(page, params, at, after);
   const statements = page.statements(params, { keys: parents.keys, first: after === undefined });
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-  const read = yield* readParts(statements.value, (sealer) => sealer.rows, PARTS_READ.SIDE_BY_SIDE);
+  const read = yield* readParts(statements.value, (sealer) => sealer.rows, reading);
 
   const sync = {
     next: String(at),
@@ -832,7 +839,7 @@ const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const token = yield* pageTokenOf(asked.page);
 
-    return yield* pagedParts(page, params, token.at, token.after);
+    return yield* pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
   },
   (effect, query) => Effect.withSpan(effect, `web/live/${query.name}`),
 );
