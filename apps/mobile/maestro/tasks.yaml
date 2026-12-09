@@ -390,8 +390,11 @@ env:
 - tapOn: "Assignee, .*"
 - assertVisible: "No assignee"
 - takeScreenshot: task-assignee-menu
-- runFlow:
-    file: subflows/dismiss.yaml
+- tapOn:
+    text: "Ada Lovelace"
+    below: "No assignee"
+    above: "Alan Turing"
+- waitForAnimationToEnd
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"
 - runFlow:
