@@ -33,14 +33,17 @@ import {
 import {
   type ListedSandbox,
   type OpenedSandbox,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxDrive,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  sandboxProviderCan,
   UP_STATUSES,
 } from "@repo/sandbox";
+import { DEFAULT_SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Brand,
   type Context,
@@ -953,6 +956,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           vcpus,
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
+          ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
         },
         (opened) =>
           runUnder(
@@ -1016,7 +1020,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   ) =>
     Effect.gen(function* () {
       const read = yield* repositoryRead;
-      const source = agent.startedFrom?.sandbox;
+
+      const forks = sandboxProviderCan(
+        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
+        SANDBOX_CAPABILITY.DRIVE_FORK,
+      );
+
+      const source = forks ? agent.startedFrom?.sandbox : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1028,7 +1038,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             ? agent.organizationId
             : undefined;
 
-      const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
+      const drive =
+        workspaceId === undefined || !forks ? undefined : workspaceDriveName(workspaceId);
 
       const driveState =
         drive === undefined
