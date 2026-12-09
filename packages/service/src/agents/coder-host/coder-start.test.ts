@@ -17,7 +17,7 @@ import {
   AGENT_PAYER,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
-import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
@@ -43,6 +43,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { startRefusalWords } from "../agent-tools.js";
 import {
   type AgentSessions,
   MACHINE_UP,
@@ -547,6 +548,51 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           localAgentRefused(LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN),
           "with the switch off the Mac's own GitHub sign-in is asked for again",
         );
+      }),
+  );
+
+  it.effect(
+    "with the host VMs switch on, a Start on a Mac that reports it cannot run VMs is refused with the Mac's name and its reason and starts nothing, never placed as a folder agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const noKvm = randomUUID();
+        yield* registerDevice(owner, {
+          id: noKvm,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+          vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+        });
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.HOST_VMS,
+          on: true,
+          by: owner,
+        });
+        const ask = yield* promptAsk(owner, workspaceId);
+
+        const started = yield* Effect.result(
+          startAgent(agentSessions, owner, {
+            ...ask,
+            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: noKvm },
+          }).pipe(Effect.provide(services)),
+        );
+
+        assert.ok(Result.isFailure(started));
+        assert.deepEqual(
+          started.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
+            name: "Studio",
+            vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+          }),
+        );
+        assert.equal(
+          startRefusalWords(started.failure),
+          'Not started: VMs unavailable on Studio: it has no hypervisor. Start it in the cloud with runsOn {"machine":"vercel"}, or on another machine.',
+        );
+        assert.equal(opened.length, 0);
       }),
   );
 

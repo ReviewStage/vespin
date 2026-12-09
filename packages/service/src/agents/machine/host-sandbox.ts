@@ -32,10 +32,7 @@ import {
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { TOPIC } from "@repo/database/sync/notification";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
-import {
-  DEVICE_VMS_UNAVAILABLE,
-  type DeviceVmsUnavailable,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_VMS_UNAVAILABLE_WHY } from "@repo/features/device-agent-wire";
 import {
   SANDBOX_FILE_ENCODING,
   SANDBOX_IMAGE_REPOSITORY,
@@ -127,12 +124,6 @@ const SAID = {
   CREATING: "the machine may still be making this sandbox",
   NO_VMS: "VMs unavailable on this Mac",
 } as const;
-
-const VMS_UNAVAILABLE_WHY: Readonly<Record<DeviceVmsUnavailable, string>> = {
-  [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
-  [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
-  [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
-};
 
 export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
 
@@ -401,7 +392,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
       if (vmsUnavailable !== null) {
         return yield* Effect.fail(
-          unavailable(call, `${SAID.NO_VMS}: ${VMS_UNAVAILABLE_WHY[vmsUnavailable]}`),
+          unavailable(call, `${SAID.NO_VMS}: ${DEVICE_VMS_UNAVAILABLE_WHY[vmsUnavailable]}`),
         );
       }
 

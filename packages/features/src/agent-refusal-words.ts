@@ -11,7 +11,12 @@ import {
   type RefusedDevice,
 } from "./agent-wire.js";
 import { BILLING_REFUSAL, type BillingRefusal } from "./billing-refusal-wire.js";
-import { DEVICE_PLATFORM, type DevicePlatform } from "./device-agent-wire.js";
+import {
+  DEVICE_PLATFORM,
+  DEVICE_VMS_UNAVAILABLE_WHY,
+  type DevicePlatform,
+  type DeviceVmsUnavailable,
+} from "./device-agent-wire.js";
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
 import { planPayerOf } from "./harness-spec.js";
@@ -89,6 +94,7 @@ export interface RefusingDevice {
   readonly name: string;
   readonly platform?: DevicePlatform | undefined;
   readonly owner?: string | undefined;
+  readonly vmsUnavailable?: DeviceVmsUnavailable | undefined;
 }
 
 const UNNAMED_DEVICE = "Your device";
@@ -127,6 +133,10 @@ export function localAgentRefusalWords(
       return `${name} runs an older version of ${PRODUCT_NAME}, which would run this agent without asking. Update ${PRODUCT_NAME} on this machine to use Ask for approval, or switch this agent to Full access.`;
     case LOCAL_AGENT_REFUSAL.PAUSED:
       return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Your machines, ${RUN_IN_CLOUD}.`;
+    case LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE:
+      return device?.vmsUnavailable === undefined
+        ? `VMs unavailable on ${name}. Start it in the cloud or on another machine.`
+        : `VMs unavailable on ${name}: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}. Start it in the cloud or on another machine.`;
     case undefined:
       return `${name} couldn't take this agent. Try again, ${RUN_IN_CLOUD}.`;
   }

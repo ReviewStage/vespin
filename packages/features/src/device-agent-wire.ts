@@ -88,6 +88,16 @@ export const DEVICE_VMS_UNAVAILABLE = {
 export type DeviceVmsUnavailable =
   (typeof DEVICE_VMS_UNAVAILABLE)[keyof typeof DEVICE_VMS_UNAVAILABLE];
 
+export const deviceVmsUnavailableSchema = EffectSchema.Literals(
+  Object.values(DEVICE_VMS_UNAVAILABLE),
+);
+
+export const DEVICE_VMS_UNAVAILABLE_WHY = {
+  [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
+  [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
+  [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
+} as const satisfies Record<DeviceVmsUnavailable, string>;
+
 export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, DeviceCapability>> =
   {
     [DEVICE_AGENT_LINE_KIND.DISCARD]: DEVICE_CAPABILITY.DISCARD,
@@ -377,9 +387,7 @@ export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS),
     ),
   ),
-  vmsUnavailable: EffectSchema.optionalKey(
-    EffectSchema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE)),
-  ),
+  vmsUnavailable: EffectSchema.optionalKey(deviceVmsUnavailableSchema),
 });
 
 export const deviceAgentDeviceRequestSchema = EffectSchema.Struct(deviceField);
