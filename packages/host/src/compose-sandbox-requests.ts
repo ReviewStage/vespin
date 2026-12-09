@@ -287,6 +287,9 @@ const fittedToHost = (
   };
 };
 
+const runsUnruled = (machine: SmolvmMachine) =>
+  isRunning(machine) && !hostVmEgressRulesKept(machine);
+
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
 
@@ -975,6 +978,25 @@ const vmAnswers = (
           },
   });
 
+  const putAwayUnruled = (name: string) =>
+    stoppedNow(name).pipe(
+      Effect.andThen(following.forgotten(name)),
+      Effect.andThen(smolvmMachine(socket, name)),
+      Effect.catchTag("VmMissing", () => Effect.succeed(undefined)),
+      Effect.flatMap((now) =>
+        now !== undefined && runsUnruled(now)
+          ? Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }))
+          : Effect.succeed(now),
+      ),
+    );
+
+  const readPutAwayIfUnruled = (name: string) =>
+    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+      machine !== undefined && runsUnruled(machine)
+        ? putAwayUnruled(name)
+        : Effect.succeed(machine),
+    );
+
   const deleted = (name: string) =>
     Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
       outcome: SANDBOX_OUTCOME.DONE,
@@ -993,12 +1015,7 @@ const vmAnswers = (
         [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
         [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
-          smolvmMachine(socket, name).pipe(
-            Effect.flatMap((machine) =>
-              machine === undefined ? Effect.succeed(machine) : egressRuled(machine),
-            ),
-            Effect.map((machine) => settledNow(stateOf(machine))),
-          ),
+          Effect.map(readPutAwayIfUnruled(name), (machine) => settledNow(stateOf(machine))),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
       }),
     );

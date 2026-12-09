@@ -1032,9 +1032,8 @@ describe("composeSandboxRequests", () => {
   it.effect.each([
     { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
     { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
-    { kind: SANDBOX_REQUEST_KIND.GET, standing: SMOLVM_MACHINE_STATE.RUNNING },
   ] as const)(
-    "refuses to hand back a VM made before the local-network rules, keeping it ($kind)",
+    "refuses to wake a VM made before the local-network rules, keeping it ($kind)",
     ({ kind, standing }) =>
       Effect.gen(function* () {
         const vm = fakeVm();
@@ -1051,6 +1050,33 @@ describe("composeSandboxRequests", () => {
         expect(touched(calls)).toEqual([`GET ${MACHINES}/${SANDBOX}`]);
         expect(vm.machines.get(SANDBOX)).toBe(standing);
       }),
+  );
+
+  it.effect("stops a running VM made before the local-network rules when read, keeping it", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+      vm.rules.set(SANDBOX, []);
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.GET, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+      );
+
+      expect(outcomes).toEqual([
+        done({
+          kind: SANDBOX_REQUEST_KIND.GET,
+          state: SANDBOX_VM_STATE.STOPPED,
+          arch: DEVICE_ARCH.ARM64,
+        }),
+      ]);
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+        `GET ${MACHINES}/${SANDBOX}`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+    }),
   );
 
   it.effect("answers a create from a source VM as unsupported", () =>
