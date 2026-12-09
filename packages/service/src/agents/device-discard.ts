@@ -3,17 +3,17 @@ import {
   queueDeviceAgentLine,
   queueGoneDeviceAgentDiscard,
 } from "@repo/database/models/device-agent-store";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { Effect, Option } from "effect";
 import { holdingRunner } from "./coder-host/runner-lease.js";
+import { runsInSandbox } from "./machine/in-sandbox.js";
 
 const discardedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "userId">,
 ) {
   const read = yield* readAgent(agent.userId, agent.id);
 
-  if (Option.isNone(read) || read.value.machine !== AGENT_MACHINE.DEVICE) return;
+  if (Option.isNone(read) || runsInSandbox(read.value)) return;
   yield* holdingRunner(
     agent.id,
     Effect.gen(function* () {

@@ -9,7 +9,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
@@ -22,6 +22,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { LAUNCH_SWAP, type PlaceholderSwap } from "../sandbox-firewall.js";
 import {
   KEY_REFUSAL,
@@ -125,10 +126,10 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    machine: AgentMachineKind | undefined,
+    agent: SandboxedAgent,
   ) =>
     Effect.gen(function* () {
-      const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
+      const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
       const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
 
       if (key === undefined) {
@@ -161,7 +162,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       return yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout, agent.machine)
+        ? apiKeyEnv(turn.subscriptionId, layout, agent)
         : planEnv(turn.subscriptionId, layout);
     });
 

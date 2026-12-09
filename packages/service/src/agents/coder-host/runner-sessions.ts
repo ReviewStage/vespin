@@ -153,6 +153,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
@@ -966,10 +967,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               .config(agent, layout, resumed.resume, firstSequence, rewindBefore)
               .pipe(Effect.withSpan("web/runnerConfig"));
 
-            const warmForMs =
-              kind === AGENT_MACHINE.DEVICE
-                ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-                : undefined;
+            const warmForMs = !runsInSandbox(agent)
+              ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
+              : undefined;
 
             return {
               config: {

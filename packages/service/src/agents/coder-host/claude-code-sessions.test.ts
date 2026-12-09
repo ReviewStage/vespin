@@ -1192,7 +1192,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens from its image on its own drive",
+    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens on the host from its image on its own drive, its runner held no Mac's warm window",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -1218,14 +1218,20 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
             const [ask] = created;
             assert.ok(ask !== undefined);
+            const runner = api.commands.find((command) => command.stdin !== "");
 
-            return { workspaceDrive, ask };
+            return {
+              workspaceDrive,
+              ask,
+              warmForMs: stdinRead(runner, readClaudeCodeConfig).config.warmForMs,
+            };
           });
 
         const onHost = yield* opened(RELAY_ON_A_HOST, true);
         const inCloud = yield* opened(RELAY_IN_THE_CLOUD, false);
 
         assert.equal(onHost.ask.provider, SANDBOX_PROVIDER.HOST);
+        assert.equal(onHost.warmForMs, undefined);
         assert.deepEqual(onHost.ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
         assert.equal(inCloud.ask.provider, undefined);
         assert.deepEqual(inCloud.ask.drive, {
