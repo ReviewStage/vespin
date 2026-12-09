@@ -391,6 +391,50 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect("keeps a VM up when the sweep comes right after its wake or a slow create", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* answeredUntilDone(api.stop(ask.name), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const afterWake = [yield* swept, mac.vms.get(ask.name)];
+      yield* answeredUntilDone(api.delete(ask.name), answering);
+
+      const slow = { ...ask, name: `agent-sandbox-${randomUUID()}` };
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      const creating = yield* Effect.forkChild(api.getOrCreate(slow));
+
+      for (let minute = 0; minute < 7; minute += 1) {
+        yield* answering;
+        yield* TestClock.adjust(Duration.minutes(1));
+      }
+
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+      while (creating.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.join(creating);
+      yield* swept;
+      const afterSlowCreate = mac.vms.get(slow.name);
+
+      assert.deepEqual(afterWake, [0, SANDBOX_VM_STATE.RUNNING]);
+      assert.equal(afterSlowCreate, SANDBOX_VM_STATE.RUNNING);
+    }),
+  );
+
   it.effect("leaves an idle VM up while its agent's runner lease is held", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering, deviceId, agentId } = yield* openHostAgent(true);
