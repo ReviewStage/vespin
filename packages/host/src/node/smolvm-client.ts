@@ -5,6 +5,7 @@ const SMOLVM_API = "/api";
 
 const SMOLVM_PATH = {
   HEALTH: "/health",
+  CAPACITY: "/capacity",
   DRAIN: "/drain",
   MACHINES: `${SMOLVM_API}/v1/machines`,
 } as const;
@@ -30,10 +31,13 @@ const HTTP = {
 const SmolvmHealthSchema = Schema.Struct({
   status: Schema.String,
   version: Schema.String,
-  uptime_seconds: Schema.optional(Schema.Number),
 });
 
 type SmolvmHealth = typeof SmolvmHealthSchema.Type;
+
+const SmolvmCapacitySchema = Schema.Struct({
+  boot_id: Schema.String.check(Schema.isMinLength(1)),
+});
 
 const SmolvmMachinesSchema = Schema.Struct({
   machines: Schema.Array(Schema.Struct({ name: Schema.String })),
@@ -42,6 +46,7 @@ const SmolvmMachinesSchema = Schema.Struct({
 const SmolvmErrorSchema = Schema.Struct({ error: Schema.String });
 
 const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmHealthSchema));
+const decodeCapacity = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmCapacitySchema));
 const decodeMachines = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachinesSchema));
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(SmolvmErrorSchema));
 
@@ -122,6 +127,11 @@ export const smolvmHealth = (socket: string): Effect.Effect<SmolvmHealth, Smolvm
   Effect.flatMap(
     okBody(socket, { method: HTTP_METHOD.GET, path: SMOLVM_PATH.HEALTH }),
     read(decodeHealth),
+  );
+
+export const smolvmBootId = (socket: string): Effect.Effect<string, SmolvmFailure> =>
+  Effect.flatMap(okBody(socket, { method: HTTP_METHOD.GET, path: SMOLVM_PATH.CAPACITY }), (body) =>
+    Effect.map(read(decodeCapacity)(body), (capacity) => capacity.boot_id),
   );
 
 export const smolvmDrain = (socket: string): Effect.Effect<void, SmolvmFailure> =>
