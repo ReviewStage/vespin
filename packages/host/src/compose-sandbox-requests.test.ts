@@ -125,6 +125,7 @@ interface FakeSmolvmOptions {
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
   readonly stdinReplyLostAt?: number;
+  readonly readsFailed?: number;
 }
 
 const chunkOf = (
@@ -236,6 +237,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
       const calls: SmolvmCall[] = [];
       const reserved = new Set<string>();
       let stdinLostAt = options.stdinReplyLostAt;
+      let readsFailing = options.readsFailed ?? 0;
 
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? "/", "http://smolvm");
@@ -326,6 +328,12 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         if (action === "stop") machines.set(decoded, "stopped");
 
         if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
+
+        if (action === "execs" && method === "GET" && rest.length === 1 && readsFailing > 0) {
+          readsFailing -= 1;
+
+          return answer(500, { error: "busy", code: "INTERNAL" });
+        }
 
         const held = rest[0] === undefined ? undefined : vm.sessions.get(rest[0]);
 
@@ -516,6 +524,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
     let unsaved = options.unsavedAnswers ?? 0;
     let grown = Deferred.makeUnsafe<void>();
     const answers = new Map<string, Deferred.Deferred<void>>();
+    const outcomesById = new Map<string, SandboxOutcome>();
     const byId = (id: string) => queue.find((request) => request.id === id);
 
     const unlisted = (): Effect.Effect<readonly WaitingSandboxRequest[]> =>
@@ -538,9 +547,9 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
         return Deferred.succeed(was, undefined);
       });
 
-    const answerOf = (kind: SandboxRequestKind) => {
-      const standing = answers.get(kind) ?? Deferred.makeUnsafe<void>();
-      answers.set(kind, standing);
+    const answerOf = (key: string) => {
+      const standing = answers.get(key) ?? Deferred.makeUnsafe<void>();
+      answers.set(key, standing);
 
       return standing;
     };
@@ -558,12 +567,14 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
         }),
       answerSandboxRequest: (_deviceId: string, id: string, outcome: SandboxOutcome) =>
         Effect.gen(function* () {
+          outcomesById.set(id, outcome);
           const kind = byId(id)?.kind;
           events.push(`answer ${kind}`);
           outcomes.push(outcome);
           yield* Deferred.succeed(firstAnswer, undefined);
 
           if (kind !== undefined) yield* Deferred.succeed(answerOf(kind), undefined);
+          yield* Deferred.succeed(answerOf(id), undefined);
           const kept = unsaved === 0;
           unsaved = Math.max(0, unsaved - 1);
 
@@ -598,6 +609,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       firstAnswer,
       answerOf,
       more,
+      outcomesById,
     };
   });
 
@@ -1037,6 +1049,47 @@ describe("composeSandboxRequests", () => {
 
       expect(host.vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n");
       expect(host.events).not.toContain(`answer ${SANDBOX_REQUEST_KIND.COMMAND_EXIT}`);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("follows a command again once smolvm reads after the follow gave up", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting(
+        [
+          {
+            id: REQUEST_ID,
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ENDING_COMMAND, user: "agent", env: {} },
+          },
+          {
+            id: OTHER_REQUEST_ID,
+            kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+            args: { commandId: COMMAND_ID, waitMs: 86_400_000 },
+          },
+        ],
+        { standing: "running", readsFailed: 61 },
+      );
+
+      yield* TestClock.adjust(Duration.seconds(1)).pipe(
+        Effect.repeat({ while: () => !host.outcomesById.has(OTHER_REQUEST_ID) }),
+      );
+
+      expect(host.outcomesById.get(OTHER_REQUEST_ID)).toEqual({
+        outcome: SANDBOX_OUTCOME.FAILED,
+        reason: "the command's output stopped reading",
+      });
+
+      yield* host.more({
+        id: THIRD_REQUEST_ID,
+        kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+        args: { commandId: COMMAND_ID, waitMs: 5_000 },
+      });
+
+      yield* Deferred.await(host.answerOf(THIRD_REQUEST_ID));
+
+      expect(host.outcomesById.get(THIRD_REQUEST_ID)).toEqual(
+        done({ kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT, exitCode: 7 }),
+      );
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
