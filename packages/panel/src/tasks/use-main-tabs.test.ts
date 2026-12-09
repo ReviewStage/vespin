@@ -29,8 +29,10 @@ test("An agent's tab closed while idle opens when it works again, and stays open
   }
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
+
   const stand = (awake: readonly string[]) =>
     act(() => root.render(createElement(Probe, { awake })));
+
   const writerOpen = () => tabs?.tabs.some((tab) => sameTab(tab, agentTab(WRITER))) ?? false;
 
   stand(NOBODY);
