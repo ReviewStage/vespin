@@ -161,6 +161,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
@@ -188,7 +189,8 @@ const NEXT_RUNS_SHOWN = 3;
 const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
-  NONE: "No MCP servers are connected. Connect one in Settings › Integrations.",
+  NONE: "No MCP servers are connected.",
+  CONNECT: "Connect one in Integrations",
 } as const;
 
 function switchedOffName(connection: string): string {
@@ -718,6 +720,7 @@ function ServerSections({
   readonly disabled: readonly string[];
   readonly onDisabled: (disabled: readonly string[]) => void;
 }) {
+  const router = useRouter();
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
@@ -747,6 +750,12 @@ function ServerSections({
     >
       {servers === undefined ? (
         <LoadingRow words={loadingWords("your MCP servers")} />
+      ) : servers.length === 0 ? (
+        <PushRow
+          label={SERVER_WORDS.CONNECT}
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={() => router.push(SETTINGS_ROUTE.INTEGRATIONS)}
+        />
       ) : (
         servers.map((server) => (
           <ToggleRow

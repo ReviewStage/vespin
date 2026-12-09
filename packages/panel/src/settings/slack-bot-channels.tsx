@@ -3,9 +3,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import { loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  BUTTON_VARIANT,
+  Button,
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow as MenuRowChoice,
@@ -29,6 +32,7 @@ import {
   repositoryScope,
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
+import { useRepositoryMend } from "../tasks/no-repositories-banner.js";
 import { AddMenuButton } from "./add-menu-button.js";
 import { MenuRow } from "./menu-row.js";
 import { Picker, PickerRow } from "./picker-row.js";
@@ -125,12 +129,20 @@ export function AddSlackChannel({
 }
 
 function DefaultRepositoryRow({
-  workspaceId,
+  workspace,
   chosen,
 }: {
-  workspaceId: string;
+  workspace: Workspace;
   chosen: string | undefined;
 }): React.JSX.Element {
+  const workspaceId = workspace.id;
+
+  const mend = useRepositoryMend({
+    scope: workspaceId,
+    manages: managesWorkspace(workspace),
+    connected: workspace.github != null,
+  });
+
   const { mutateAsync: sendWorkspaceSlackBotRepository } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_REPOSITORY),
   );
@@ -167,6 +179,14 @@ function DefaultRepositoryRow({
       onOpen={repositories.read}
       onPick={pick}
       saves={saves}
+      detail={mend?.state.detail}
+      action={
+        mend === undefined ? undefined : (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={mend.open}>
+            {mend.label}
+          </Button>
+        )
+      }
       error={refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_REPOSITORY)}
     />
   );
@@ -300,7 +320,7 @@ export function SlackBotChannelRows({
 
   return (
     <>
-      <DefaultRepositoryRow workspaceId={workspace.id} chosen={slack.defaultRepository} />
+      <DefaultRepositoryRow workspace={workspace} chosen={slack.defaultRepository} />
       {joined?.map((channel) => (
         <ChannelRow
           key={channel.id}

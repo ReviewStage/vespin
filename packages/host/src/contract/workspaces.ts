@@ -181,7 +181,8 @@ export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
     input: tasksWorkspaceSlackBotChannelParamsSchema,
     output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change that Slack channel on this system.",
+    refusal:
+      "Slack didn't let the bot change that channel. If the bot was removed from Slack, disconnect Slack below and connect it again.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),

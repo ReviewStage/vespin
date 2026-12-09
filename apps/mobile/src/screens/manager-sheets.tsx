@@ -42,6 +42,7 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
@@ -64,6 +65,7 @@ const WORDS = {
   CANCEL: "Cancel",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
+  SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
 } as const;
 
@@ -290,6 +292,13 @@ export function NewManagerScreen() {
                 onPress={repositories.retry}
               />
             )}
+            {repositories.live && repositories.options.length === 0 ? (
+              <PushRow
+                label={WORDS.SET_UP_GITHUB}
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={() => router.push(SETTINGS_ROUTE.GITHUB)}
+              />
+            ) : null}
             <PickRows
               options={[...repositories.options, NO_REPOSITORY_OPTION]}
               picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}

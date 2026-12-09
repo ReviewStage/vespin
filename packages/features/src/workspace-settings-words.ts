@@ -126,7 +126,7 @@ const SLACK_CHANNELS_REFUSED = new Map<string, string>([
 export function slackChannelsFailedWords(refusal: string | undefined): string {
   return (
     (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
-    "Could not read the Slack team's channels."
+    "Could not read the Slack team's channels. If the bot was removed from Slack, disconnect Slack below and connect it again."
   );
 }
 
