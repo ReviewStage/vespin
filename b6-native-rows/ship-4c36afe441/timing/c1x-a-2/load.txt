@@ -1,0 +1,24 @@
+start_utc 2026-12-09T02:35:01Z
+start_load1 1.05
+start_uptime 21:35  up 5 days, 10:45, 4 users, load averages: 1.05 1.67 2.74
+start_top
+ 45.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 42.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 31.0 /usr/libexec/diagnosticd
+ 29.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 16.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 16.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard
+start_othersims 0 builds 0
+launch_load1 2.58
+tap_load1 1.66
+end_utc 2026-12-09T02:39:35Z
+end_load1 1.63
+end_uptime 21:39  up 5 days, 10:50, 4 users, load averages: 1.63 1.85 2.55
+end_top
+ 14.9 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/38F92E47-02D5-4E95-9476-E261FDCF3CA2/dev.vespin.ios-1796783712278.app/Vespin
+  9.3 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  5.2 /usr/libexec/diagnosticd
+  3.7 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/backboardd
+  3.6 /Applications/Vespin.app/Contents/MacOS/Vespin
+  3.0 /usr/sbin/coreaudiod
+end_othersims 0 builds 0

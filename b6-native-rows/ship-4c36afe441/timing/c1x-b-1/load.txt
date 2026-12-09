@@ -1,0 +1,24 @@
+start_utc 2026-12-09T02:24:06Z
+start_load1 1.61
+start_uptime 21:24  up 5 days, 10:34, 4 users, load averages: 1.61 2.75 3.75
+start_top
+ 45.0 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 37.5 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 26.2 /usr/libexec/diagnosticd
+ 21.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 17.8 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/sharingd
+ 16.1 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard
+start_othersims 0 builds 0
+launch_load1 6.88
+tap_load1 4.76
+end_utc 2026-12-09T02:28:39Z
+end_load1 1.25
+end_uptime 21:28  up 5 days, 10:39, 4 users, load averages: 1.25 2.62 3.52
+end_top
+ 13.6 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/2F8D0620-760B-4E3D-A6CD-184C23740D50/dev.vespin.ios-1796783057162.app/Vespin
+  9.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  8.7 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+  5.0 /usr/libexec/diagnosticd
+  3.0 /usr/sbin/coreaudiod
+  3.0 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/backboardd
+end_othersims 0 builds 0

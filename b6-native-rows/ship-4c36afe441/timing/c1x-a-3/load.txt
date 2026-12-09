@@ -1,0 +1,24 @@
+start_utc 2026-12-09T02:40:31Z
+start_load1 1.42
+start_uptime 21:40  up 5 days, 10:51, 4 users, load averages: 1.42 1.76 2.47
+start_top
+ 52.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 38.9 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 35.1 /usr/libexec/diagnosticd
+ 30.6 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 20.2 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard
+ 18.6 /usr/libexec/pkd
+start_othersims 0 builds 0
+launch_load1 2.30
+tap_load1 1.61
+end_utc 2026-12-09T02:45:04Z
+end_load1 2.03
+end_uptime 21:45  up 5 days, 10:55, 4 users, load averages: 2.03 2.04 2.40
+end_top
+  6.8 /usr/libexec/dasd
+  6.6 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/1AF27066-F1D6-4203-B0A9-E4D9334A2332/data/Containers/Bundle/Application/3D1A3B23-6079-43E7-83ED-7F57561F5BCD/dev.vespin.ios-1796784041611.app/Vespin
+  6.4 /System/Library/ExtensionKit/Extensions/SiriTurnRestatementExtension.appex/Contents/MacOS/SiriTurnRestatementExtension
+  5.0 /Applications/Vespin.app/Contents/MacOS/Vespin
+  3.5 /usr/sbin/cfprefsd
+  3.5 /sbin/launchd
+end_othersims 0 builds 0

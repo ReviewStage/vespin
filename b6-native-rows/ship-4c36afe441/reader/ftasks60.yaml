@@ -1,0 +1,25 @@
+# ftasks60.yaml (3134f892 22:50 UTC Nov 28, for f8051f4d's C2 vjmove) -- the busy account, launched by busy-account.sh (no launchApp); started by the job at launch+60 s: tap the Tasks tab, wait until the Inbox's thread rows are gone and a task row ("<verb> the <noun> (<n>)") stands, then shoot. The job stamps every Maestro line with epoch ms, so tap -> paint is read from the tap's line to the row's.
+appId: dev.vespin.ios
+---
+# Note that (3134f892 18:10 UTC Dec 3, the Manager 18:07) #11724 (699471455c, Dec 3) turned the Tasks tab into Home (`home-tab`), so a build from after it is tapped there and an older one (TestFlight 113 and before) on `tasks-tab`
+- runFlow:
+    when:
+      visible:
+        id: "home-tab"
+    commands:
+      - tapOn:
+          id: "home-tab"
+- runFlow:
+    when:
+      visible:
+        id: "tasks-tab"
+    commands:
+      - tapOn:
+          id: "tasks-tab"
+- extendedWaitUntil:
+    notVisible: "Thread \\d+: .*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".* the .* \\([0-9]+\\)"
+    timeout: 30000
+- takeScreenshot: tasks-painted

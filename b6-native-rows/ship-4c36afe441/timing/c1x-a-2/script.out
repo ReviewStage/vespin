@@ -1,0 +1,20 @@
+seeding a busy account at 1x
+
+> @repo/busy-account@0.24.0 seed /Users/deanstratakos/vespin-mini-rig/wt/b6-sa/tools/busy-account
+> tsx seed.ts --out /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.lJqwLohYfa --scale 1
+
+collections.sqlite: 10354688 bytes in use for 639 threads and 5112 messages, 1801 a row
+  writing on the main thread: 361 node:sqlite calls, longest 10.16 ms, 2 over 4 ms; the loop stalled at most 105.1 ms
+  reading the newest 50 threads and all 5112 messages on demand on the main thread: 63 calls, longest 4.37 ms, 1 over 4 ms; the loop stalled at most 57.6 ms
+  apart, through the kept-collections port: no node:sqlite call on the main thread; writing stalled its loop at most 18.7 ms, reading 26.7 ms; the newest 50 threads read in 17 ms against 3 ms here, and with every message in 52 ms against 35 ms
+  a press of the newest 50 threads through the port, three launches: cold, from opening the store, 6.9–7.3 ms after its open of 402.7–406.2 ms here; warm, the store open and the collection made, 2.3–2.9 ms; warm and held, its first window warmed, 0.4–0.6 ms
+tasks as stored kinds: 23105536 bytes in use for 3240 plans and 4831 agents, 2863 a row
+  writing on the main thread: 443 calls, longest 32.54 ms, 2 over 4 ms; the loop stalled at most 192.9 ms
+busy account at 1x: 3240 plans, 4831 agents, 639 Inbox threads (419 on old tasks read alone), 171 kept; local copy at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.lJqwLohYfa/accounts/stub-account/local.sqlite, answers at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.lJqwLohYfa/busy-account (Inbox whole 4.8 MB, what waits with its old tasks' rows 1.5 MB)
+signing the stub's account in
+answering as the busy account from http://127.0.0.1:65512
+launching cold as the busy account for 240s
+stub cpu 1142 ms
+app:ready {"launch_ms":1459.515165925026,"process_ms":2836.543974518776,"local_ms":170.18741589784622,"started_ms":174.27087491750717,"screens_ms":357.43974989652634,"committed_ms":213.77654093503952,"first_frame_ms":233.650146484375,"screens_long_tasks":2,"screens_long_task_ms":125.84279200000003,"inbox_ms":214.54987490177155,"kept_rows_ms":1684.3594579100609,"active_ms":70.45004093647003,"first_rows":"kept","landing":"other"}
+launch stages {"evaluated":79.17329090833664,"account":163.09679090976715,"gateAccess":165.12737494707108,"local":170.18741589784622,"started":174.27087491750717,"committed":213.77654093503952,"inbox":214.54987490177155,"firstFrame":233.650146484375,"screens":357.43974989652634,"kept":406.018915951252,"keptTold":422.17487490177155,"inboxSent":686.7349579334259,"gateTasks":1181.695749938488,"gateWorkspaces":1182.8904579281807,"gateAgents":1184.117499947548,"gateOpen":1184.8889999389648,"keptRows":1684.3594579100609,"rowsDrawn":1685.0509999394417,"inboxAnswered":5694.044540941715}
+launch:load {"long_tasks":30,"long_task_ms":2000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"}
