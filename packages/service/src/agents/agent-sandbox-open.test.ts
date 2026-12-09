@@ -406,6 +406,34 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
+    "whose delete the provider refuses fails, and still releases the snapshot it replaced",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const refusing = { destroy: false };
+
+        const sandboxes = memorySandbox({
+          refuse: (call) =>
+            call === MEMORY_CALL.DESTROY && refusing.destroy
+              ? { status: 500, message: "try later" }
+              : undefined,
+        });
+
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const first = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
+        const resumed = yield* reopened(sandboxes, sessionId);
+        refusing.destroy = true;
+
+        const failure = yield* Effect.flip(putAway(sandboxes, sessionId, resumed.name));
+
+        assert.ok(first !== undefined);
+        assert.equal(failure._tag, "SandboxUnavailable");
+        assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
+      }),
+  );
+
+  it.effect(
     "keeps it up when a chat beat lands during its snapshot, releasing only the new snapshot and leaving the session's record on the one before",
     () =>
       Effect.gen(function* () {

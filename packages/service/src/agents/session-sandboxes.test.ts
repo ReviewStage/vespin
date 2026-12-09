@@ -4,11 +4,16 @@ import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/mode
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_STATUS, SandboxRegistry } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
-import { releaseUnusedSandboxes } from "./session-sandboxes.js";
+import {
+  releaseUnusedSandboxes,
+  SessionSandboxes,
+  sessionSandboxesLayer,
+} from "./session-sandboxes.js";
 
 const NAME = "unused-sandbox";
 
@@ -51,3 +56,34 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
       }),
   );
 });
+
+it.effect(
+  "a deleted workspace's sandbox its provider refuses to delete fails, and its saved snapshot is still deleted",
+  () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox({
+        refuse: (call) =>
+          call === MEMORY_CALL.DESTROY ? { status: 500, message: "try later" } : undefined,
+      });
+
+      sandboxes.stand({ name: NAME });
+      const savedAs = yield* sandboxes.service.snapshot(NAME);
+
+      const failure = yield* Effect.flip(
+        SessionSandboxes.use((each) =>
+          each.deleteFor({
+            sessionId: "wrun_fixture",
+            provider: SANDBOX_PROVIDER.VERCEL,
+            instanceId: NAME,
+            savedAs,
+          }),
+        ).pipe(
+          Effect.provide(sessionSandboxesLayer),
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        ),
+      );
+
+      assert.equal(failure._tag, "SandboxUnavailable");
+      assert.deepEqual([...sandboxes.state.goneSnapshots], [savedAs]);
+    }),
+);
