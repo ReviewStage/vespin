@@ -7,8 +7,10 @@ import {
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
 import {
-  forgetSessionSnapshot,
+  forgetSessionSandbox,
+  instanceSessionOf,
   instanceSnapshotOf,
+  sessionSandboxLocked,
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -240,7 +242,11 @@ export const releasedAtNextSweep = (
     ),
   );
 
-const releasedHolding = (sandboxName: string) =>
+const deletedIfStillDue = (
+  api: SandboxService,
+  sandboxName: string,
+  session: Option.Option<string>,
+) =>
   Effect.gen(function* () {
     const row = yield* agentSandboxRelease(sandboxName);
 
@@ -256,6 +262,34 @@ const releasedHolding = (sandboxName: string) =>
       return SANDBOX_RELEASE_OUTCOME.USED_SINCE;
     }
 
+    yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+
+    if (Option.isSome(session)) {
+      const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
+
+      if (
+        Option.isSome(saved) &&
+        !(yield* snapshotStillNeeded(saved.value.snapshotId, session.value))
+      ) {
+        yield* api.deleteSnapshot(saved.value.snapshotId);
+      }
+
+      yield* forgetSessionSandbox(session.value, sandboxName);
+    }
+
+    yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
+
+    return SANDBOX_RELEASE_OUTCOME.RELEASED;
+  });
+
+const releasedHolding = (sandboxName: string) =>
+  Effect.gen(function* () {
+    const row = yield* agentSandboxRelease(sandboxName);
+
+    if (Option.isNone(row) || row.value.state !== AGENT_SANDBOX_STATE.RELEASING) {
+      return SANDBOX_RELEASE_OUTCOME.NOT_RELEASING;
+    }
+
     const placed = yield* Effect.result(agentPlacedSandbox(row.value.agentId));
 
     if (Result.isFailure(placed)) {
@@ -267,23 +301,10 @@ const releasedHolding = (sandboxName: string) =>
     }
 
     const api = placed.success;
+    const session = yield* instanceSessionOf(homeOf(api), row.value.agentId, sandboxName);
+    const deleted = deletedIfStillDue(api, sandboxName, session);
 
-    yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
-    const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
-
-    if (Option.isSome(saved)) {
-      const { sessionId, snapshotId } = saved.value;
-
-      if (!(yield* snapshotStillNeeded(snapshotId, sessionId))) {
-        yield* api.deleteSnapshot(snapshotId);
-      }
-
-      yield* forgetSessionSnapshot(sessionId, snapshotId);
-    }
-
-    yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
-
-    return SANDBOX_RELEASE_OUTCOME.RELEASED;
+    return yield* Option.isSome(session) ? sessionSandboxLocked(session.value, deleted) : deleted;
   });
 
 const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
