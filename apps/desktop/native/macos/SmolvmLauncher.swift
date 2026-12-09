@@ -4,12 +4,15 @@ private let ENGINES = "engine"
 private let SERVE_ENGINE = "serve-engine"
 private let BINARY = "smolvm-bin"
 private let LIB = "lib"
-private let STATE = ".local/state/vespin-host/smolvm"
+private let STATE_FOLDER = ".local/state/vespin-host"
+private let STATE_FOLDER_VARIABLE = "APP_HOST_STATE_FOLDER"
+private let SMOLVM = "smolvm"
 private let SOCKET = "run/serve.sock"
 private let MACHINES = "machines"
 private let ROOTFS = "agent-rootfs"
 private let DOCKER = "docker"
 private let LOG_FOLDER = "Library/Logs/Vespin Host"
+private let LOG_FOLDER_VARIABLE = "APP_HOST_LOG_FOLDER"
 private let LOG = "smolvm-serve.log"
 private let SERVE_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 private let OWNER_ONLY: mode_t = 0o700
@@ -77,13 +80,15 @@ private func loggedTo(_ folder: String) {
 private struct SmolvmLauncher {
     static func main() {
         let home = NSHomeDirectory()
-        let state = (home as NSString).appendingPathComponent(STATE)
+        let given = ProcessInfo.processInfo.environment
+        let stateFolder = (home as NSString).appendingPathComponent(given[STATE_FOLDER_VARIABLE] ?? STATE_FOLDER)
+        let state = (stateFolder as NSString).appendingPathComponent(SMOLVM)
         let docker = (state as NSString).appendingPathComponent(DOCKER)
         let socket = (state as NSString).appendingPathComponent(SOCKET)
         ownerOnly(state)
         ownerOnly((socket as NSString).deletingLastPathComponent)
         ownerOnly(docker)
-        loggedTo((home as NSString).appendingPathComponent(LOG_FOLDER))
+        loggedTo((home as NSString).appendingPathComponent(given[LOG_FOLDER_VARIABLE] ?? LOG_FOLDER))
         excludedFromBackup(state)
         let engine = servedEngine(state)
         let binary = (engine as NSString).appendingPathComponent(BINARY)

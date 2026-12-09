@@ -18,6 +18,7 @@ export function moveToApplications(): void {
 export async function offerMoveToApplications(config: DesktopConfig): Promise<boolean> {
   if (
     !config.packaged ||
+    !config.flavor.updates ||
     !buildCarriesDeveloperIdSigning() ||
     !config.runMode.sendsNetwork ||
     config.platform !== "darwin"
