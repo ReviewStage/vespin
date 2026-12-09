@@ -1,0 +1,7 @@
+1796814885.221 11:14:45 | start notif2-r2-open app= wt=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/r2 head=697f6e59063d948a2e56c7ac1b9bf74600bc71c8 flow=/Users/deanstratakos/vespin-mini-rig/wt/r2ans.noindex/r2/apps/mobile/maestro/notification/open.yaml udid=027E9136-05FE-451D-A43C-4BB35E864185 origin=https://rig.invalid
+1796814885.232 11:14:45 | lock acquired
+1796814885.387 11:14:45 | maestro start
+1796814913.474 11:15:13 | maestro rc=1
+1796814914.503 11:15:14 | lock released
+1796814914.773 11:15:14 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796814914.783 11:15:14 | DONE

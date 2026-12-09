@@ -1,0 +1,24 @@
+06:16:06.489 [ INFO] Define variables RUNNING
+06:16:06.492 [ INFO] Define variables COMPLETED
+06:16:06.492 [ INFO] Define variables RUNNING
+06:16:06.819 [ INFO] Define variables COMPLETED
+06:16:06.820 [ INFO] Apply configuration RUNNING
+06:16:06.821 [ INFO] Apply configuration COMPLETED
+06:16:06.821 [ INFO] Swipe from (30%, 0%) to (30%, 70%) in 400 ms RUNNING
+06:16:08.602 [ INFO] Swipe from (30%, 0%) to (30%, 70%) in 400 ms COMPLETED
+06:16:08.603 [ INFO] Wait for animation to end RUNNING
+06:16:09.235 [ INFO] Wait for animation to end COMPLETED
+06:16:09.235 [ INFO] Assert that ".*Who can withdraw an invite.*" is visible RUNNING
+06:16:09.537 [ INFO] Assert that ".*Who can withdraw an invite.*" is visible COMPLETED
+06:16:09.538 [ INFO] Take screenshot notification-center RUNNING
+06:16:09.605 [ INFO] Take screenshot notification-center COMPLETED
+06:16:09.606 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true RUNNING
+06:16:09.614 [ INFO] Run flow when ${FLOATING_TABS == 'true'} is true SKIPPED
+06:16:09.614 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true RUNNING
+06:16:09.616 [ INFO] Swiping in RIGHT direction on ".*Who can withdraw an invite.*" RUNNING
+06:16:10.990 [ INFO] Swiping in RIGHT direction on ".*Who can withdraw an invite.*" COMPLETED
+06:16:10.991 [ INFO] Run flow when ${FLOATING_TABS != 'true'} is true COMPLETED
+06:16:10.991 [ INFO] Tap on (Optional) id: swipe-action-button-identifier RUNNING
+06:16:18.620 [ INFO] Tap on (Optional) id: swipe-action-button-identifier WARNED
+06:16:18.620 [ INFO] Assert that "The member who sent it" is visible RUNNING
+06:16:26.833 [ INFO] Assert that "The member who sent it" is visible FAILED

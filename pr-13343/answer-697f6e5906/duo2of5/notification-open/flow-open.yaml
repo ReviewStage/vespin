@@ -1,0 +1,33 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- swipe:
+    start: 30%, 0%
+    end: 30%, 70%
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: ".*Who can withdraw an invite.*"
+    timeout: 15000
+- takeScreenshot: notification-center
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: ".*Who can withdraw an invite.*"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          from:
+            text: ".*Who can withdraw an invite.*"
+          direction: RIGHT
+- tapOn:
+    id: "swipe-action-button-identifier"
+    optional: true
+- extendedWaitUntil:
+    visible: "The member who sent it"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: notification-thread

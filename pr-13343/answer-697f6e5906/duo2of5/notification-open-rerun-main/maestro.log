@@ -1,0 +1,33 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone Duo r2ans - iOS 27.2 - 027E9136-05FE-451D-A43C-4BB35E864185
+ > Flow open
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Swipe from (30%, 0%) to (30%, 70%) in 400 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Assert that ".*Who can withdraw an invite.*" is visible... COMPLETED
+Take screenshot notification-center... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+Run flow when false is true... SKIPPED
+Run flow when ${FLOATING_TABS != 'true'} is true...
+  Swiping in RIGHT direction on ".*Who can withdraw an invite.*"... COMPLETED
+Run flow when true is true... COMPLETED
+Tap on (Optional) id: swipe-action-button-identifier... WARNED
+Assert that "The member who sent it" is visible... FAILED
+
+Assertion is false: "The member who sent it" is visible
+
+Assertion '"The member who sent it" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/vespin-mini-rig/out/r2ans/runs/notif2-main-open/debug
