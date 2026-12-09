@@ -1,25 +1,13 @@
 appId: dev.vespin.ios
 ---
-- repeat:
-    times: 6
-    while:
-      notVisible: "${MENU_ITEM}"
-    commands:
-      - runFlow:
-          when:
-            visible: "${LINE}"
-          commands:
-            - longPressOn: "${LINE}"
-            - waitForAnimationToEnd:
-                timeout: 3000
-      - runFlow:
-          when:
-            notVisible: "${MENU_ITEM}"
-          commands:
-            - swipe:
-                start: "50%, 40%"
-                end: "50%, 65%"
-                duration: 1200
-            - waitForAnimationToEnd:
-                timeout: 5000
+- runFlow:
+    file: scroll-in.yaml
+    env:
+      ELEMENT: "${LINE}"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- longPressOn: "${LINE}"
+- waitForAnimationToEnd:
+    timeout: 3000
 - assertVisible: "${MENU_ITEM}"
