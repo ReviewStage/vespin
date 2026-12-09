@@ -579,9 +579,13 @@ export function agentBrowserOver(
     startRecording: startRecordingIn,
     stopRecording: stopRecordingIn,
     connect: (sessionId) =>
-      Effect.flatMap(ensured(sessionId), ({ running }) =>
+      Effect.flatMap(Effect.zip(ensured(sessionId), Ref.make(true)), ([first, firstTry]) =>
         ownScope(
           Effect.gen(function* () {
+            const { running } = (yield* Ref.getAndSet(firstTry, false))
+              ? first
+              : yield* ensured(sessionId);
+
             const proxy = yield* heldPortProxy(api, running).pipe(
               Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
               Effect.mapError((failure) =>

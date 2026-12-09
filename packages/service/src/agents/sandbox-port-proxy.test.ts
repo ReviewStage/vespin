@@ -206,7 +206,7 @@ it.effect(
 );
 
 it.effect(
-  "the service derives one bearer per boot and hands it to the box only as a 0600 file the start script names",
+  "the service derives one bearer per boot and puts it in place on the box only as a 0600 file the start script names",
   () =>
     Effect.gen(function* () {
       const bearerFile = `/home/sandbox/${PORT_PROXY.BEARER_FILE}`;
@@ -233,12 +233,14 @@ it.effect(
 
       assert.deepEqual(
         sandbox.state.files.map(({ file }) => ({
-          path: file.path,
+          placedAt: sandbox.state.commands
+            .find(({ ask }) => ask.command === "mv" && ask.args.includes(file.path))
+            ?.ask.args.at(-1),
           mode: file.mode,
           contents: new TextDecoder().decode(file.contents),
         })),
         [bearer, bearer, Redacted.value(woken.bearer)].map((contents) => ({
-          path: bearerFile,
+          placedAt: bearerFile,
           mode: 0o600,
           contents,
         })),

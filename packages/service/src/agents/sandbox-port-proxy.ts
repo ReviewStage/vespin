@@ -1,4 +1,4 @@
-import { createHash, hkdfSync } from "node:crypto";
+import { createHash, hkdfSync, randomUUID } from "node:crypto";
 import {
   type CommandAsk,
   type CommandRun,
@@ -207,6 +207,39 @@ function portProxyBearer(
   return Redacted.make(Buffer.from(derived).toString("base64url"));
 }
 
+function bearerPlaced(staged: string, bearerFile: string): CommandAsk {
+  return { command: "mv", args: ["-f", "--", staged, bearerFile] };
+}
+
+function stagedDropped(staged: string): CommandAsk {
+  return { command: "rm", args: ["-f", "--", staged] };
+}
+
+function bearerWritten(
+  api: SandboxService,
+  running: SandboxRunning,
+  bearerFile: string,
+  bearer: Redacted.Redacted<string>,
+): Effect.Effect<void, SandboxError | PortProxyRefused> {
+  const staged = `${bearerFile}.staged-${randomUUID()}`;
+
+  return Effect.gen(function* () {
+    yield* api.writeFiles(running, [
+      {
+        path: staged,
+        contents: new TextEncoder().encode(Redacted.value(bearer)),
+        mode: PORT_PROXY.BEARER_MODE,
+      },
+    ]);
+
+    const placed = yield* api.run(running, bearerPlaced(staged, bearerFile));
+
+    if (placed.exitCode !== 0) {
+      return yield* new PortProxyRefused({ detail: "the bearer was not put in place" });
+    }
+  }).pipe(Effect.onError(() => Effect.ignore(api.run(running, stagedDropped(staged)))));
+}
+
 export function isSandboxServicePort(port: number): boolean {
   return SERVICE_PORTS.has(port);
 }
@@ -229,14 +262,7 @@ export function openPortProxy(
     }
 
     const bearer = portProxyBearer(key, running);
-
-    yield* api.writeFiles(running, [
-      {
-        path: bearerFile,
-        contents: new TextEncoder().encode(Redacted.value(bearer)),
-        mode: PORT_PROXY.BEARER_MODE,
-      },
-    ]);
+    yield* bearerWritten(api, running, bearerFile, bearer);
 
     const route = yield* api.route(running, PORT_PROXY.PORT);
 
