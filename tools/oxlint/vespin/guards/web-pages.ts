@@ -2,13 +2,15 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { type RepositoryGuard, readJson, readText, record } from "./guard.ts";
+import { loadModule, type RepositoryGuard, readJson, readText, record, text } from "./guard.ts";
 
 const WEB = "apps/web";
 const PUBLIC = `${WEB}/public`;
 const BRAND_FAVICON = "packages/brand/assets/icon/favicon.svg";
 const FRAMED_PAGE = "page-in-mac-app.html";
 const PANEL_BASE = "packages/panel/src/styles/base.css";
+const INLINED_SCRIPTS = `${WEB}/scripts/inline-boot-scripts.ts`;
+const APP_SCRIPT_SOURCES = ["'self'", "'wasm-unsafe-eval'"] as const;
 
 const ICONS = [
   { rel: "icon", href: "/favicon.ico" },
@@ -147,6 +149,10 @@ function manifestProblems(
   return problems;
 }
 
+function digestOf(source: string): string {
+  return `'sha256-${createHash("sha256").update(source).digest("base64")}'`;
+}
+
 function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
   return new Map(
     policy.split(";").map((directive) => {
@@ -158,8 +164,8 @@ function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
 
 function framedPageProblems(html: string, policy: string | undefined): readonly string[] {
   const problems: string[] = [];
-  const digests = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gu)].map(
-    ([, style = ""]) => `'sha256-${createHash("sha256").update(style).digest("base64")}'`,
+  const digests = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gu)].map(([, style = ""]) =>
+    digestOf(style),
   );
   if (digests.length !== 1)
     problems.push(`${FRAMED_PAGE}: carries ${digests.length} styles, not one`);
@@ -202,18 +208,41 @@ function textSizeProblems(file: string, sheet: string): readonly string[] {
   return [`${file}: its :root does not set -webkit-text-size-adjust and text-size-adjust to 100%`];
 }
 
-function framedPolicy(root: string): string | undefined {
+function policiesFor(root: string, page: string): readonly string[] {
   const services = record(readJson(root, "vercel.json").services, "vercel.json's services");
-  for (const service of Object.values(services)) {
+  return Object.values(services).flatMap((service) => {
     const routes = record(service, "a service").routes;
-    if (!Array.isArray(routes)) continue;
-    for (const route of routes.map((one) => record(one, "a route"))) {
-      if (route.dest !== `/${FRAMED_PAGE}` || route.headers === undefined) continue;
-      const policy = record(route.headers, "a route's headers")["Content-Security-Policy"];
-      if (typeof policy === "string") return policy;
-    }
-  }
-  return undefined;
+    if (!Array.isArray(routes)) return [];
+    return routes
+      .map((one) => record(one, "a route"))
+      .filter((route) => route.dest === `/${page}` && route.headers !== undefined)
+      .map((route) => record(route.headers, "a route's headers")["Content-Security-Policy"])
+      .filter((policy): policy is string => typeof policy === "string");
+  });
+}
+
+async function inlinedScriptProblems(root: string, app: string): Promise<readonly string[]> {
+  const listed = (await loadModule(root, INLINED_SCRIPTS)).INLINED_BOOT_SCRIPTS;
+  if (!Array.isArray(listed)) return [`${INLINED_SCRIPTS}: exports no INLINED_BOOT_SCRIPTS list`];
+  const scripts = listed.map((one) => record(one, "an inlined script"));
+  const carried = scripts.flatMap((script) => {
+    const tag = text(script.tag, "an inlined script's tag");
+    const count = app.split(tag).length - 1;
+    return count === 1 ? [] : [`${WEB}/app.html: carries ${tag} ${count} times, not once`];
+  });
+  const expected = [
+    ...APP_SCRIPT_SOURCES,
+    ...scripts.map((script) =>
+      digestOf(readText(root, text(script.file, "an inlined script's file"))),
+    ),
+  ].join(" ");
+  const policies = policiesFor(root, "app.html");
+  if (policies.length === 0)
+    return [...carried, "vercel.json: no route answers /app.html with a policy"];
+  const allowed = policies
+    .filter((policy) => directivesOf(policy).get("script-src")?.join(" ") !== expected)
+    .map(() => `vercel.json: a route to /app.html allows scripts other than ${expected}`);
+  return [...carried, ...allowed];
 }
 
 function stylesheets(root: string): readonly string[] {
@@ -242,7 +271,11 @@ async function webPageProblems(root: string): Promise<readonly string[]> {
     ...manifestProblems(app, readJson(root, `${PUBLIC}/manifest.webmanifest`), (src) =>
       existsSync(served(src)) ? pngSize(readFileSync(served(src))) : undefined,
     ),
-    ...framedPageProblems(readText(root, `${PUBLIC}/${FRAMED_PAGE}`), framedPolicy(root)),
+    ...framedPageProblems(
+      readText(root, `${PUBLIC}/${FRAMED_PAGE}`),
+      policiesFor(root, FRAMED_PAGE)[0],
+    ),
+    ...(await inlinedScriptProblems(root, app)),
     ...stylesheets(root).flatMap((file) => themeImportProblems(file, readText(root, file))),
     ...textSizeProblems(PANEL_BASE, readText(root, PANEL_BASE)),
   ];
@@ -253,6 +286,6 @@ async function webPageProblems(root: string): Promise<readonly string[]> {
 
 export const webPagesGuard: RepositoryGuard = {
   holds:
-    "the site's pages carry their icons, theme color, card, X's copy of it, and policy, and every Tailwind entry takes @repo/ui's theme, and the panel's root stops a phone's text autosizing",
+    "the site's pages carry their icons, theme color, card, X's copy of it, and policy, the app page's policy allows exactly the boot scripts it inlines, and every Tailwind entry takes @repo/ui's theme, and the panel's root stops a phone's text autosizing",
   problems: webPageProblems,
 };
