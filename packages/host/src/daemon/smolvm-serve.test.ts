@@ -1,6 +1,7 @@
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
+import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +10,7 @@ import {
   SMOLVM_SERVE_ROUTE,
   SMOLVM_SERVE_SERVICE,
   type SmolvmServeUnitRoute,
+  smolvmEngineServed,
   smolvmPlaces,
   smolvmServeInstalled,
   smolvmServeRestarted,
@@ -18,6 +20,10 @@ import {
 const UID = 501;
 
 const JOB = `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`;
+
+const PROCESSES = ["ps", "-A", "-o", "command="];
+
+const TEMPLATES = ["overlay-template.ext4.zst", "storage-template.ext4.zst"];
 
 const ROUTES = [SMOLVM_SERVE_ROUTE.LAUNCHD, SMOLVM_SERVE_ROUTE.SYSTEMD] as const;
 
@@ -36,13 +42,17 @@ const engineShipped = Effect.fnUntraced(function* (stateRoot: string) {
   yield* fileSystem.makeDirectory(path.join(install, "lib"), { recursive: true });
   yield* fileSystem.writeFileString(path.join(install, "lib", "libkrun.dylib"), "lib");
   yield* fileSystem.writeFileString(path.join(install, "smolvm-bin"), "bin");
+  yield* fileSystem.writeFileString(path.join(install, "agent-rootfs.tar"), "rootfs");
+
+  for (const template of TEMPLATES)
+    yield* fileSystem.writeFileString(path.join(install, template), "zst");
 });
 
 const installedWith = (stateRoot: string, route: SmolvmServeUnitRoute, registered: boolean) => {
   const spawner = scriptedSpawner((program, args) =>
     (program === "launchctl" && args[0] === "print") || args.includes("is-active")
       ? { exitCode: registered ? 0 : 3 }
-      : { exitCode: 0 },
+      : { exitCode: 0, stdout: "" },
   );
 
   return Effect.map(
@@ -62,7 +72,7 @@ describe("smolvmServeInstalled", () => {
 
       expect(asked).toEqual(
         route === SMOLVM_SERVE_ROUTE.LAUNCHD
-          ? [["launchctl", "print", JOB]]
+          ? [["launchctl", "print", JOB], PROCESSES]
           : [["systemctl", "--user", "is-active", "--quiet", SMOLVM_SERVE_SERVICE.UNIT]],
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
@@ -95,6 +105,7 @@ describe("smolvmServeInstalled", () => {
               ["launchctl", "print", JOB],
               ["launchctl", "bootout", JOB],
               ["launchctl", "bootstrap", `gui/${UID}`, older.path],
+              PROCESSES,
             ]
           : [
               ["systemctl", "--user", "daemon-reload"],
@@ -103,6 +114,28 @@ describe("smolvmServeInstalled", () => {
             ],
       );
       expect(yield* fileSystem.readFileString(older.path)).not.toBe(older.contents);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("runs serve from its own copy of smolVM, disk templates beside the binary", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const stateRoot = yield* temporaryDirectoryScoped();
+      yield* engineShipped(stateRoot);
+      yield* installedWith(stateRoot, SMOLVM_SERVE_ROUTE.SYSTEMD, false);
+      const engine = path.join(smolvmPlaces(stateRoot).engines, SMOLVM_VERSION);
+
+      const unit = yield* fileSystem.readFileString(
+        path.join(stateRoot, "home", ".config", "systemd", "user", SMOLVM_SERVE_SERVICE.UNIT),
+      );
+
+      expect(unit).toContain(`ExecStart="${path.join(engine, "smolvm-bin")}"`);
+      expect((yield* fileSystem.readDirectory(engine)).sort()).toEqual([
+        "lib",
+        "overlay-template.ext4.zst",
+        "smolvm-bin",
+        "storage-template.ext4.zst",
+      ]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -123,6 +156,43 @@ describe("smolvmServeInstalled", () => {
       expect((yield* fileSystem.stat(docker)).mode & 0o777).toBe(0o700);
       expect(yield* fileSystem.readDirectory(docker)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+});
+
+describe("smolvmEngineServed", () => {
+  it.effect(
+    "points the app's serve at this version's copy and removes an older copy nothing runs from",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* engineShipped(stateRoot);
+        const places = smolvmPlaces(stateRoot);
+        const idle = path.join(places.engines, "1.40.3");
+        const running = path.join(places.engines, "1.40.4");
+
+        for (const engine of [idle, running])
+          yield* fileSystem.makeDirectory(engine, { recursive: true });
+
+        const spawner = scriptedSpawner((program) =>
+          program === "ps"
+            ? {
+                exitCode: 0,
+                stdout: `/sbin/launchd\n${path.join(running, "smolvm-bin")} _boot-vm agent-1\n`,
+              }
+            : undefined,
+        );
+
+        yield* smolvmEngineServed({
+          smolvm: path.join(stateRoot, "install"),
+          stateRoot,
+        }).pipe(Effect.provide(spawner.layer));
+
+        expect((yield* fileSystem.readDirectory(places.engines)).sort()).toEqual(
+          ["1.40.4", SMOLVM_VERSION].sort(),
+        );
+        expect(yield* fileSystem.readFileString(places.serveEngine)).toBe(SMOLVM_VERSION);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });
 
