@@ -27,6 +27,7 @@ import {
   feedEntryRead,
   feedEntryTitle,
   feedFresh,
+  feedLaidAlike,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -2895,20 +2896,6 @@ function OpenedFeed({
     [laidOut, sectionsOpen],
   );
 
-  const comeBack = () => {
-    const afresh = feedOrder(undefined, entries).entries;
-
-    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey, (entry) =>
-      feedEntryHandled(entry, readerId, now),
-    );
-
-    const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-
-    onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
-  };
-
-  useWindowReturned(shown ? comeBack : undefined);
-
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
   const [opened] = useState(() => (focus === undefined ? session.place : undefined));
@@ -2946,7 +2933,7 @@ function OpenedFeed({
     [ordered.entries],
   );
 
-  const [newLines] = useState(newLineHolds);
+  const [newLines, setNewLines] = useState(newLineHolds);
   const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
@@ -3076,6 +3063,31 @@ function OpenedFeed({
       },
     },
   });
+
+  const comeBack = () => {
+    const afresh = feedOrder(undefined, entries).entries;
+
+    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    );
+
+    const still =
+      landed &&
+      newAbove.count === 0 &&
+      feedLaidAlike(
+        { entries: ordered.entries, out: laidOut },
+        { entries: afresh, out: laidAfresh },
+      );
+
+    if (still) {
+      setNewLines(newLineHolds);
+    } else {
+      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
+      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
+    }
+  };
+
+  useWindowReturned(shown ? comeBack : undefined);
 
   const triage = useFeedTriage({
     readerId,
