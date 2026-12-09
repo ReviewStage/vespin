@@ -12,10 +12,12 @@ import {
   idleHostSandboxes,
   markHostSandboxRunning,
   markHostSandboxStarted,
+  markHostSandboxStoppedInRun,
   markHostSandboxUsed,
   markHostSandboxWanted,
   recordHostSandbox,
   recordHostSandboxArch,
+  reopenHostSandboxIdleClaim,
   retagHostSandbox,
 } from "@repo/database/models/host-sandboxes";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -80,6 +82,7 @@ import {
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { agentTag } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 
@@ -372,7 +375,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
 
       if (Option.isNone(row) || row.value.desiredState === HOST_SANDBOX_STATE.CREATING) return;
       yield* asked(call, row.value, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} });
-      yield* stored(call)(markHostSandboxWanted(row.value.name, HOST_SANDBOX_STATE.STOPPED));
+
+      if (row.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        yield* stored(call)(markHostSandboxStoppedInRun(row.value.name, row.value.startedAt));
+      }
     });
 
   const discarded = (call: SandboxCall, row: RequestRow) =>
@@ -739,28 +745,35 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
   return service;
 }
 
-const stoppedIfStillIdle = (
-  sandbox: SandboxService,
-  row: HostSandboxRow,
-  before: Date,
-  now: number,
-) => {
-  const claimedAndStopped = Effect.gen(function* () {
-    if (!(yield* claimIdleHostSandbox(row.name, before, new Date(now)))) return 0;
-    yield* sandbox.stop(row.name);
-
-    return 1;
-  });
-
+const claimedIdle = (row: HostSandboxRow, before: Date) => {
+  const claimed = claimIdleHostSandbox(row.name, before);
   const agentId = row.tags["agentId"];
 
   return agentId === undefined
-    ? claimedAndStopped
+    ? claimed
     : Effect.map(
-        holdingRunnerIfFree(agentId, claimedAndStopped),
-        Option.getOrElse(() => 0),
+        holdingRunnerIfFree(agentId, claimed),
+        Option.getOrElse(() => false),
       );
 };
+
+const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before: Date) =>
+  Effect.gen(function* () {
+    if (!(yield* claimedIdle(row, before))) return 0;
+    yield* sandbox
+      .stop(row.name)
+      .pipe(
+        Effect.tapError(() =>
+          Effect.ignore(
+            reopenHostSandboxIdleClaim(row.name, row.startedAt).pipe(
+              Effect.tapError(logStoreFailure),
+            ),
+          ),
+        ),
+      );
+
+    return 1;
+  });
 
 export const stopIdleHostSandboxes = (
   now: number,
@@ -773,7 +786,7 @@ export const stopIdleHostSandboxes = (
     const stopped = yield* Effect.forEach(
       idle,
       (row) =>
-        stoppedIfStillIdle(sandbox, row, before, now).pipe(
+        stoppedIfStillIdle(sandbox, row, before).pipe(
           Effect.catch((failure) =>
             Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), 0),
           ),

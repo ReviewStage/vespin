@@ -16,6 +16,7 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
+import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
@@ -460,6 +461,54 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
       assert.deepEqual([whileHeld, stateWhileHeld], [0, SANDBOX_VM_STATE.RUNNING]);
       assert.deepEqual([afterRelease, mac.vms.get(ask.name)], [1, SANDBOX_VM_STATE.STOPPED]);
+    }),
+  );
+
+  it.effect("pauses an idle VM off its runner lease, leaving a wake standing", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId, agentId } = yield* openHostAgent(true);
+
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.STOP);
+      const now = yield* Clock.currentTimeMillis;
+
+      const sweeping = yield* Effect.forkChild(
+        Effect.provideService(stopIdleHostSandboxes(now), Sandbox, api),
+      );
+
+      yield* answering;
+      yield* TestClock.adjust(DEVICE_POLL);
+      const holder = randomUUID();
+
+      const leaseFree = yield* claimAgentRunnerLease(
+        agentId,
+        holder,
+        new Date(now),
+        new Date(now + 60_000),
+      );
+
+      yield* releaseAgentRunnerLease(agentId, holder);
+
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.STOP);
+
+      while (sweeping.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.join(sweeping);
+      const row = yield* hostSandboxNamed(ask.name);
+
+      assert.equal(leaseFree, true);
+      assert.equal(
+        Option.getOrUndefined(Option.map(row, (each) => each.desiredState)),
+        HOST_SANDBOX_STATE.RUNNING,
+      );
     }),
   );
 

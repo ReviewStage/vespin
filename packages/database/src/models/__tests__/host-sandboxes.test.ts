@@ -9,7 +9,10 @@ import {
   hostMachineOf,
   hostSandboxesOnDevice,
   hostSandboxNamed,
+  markHostSandboxStarted,
+  markHostSandboxStoppedInRun,
   recordHostSandbox,
+  reopenHostSandboxIdleClaim,
 } from "../host-sandboxes.js";
 
 it.layer(getTestDB())("host sandboxes", (it) => {
@@ -47,25 +50,37 @@ it.layer(getTestDB())("host sandboxes", (it) => {
     }),
   );
 
-  it.effect("are claimed idle only while still unused since the read, and only once", () =>
+  it.effect("are claimed stopped only while idle, and handed back only in the same run", () =>
     Effect.gen(function* () {
       const { owner } = yield* openAccounts;
       const host = yield* openHost(owner);
       const idle = hostSandboxOn(host, { sessionId: randomUUID() });
       const usedSince = hostSandboxOn(host, { sessionId: randomUUID() });
       const before = new Date(idle.lastUsedAt.getTime() + 60_000);
-      const at = new Date(before.getTime() + 60_000);
+      const woken = new Date(before.getTime() + 60_000);
 
       yield* recordHostSandbox(idle);
       yield* recordHostSandbox({ ...usedSince, lastUsedAt: before });
 
-      assert.deepEqual(
-        [
-          yield* claimIdleHostSandbox(idle.name, before, at),
-          yield* claimIdleHostSandbox(idle.name, before, at),
-          yield* claimIdleHostSandbox(usedSince.name, before, at),
-        ],
-        [true, false, false],
+      const claims = [
+        yield* claimIdleHostSandbox(idle.name, before),
+        yield* claimIdleHostSandbox(idle.name, before),
+        yield* claimIdleHostSandbox(usedSince.name, before),
+      ];
+
+      const handedBack = yield* reopenHostSandboxIdleClaim(idle.name, idle.startedAt);
+      yield* claimIdleHostSandbox(idle.name, before);
+      yield* markHostSandboxStarted(idle.name, woken);
+      const afterWake = yield* reopenHostSandboxIdleClaim(idle.name, idle.startedAt);
+      const stopOverWake = yield* markHostSandboxStoppedInRun(idle.name, idle.startedAt);
+
+      assert.deepEqual(claims, [true, false, false]);
+      assert.deepEqual([handedBack, afterWake, stopOverWake], [true, false, false]);
+      assert.equal(
+        Option.map(yield* hostSandboxNamed(idle.name), (row) => row.desiredState).pipe(
+          Option.getOrUndefined,
+        ),
+        HOST_SANDBOX_STATE.RUNNING,
       );
     }),
   );
