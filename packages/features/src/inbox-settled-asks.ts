@@ -121,20 +121,45 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
   );
 }
 
-export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+function settledInWords(thread: readonly InboxMessage[], message: InboxMessage): boolean {
+  const answers = answerOf(thread, message.id)?.answers;
+
+  return (
+    message.ask?.status === INBOX_ASK_STATUS.ANSWERED &&
+    answers !== undefined &&
+    answerPicksNothing(answers)
+  );
+}
+
+function setAside(message: InboxMessage): boolean {
+  const status = message.ask?.status;
+
+  return status === INBOX_ASK_STATUS.WITHDRAWN || status === INBOX_ASK_STATUS.REPLACED;
+}
+
+function asksHeldWhere(
+  thread: readonly InboxMessage[],
+  held: (message: InboxMessage) => boolean,
+): ReadonlyMap<string, InboxKnownAsk> {
   return new Map(
     thread.flatMap((message): (readonly [string, InboxKnownAsk])[] => {
       const ask = message.ask;
 
-      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
-
-      if (ask.status !== INBOX_ASK_STATUS.WITHDRAWN && ask.status !== INBOX_ASK_STATUS.REPLACED) {
-        return [];
-      }
+      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !held(message)) return [];
 
       return ask.type === INBOX_ASK.DO && ask.steps.length === 0 ? [] : [[message.id, ask]];
     }),
   );
+}
+
+export function inboxWordsSettledAsks(
+  thread: readonly InboxMessage[],
+): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(thread, (message) => settledInWords(thread, message));
+}
+
+export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(thread, (message) => setAside(message) || settledInWords(thread, message));
 }
 
 export interface AnswerEdit {

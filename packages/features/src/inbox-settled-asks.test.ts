@@ -1,6 +1,11 @@
 import { assert, describe, expect, it } from "vitest";
 import { picksNone, withPicks } from "./inbox-draft.js";
-import { answerEdited, answerEditOf, threadAnsweredAsk } from "./inbox-settled-asks.js";
+import {
+  answerEdited,
+  answerEditOf,
+  inboxHeldAsks,
+  threadAnsweredAsk,
+} from "./inbox-settled-asks.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -76,10 +81,21 @@ describe("threadAnsweredAsk", () => {
     );
   });
 
-  it("leaves an answer in the member's own words to its words, drawing no ask", () => {
-    expect(threadAnsweredAsk(DECIDE_THREAD, { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED })).toBe(
-      undefined,
-    );
+  it("draws an ask answered in the member's own words whole on its own message, never on the answer", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+
+    const answer: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000002",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Neither, wait for the next release.",
+      answers,
+      createdAt: 1,
+    };
+
+    expect(threadAnsweredAsk(DECIDE_THREAD, answers)).toBe(undefined);
+    expect(inboxHeldAsks([...DECIDE_THREAD, answer]).get(ASK_ID)).toMatchObject({
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+    });
   });
 });
 

@@ -46,7 +46,7 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import { CHAT_ASK, chatAskOf, chatWordsSettledAsk } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -486,9 +486,11 @@ export function heldChatAsk(
   media: ((itemId: string) => HeldAskMedia) | undefined,
 ): ReactNode {
   if (row === undefined) return undefined;
-  const ask = chatAskOf(rowItem(row), readerId);
+  const item = rowItem(row);
+  const ask = chatAskOf(item, readerId);
+  const shown = ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatWordsSettledAsk(item);
 
-  if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
+  if (shown === undefined) return undefined;
   const held = media?.(row.id);
 
   const doors: OptionMediaDoors | undefined =
@@ -503,15 +505,14 @@ export function heldChatAsk(
           repository: links.repository,
         };
 
-  const card = (
-    <HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} doors={doors} />
-  );
+  const card = <HeldAskCard ask={shown} title={cardTitle(row.title)} links={links} doors={doors} />;
 
-  return (
-    <HeldAsk
-      card={held?.files.scope === undefined ? card : held.files.scope(card)}
-      waiting={waitingOnWords(ask.waitsOn.name)}
-    />
+  const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
+
+  return ask?.kind === CHAT_ASK.OTHER ? (
+    <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} />
+  ) : (
+    scoped
   );
 }
 
