@@ -7,7 +7,7 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -180,6 +180,54 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       assert.deepEqual([grown.done, stalled.done], [false, true]);
     }),
+  );
+
+  it.effect(
+    "a copy whose sandbox was put away under it, though still listed as running, ends quietly",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+        const put = { away: false };
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Monolith" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+
+        const sandbox = memorySandbox({
+          refuse: (call) =>
+            put.away && call === MEMORY_CALL.RUN
+              ? { status: 404, message: "Sandbox not found" }
+              : undefined,
+        });
+
+        yield* recordedSandbox(manager.id);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const services = Layer.mergeAll(
+          sandbox.layer,
+          githubReaching([installation]).layer,
+          LOCAL_AGENT_ENVIRONMENT,
+        );
+
+        const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
+          Effect.provide(services),
+        );
+
+        assert.ok(started !== null);
+        put.away = true;
+        const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
+        yield* agentCopyEnded(polled).pipe(Effect.provide(services));
+
+        assert.equal(polled.done, true);
+      }),
   );
 
   it.effect("a repository it could not copy is logged in git's words with no credential", () =>

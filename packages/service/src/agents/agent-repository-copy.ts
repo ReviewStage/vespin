@@ -106,6 +106,9 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
     unreached,
   }));
 
+const sandboxGoneLogged = (step: string) =>
+  Effect.logInfo(`an agent's repository copy found its sandbox gone at its ${step}`);
+
 const copyHeld = (sessionId: string) =>
   Effect.gen(function* () {
     const sandboxName = yield* recordedSandboxName(sessionId);
@@ -130,136 +133,141 @@ const copyLetGo = (sessionId: string) =>
     ),
   );
 
-const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
-  agentId: string,
-  userId: string,
-  sessionId: string,
-  run: string,
-) {
-  const agent = yield* readAgent(userId, agentId);
-  const place = yield* runningSandbox(sessionId);
+const copyStartedIn = Effect.fn("web/copyStartedIn")(
+  function* (agentId: string, userId: string, sessionId: string, run: string) {
+    const agent = yield* readAgent(userId, agentId);
+    const place = yield* runningSandbox(sessionId);
 
-  if (Option.isNone(agent) || place === undefined) return null;
-  const workspaceId = agent.value.organizationId;
+    if (Option.isNone(agent) || place === undefined) return null;
+    const workspaceId = agent.value.organizationId;
 
-  const [wanted, held] = yield* Effect.all(
-    [connectedRepositories({ workspaceId, userId }), heldIn(place)],
-    { concurrency: "unbounded" },
-  );
+    const [wanted, held] = yield* Effect.all(
+      [connectedRepositories({ workspaceId, userId }), heldIn(place)],
+      { concurrency: "unbounded" },
+    );
 
-  const own = hasRepository(agent.value) ? workspaceFolderOf(agent.value.repository) : undefined;
+    const own = hasRepository(agent.value) ? workspaceFolderOf(agent.value.repository) : undefined;
 
-  const missing = wanted.filter((each) => {
-    const folder = workspaceFolderOf(each.fullName);
+    const missing = wanted.filter((each) => {
+      const folder = workspaceFolderOf(each.fullName);
 
-    return folder !== own && !held.has(folder);
-  });
+      return folder !== own && !held.has(folder);
+    });
 
-  if (missing.length === 0) return null;
-  const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
+    if (missing.length === 0) return null;
+    const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
 
-  const copies = reached.map(
-    ({ each, token }): AgentCopyRepository => ({
-      folder: workspaceFolderOf(token.repository.fullName),
-      url: `https://github.com/${token.repository.fullName}.git`,
-      branch: token.repository.defaultBranch,
-      fullName: each.fullName,
-      member: each.member,
-    }),
-  );
+    const copies = reached.map(
+      ({ each, token }): AgentCopyRepository => ({
+        folder: workspaceFolderOf(token.repository.fullName),
+        url: `https://github.com/${token.repository.fullName}.git`,
+        branch: token.repository.defaultBranch,
+        fullName: each.fullName,
+        member: each.member,
+      }),
+    );
 
-  yield* Effect.forEach(
-    unreached,
-    ({ each, why }) =>
-      Effect.logWarning(`an agent's repository copy left out ${each.fullName}: ${why}`),
-    { discard: true },
-  );
+    yield* Effect.forEach(
+      unreached,
+      ({ each, why }) =>
+        Effect.logWarning(`an agent's repository copy left out ${each.fullName}: ${why}`),
+      { discard: true },
+    );
 
-  if (copies.length === 0) return null;
-  const now = yield* DateTime.nowAsDate;
+    if (copies.length === 0) return null;
+    const now = yield* DateTime.nowAsDate;
 
-  yield* copiesStarted(yield* Sandbox, place, run, copies, credentials).pipe(
-    Effect.onError(() => Effect.ignore(credentialsKept(place, run, []))),
-  );
+    yield* copiesStarted(yield* Sandbox, place, run, copies, credentials).pipe(
+      Effect.onError(() => Effect.ignore(credentialsKept(place, run, []))),
+    );
 
-  yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
+    yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
-  return {
-    agentId,
-    userId,
-    sessionId,
-    running: place.running,
-    run,
-    copies,
-    startedAt: now.getTime(),
-    credentialsAt: now.getTime(),
-    pace: copyPaceFrom(now.getTime()),
-    recorded: [],
-    done: false,
-  } satisfies AgentCopy;
-});
+    return {
+      agentId,
+      userId,
+      sessionId,
+      running: place.running,
+      run,
+      copies,
+      startedAt: now.getTime(),
+      credentialsAt: now.getTime(),
+      pace: copyPaceFrom(now.getTime()),
+      recorded: [],
+      done: false,
+    } satisfies AgentCopy;
+  },
+  (effect) =>
+    Effect.catchTag(effect, "SandboxGone", () => Effect.as(sandboxGoneLogged("start"), null)),
+);
 
 export const agentCopyStarted = (agentId: string, userId: string, sessionId: string, run: string) =>
   Effect.tap(copyStartedIn(agentId, userId, sessionId, run), (started) =>
     started === null ? copyLetGo(sessionId) : copyHeld(sessionId),
   );
 
-export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy: AgentCopy) {
-  const place = yield* runningSandbox(copy.sessionId);
+export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(
+  function* (copy: AgentCopy) {
+    const place = yield* runningSandbox(copy.sessionId);
 
-  if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
-  yield* recordedSandboxUse(place.name);
-  yield* copyHeld(copy.sessionId);
-  const now = (yield* DateTime.nowAsDate).getTime();
-  const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
-  const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
+    if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
+    yield* recordedSandboxUse(place.name);
+    yield* copyHeld(copy.sessionId);
+    const now = (yield* DateTime.nowAsDate).getTime();
+    const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
+    const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
 
-  const minted = Option.isSome(agent)
-    ? yield* mintedFor(agent.value.organizationId, copy.copies)
-    : undefined;
+    const minted = Option.isSome(agent)
+      ? yield* mintedFor(agent.value.organizationId, copy.copies)
+      : undefined;
 
-  const renewed = minted !== undefined && minted.unreached.length === 0;
+    const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) yield* credentialsKept(place, copy.run, minted.credentials);
+    if (renewed) yield* credentialsKept(place, copy.run, minted.credentials);
 
-  const progress = yield* copyProgress(yield* Sandbox, place, copy.run);
-  const recorded = new Set(copy.recorded);
-  const copying = new Set(copy.copies.map((each) => each.folder));
+    const progress = yield* copyProgress(yield* Sandbox, place, copy.run);
+    const recorded = new Set(copy.recorded);
+    const copying = new Set(copy.copies.map((each) => each.folder));
 
-  const fresh = progress.outcomes.filter(
-    (each) => copying.has(each.folder) && !recorded.has(each.folder),
-  );
-
-  yield* Effect.forEach(
-    fresh,
-    (each) =>
-      each.outcome === COPY_OUTCOME.FAILED
-        ? Effect.logWarning(
-            `an agent's repository copy could not copy ${each.folder}: ${each.reason ?? "git said nothing"}`,
-          )
-        : Effect.void,
-    { discard: true },
-  );
-
-  const pace = copyPaced(copy.pace, progress, now);
-  const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
-  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
-
-  if (overran || stalled) {
-    yield* Effect.logWarning(
-      `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
+    const fresh = progress.outcomes.filter(
+      (each) => copying.has(each.folder) && !recorded.has(each.folder),
     );
-    yield* copiesCleared(yield* Sandbox, place);
-  }
 
-  return {
-    ...copy,
-    credentialsAt: renewed ? now : copy.credentialsAt,
-    pace,
-    recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
-    done: progress.state !== COPY_STATE.RUNNING || overran || stalled,
-  } satisfies AgentCopy;
-});
+    yield* Effect.forEach(
+      fresh,
+      (each) =>
+        each.outcome === COPY_OUTCOME.FAILED
+          ? Effect.logWarning(
+              `an agent's repository copy could not copy ${each.folder}: ${each.reason ?? "git said nothing"}`,
+            )
+          : Effect.void,
+      { discard: true },
+    );
+
+    const pace = copyPaced(copy.pace, progress, now);
+    const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
+    const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+
+    if (overran || stalled) {
+      yield* Effect.logWarning(
+        `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
+      );
+      yield* copiesCleared(yield* Sandbox, place);
+    }
+
+    return {
+      ...copy,
+      credentialsAt: renewed ? now : copy.credentialsAt,
+      pace,
+      recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
+      done: progress.state !== COPY_STATE.RUNNING || overran || stalled,
+    } satisfies AgentCopy;
+  },
+  (effect, copy) =>
+    Effect.catchTag(effect, "SandboxGone", () =>
+      Effect.as(sandboxGoneLogged("poll"), { ...copy, done: true }),
+    ),
+);
 
 const copyCredentialsCleared = (copy: AgentCopy) =>
   Effect.gen(function* () {
@@ -268,7 +276,7 @@ const copyCredentialsCleared = (copy: AgentCopy) =>
     if (place !== undefined && place.running === copy.running) {
       yield* credentialsKept(place, copy.run, []);
     }
-  });
+  }).pipe(Effect.catchTag("SandboxGone", () => sandboxGoneLogged("end")));
 
 export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
   yield* copyCredentialsCleared(copy).pipe(Effect.ensuring(copyLetGo(copy.sessionId)));
