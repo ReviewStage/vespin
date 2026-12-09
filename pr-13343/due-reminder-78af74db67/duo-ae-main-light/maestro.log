@@ -1,4 +1,4 @@
-WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @38c5cc4c (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
 Running on Rig iPhone Duo r2rem - iOS 27.2 - AA70DD21-0B17-44E3-BE99-0DCBAF555D80

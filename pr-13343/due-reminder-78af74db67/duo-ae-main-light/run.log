@@ -1,7 +1,7 @@
-1796793474.756 05:17:54 | start duo-t2-78af74db67-ae-main answer-edit 1-999 + none light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/t-78af74db67 head=78af74db67694f630d34ff07ab58e0ccb4dbf97c udid=AA70DD21-0B17-44E3-BE99-0DCBAF555D80 origin=https://rig.invalid
-1796793474.770 05:17:54 | lock acquired
-1796793476.801 05:17:56 | pollers 85526 85527 85530; maestro start
-1796793544.286 05:19:04 | maestro rc=0
-1796793545.312 05:19:05 | lock released
-1796793545.555 05:19:05 | guard: Error: Domain 'dev.vespin.ios' not found.
-1796793545.565 05:19:05 | DONE
+1796793812.921 05:23:32 | start duo-t2-78af74db67-ae-main answer-edit 1-999 + none light app=/Users/deanstratakos/vespin-mini-rig/Vmain-dd0a15bd4a.app wt=/Users/deanstratakos/vespin-mini-rig/wt/r2rem.noindex/t-78af74db67 head=78af74db67694f630d34ff07ab58e0ccb4dbf97c udid=AA70DD21-0B17-44E3-BE99-0DCBAF555D80 origin=https://rig.invalid
+1796793812.931 05:23:32 | lock acquired
+1796793814.409 05:23:34 | pollers 23490 23491 23494; maestro start
+1796793879.672 05:24:39 | maestro rc=0
+1796793880.701 05:24:40 | lock released
+1796793880.968 05:24:40 | guard: Error: Domain 'dev.vespin.ios' not found.
+1796793880.978 05:24:40 | DONE

@@ -1,0 +1,2 @@
+1-first-content: target 1796793901.085; screenshot 1796793901.059-1796793901.442; hierarchy 1796793901.085-1796793901.396; {"replies": [-108.3, -64.3], "capsule": 542.3, "field": 599.0, "last": [463.7, 528.3, "And have an agent find out w"], "n": 46}
+2-last-before-end: target 1796793933.791; screenshot 1796793933.675-1796793934.048; hierarchy 1796793933.791-1796793933.961; {"replies": [72.3, 116.3], "capsule": 542.3, "field": 599.0, "last": [528.7, 544.3, "10:45\u202fPM"], "n": 46}
