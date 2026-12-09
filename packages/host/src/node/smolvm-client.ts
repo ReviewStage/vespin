@@ -363,17 +363,46 @@ export const smolvmCreate = (
 export const smolvmStart = (
   socket: string,
   name: string,
-): Effect.Effect<SmolvmMachine, SmolvmFailure> =>
+): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> =>
   Effect.flatMap(
-    okBody(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "start") }),
-    read(decodeMachine),
+    called(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "start") }),
+    (answer): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> => {
+      if (answer.status === HTTP.NOT_FOUND) return Effect.succeed(undefined);
+
+      return answer.status === HTTP.OK
+        ? read(decodeMachine)(answer.body)
+        : Effect.fail(refusedBy(answer));
+    },
   );
 
-export const smolvmStop = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
-  Effect.asVoid(okBody(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "stop") }));
+export const SMOLVM_ACTED = {
+  DONE: "done",
+  MISSING: "missing",
+} as const;
 
-export const smolvmPause = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
-  Effect.asVoid(okBody(socket, { method: HTTP_METHOD.POST, path: machinePath(name, "pause") }));
+export type SmolvmActed = (typeof SMOLVM_ACTED)[keyof typeof SMOLVM_ACTED];
+
+const actedOn = (socket: string, name: string, action: "stop" | "pause") =>
+  Effect.flatMap(
+    called(socket, { method: HTTP_METHOD.POST, path: machinePath(name, action) }),
+    (answer): Effect.Effect<SmolvmActed, SmolvmFailure> => {
+      if (answer.status === HTTP.NOT_FOUND) return Effect.succeed(SMOLVM_ACTED.MISSING);
+
+      return answer.status === HTTP.OK
+        ? Effect.succeed(SMOLVM_ACTED.DONE)
+        : Effect.fail(refusedBy(answer));
+    },
+  );
+
+export const smolvmStop = (
+  socket: string,
+  name: string,
+): Effect.Effect<SmolvmActed, SmolvmFailure> => actedOn(socket, name, "stop");
+
+export const smolvmPause = (
+  socket: string,
+  name: string,
+): Effect.Effect<SmolvmActed, SmolvmFailure> => actedOn(socket, name, "pause");
 
 export const smolvmGaveUpPause = (
   socket: string,

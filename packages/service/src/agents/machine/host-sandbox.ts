@@ -628,12 +628,17 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ),
       );
 
-      const stopping = yield* paused(call, read, sameRun);
+      const gone = yield* paused(call, read, sameRun).pipe(
+        Effect.map(Option.as(false)),
+        Effect.catchTag("SandboxGone", () => Effect.succeed(Option.some(true))),
+      );
 
-      if (Option.isNone(stopping)) return;
+      if (Option.isNone(gone)) return;
 
-      if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
-        yield* stored(call)(markHostSandboxStoppedInRun(row.value.name, row.value.startedAt));
+      if (gone.value) {
+        yield* stored(call)(markHostSandboxWanted(read.name, HOST_SANDBOX_STATE.DELETED));
+      } else if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        yield* stored(call)(markHostSandboxStoppedInRun(read.name, read.startedAt));
       }
     });
 
