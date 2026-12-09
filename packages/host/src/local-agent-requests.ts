@@ -6,20 +6,28 @@ import {
   type DeviceAgentLayout,
   type DeviceAgentRequest,
   deviceAgentDiffArgsSchema,
+  deviceAgentProbeArgsSchema,
   deviceAgentReadArgsSchema,
+  deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
 import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import type { FreshFileWrite } from "./effect/seams.js";
 import { agentOnBox } from "./local-agent-box.js";
 
 const decodeReadArgs = Schema.decodeUnknownOption(deviceAgentReadArgsSchema);
 const decodeDiffArgs = Schema.decodeUnknownOption(deviceAgentDiffArgsSchema);
+const decodeProbeArgs = Schema.decodeUnknownOption(deviceAgentProbeArgsSchema);
+const decodeUploadArgs = Schema.decodeUnknownOption(deviceAgentUploadArgsSchema);
 
 const DIFF_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS);
 
 const DIFF_KILL_GRACE = Duration.seconds(3);
+
+const UPLOAD_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.UPLOAD_WAIT_MS);
 
 export interface LocalAgentRequestBox {
   readonly env: Readonly<Record<string, string>>;
@@ -274,6 +282,93 @@ const answeredDiff = (
     );
   });
 
+const confinedFile = (layout: DeviceAgentLayout, anchors: HostAnchors, target: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* confinedPath(layout, anchors, target);
+
+    if (Option.isNone(path)) return Option.none<{ path: string; size: number }>();
+    const info = yield* fileSystem.stat(path.value);
+
+    if (info.type !== "File") return Option.none<{ path: string; size: number }>();
+
+    return Option.some({ path: path.value, size: Number(info.size) });
+  }).pipe(Effect.orElseSucceed(() => Option.none<{ path: string; size: number }>()));
+
+const answeredProbe = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  probe: Option.Option<typeof deviceAgentProbeArgsSchema.Type>,
+) =>
+  Effect.gen(function* () {
+    const none: DeviceAgentAnswer = {
+      kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE,
+      size: null,
+      head: new Uint8Array(),
+    };
+
+    if (Option.isNone(probe)) return none;
+    const file = yield* confinedFile(layout, anchors, probe.value.path);
+
+    if (Option.isNone(file)) return none;
+
+    const bound = Math.max(
+      0,
+      Math.min(probe.value.headBytes, DEVICE_AGENT_BOUNDS.MAX_PROBE_HEAD_BYTES),
+    );
+
+    const head = yield* readBounded(file.value.path, bound);
+
+    if (head === null) return none;
+
+    const answer: DeviceAgentAnswer = {
+      kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE,
+      size: file.value.size,
+      head,
+    };
+
+    return answer;
+  });
+
+const putFile = (path: string, upload: typeof deviceAgentUploadArgsSchema.Type) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+
+    const request = yield* HttpClientRequest.put(upload.url).pipe(
+      HttpClientRequest.setHeaders(upload.headers),
+      HttpClientRequest.bodyFile(path),
+    );
+
+    const answered = yield* client.execute(request);
+
+    return answered.status >= 200 && answered.status < 300;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(UPLOAD_DEADLINE),
+    Effect.map(Option.getOrElse(() => false)),
+    Effect.orElseSucceed(() => false),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+  );
+
+const answeredUpload = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  upload: Option.Option<typeof deviceAgentUploadArgsSchema.Type>,
+) =>
+  Effect.gen(function* () {
+    const answer = (uploaded: boolean): DeviceAgentAnswer => ({
+      kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE,
+      uploaded,
+    });
+
+    if (Option.isNone(upload)) return answer(false);
+    const file = yield* confinedFile(layout, anchors, upload.value.path);
+
+    if (Option.isNone(file)) return answer(false);
+
+    return answer(yield* putFile(file.value.path, upload.value));
+  });
+
 export const answeredLocalAgentRequest = (
   layout: DeviceAgentLayout,
   anchors: HostAnchors,
@@ -282,8 +377,19 @@ export const answeredLocalAgentRequest = (
 ): Effect.Effect<
   DeviceAgentAnswer,
   never,
-  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
-> =>
-  request.kind === DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT
-    ? answeredDiff(layout, box, decodeDiffArgs(request.args))
-    : answeredRead(layout, anchors, decodeReadArgs(request.args));
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
+> => {
+  if (request.kind === DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) {
+    return answeredDiff(layout, box, decodeDiffArgs(request.args));
+  }
+
+  if (request.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
+    return answeredProbe(layout, anchors, decodeProbeArgs(request.args));
+  }
+
+  if (request.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
+    return answeredUpload(layout, anchors, decodeUploadArgs(request.args));
+  }
+
+  return answeredRead(layout, anchors, decodeReadArgs(request.args));
+};
