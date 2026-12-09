@@ -97,7 +97,7 @@ it.layer(getTestDB())("host sandboxes", (it) => {
 
       const handedBack = yield* reopenHostSandboxIdleClaim(idle.name, idle.startedAt);
       yield* claimIdleHostSandbox(idle.name, before);
-      yield* markHostSandboxStarted(idle.name, woken);
+      yield* markHostSandboxStarted(idle.name, woken, null);
       const afterWake = yield* reopenHostSandboxIdleClaim(idle.name, idle.startedAt);
       const stopOverWake = yield* markHostSandboxStoppedInRun(idle.name, idle.startedAt);
 

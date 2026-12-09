@@ -28,11 +28,25 @@ export interface MacSeen {
   readonly sealed: string;
 }
 
+type FakeVmState =
+  | typeof SANDBOX_VM_STATE.RUNNING
+  | typeof SANDBOX_VM_STATE.STOPPED
+  | typeof SANDBOX_VM_STATE.PAUSED;
+
 export interface FakeMac {
-  readonly vms: Map<string, typeof SANDBOX_VM_STATE.RUNNING | typeof SANDBOX_VM_STATE.STOPPED>;
+  readonly vms: Map<string, FakeVmState>;
   readonly seen: MacSeen[];
   readonly refuses: Set<string>;
   readonly silentOn: Set<string>;
+  knowsPause: boolean;
+  boots: number;
+}
+
+function booted(mac: FakeMac, name: string) {
+  mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
+  mac.boots += 1;
+
+  return { session: `vmm-${mac.boots}` };
 }
 
 function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
@@ -42,15 +56,21 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
 
   if (kind === KIND.CREATE) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
-
-    return { outcome: DONE, answer: { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64 } };
+    return {
+      outcome: DONE,
+      answer: { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64, ...booted(mac, name) },
+    };
   }
 
   if (kind === KIND.GET) {
     const state = mac.vms.get(name) ?? SANDBOX_VM_STATE.MISSING;
+    const session = state === SANDBOX_VM_STATE.RUNNING ? { session: `vmm-${mac.boots}` } : {};
 
-    return { outcome: DONE, answer: { kind: KIND.GET, state } };
+    return { outcome: DONE, answer: { kind: KIND.GET, state, ...session } };
+  }
+
+  if (!mac.knowsPause && (kind === KIND.PAUSE || kind === KIND.RESUME)) {
+    return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
   }
 
   if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
@@ -68,9 +88,17 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   }
 
   if (kind === KIND.START) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
+    return { outcome: DONE, answer: { kind: KIND.START, ...booted(mac, name) } };
+  }
 
-    return { outcome: DONE, answer: { kind: KIND.START } };
+  if (kind === KIND.PAUSE) {
+    mac.vms.set(name, SANDBOX_VM_STATE.PAUSED);
+
+    return { outcome: DONE, answer: { kind: KIND.PAUSE } };
+  }
+
+  if (kind === KIND.RESUME) {
+    return { outcome: DONE, answer: { kind: KIND.RESUME, ...booted(mac, name) } };
   }
 
   if (kind === KIND.START_COMMAND) return { outcome: DONE, answer: { kind: KIND.START_COMMAND } };
@@ -102,6 +130,8 @@ export const fakeMac = (): FakeMac => ({
   seen: [],
   refuses: new Set(),
   silentOn: new Set(),
+  knowsPause: true,
+  boots: 0,
 });
 
 export const requestOf = (seen: MacSeen) =>
