@@ -18,7 +18,7 @@ import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messages } from "../schemas/storage.js";
-import { attachmentBlobPurgeNudged, deletingAttachments } from "./attachment-blob-tombstones.js";
+import { attachmentBlobPurgeNudged } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -29,6 +29,7 @@ import {
   StoredAttachmentSchema,
   storedAttachmentColumns,
 } from "./attachment-body.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
@@ -259,7 +260,7 @@ export function keepConversationPictures(
 ): TaskStoreEffect<Option.Option<readonly KeptPicture[]>> {
   const { conversationId } = target;
 
-  return deletingAttachments(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       yield* lockPictures(conversationId);
       const sha256s = [...new Set(pictures.map((picture) => picture.sha256))];
