@@ -9,10 +9,16 @@ import {
   readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentRead } from "@repo/database/schemas/agent-read";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   openAccount,
@@ -22,8 +28,10 @@ import {
 } from "@repo/database/testing";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
+import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { runEditChat } from "./manager-chat-tools.js";
@@ -79,8 +87,32 @@ const written = (
     assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
   });
 
-const edited = (manager: Agent, messageId: string) =>
-  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text: "Done, PR merged" }));
+const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
+
+interface SlackCall {
+  readonly method: string;
+  readonly args: Readonly<Record<string, string>>;
+}
+
+const recordedSlack = (calls: SlackCall[]): SlackWebApi => {
+  return (method, args) => {
+    calls.push({ method, args });
+
+    const posts = calls.filter((call) => call.method === "chat.postMessage").length;
+
+    return Effect.succeed(
+      method === "chat.postMessage"
+        ? { ok: true, channel: args.channel, ts: `1700000000.00020${posts}` }
+        : { ok: true },
+    );
+  };
+};
+
+const edited = (manager: Agent, messageId: string, slack = slackBotOver(undefined)) =>
+  runEditChat(
+    callOf(manager),
+    unparsedWire({ message_id: messageId, text: "Done, PR merged" }),
+  ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
 it.layer(getTestDB())("chat_edit", (it) => {
   it.effect("a Manager edits its own message without marking its chat unread", () =>
@@ -165,5 +197,71 @@ it.layer(getTestDB())("chat_edit", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "an edit of a Manager's reply posted in a Slack thread updates that Slack message, and a refused edit never reaches Slack",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, manager } = yield* openChat;
+        const calls: SlackCall[] = [];
+        const slack = slackBotOver(recordedSlack(calls));
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        yield* recordSlackAgentThread({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* written(manager, "r0r0r0r0", { person: owner });
+        yield* claimSlackThreadChatRoot({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.id,
+          root: "r0r0r0r0",
+        });
+
+        for (const id of ["a1b2c3d4", "e5f6a7b8"]) {
+          yield* written(manager, id, undefined, "r0r0r0r0");
+          yield* postChatReplyToSlack(manager, "r0r0r0r0", "On it", {
+            manager: true,
+            asks: false,
+            messageId: id,
+          }).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+        }
+
+        const posted = calls.length;
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+        yield* (yield* Database)
+          .update(inboxItem)
+          .set({ key: "e5f6a7b8" })
+          .where(eq(inboxItem.id, itemId));
+
+        const accepted = yield* edited(manager, "a1b2c3d4", slack);
+        const refused = yield* edited(manager, "e5f6a7b8", slack);
+
+        assert.deepEqual(
+          {
+            accepted: accepted.status,
+            refused: refused.status,
+            updates: calls
+              .slice(posted)
+              .flatMap(({ method, args }) =>
+                method === "chat.update" ? [[args.channel, args.ts, args.text]] : [],
+              ),
+          },
+          {
+            accepted: ACTION_RESULT_STATUS.ACCEPTED,
+            refused: ACTION_RESULT_STATUS.REJECTED,
+            updates: [["C0001", "1700000000.000201", "Done, PR merged"]],
+          },
+        );
+      }),
   );
 });
