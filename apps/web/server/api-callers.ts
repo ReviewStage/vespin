@@ -496,14 +496,19 @@ function isForeign(path: string): boolean {
 }
 
 function assertOwnRoutesAreNotForeign(table: RouteTable): RouteTable {
-  const foreign = [
-    ...FOREIGN_API_PREFIXES.flatMap((prefix) => {
-      const served = servedBy(`${prefix}${PROBE_SEGMENT}`, table);
-
-      return served === undefined ? [] : [served.route];
-    }),
-    ...[...table.aliases].filter(isForeign),
+  const ownRoutes = [
+    ...table.rewrites.map((entry) => entry.rewrite.src),
+    ...table.procedures.map((entry) => entry.path),
+    ...table.aliases,
   ];
+
+  const probed = FOREIGN_API_PREFIXES.flatMap((prefix) => {
+    const served = servedBy(`${prefix}${PROBE_SEGMENT}`, table);
+
+    return served === undefined ? [] : [served.route];
+  });
+
+  const foreign = [...ownRoutes.filter(isForeign), ...probed];
 
   if (foreign.length > 0) {
     throw new Error(

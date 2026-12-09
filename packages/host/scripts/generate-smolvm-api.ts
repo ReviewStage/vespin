@@ -1,9 +1,15 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
+
+const SPEC_PIN = {
+  VERSION: "1.40.5",
+  SHA256: "b092d0401057e261eaed0638666a27e47622aa2814cb8a7ff51af81debbeb891",
+} as const;
 
 const SPEC_URL = `https://raw.githubusercontent.com/smol-machines/smolvm/v${SMOLVM_VERSION}/docs/local-api/openapi.json`;
 
@@ -50,12 +56,23 @@ const footer = `\nexport const SMOLVM_API_VERSION: typeof import("@repo/agent-ru
 const scratch = mkdtempSync(path.join(tmpdir(), "smolvm-api-"));
 
 try {
+  if (SPEC_PIN.VERSION !== SMOLVM_VERSION) {
+    throw new Error(`pin smolVM v${SMOLVM_VERSION}'s openapi.json SHA-256 in SPEC_PIN first`);
+  }
+
   const answer = await fetch(SPEC_URL);
 
   if (!answer.ok) throw new Error(`${SPEC_URL} answered ${answer.status}`);
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  const digest = createHash("sha256").update(bytes).digest("hex");
+
+  if (digest !== SPEC_PIN.SHA256) {
+    throw new Error(`${SPEC_URL} hashed ${digest}, not the pinned ${SPEC_PIN.SHA256}`);
+  }
+
   const spec = path.join(scratch, "openapi.json");
   const patch = path.join(scratch, "patch.json");
-  writeFileSync(spec, await answer.text());
+  writeFileSync(spec, bytes);
   writeFileSync(patch, JSON.stringify(SPEC_PATCHES));
 
   const source = execFileSync(
