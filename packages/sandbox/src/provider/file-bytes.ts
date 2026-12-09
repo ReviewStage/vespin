@@ -3,8 +3,11 @@ import { FileNotFoundError, Sailbox } from "@sailresearch/sdk";
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import type { ProviderInstance } from "computesdk";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
+import type { SandboxFile } from "../vocabulary.js";
 
 const INSTABOX_NOT_FOUND = "not_found";
+
+const INSTABOX_WRITES_AT_ONCE = 8;
 
 class NativeHandleMissing extends Error {
   override readonly name = "NativeHandleMissing";
@@ -30,6 +33,49 @@ function isInstaboxSandbox(native: unknown): native is InstaboxSandbox {
   return native instanceof InstaboxSandbox;
 }
 
+function lastOfEachPath(files: readonly SandboxFile[]): readonly SandboxFile[] {
+  return [...new Map(files.map((file) => [file.path, file])).values()];
+}
+
+function byMode(files: readonly SandboxFile[]): ReadonlyMap<number, Record<string, Uint8Array>> {
+  const groups = new Map<number, Record<string, Uint8Array>>();
+
+  for (const file of lastOfEachPath(files)) {
+    const group = groups.get(file.mode) ?? {};
+    group[file.path] = file.contents;
+    groups.set(file.mode, group);
+  }
+
+  return groups;
+}
+
+async function eachAtMost<A>(
+  items: readonly A[],
+  atOnce: number,
+  signal: AbortSignal,
+  act: (item: A) => Promise<unknown>,
+): Promise<void> {
+  let next = 0;
+  let failed = false;
+
+  const lane = async () => {
+    while (next < items.length && !failed) {
+      signal.throwIfAborted();
+      const item = items[next];
+      next += 1;
+
+      if (item !== undefined) {
+        await act(item).catch((cause: unknown) => {
+          failed = true;
+          throw cause;
+        });
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, lane));
+}
+
 async function boundedBytes(
   chunks: AsyncIterable<Uint8Array | string>,
   maxBytes: number,
@@ -37,11 +83,14 @@ async function boundedBytes(
   const kept: Uint8Array[] = [];
   let length = 0;
 
-  for await (const chunk of chunks) {
-    if (length >= maxBytes) break;
-    const taken = Buffer.from(chunk).subarray(0, maxBytes - length);
-    kept.push(taken);
-    length += taken.length;
+  if (maxBytes > 0) {
+    for await (const chunk of chunks) {
+      const taken = Buffer.from(chunk).subarray(0, maxBytes - length);
+      kept.push(taken);
+      length += taken.length;
+
+      if (length >= maxBytes) break;
+    }
   }
 
   return new Uint8Array(Buffer.concat(kept, length));
@@ -60,44 +109,57 @@ async function unlessMissing<A>(
 }
 
 export const vercelFileBytes: SandboxFileBytes = {
-  write: (instance, files) =>
+  write: (instance, files, signal) =>
     nativeOf(instance, isVercelSandbox).writeFiles(
-      files.map((file) => ({ path: file.path, content: file.contents, mode: file.mode })),
+      lastOfEachPath(files).map((file) => ({
+        path: file.path,
+        content: file.contents,
+        mode: file.mode,
+      })),
+      { signal },
     ),
-  read: async (instance, path, maxBytes) => {
-    const stream = await nativeOf(instance, isVercelSandbox).readFile({ path });
+  read: async (instance, path, maxBytes, signal) => {
+    const stream = await nativeOf(instance, isVercelSandbox).readFile({ path }, { signal });
 
     return stream === null ? undefined : boundedBytes(stream, maxBytes);
   },
 };
 
 export const sailFileBytes: SandboxFileBytes = {
-  write: async (instance, files) => {
+  write: async (instance, files, signal) => {
     const sailbox = nativeOf(instance, isSailbox);
 
-    for (const file of files) {
-      await sailbox.fs.write(file.path, file.contents, { mode: file.mode });
+    for (const [mode, group] of byMode(files)) {
+      signal.throwIfAborted();
+      await sailbox.fs.writeFiles(group, { mode });
     }
   },
-  read: (instance, path, maxBytes) =>
+  read: (instance, path, maxBytes, signal) =>
     unlessMissing(
-      async () => boundedBytes(await nativeOf(instance, isSailbox).fs.readStream(path), maxBytes),
+      async () => {
+        signal.throwIfAborted();
+
+        return boundedBytes(await nativeOf(instance, isSailbox).fs.readStream(path), maxBytes);
+      },
       (cause) => cause instanceof FileNotFoundError,
     ),
 };
 
 export const instaboxFileBytes: SandboxFileBytes = {
-  write: async (instance, files) => {
+  write: async (instance, files, signal) => {
     const sandbox = nativeOf(instance, isInstaboxSandbox);
 
-    for (const file of files) {
-      await sandbox.files.write(file.path, file.contents, { mode: file.mode });
-    }
+    await eachAtMost(lastOfEachPath(files), INSTABOX_WRITES_AT_ONCE, signal, (file) =>
+      sandbox.files.write(file.path, file.contents, { mode: file.mode, signal }),
+    );
   },
-  read: (instance, path, maxBytes) =>
+  read: (instance, path, maxBytes, signal) =>
     unlessMissing(
       async () =>
-        boundedBytes(await nativeOf(instance, isInstaboxSandbox).files.readStream(path), maxBytes),
+        boundedBytes(
+          await nativeOf(instance, isInstaboxSandbox).files.readStream(path, { signal }),
+          maxBytes,
+        ),
       (cause) => cause instanceof InstaboxError && cause.code === INSTABOX_NOT_FOUND,
     ),
 };
