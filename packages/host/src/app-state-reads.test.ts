@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { AppState } from "./app-state.js";
-import { answerKeeper, inboxAttentionSelect } from "./app-state-reads.js";
+import { answerKeeper, inboxAttentionSelect, selectItemMarks } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
-import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import type { PooledMessage } from "./messages-pool.js";
+import { POOL_INDEX, POOL_KIND, UNSEQUENCED } from "./pool-rows.js";
 import { runModeFor } from "./run-mode.js";
 import { ITEM } from "./testing/agents-subject.js";
 
@@ -145,5 +149,86 @@ it("the account's attention goes on counting the threads it last answered while 
   assert.deepEqual(
     { whileFailed, afterAnother, afterGone },
     { whileFailed: counted, afterAnother: [], afterGone: [] },
+  );
+});
+
+function itemRow(id: string, seq: number, clientKey: string | null): PooledMessage {
+  return {
+    id,
+    itemId: ITEM.id,
+    agentId: null,
+    chatId: null,
+    seq,
+    clientKey,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-a",
+    name: "Ada",
+    text: "Ship it.",
+    ask: null,
+    answers: null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    growing: false,
+    createdAt: seq,
+    editedAt: null,
+    reactionKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
+    reactionCounts: [1],
+    reactionsReacted: [false],
+    reactionEmoji: ["👍"],
+    reactorKinds: [MANAGER_CHAT_REACTION.THUMBS_UP],
+    reactorNames: ["Grace"],
+    reactorUserIds: ["user-g"],
+    pinnedAt: null,
+    pinnedByName: null,
+    pinnedById: null,
+    thread: null,
+    slackMirrored: false,
+    files: [],
+    topLevel: true,
+  };
+}
+
+function withItemRows(applied: boolean): AppState {
+  const state = initialAppState(RUN, true, []);
+
+  return {
+    ...state,
+    version: 1,
+    syncApplied: applied ? [SYNC_FAMILY.MESSAGES.switch] : [],
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MESSAGE]: {
+        [POOL_INDEX.ITEM]: {
+          [ITEM.id]: {
+            rows: [
+              itemRow("5b1c2d3e-0000-4000-8000-000000000001", 4, null),
+              itemRow("pending-reply-key", UNSEQUENCED, "pending-reply-key"),
+            ],
+          },
+        },
+      },
+    },
+  };
+}
+
+it("an Inbox item's marks are read only from its sequenced rows, and only once the device keeps messages", () => {
+  const select = selectItemMarks([ITEM.id]);
+
+  const marked = (applied: boolean) =>
+    [...select(withItemRows(applied))].map(([id, message]) => [
+      id,
+      message.reactions?.map((reaction) => [reaction.kind, reaction.count]),
+    ]);
+
+  assert.deepEqual(
+    { kept: marked(true), notKept: marked(false) },
+    {
+      kept: [["5b1c2d3e-0000-4000-8000-000000000001", [[MANAGER_CHAT_REACTION.THUMBS_UP, 1]]]],
+      notKept: [],
+    },
   );
 });

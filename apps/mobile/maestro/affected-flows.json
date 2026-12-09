@@ -372,7 +372,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent", "ask-scroll"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react"]
     },
     {
       "paths": [
@@ -380,7 +380,14 @@
         "packages/ui-native/src/activity-row.tsx",
         "packages/features/src/inbox-list-model.ts"
       ],
-      "flows": ["activity", "inbox", "thread-latest", "agent", "message-reminder"]
+      "flows": [
+        "activity",
+        "inbox",
+        "thread-latest",
+        "agent",
+        "message-reminder",
+        "item-thread-react"
+      ]
     },
     {
       "paths": [
@@ -568,6 +575,10 @@
         "manager-thread-apart",
         "link-same-route"
       ]
+    },
+    {
+      "paths": ["packages/ui-native/src/chat-reaction-offers.tsx"],
+      "flows": ["item-thread-react", "managers"]
     },
     {
       "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],

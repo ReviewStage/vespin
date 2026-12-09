@@ -3,6 +3,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat } from "@repo/features/manager-chat-ask";
+import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   anchoredThreadRead,
   rootOfThreadRead,
@@ -79,6 +80,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
@@ -378,6 +380,14 @@ export function ManagerThread({
     workspaceId: shown?.workspaceId,
   });
 
+  const askIds = useMemo(() => askDrawing.asks.map(({ item }) => item.id), [askDrawing.asks]);
+  const itemMarks = useItemMarks(askIds, id);
+
+  const inboxReactions = useCallback(
+    (messageId: string) => itemMarks.marksOf(messageId)?.reactions,
+    [itemMarks],
+  );
+
   const items = useMemo(
     () =>
       !(ready || seeded !== undefined) || chatPage === undefined || chatView === undefined
@@ -395,6 +405,7 @@ export function ManagerThread({
             placeAddress,
             threadReasons,
             asks: askDrawing.asks,
+            inboxReactions,
             newLine,
             chatGaps: gaps,
             heads,
@@ -413,6 +424,7 @@ export function ManagerThread({
       placeAddress,
       threadReasons,
       askDrawing.asks,
+      inboxReactions,
       newLine,
       gaps,
       heads,
@@ -461,6 +473,12 @@ export function ManagerThread({
   );
 
   const resolveOf = useChatMessageResolve(id);
+
+  const onReact = useCallback(
+    (press: ManagerChatReactionPress) =>
+      chatMessages.has(press.messageId) ? reacting.react(press) : itemMarks.react(press),
+    [chatMessages, reacting, itemMarks],
+  );
 
   const messageActs = useMessageActs({
     agentId: id,
@@ -630,7 +648,7 @@ export function ManagerThread({
           messageGroups={reminders.groups}
           messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
-          onReact={reacting.react}
+          onReact={onReact}
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={chatAsk}

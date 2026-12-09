@@ -89,6 +89,14 @@ export type { CaretAtWord } from "./caret-at-word.js";
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  type ChatReact,
+  type ChatReactionPicking,
+  ChatReactionPickSheet,
+  chatReactionGroups,
+  chatReactionPills,
+} from "./chat-reaction-offers.js";
+
+export {
   AppIconAskProvider,
   ChipMarkProvider,
   type UseAskedAppIcon,

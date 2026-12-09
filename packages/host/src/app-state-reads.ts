@@ -19,10 +19,12 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { chatMessageOfRow } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { SyncSwitch } from "@repo/features/sync-families";
+import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
@@ -67,7 +69,8 @@ import {
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
-import { POOL_INDEX, POOL_KIND, type PoolRow } from "./pool-rows.js";
+import type { PooledMessage } from "./messages-pool.js";
+import { POOL_INDEX, POOL_KIND, type PoolRow, UNSEQUENCED } from "./pool-rows.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -328,6 +331,40 @@ export function selectSyncApplied(family: SyncSwitch): (state: AppState) => bool
   syncAppliedSelects.set(family, select);
 
   return select;
+}
+
+export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
+
+const NO_ITEM_MARKED: ItemMarked = new Map();
+
+function itemRowsOf(state: AppState, itemId: string): readonly PoolRow[] | undefined {
+  return state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.ITEM]?.[itemId]?.rows;
+}
+
+function itemMarked(held: readonly (readonly PoolRow[] | undefined)[]): ItemMarked {
+  const marked = new Map<string, ManagerChatLiveMessage>();
+
+  for (const rows of held) {
+    for (const row of rows ?? []) {
+      // SAFETY: the pool lays a message key's rows from that kind alone (`heldPoolRows`).
+      const message = row as PooledMessage;
+
+      if (message.seq !== UNSEQUENCED) marked.set(message.id, chatMessageOfRow(message));
+    }
+  }
+
+  return marked;
+}
+
+export function selectItemMarks(itemIds: readonly string[]): (state: AppState) => ItemMarked {
+  return memoizedSelect(
+    (state: AppState): [boolean, ...(readonly PoolRow[] | undefined)[]] => {
+      const kept = state.syncApplied.includes(SYNC_FAMILY.MESSAGES.switch);
+
+      return [kept, ...(kept ? itemIds.map((itemId) => itemRowsOf(state, itemId)) : [])];
+    },
+    (kept, ...held) => (kept ? itemMarked(held) : NO_ITEM_MARKED),
+  );
 }
 
 export function selectAccountId(state: AppStateSnapshot): string | undefined {

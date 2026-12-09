@@ -1,0 +1,47 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-device-messages
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
+- runFlow:
+    when:
+      notVisible: "Good. Ship it like that."
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Good. Ship it like that."
+            DIRECTION: UP
+            BESIDE: ${FLOATING_TABS}
+- assertVisible: "Good. Ship it like that."
+- assertVisible: "Grace Hopper reacted with thumbs up"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: item-thread-reactions
+- longPressOn: "Good. Ship it like that."
+- assertVisible: "Copy message"
+- assertVisible: "Thumbs down"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: item-thread-message-menu
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "You and Grace Hopper reacted with thumbs up"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: item-thread-reacted
