@@ -245,7 +245,6 @@ const rendererBuild = build({
   minify: true,
   conditions: ["production"],
   plugins: [panelRedirects, lucideWholeOnDemand, sideStylesheetsLinked],
-  loader: { ".png": "dataurl" },
   sourcemap: "external",
   logLevel: "info",
   define: {

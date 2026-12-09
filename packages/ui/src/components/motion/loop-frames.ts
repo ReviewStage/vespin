@@ -1,24 +1,25 @@
 import { useSyncExternalStore } from "react";
-import typingDots from "./typing-dots.png";
-import workingBreath from "./working-breath.png";
 
 export const LOOP_FRAMES = {
-  WORKING_BREATH: "working-breath",
-  TYPING_DOTS: "typing-dots",
+  WORKING_BREATH: "--ui-working-breath-frames",
+  TYPING_DOTS: "--ui-typing-dots-frames",
 } as const;
 
 type LoopFrames = (typeof LOOP_FRAMES)[keyof typeof LOOP_FRAMES];
 
-const FRAMES_ADDRESS: Readonly<Record<LoopFrames, string>> = {
-  [LOOP_FRAMES.WORKING_BREATH]: workingBreath,
-  [LOOP_FRAMES.TYPING_DOTS]: typingDots,
-};
+const FRAMES_ADDRESS = /^url\(\s*(["']?)(.+)\1\s*\)$/u;
 
 const asked = new Set<LoopFrames>();
 
 const loaded = new Set<LoopFrames>();
 
 const listeners = new Set<() => void>();
+
+function framesAddress(frames: LoopFrames): string | undefined {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(frames).trim();
+
+  return FRAMES_ADDRESS.exec(value)?.[2];
+}
 
 function settleLoaded(frames: LoopFrames): void {
   loaded.add(frames);
@@ -30,10 +31,13 @@ function loadOnce(frames: LoopFrames): void {
   if (asked.has(frames)) return;
 
   asked.add(frames);
+  const address = framesAddress(frames);
+
+  if (address === undefined) return;
 
   const image = new Image();
   image.addEventListener("load", () => settleLoaded(frames), { once: true });
-  image.src = FRAMES_ADDRESS[frames];
+  image.src = address;
 }
 
 export function useLoopFramesLoaded(frames: LoopFrames): boolean {
