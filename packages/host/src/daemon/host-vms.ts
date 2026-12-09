@@ -8,18 +8,35 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Cause, Duration, Effect, Exit, Schedule, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Cause,
+  Data,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Schedule,
+  Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
   type SmolvmEgressRule,
+  type SmolvmFailure,
   smolvmBootId,
+  smolvmCreate,
   smolvmDelete,
   smolvmDrain,
+  smolvmExec,
   smolvmHealth,
   smolvmMachineNames,
+  smolvmStart,
 } from "../node/smolvm-client.js";
 import {
   SMOLVM_SERVE_ROUTE,
@@ -39,7 +56,26 @@ const SMOLVM_STATE = {
   ROOTFS: "agent-rootfs",
   ROOTFS_PARTIAL: "agent-rootfs.partial",
   ROOTFS_STAMP: "agent-rootfs.version",
+  BOOT_PROVEN: "boot-proven.json",
 } as const;
+
+const BOOT_PROOF = {
+  NAME: "vespin-boot-proof",
+  VCPUS: 2,
+  MEMORY_MB: 4096,
+  COMMAND: ["true"],
+  EXEC_SECONDS: 60,
+} as const;
+
+const BOOT_PROOF_WITHIN = Duration.minutes(3);
+
+const BootProvenSchema = Schema.Struct({ smolvm: Schema.String, rootfs: Schema.String });
+
+type BootProven = typeof BootProvenSchema.Type;
+
+const decodeBootProven = Schema.decodeUnknownOption(Schema.fromJsonString(BootProvenSchema));
+
+class VmBootFailed extends Data.TaggedError("VmBootFailed")<{ readonly reason: string }> {}
 
 const HOST_VM_DENIED_RANGES = [
   "127.0.0.0/8",
@@ -241,6 +277,81 @@ const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
   return { places, ...first };
 });
 
+const smolvmSaid = (failure: SmolvmFailure) =>
+  Predicate.isTagged(failure, "SmolvmRefused")
+    ? `smolvm answered ${failure.status}: ${failure.error}`
+    : `smolvm did not answer: ${String(failure.cause)}`;
+
+const bootStep = (step: string) => (failure: SmolvmFailure) =>
+  new VmBootFailed({ reason: `the test VM's ${step} failed: ${smolvmSaid(failure)}` });
+
+const testVmRan = Effect.fnUntraced(function* (socket: string) {
+  yield* smolvmCreate(socket, {
+    name: BOOT_PROOF.NAME,
+    cpus: BOOT_PROOF.VCPUS,
+    memoryMb: BOOT_PROOF.MEMORY_MB,
+    network: true,
+    env: {},
+    egressRules: HOST_VM_EGRESS_RULES,
+  }).pipe(Effect.mapError(bootStep("create")));
+
+  const started = yield* smolvmStart(socket, BOOT_PROOF.NAME).pipe(
+    Effect.mapError(bootStep("start")),
+  );
+
+  if (started === undefined) {
+    return yield* new VmBootFailed({ reason: "the test VM was gone before it started" });
+  }
+
+  const ran = yield* smolvmExec(socket, BOOT_PROOF.NAME, {
+    command: BOOT_PROOF.COMMAND,
+    timeoutSeconds: BOOT_PROOF.EXEC_SECONDS,
+  }).pipe(Effect.mapError(bootStep("exec")));
+
+  if (ran.exitCode !== 0) {
+    return yield* new VmBootFailed({
+      reason: `the test VM's ${BOOT_PROOF.COMMAND.join(" ")} exited ${ran.exitCode}: ${ran.stderr.trim().slice(-STDERR_TAIL)}`,
+    });
+  }
+});
+
+const sameProof = (kept: string, proven: BootProven) =>
+  Option.exists(
+    decodeBootProven(kept),
+    (was) => was.smolvm === proven.smolvm && was.rootfs === proven.rootfs,
+  );
+
+const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const record = path.join(places.state, SMOLVM_STATE.BOOT_PROVEN);
+  const stamp = path.join(places.state, SMOLVM_STATE.ROOTFS_STAMP);
+
+  const proven: BootProven = {
+    smolvm: SMOLVM_VERSION,
+    rootfs: yield* fileSystem.readFileString(stamp),
+  };
+
+  const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
+
+  if (sameProof(kept, proven)) return;
+  yield* smolvmDelete(places.socket, BOOT_PROOF.NAME).pipe(
+    Effect.mapError(bootStep("leftover delete")),
+  );
+  yield* testVmRan(places.socket).pipe(
+    Effect.ensuring(Effect.ignore(smolvmDelete(places.socket, BOOT_PROOF.NAME))),
+    Effect.timeoutOrElse({
+      duration: BOOT_PROOF_WITHIN,
+      orElse: () =>
+        Effect.fail(
+          new VmBootFailed({
+            reason: `the test VM did not boot and run ${BOOT_PROOF.COMMAND.join(" ")} in ${Duration.format(BOOT_PROOF_WITHIN)}`,
+          }),
+        ),
+    }),
+  );
+  yield* Effect.ignore(fileSystem.writeFileString(record, JSON.stringify(proven)));
+});
+
 const answeredWithin = (places: SmolvmPlaces) =>
   healthyOf(places).pipe(
     Effect.timeoutOrElse({
@@ -329,6 +440,7 @@ export const hostVms = Effect.fnUntraced(function* (
         Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
     Scope.provide(server),
+    Effect.tap(({ places }) => bootProven(places)),
     Effect.flatMap(({ places, restarted, exited }) =>
       Effect.gen(function* () {
         const serve = yield* SubscriptionRef.make(answering(restarted));
@@ -341,18 +453,36 @@ export const hostVms = Effect.fnUntraced(function* (
         } satisfies HostVms;
       }),
     ),
-    Effect.catchCause((cause) =>
-      Scope.close(server, Exit.failCause(cause)).pipe(
+    Effect.catchCause((cause) => {
+      const bootFailed = Option.filter(Cause.findErrorOption(cause), (failure) =>
+        Predicate.isTagged(failure, "VmBootFailed"),
+      );
+
+      return Scope.close(server, Exit.failCause(cause)).pipe(
         Effect.andThen(
           Effect.sync(() =>
-            report(`${PRODUCT_NAME} host: smolvm did not start, so this machine runs no VMs.`, {
-              reason: Cause.pretty(cause),
+            Option.match(bootFailed, {
+              onNone: () =>
+                report(`${PRODUCT_NAME} host: smolvm did not start, so this machine runs no VMs.`, {
+                  reason: Cause.pretty(cause),
+                }),
+              onSome: (failure) =>
+                report(
+                  `${PRODUCT_NAME} host: smolvm answers but a test VM did not boot, so this machine runs no VMs.`,
+                  { reason: failure.reason },
+                ),
             }),
           ),
         ),
-        Effect.as(stays(DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED)),
-      ),
-    ),
+        Effect.as(
+          stays(
+            Option.isSome(bootFailed)
+              ? DEVICE_VMS_UNAVAILABLE.BOOT_FAILED
+              : DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+          ),
+        ),
+      );
+    }),
   );
 });
 

@@ -41,19 +41,43 @@ interface Asked {
   readonly url: string;
 }
 
-const smolvmAnswering = (socket: string, asked: Asked[] = [], bootId = "boot-1") =>
+const BOOT_REFUSED = "agent did not become ready within 30 seconds";
+
+const answerTo = (method: string, url: string, bootId: string, boots: boolean) => {
+  if (url === MACHINES && method === "GET") {
+    return { status: 200, body: { machines: [{ name: "agent-a" }, { name: "agent-b" }] } };
+  }
+
+  if (url === MACHINES && method === "POST") return { status: 200, body: {} };
+
+  if (method === "DELETE") return { status: 200, body: {} };
+
+  if (url.endsWith("/start")) {
+    return boots
+      ? { status: 200, body: { name: url.split("/").at(-2), state: "running" } }
+      : { status: 500, body: { error: BOOT_REFUSED } };
+  }
+
+  if (url.endsWith("/exec")) return { status: 200, body: { exitCode: 0, stdout: "", stderr: "" } };
+
+  if (url === "/capacity") return { status: 200, body: { boot_id: bootId } };
+
+  return { status: 200, body: { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 } };
+};
+
+const smolvmAnswering = (socket: string, asked: Asked[] = [], bootId = "boot-1", boots = true) =>
   Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
-        asked.push({ method: request.method ?? "", url: request.url ?? "" });
-        response.writeHead(200, { "content-type": "application/json" });
+        const method = request.method ?? "";
+        const url = request.url ?? "";
+        asked.push({ method, url });
+        const answer = answerTo(method, url, bootId, boots);
+        response.writeHead(answer.status, { "content-type": "application/json" });
+
         response.end(
           JSON.stringify(
-            request.url === MACHINES && request.method === "GET"
-              ? { machines: [{ name: "agent-a" }, { name: "agent-b" }] }
-              : request.url === "/capacity"
-                ? { boot_id: bootId }
-                : { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 },
+            answer.body,
           ),
         );
       });
@@ -167,6 +191,49 @@ describe("hostVms", () => {
       ),
     );
   });
+
+  it.effect(
+    "runs no VMs on a host whose serve answers but whose test VM does not boot, leaving no test VM",
+    () => {
+      const reasons: string[] = [];
+      const spawner = scriptedSpawner(() => ({}));
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* readyState(stateRoot);
+        const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
+        const asked: Asked[] = [];
+
+        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
+
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        yield* smolvmAnswering(socket, asked, "boot-1", false);
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(socket));
+        }
+
+        expect(yield* Fiber.join(probe)).toMatchObject({
+          unavailable: DEVICE_VMS_UNAVAILABLE.BOOT_FAILED,
+        });
+        const created = asked.find((ask) => ask.method === "POST" && ask.url === MACHINES);
+        expect(created).toBeDefined();
+        const last = asked.filter((ask) => ask.url.startsWith(`${MACHINES}/`)).at(-1);
+        expect(last?.method).toBe("DELETE");
+        expect(reasons.join("\n")).toContain(BOOT_REFUSED);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("starts its own serve again once it exits, keeping the host up", () => {
     const reasons: string[] = [];
