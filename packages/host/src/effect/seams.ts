@@ -29,6 +29,7 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
+import type { HostVmsCommand } from "../daemon/app-host-command.js";
 import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { MatchMirror } from "../mirror-match-remote.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
@@ -260,6 +261,10 @@ export interface ThisMacHostSeam {
     never,
     ChildProcessSpawner.ChildProcessSpawner
   >;
+  readonly vmsRan: (
+    command: HostVmsCommand,
+  ) => Effect.Effect<Result.Result<void, string>, never, ChildProcessSpawner.ChildProcessSpawner>;
+  readonly serveUnregistered: Effect.Effect<Result.Result<void, string>>;
   readonly loaded: Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly install: (
     script: string,
