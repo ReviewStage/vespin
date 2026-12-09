@@ -8,12 +8,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import {
-  SANDBOX_CAPABILITY,
-  type Sandbox,
-  type SandboxError,
-  sandboxProviderCan,
-} from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type Sandbox, type SandboxError } from "@repo/sandbox";
 import { Data, Effect, Option, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -23,7 +18,7 @@ import {
 import { PageLinks } from "../pages/page-links.js";
 import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
-import { runsInSandbox, sandboxProviderOfAgent } from "./machine/in-sandbox.js";
+import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 import { reachedAgentSession, sandboxOrUpstream } from "./terminal/sandbox-reach.js";
@@ -46,9 +41,8 @@ const cloudSession = (userId: string, id: string) =>
 const routedSession = (userId: string, id: string) =>
   Effect.gen(function* () {
     const reached = yield* reachedAgentSession(userId, id);
-    const provider = sandboxProviderOfAgent(reached.agent);
 
-    if (provider !== undefined && !sandboxProviderCan(provider, SANDBOX_CAPABILITY.PORTS)) {
+    if (sandboxLacks(reached.agent, SANDBOX_CAPABILITY.PORTS)) {
       return yield* new PortsUnrouted();
     }
 
