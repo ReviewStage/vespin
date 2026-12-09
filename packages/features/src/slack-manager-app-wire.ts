@@ -84,6 +84,7 @@ const slackManagerAppRowSchema = EffectSchema.Struct({
     Object.values(SLACK_MANAGER_APP_ROW_STATE),
     SLACK_MANAGER_APP_ROW_STATE.CREATED,
   ),
+  defaultHandle: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackManagerAppRow = typeof slackManagerAppRowSchema.Type;

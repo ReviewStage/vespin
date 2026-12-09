@@ -146,7 +146,8 @@ export function ManagerSlackAppRow({
   const shown = readFailed ? WORDS.READ_FAILED : problem;
   const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
   const unmade = standing?.state === SLACK_MANAGER_APP_ROW_STATE.NONE;
-  const handle = typed ?? standing?.title?.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS) ?? "";
+  const prefilled = standing?.defaultHandle ?? standing?.title ?? "";
+  const handle = typed ?? prefilled.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS);
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
 
   const handleWords = clash === undefined ? WORDS.HANDLE_HINT : clashWords(clash);
@@ -180,6 +181,7 @@ export function ManagerSlackAppRow({
                 variant={BUTTON_VARIANT.OUTLINE}
                 busy={creating.isPending}
                 busyLabel={WORDS.CREATING}
+                disabled={handle.trim() === ""}
                 onClick={begin({ mutate: () => creating.mutate(handle) })}
               >
                 {WORDS.CREATE}

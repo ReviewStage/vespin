@@ -115,11 +115,15 @@ export function slackManagerOAuthPath(agentId: string): string {
   return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.OAUTH);
 }
 
+export function slackManagerBotName(title: string, memberNames: readonly string[]): string {
+  return slackShownName(title.trim(), memberNames, SLACK_MANIFEST_LIMIT.NAME);
+}
+
 export function slackManagerAppManifest(
   input: SlackManagerAppManifestInput,
 ): SlackManagerAppManifest {
   const title = input.title.trim();
-  const name = slackShownName(title, input.memberNames, SLACK_MANIFEST_LIMIT.NAME);
+  const name = slackManagerBotName(title, input.memberNames);
   const about = `${title}, a ${PRODUCT_NAME} Manager.`;
 
   return {

@@ -6,12 +6,14 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import {
   SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -116,7 +118,13 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
 const teamChannels: SlackWebApi = (method) =>
   Effect.succeed(
     method === "conversations.list"
-      ? { ok: true, channels: [{ id: "C0001", name: "releases" }] }
+      ? {
+          ok: true,
+          channels: [
+            { id: "C0001", name: "releases" },
+            { id: "C0002", name: "layoffs", is_private: true },
+          ],
+        }
       : { ok: false, error: "unknown_method" },
   );
 
@@ -126,6 +134,8 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
     const agent = yield* openManagerAgent(userId, workspaceId);
+
+    yield* db.update(agentTable).set({ title: "Test" }).where(eq(agentTable.id, agent.id));
 
     yield* linkSlackInstallation({
       organizationId: workspaceId,
@@ -185,7 +195,7 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   it.effect(
-    "creates it from its manifest under the picked handle on the member's config token once, listing its state and the team's channels while it is unmade, keeping its secrets sealed and out of the answer",
+    "creates it from its manifest under the picked handle on the member's config token once, listing its state, its default handle, and the team's public channels while it is unmade, keeping its secrets sealed and out of the answer",
     () =>
       Effect.gen(function* () {
         const slack = slackApi();
@@ -195,7 +205,10 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         const second = yield* manager.create();
         const after = yield* manager.list();
 
-        assert.deepEqual([before.channelNames, after.channelNames], [["releases"], undefined]);
+        assert.deepEqual(
+          [before.channelNames, after.channelNames, before.managers[0].defaultHandle],
+          [["releases"], undefined, "Test (Vespin)"],
+        );
 
         assert.deepEqual(
           [before, after].map(({ managers }) =>
