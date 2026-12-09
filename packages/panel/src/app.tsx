@@ -60,13 +60,10 @@ import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { GitHubConnectProvider } from "./github-connect.js";
-import { useHandoff } from "./handoff.js";
-import { stepTitle } from "./history-titles.js";
 import { useInboxRoute } from "./inbox-route.js";
 import { useKeyboardModality } from "./keyboard-modality.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
-import { useCopyLink } from "./links-at-hand.js";
 import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
@@ -77,7 +74,6 @@ import { OpenAiKeyProvider } from "./openai-key.js";
 import { PANEL_TAB, type PanelTab } from "./panel-tabs.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
 import { forgetPictures } from "./picture-query.js";
-import { useHistoryRows } from "./places/history-rows.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
@@ -87,11 +83,11 @@ import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
 import {
-  type TaskVisits,
-  useHistoryMouseButtons,
-  useRoutedStanding,
-  useWindowHistory,
-} from "./places/window-history.js";
+  useFollowedHistory,
+  useFollowedLinks,
+  WindowFollowers,
+} from "./places/window-followers.js";
+import { type TaskVisits, useRoutedStanding } from "./places/window-history.js";
 import { forgetAccountReads } from "./query-keys.js";
 import { useOpenHostConnect } from "./settings/host-connect-dialog.js";
 import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings/settings-rows.js";
@@ -144,7 +140,7 @@ import { useWindowEscape } from "./window-escape.js";
 import { useWindowFullScreen } from "./window-full-screen.js";
 import { useWindowZoom } from "./window-zoom.js";
 import { useExperimentsIn } from "./workspace-experiments.js";
-import { useHomeRoute, useRoutedViews, useUnknownWorkspaceRoute } from "./workspace-routes.js";
+import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
 import { useWorkspacesRead } from "./workspaces-read.js";
 
 const NO_UNSEEN_AGENTS: readonly string[] = [];
@@ -170,23 +166,31 @@ const tellShellUnsavedWork = (ask: ShellLeaveAsk | undefined): void => {
 function SettingsShell({
   doors,
   ...shell
-}: Omit<ComponentProps<typeof DesktopShell>, "settings"> & {
+}: Omit<ComponentProps<typeof DesktopShell>, "settings" | "history"> & {
   doors: SettingsDoors;
 }): React.JSX.Element | null {
   const settings = useSettingsPanel(doors);
+  const history = useFollowedHistory();
 
   if (settings === undefined) return null;
 
-  return <DesktopShell {...shell} settings={settings} />;
+  return <DesktopShell {...shell} history={history} settings={settings} />;
+}
+
+function FollowedTabSwitcher(
+  props: Omit<ComponentProps<typeof TabSwitcher>, "steps">,
+): React.JSX.Element | null {
+  return <TabSwitcher {...props} steps={useFollowedHistory()} />;
 }
 
 function SettingsPalette({
   doors,
   ...palette
-}: Omit<ComponentProps<typeof CommandPalette>, "settings"> & {
+}: Omit<ComponentProps<typeof CommandPalette>, "settings" | "links"> & {
   doors: SettingsDoors;
 }): React.JSX.Element {
   const settings = useSettingsPanel(doors);
+  const links = useFollowedLinks();
 
   const billing = useBillingShown(
     settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
@@ -195,6 +199,7 @@ function SettingsPalette({
   return (
     <CommandPalette
       {...palette}
+      links={links}
       settings={{
         rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, billing }),
         capabilities: settings?.capabilities ?? NO_CAPABILITIES,
@@ -519,27 +524,6 @@ function AppWindow(): React.JSX.Element {
     backToOr({ address: pageAddress }, settingsPlace.up);
   });
 
-  const copyLink = useCopyLink(
-    tasks,
-    settingsPlace.standing
-      ? {
-          view: shownView,
-          sub: shownSub,
-          workspace: tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
-          listed: settingsPlace.listed,
-        }
-      : undefined,
-    !accountGated,
-    room,
-    adminView.open ? adminView.view : undefined,
-    routedHere?.place,
-  );
-
-  useHandoff(() => (accountGated ? [] : copyLink.linksAt(false).map(({ link }) => link)), {
-    tasks: { [Symbol.iterator]: () => taskListCollections.tasks.values() },
-    workspaces: tasks.workspaces,
-  });
-
   const launchedOnce = useRef(false);
   const listedForLaunch = tasks.workspace !== undefined;
   const openAutomations = useAutomationsDoor(tasks).open;
@@ -610,29 +594,9 @@ function AppWindow(): React.JSX.Element {
   useSoundClipLoaded();
   useLinkDestinationLandings(openLink);
   const known = run !== undefined && !accountGated && !workspacesUnread;
-  const routedViews = useRoutedViews();
   const backs = useNarrowBacks(room === SHELL_ROOM.NARROW);
-  const historyRows = useHistoryRows();
-
-  const history = useWindowHistory({
-    known,
-    link: copyLink.placed,
-    title: stepTitle(routedHere?.place, tasks, historyRows, routedViews),
-    routed: routedHere,
-    automations: automationsView,
-    versionHistory: versionHistoryView,
-    inbox: inboxView,
-    room,
-    rows: historyRows,
-    tasks,
-  });
-
   routedExits.leave = tasks.onLeaveRouted;
-  routedExits.behind = history.behind;
   routedExits.stay = placeLeave.stays;
-  visitTask.current = history.onVisitTask;
-  openTaskStep.current = history.onOpenTask;
-  landIn.current = history.onLandIn;
   usePlaceBinding({
     known,
     place: routedHere?.place,
@@ -664,7 +628,6 @@ function AppWindow(): React.JSX.Element {
   useMenuCommands(true);
   useMenuOffers();
   useWorkspaceKeys(tasks, !accountGated);
-  useHistoryMouseButtons(history);
 
   const requestMicrophone = useCallback(
     () =>
@@ -786,9 +749,37 @@ function AppWindow(): React.JSX.Element {
 
   useCaptureOnBody(run?.captureMode === true);
 
-  if (run === undefined) return <div />;
+  const follow = (tree: React.JSX.Element) => (
+    <WindowFollowers
+      known={known}
+      gated={accountGated}
+      tasks={tasks}
+      room={room}
+      routed={routedHere}
+      settings={
+        settingsPlace.standing
+          ? {
+              view: shownView,
+              sub: shownSub,
+              workspace: tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
+              listed: settingsPlace.listed,
+            }
+          : undefined
+      }
+      admin={adminView.open ? adminView.view : undefined}
+      automations={automationsView}
+      versionHistory={versionHistoryView}
+      inbox={inboxView}
+      exits={routedExits}
+      visits={{ visitTask, openTask: openTaskStep, landIn }}
+    >
+      {tree}
+    </WindowFollowers>
+  );
 
-  return (
+  if (run === undefined) return follow(<div />);
+
+  return follow(
     <OpenSettingsProvider value={openSettings}>
       <NewTaskShownContext value={newTaskShown}>
         <VoiceCallProvider>
@@ -825,7 +816,6 @@ function AppWindow(): React.JSX.Element {
                                             tab={tab}
                                             onTabChange={changeTab}
                                             tasks={tasks}
-                                            history={history}
                                             sidebar={sidebar}
                                             room={room}
                                             settingsStep={settingsStep}
@@ -851,16 +841,11 @@ function AppWindow(): React.JSX.Element {
                                   tab={tab}
                                   onTabChange={changeTab}
                                   tasks={tasks}
-                                  links={copyLink}
                                   doors={settingsDoors}
                                 />
                               </ShellRoomContext>
                               <ShellRoomContext value={room}>
-                                <TabSwitcher
-                                  available={!accountGated}
-                                  steps={history}
-                                  tasks={tasks}
-                                />
+                                <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
                               </ShellRoomContext>
                             </div>
                           </ServiceReachedByWindow>
@@ -874,6 +859,6 @@ function AppWindow(): React.JSX.Element {
           </OpenLinkProvider>
         </VoiceCallProvider>
       </NewTaskShownContext>
-    </OpenSettingsProvider>
+    </OpenSettingsProvider>,
   );
 }
