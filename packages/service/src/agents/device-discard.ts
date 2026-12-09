@@ -8,6 +8,7 @@ import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
+import { afterResponse } from "../http/after-response.js";
 import { AGENT_TAG } from "./agent-sandbox-open.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
@@ -17,7 +18,18 @@ const hostVmsDeleted = /* @__PURE__ */ Effect.fnUntraced(function* (agentId: str
   const rows = yield* hostSandboxesTagged(AGENT_TAG, agentId);
   const standing = rows.filter((row) => row.desiredState !== HOST_SANDBOX_STATE.DELETED);
 
-  yield* Effect.forEach(standing, ({ name }) => sandbox.deleteDrive(name), { discard: true });
+  yield* Effect.forEach(
+    standing,
+    ({ name }) =>
+      sandbox
+        .deleteDrive(name)
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`an archived agent's host VM was not deleted: ${failure._tag}`),
+          ),
+        ),
+    { discard: true },
+  );
 });
 
 const hostVmsDeletedWhileArchived = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -74,6 +86,12 @@ export const hostVmsDeletedOrLogged = (agent: Pick<Agent, "id" | "userId">) =>
     Effect.catch((failure) =>
       Effect.logWarning(`an archived agent's host VM was not deleted: ${failure._tag}`),
     ),
+  );
+
+export const hostVmsDeletedAfterResponse = (agents: ReadonlyArray<Pick<Agent, "id" | "userId">>) =>
+  afterResponse(
+    "an archived agent's host VM delete",
+    Effect.forEach(agents, hostVmsDeletedOrLogged, { discard: true }),
   );
 
 export const discardedWithWorkspace = (
