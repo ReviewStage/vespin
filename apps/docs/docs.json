@@ -82,6 +82,7 @@
           "cli",
           "automations",
           "slack",
+          "sentry",
           "voice-calls"
         ]
       },
