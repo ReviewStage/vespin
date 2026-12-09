@@ -334,7 +334,7 @@ export function composeThisMacHost(
         const standing = yield* hostServiceStanding({
           serviceOrigin: record.serviceOrigin,
           version: HOST_RELEASE?.VERSION ?? "0.0.0",
-          report,
+          report: () => undefined,
         });
 
         const device = new HostedDeviceAgentClient({
