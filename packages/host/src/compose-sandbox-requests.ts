@@ -122,6 +122,7 @@ const REASON = {
   STDIN_UNAPPLIED: "smolvm did not apply the write",
   PAUSE_HELD: "smolvm kept the VM paused through every resume",
   PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
+  EGRESS_UNRULED: "this VM was made before the local-network rules; delete it and send again",
 } as const;
 
 const RESUME_HELD = {
@@ -246,6 +247,25 @@ const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_S
 
 const isPaused = (machine: SmolvmMachine) =>
   machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+
+const keepsHostVmEgressRules = (machine: SmolvmMachine) => {
+  const rules = machine.egressRules ?? [];
+
+  return (
+    rules.length === HOST_VM_EGRESS_RULES.length &&
+    HOST_VM_EGRESS_RULES.every((kept, index) => {
+      const rule = rules[index];
+
+      return (
+        rule !== undefined &&
+        rule.cidr === kept.cidr &&
+        rule.action === kept.action &&
+        rule.transport === undefined &&
+        rule.ports === undefined
+      );
+    })
+  );
+};
 
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
@@ -829,6 +849,10 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const woken = (name: string) =>
     Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+      if (!keepsHostVmEgressRules(machine)) {
+        return Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
+      }
+
       if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
       return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
