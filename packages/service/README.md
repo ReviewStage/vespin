@@ -2904,8 +2904,8 @@ Preview, and anywhere else each message is delivered in the process. Unless
 `METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
 (`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
-ledger is written all the same: each delivery is acknowledged with its charges
-left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+ledger is written all the same: a check publishes no send, a delete's
+delivery is acknowledged with its charges left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
 rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under
