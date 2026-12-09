@@ -73,6 +73,7 @@ interface FakeVm {
   readonly sessions: Map<string, FakeSession>;
   readonly boots: Map<string, number>;
   readonly pauseLost: Set<string>;
+  readonly rules: Map<string, unknown>;
 }
 
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
@@ -84,12 +85,30 @@ const AGENT_UID = 1001;
 const AGENT_GID = 1002;
 const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
 
-const decodeNamed = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }));
+const decodeMade = Schema.decodeUnknownSync(
+  Schema.Struct({ name: Schema.String, egressRules: Schema.Array(Schema.Unknown) }),
+);
+
+const HOST_VM_DENIED = [
+  "127.0.0.0/8",
+  "::1/128",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "fc00::/7",
+  "169.254.0.0/16",
+  "fe80::/10",
+  "100.64.0.0/10",
+  "224.0.0.0/4",
+  "ff00::/8",
+  "255.255.255.255/32",
+].map((cidr) => ({ cidr, action: "deny" }));
 
 interface FakeMachine {
   readonly name: string;
   readonly state: string | undefined;
   readonly runtime?: { readonly pid: number; readonly startTime: number };
+  readonly egressRules?: unknown;
 }
 
 const FAKE_VMM_PID = 4242;
@@ -257,12 +276,23 @@ const sessionAnswer = (
   ];
 };
 
+const egressOf = (vm: FakeVm, name: string) => {
+  const rules = vm.rules.get(name) ?? HOST_VM_DENIED;
+
+  return Array.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
+};
+
 const machineOf = (vm: FakeVm, name: string): FakeMachine => {
   const state = vm.machines.get(name);
 
   return state === SMOLVM_MACHINE_STATE.RUNNING
-    ? { name, state, runtime: { pid: FAKE_VMM_PID, startTime: vm.boots.get(name) ?? 0 } }
-    : { name, state };
+    ? {
+        name,
+        state,
+        runtime: { pid: FAKE_VMM_PID, startTime: vm.boots.get(name) ?? 0 },
+        ...egressOf(vm, name),
+      }
+    : { name, state, ...egressOf(vm, name) };
 };
 
 const booted = (vm: FakeVm, name: string) => {
@@ -355,7 +385,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         }
 
         if (url.pathname === MACHINES && method === "POST") {
-          const { name: made } = decodeNamed(body);
+          const { name: made, egressRules } = decodeMade(body);
 
           if (machines.has(made) || reserved.has(made)) {
             return answer(409, { error: `machine '${made}' already exists`, code: "CONFLICT" });
@@ -364,6 +394,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           const registered = () => {
             reserved.delete(made);
             machines.set(made, SMOLVM_MACHINE_STATE.CREATED);
+            vm.rules.set(made, egressRules);
 
             if (!response.destroyed) {
               answer(200, { name: made, state: SMOLVM_MACHINE_STATE.CREATED });
@@ -379,6 +410,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           }
 
           machines.set(made, SMOLVM_MACHINE_STATE.CREATED);
+          vm.rules.set(made, egressRules);
 
           if (options.createAnswerLost === true) return response.destroy();
 
@@ -602,6 +634,7 @@ const fakeVm = (machines = new Map<string, FakeMachineState>()): FakeVm => ({
   sessions: new Map(),
   boots: new Map(),
   pauseLost: new Set(),
+  rules: new Map(),
 });
 
 const answering = (
@@ -803,20 +836,7 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         env: { NO_COLOR: "1" },
-        egressRules: [
-          "127.0.0.0/8",
-          "::1/128",
-          "10.0.0.0/8",
-          "172.16.0.0/12",
-          "192.168.0.0/16",
-          "fc00::/7",
-          "169.254.0.0/16",
-          "fe80::/10",
-          "100.64.0.0/10",
-          "224.0.0.0/4",
-          "ff00::/8",
-          "255.255.255.255/32",
-        ].map((cidr) => ({ cidr, action: "deny" })),
+        egressRules: HOST_VM_DENIED,
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
@@ -921,6 +941,29 @@ describe("composeSandboxRequests", () => {
       expect(touched(calls)).toEqual(sent);
       expect(machines.get(SANDBOX)).toBe(after);
     }),
+  );
+
+  it.effect.each([
+    { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
+    { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
+  ] as const)(
+    "refuses to wake a VM made before the local-network rules, keeping it ($kind)",
+    ({ kind, standing }) =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        vm.rules.set(SANDBOX, []);
+
+        const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], standing);
+
+        expect(outcomes).toEqual([
+          {
+            outcome: SANDBOX_OUTCOME.FAILED,
+            reason: "this VM was made before the local-network rules; delete it and send again",
+          },
+        ]);
+        expect(touched(calls)).toEqual([`GET ${MACHINES}/${SANDBOX}`]);
+        expect(vm.machines.get(SANDBOX)).toBe(standing);
+      }),
   );
 
   it.effect("answers a create from a source VM as unsupported", () =>
