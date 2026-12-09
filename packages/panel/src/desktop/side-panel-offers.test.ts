@@ -22,7 +22,7 @@ const HOST_AGENT: AgentSummary = {
   turnId: null,
   machine: AGENT_MACHINE.DEVICE,
   mac: { name: "Ada's MacBook Pro" },
-  portsUnavailable: true,
+  interactiveUnavailable: true,
   startedBy: { userId: OWNER, name: "Ada" },
 };
 
