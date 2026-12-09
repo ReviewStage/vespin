@@ -299,8 +299,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         assert.equal(create?.args["user"], "agent");
         assert.deepEqual(create?.args["env"], { NO_COLOR: "1" });
         const ran = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.RUN);
-        assert.deepEqual(ran?.args["env"], { WORKSPACE_VARIABLE: "set" });
-        assert.deepEqual(started?.args["env"], { MODEL_KEY: SECRET });
+        assert.deepEqual(ran?.args["env"], { HOME: "/home/agent", WORKSPACE_VARIABLE: "set" });
+        assert.deepEqual(started?.args["env"], { HOME: "/home/agent", MODEL_KEY: SECRET });
         assert.ok(mac.seen.every((each) => !each.sealed.includes(SECRET)));
         assert.deepEqual(
           Option.map(row, (each) => [each.userId, each.deviceId]),
@@ -360,21 +360,40 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("runs a command as the VM's own user unless it asks for root", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, answering } = yield* openHostAgent(true);
+  it.effect(
+    "runs a command as the VM's own user unless it asks for root, in that user's home",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
 
-      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
-      const asked = { command: "true", args: [] };
-      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
-      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const asked = { command: "true", args: [] };
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, user: "agent" }), answering);
+        yield* answeredUntilDone(
+          api.start(opened, { ...asked, sudo: false, env: { HOME: "/workspace" } }),
+          answering,
+        );
+        yield* answeredUntilDone(api.run(opened, asked), answering);
 
-      const users = mac.seen
-        .filter((each) => each.kind === SANDBOX_REQUEST_KIND.START_COMMAND)
-        .map((each) => each.args["user"]);
+        const commands = mac.seen
+          .map(requestOf)
+          .flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.START_COMMAND ||
+            request.kind === SANDBOX_REQUEST_KIND.RUN
+              ? [[request.args.user, request.args.env?.["HOME"]]]
+              : [],
+          );
 
-      assert.deepEqual(users, ["agent", "root"]);
-    }),
+        assert.deepEqual(commands, [
+          ["agent", "/home/agent"],
+          ["root", "/root"],
+          ["agent", "/home/agent"],
+          ["agent", "/workspace"],
+          ["agent", "/home/agent"],
+        ]);
+      }),
   );
 
   it.effect("leaves no VM behind when its set-up fails or no key ring can seal its create", () =>
