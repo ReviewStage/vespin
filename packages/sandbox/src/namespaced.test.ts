@@ -56,16 +56,24 @@ it.effect("a namespace refuses another deployment's sandbox before the provider 
         namespaced.run(production.name, { command: "true", args: [] }),
         namespaced.volumeStands(drive),
         namespaced.deleteVolume(drive),
+        namespaced.getOrCreate({
+          label: LABEL,
+          from: { blank: true },
+          tags: {},
+          env: {},
+          volumes: [{ volume: drive, at: "/workspace" }],
+        }),
       ].map(Effect.flip),
     );
 
     assert.deepEqual(
       refusals.map((refusal) => [refusal._tag, "retryable" in refusal && refusal.retryable]),
-      Array.from({ length: 6 }, () => ["SandboxUnavailable", false]),
+      Array.from({ length: 7 }, () => ["SandboxUnavailable", false]),
     );
     assert.deepEqual(yield* namespaced.volumeNames, []);
     assert.deepEqual(asked, []);
     assert.deepEqual(memory.state.deletedVolumes, []);
+    assert.deepEqual([...memory.state.sandboxes.keys()], [production.name]);
     assert.deepEqual(memory.state.deleted, []);
     assert.deepEqual(memory.state.snapshots, []);
   }),

@@ -40,7 +40,7 @@ import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
-import { drivesReleased, ownDriveReleased } from "./drive-era.js";
+import { drivesReleased } from "./drive-era.js";
 import { homeOf } from "./sandbox-home.js";
 import { agentPlacedSandbox } from "./sandbox-placement.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
@@ -89,10 +89,7 @@ function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxe
         provider,
         (api) =>
           Effect.gen(function* () {
-            if (instanceId !== undefined) {
-              yield* api.delete(instanceId);
-              yield* ownDriveReleased(api, instanceId);
-            }
+            if (instanceId !== undefined) yield* api.delete(instanceId);
 
             if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 

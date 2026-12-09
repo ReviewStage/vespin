@@ -41,7 +41,13 @@ import { Clock, DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } f
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
-import { DRIVE_MOVE, driveMovedToDisk, ownDriveReleased, ownDriveStanding } from "./drive-era.js";
+import {
+  DRIVE_MOVE,
+  DRIVE_TO_DISK_MODE,
+  driveMovedToDisk,
+  ownDriveReleased,
+  ownDriveStanding,
+} from "./drive-era.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { homeOf } from "./sandbox-home.js";
 import {
@@ -93,7 +99,7 @@ const IMAGE_RETRY = {
   TIMES: 18,
 } as const;
 
-function nameBeforeRecorded(sessionId: string): string {
+export function nameBeforeRecorded(sessionId: string): string {
   const digest = createHash("sha256").update(sessionId).digest("hex");
 
   return `${SANDBOX_NAME}${digest.slice(0, 32)}`;
@@ -504,7 +510,7 @@ const openedOnPlacement = (
         const id = recorded === undefined ? undefined : providerIdOf(api, recorded);
 
         const drive =
-          id === undefined || of.snapshot !== undefined
+          id === undefined || of.savedAs !== undefined
             ? undefined
             : yield* ownDriveStanding(api, id);
 
@@ -522,7 +528,17 @@ const openedOnPlacement = (
 
         const answered = yield* providerAnswered(api, got);
 
-        return { ...answered, onDrive: drive !== undefined && got.created };
+        if (id !== undefined && of.savedAs !== undefined) yield* ownDriveReleased(api, id);
+
+        return {
+          ...answered,
+          drive:
+            drive === undefined
+              ? undefined
+              : got.created
+                ? DRIVE_TO_DISK_MODE.MOVE
+                : DRIVE_TO_DISK_MODE.FINISH,
+        };
       });
 
     const { opened, replaced } = yield* openedSessionSandbox(
@@ -555,8 +571,8 @@ const createdFrom = (
       Effect.annotateLogs(stepAnnotations),
     );
 
-    if (opened.onDrive) {
-      yield* driveMovedToDisk(api, opened.sandbox).pipe(
+    if (opened.drive !== undefined) {
+      yield* driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
         launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
         Effect.annotateLogs(stepAnnotations),
       );
@@ -760,7 +776,7 @@ export const putAwaySandbox = (
 
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const moved = yield* restore(driveMovedToDisk(api, place));
+        const moved = yield* restore(driveMovedToDisk(api, place, DRIVE_TO_DISK_MODE.MOVE));
         const savedAs = yield* restore(api.snapshot(place));
 
         if (yield* keptUpForChat(api, place)) {

@@ -13,6 +13,7 @@ const DRIVE_NAME = {
   MOST: 64,
   DIGEST: 16,
   OWN_SUFFIX: "-drive",
+  SANDBOX_PREFIX: "agent-sandbox-",
   WORKSPACE_PREFIX: "agent-workspace-drive-",
   BASE_PREFIX: "agent-base-drive-",
   KEY_DIGITS: 32,
@@ -24,6 +25,7 @@ export const DRIVE_TO_DISK = {
   KEPT: "/var/tmp/vespin-workspace-kept",
   BOUND: Duration.minutes(20),
   BUSY_EXIT: 75,
+  DELETES_AT_ONCE: 10,
 } as const;
 
 export const DRIVE_MOVE = {
@@ -33,18 +35,24 @@ export const DRIVE_MOVE = {
 
 export type DriveMove = (typeof DRIVE_MOVE)[keyof typeof DRIVE_MOVE];
 
+export const DRIVE_TO_DISK_MODE = {
+  MOVE: "move",
+  FINISH: "finish",
+} as const;
+
+export type DriveToDiskMode = (typeof DRIVE_TO_DISK_MODE)[keyof typeof DRIVE_TO_DISK_MODE];
+
 const DRIVE_TO_DISK_SCRIPT = [
   "set -euo pipefail",
   'workspace="$1"',
   'kept="$2"',
   'mark="$3"',
-  'copied="$kept.copied"',
+  'mode="$4"',
   'mkdir -p -- "$(dirname -- "$mark")" "$(dirname -- "$kept")"',
   'exec 9> "$kept.lock"',
   `flock -n 9 || { echo "another drive-to-disk move holds $kept.lock" >&2; exit ${DRIVE_TO_DISK.BUSY_EXIT}; }`,
-  'if [ -e "$mark" ]; then cat -- "$mark"; exit 0; fi',
-  'if mountpoint -q "$workspace"; then',
-  '  rm -f -- "$copied"',
+  'if [ -e "$mark" ]; then rm -rf -- "$kept"; cat -- "$mark"; exit 0; fi',
+  `if [ "$mode" = ${DRIVE_TO_DISK_MODE.MOVE} ] && mountpoint -q "$workspace"; then`,
   "  killed=0",
   "  for proc in /proc/[0-9]*; do",
   '    pid="${proc#/proc/}"',
@@ -58,20 +66,20 @@ const DRIVE_TO_DISK_SCRIPT = [
   '  mkdir -p -- "$kept"',
   '  cp -a -- "$workspace"/. "$kept"/',
   "  sync",
-  '  : > "$copied"',
   '  umount -- "$workspace"',
   "fi",
-  'if [ -e "$copied" ]; then',
+  `if mountpoint -q "$workspace"; then echo ${DRIVE_MOVE.NONE}; exit 0; fi`,
+  'if [ -d "$kept" ]; then',
   '  cp -alf -- "$kept"/. "$workspace"/',
-  '  rm -rf -- "$kept"',
-  '  rm -f -- "$copied"',
   `  moved=${DRIVE_MOVE.MOVED}`,
   "else",
   `  moved=${DRIVE_MOVE.NONE}`,
   "fi",
   `(cd -- "$workspace" && ${LINK_SANDBOX_STATE_FOLDER})`,
   'printf \'%s\\n\' "$moved" > "$mark.next"',
+  "sync",
   'mv -f -- "$mark.next" "$mark"',
+  'rm -rf -- "$kept"',
   'echo "$moved"',
 ].join("\n");
 
@@ -133,7 +141,8 @@ export function drivesSorted(listed: readonly string[], known: DriveSweepKnown):
   const driveEra = (name: string) =>
     name.startsWith(`${known.namespace}${DRIVE_NAME.BASE_PREFIX}`) ||
     name.startsWith(`${known.namespace}${DRIVE_NAME.WORKSPACE_PREFIX}`) ||
-    name.endsWith(DRIVE_NAME.OWN_SUFFIX);
+    (name.startsWith(`${known.namespace}${DRIVE_NAME.SANDBOX_PREFIX}`) &&
+      name.endsWith(DRIVE_NAME.OWN_SUFFIX));
 
   return {
     kept: listed.filter((name) => standing.has(name)),
@@ -142,7 +151,7 @@ export function drivesSorted(listed: readonly string[], known: DriveSweepKnown):
   };
 }
 
-export function ownDriveMount(sandboxId: string): SandboxVolumeMount {
+function ownDriveMount(sandboxId: string): SandboxVolumeMount {
   return { volume: ownDriveOf(sandboxId), at: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE };
 }
 
@@ -166,6 +175,7 @@ export const ownDriveStanding = (
 export const driveMovedToDisk = (
   api: SandboxService,
   place: SandboxRunning,
+  mode: DriveToDiskMode,
 ): Effect.Effect<DriveMove, SandboxUnavailable> =>
   api
     .run(place, {
@@ -179,6 +189,7 @@ export const driveMovedToDisk = (
         REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
         DRIVE_TO_DISK.KEPT,
         DRIVE_TO_DISK.MARK,
+        mode,
       ],
       within: DRIVE_TO_DISK.BOUND,
     })
@@ -232,6 +243,6 @@ export const drivesReleased = (api: SandboxService, names: readonly string[]) =>
                 Effect.logWarning(`a drive was not deleted: ${failure.message}`),
               ),
             ),
-        { discard: true },
+        { concurrency: DRIVE_TO_DISK.DELETES_AT_ONCE, discard: true },
       )
     : Effect.void;

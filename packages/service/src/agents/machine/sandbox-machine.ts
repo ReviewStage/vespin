@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   AGENT_USER,
+  AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   RUNNER_DIRECTORY,
@@ -158,6 +159,17 @@ const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SAND
 
 const ATTACHMENT_DIRECTORY = `${DRIVE_STATE_FOLDER}/attachments`;
 
+const STATE_SHARED_FILES = `${DRIVE_STATE_FOLDER}/shared`;
+
+const STATE_AGY_SESSIONS = `${DRIVE_STATE_FOLDER}/agy`;
+
+const STATE_FOLDERS_MADE = [
+  `if [ ! -d ${DRIVE_STATE_FOLDER} ]; then install -d -o "$(stat -c %u ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -g "$(stat -c %g ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -m 0775 ${DRIVE_STATE_FOLDER}; fi`,
+  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${STATE_SHARED_FILES}`,
+  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0700 ${STATE_AGY_SESSIONS} ${AGY_FOLDER.SESSIONS.map((folder) => `${STATE_AGY_SESSIONS}/${folder}`).join(" ")}`,
+  `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
+];
+
 const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
@@ -231,6 +243,7 @@ function readyScript(uploaded: boolean): string {
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
     SHARE_DRIVE_REPOSITORIES,
+    ...STATE_FOLDERS_MADE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }

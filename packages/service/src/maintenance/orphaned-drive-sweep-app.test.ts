@@ -3,13 +3,17 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -87,29 +91,47 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
             agentId,
             provider: SANDBOX_PROVIDER.VERCEL,
             namespace: "",
-            instanceId: "sandbox-recorded",
+            instanceId: "agent-sandbox-recorded",
             recordedAt: AT,
           }),
         );
-        yield* recordAgentSandboxBooting(agentId, "sandbox-booting", AT);
+        yield* recordAgentSandboxBooting(agentId, "agent-sandbox-booting", AT);
+        const unrecorded = `wrun_${randomUUID()}`;
+
+        const [agent] = yield* Database.use((db) =>
+          db
+            .select({ conversationId: agentTable.conversationId })
+            .from(agentTable)
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        assert.ok(agent !== undefined);
+        yield* Database.use((db) =>
+          db
+            .update(conversations)
+            .set({ runtimeSessionId: unrecorded })
+            .where(eq(conversations.id, agent.conversationId)),
+        );
         const gone = randomUUID();
 
         const standing = [
           ...workspaceDrivesOf("", workspaceId, []),
-          ownDriveOf("sandbox-recorded"),
-          ownDriveOf("sandbox-booting"),
+          ownDriveOf("agent-sandbox-recorded"),
+          ownDriveOf("agent-sandbox-booting"),
+          ownDriveOf(nameBeforeRecorded(unrecorded)),
         ];
 
         const orphaned = [
           ...workspaceDrivesOf("", gone, ["acme/relay"]),
           ...workspaceDrivesOf("", workspaceId, ["acme/relay"]).slice(1),
-          ownDriveOf("sandbox-forgotten"),
+          ownDriveOf("agent-sandbox-forgotten"),
         ];
 
-        const unknown = "someone-elses-volume";
+        const unknown = ["someone-elses-volume", "backup-drive"];
         const sandboxes = memorySandbox();
 
-        for (const drive of [...standing, ...orphaned, unknown]) sandboxes.state.volumes.add(drive);
+        for (const drive of [...standing, ...orphaned, ...unknown])
+          sandboxes.state.volumes.add(drive);
 
         const sweep = yield* sweepOver(sandboxes, PRODUCTION);
 
@@ -122,7 +144,7 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
 
         assert.deepEqual(
           [dry.orphaned.toSorted(), dry.unknown, dry.deleted, sandboxes.state.deletedVolumes],
-          [orphaned.toSorted(), [unknown], 0, []],
+          [orphaned.toSorted(), unknown, 0, []],
         );
 
         const deleting = yield* swept("?delete=true");
@@ -131,7 +153,7 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
         assert.deepEqual(sandboxes.state.deletedVolumes.toSorted(), orphaned.toSorted());
         assert.deepEqual(
           [...sandboxes.state.volumes].toSorted(),
-          [...standing, unknown].toSorted(),
+          [...standing, ...unknown].toSorted(),
         );
       }).pipe(Effect.scoped),
   );
@@ -148,7 +170,7 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
   ])("on $name refuses to sweep, and lists and deletes nothing", ({ deployment }) =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox();
-      const drive = ownDriveOf("sandbox-forgotten");
+      const drive = ownDriveOf("agent-sandbox-forgotten");
       sandboxes.state.volumes.add(drive);
 
       const refused = yield* (yield* sweepOver(sandboxes, deployment))("?delete=true");

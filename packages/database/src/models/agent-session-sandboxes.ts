@@ -114,6 +114,19 @@ const findKnownSandboxNames = SqlSchema.findAll({
     ),
 });
 
+const findAgentSessionIds = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: () =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: sql<string>`${conversations.runtimeSessionId}` })
+        .from(agentTable)
+        .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .where(isNotNull(conversations.runtimeSessionId)),
+    ),
+});
+
 const upsertSessionSandbox = SqlSchema.void({
   Request: RecordSchema,
   execute: (record) =>
@@ -339,6 +352,10 @@ export function sessionSandboxesOf(
 
 export function knownSandboxNames(): SessionSandboxEffect<readonly string[]> {
   return Effect.map(findKnownSandboxNames(undefined), (rows) => rows.map((row) => row.name));
+}
+
+export function agentSessionIds(): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findAgentSessionIds(undefined), (rows) => rows.map((row) => row.sessionId));
 }
 
 const isHome = (stored: SandboxHome, home: SandboxHome) =>

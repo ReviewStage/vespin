@@ -2,11 +2,13 @@ import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxe
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
 import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
+import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import {
@@ -55,15 +57,22 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
         : [],
     );
 
-    const repositories = agents.flatMap((agent) =>
-      agent.repository === null ? [] : [agent.repository],
-    );
+    const repositories = [
+      ...agents.flatMap((agent) => (agent.repository === null ? [] : [agent.repository])),
+      ...(yield* workspaceDriveRepositories(organizationId, {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        namespace,
+      })),
+    ];
 
-    const ownDrives = sessions.flatMap((session) =>
-      session.provider === SANDBOX_PROVIDER.VERCEL && session.instanceId !== undefined
-        ? [ownDriveOf(session.instanceId)]
-        : [],
-    );
+    const ownDrives = [
+      ...sessions.flatMap((session) =>
+        session.provider === SANDBOX_PROVIDER.VERCEL && session.instanceId !== undefined
+          ? [ownDriveOf(session.instanceId)]
+          : [],
+      ),
+      ...sessionIds.map((sessionId) => ownDriveOf(`${namespace}${nameBeforeRecorded(sessionId)}`)),
+    ];
 
     return {
       conversationIds: agents.map((agent) => agent.conversationId),
@@ -71,7 +80,9 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
       drives: {
         provider: SANDBOX_PROVIDER.VERCEL,
-        names: [...workspaceDrivesOf(namespace, organizationId, repositories), ...ownDrives],
+        names: [
+          ...new Set([...workspaceDrivesOf(namespace, organizationId, repositories), ...ownDrives]),
+        ],
       },
       devices: agents.flatMap(({ userId, agentId, deviceId }) =>
         deviceId === null ? [] : [{ userId, agentId, deviceId }],

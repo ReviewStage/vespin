@@ -1,12 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { knownSandboxNames } from "@repo/database/models/agent-session-sandboxes";
+import { agentSessionIds, knownSandboxNames } from "@repo/database/models/agent-session-sandboxes";
 import { everyWorkspaceId } from "@repo/database/models/workspace-store";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Config, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
+import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { deploymentSandboxNamespaceKnown } from "../agents/deployment-sandboxes.js";
-import { drivesSorted } from "../agents/drive-era.js";
+import { DRIVE_TO_DISK, drivesSorted } from "../agents/drive-era.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
 import { HostedEnvironment } from "../environment.js";
@@ -21,7 +22,7 @@ import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { MAINTENANCE_ORPHANED_DRIVES_PATH, ORPHANED_DRIVE_SWEEP } from "./maintenance-bounds.js";
 
-export interface OrphanedDriveSweep {
+interface OrphanedDriveSweep {
   readonly deleting: boolean;
   readonly listed: number;
   readonly kept: number;
@@ -53,20 +54,28 @@ const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
   const sorted = drivesSorted(listed, {
     namespace: registry.namespace,
     workspaceIds: yield* everyWorkspaceId(),
-    sandboxNames: yield* knownSandboxNames(),
+    sandboxNames: [
+      ...(yield* knownSandboxNames()),
+      ...(yield* agentSessionIds()).map(
+        (sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`,
+      ),
+    ],
   });
 
   const deletes = deleting
-    ? yield* Effect.forEach(sorted.orphaned, (name) =>
-        api.deleteVolume(name).pipe(
-          Effect.as(true),
-          Effect.catch((failure) =>
-            Effect.as(
-              Effect.logWarning(`an orphaned drive was not deleted: ${failure.message}`),
-              false,
+    ? yield* Effect.forEach(
+        sorted.orphaned,
+        (name) =>
+          api.deleteVolume(name).pipe(
+            Effect.as(true),
+            Effect.catch((failure) =>
+              Effect.as(
+                Effect.logWarning(`an orphaned drive was not deleted: ${failure.message}`),
+                false,
+              ),
             ),
           ),
-        ),
+        { concurrency: DRIVE_TO_DISK.DELETES_AT_ONCE },
       )
     : [];
 

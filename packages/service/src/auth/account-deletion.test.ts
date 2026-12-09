@@ -42,7 +42,7 @@ import { SqlClient } from "effect/sql";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
 import { onboardingEventsFromEnvironment } from "../accounts/onboarding-events.js";
 import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
-import { SESSION_TAG } from "../agents/agent-sandbox-open.js";
+import { nameBeforeRecorded, SESSION_TAG } from "../agents/agent-sandbox-open.js";
 import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -346,6 +346,7 @@ it.effect(
         const left = [
           ...workspaceDrivesOf("", solo, ["acme/relay"]),
           ownDriveOf("sandbox-of-grace"),
+          ownDriveOf(nameBeforeRecorded("session-of-grace")),
         ];
 
         const [sharedDrive] = workspaceDrivesOf("", shared, []);

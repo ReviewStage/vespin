@@ -4,6 +4,7 @@ import {
   SANDBOX_CALL,
   SANDBOX_IDS,
   type SandboxCall,
+  type SandboxCreate,
   type SandboxError,
   type SandboxTarget,
   SandboxUnavailable,
@@ -52,13 +53,23 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
   };
 
+  const ownMounts = <A>(
+    ask: SandboxCreate,
+    act: () => Effect.Effect<A, SandboxError>,
+  ): Effect.Effect<A, SandboxError> => {
+    const foreign = (ask.volumes ?? []).find((mount) => !scope.holds(mount.volume));
+
+    return foreign === undefined ? act() : ownVolume(foreign.volume, act);
+  };
+
   return {
     ...sandbox,
     namespace: scope.namespace,
     get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
-    create: (ask) => sandbox.create({ ...ask, label: labeled(ask.label) }),
+    create: (ask) => ownMounts(ask, () => sandbox.create({ ...ask, label: labeled(ask.label) })),
     getOrCreate: (ask) => {
-      const opened = () => sandbox.getOrCreate({ ...ask, label: labeled(ask.label) });
+      const opened = () =>
+        ownMounts(ask, () => sandbox.getOrCreate({ ...ask, label: labeled(ask.label) }));
 
       return ask.id === undefined ? opened() : within(SANDBOX_CALL.GET_OR_CREATE, ask.id, opened);
     },
