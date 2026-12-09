@@ -40,6 +40,18 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
   };
 
+  const ownVolume = <A>(name: string, act: () => Effect.Effect<A, SandboxError>) => {
+    if (scope.holds(name)) return act();
+
+    const refused = new SandboxUnavailable({
+      call: SANDBOX_CALL.VOLUME,
+      retryable: false,
+      detail: `${name} is not this deployment's volume`,
+    });
+
+    return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
+  };
+
   return {
     ...sandbox,
     namespace: scope.namespace,
@@ -67,5 +79,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     writeFiles: (target, files) =>
       within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
     snapshot: (target) => within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshot(target)),
+    volumeStands: (name) => ownVolume(name, () => sandbox.volumeStands(name)),
+    deleteVolume: (name) => ownVolume(name, () => sandbox.deleteVolume(name)),
+    volumeNames: Effect.map(sandbox.volumeNames, (names) => names.filter(scope.holds)),
   };
 }

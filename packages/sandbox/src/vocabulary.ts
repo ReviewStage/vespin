@@ -23,6 +23,7 @@ export const SANDBOX_CAPABILITY = {
   REATTACH: "reattach",
   PAUSE: "pause",
   PUT_AWAY: "putAway",
+  VOLUMES: "volumes",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
@@ -39,6 +40,7 @@ export interface SandboxCapabilities {
   readonly snapshot: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
+  readonly volumes: boolean;
 }
 
 export const COMMAND_GONE = "gone";
@@ -59,6 +61,7 @@ export const SANDBOX_CALL = {
   ROUTE: "route",
   PAUSE: "pause",
   RESUME: "resume",
+  VOLUME: "volume",
 } as const;
 
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];
@@ -243,12 +246,18 @@ export type DetachedCommandAsk = CommandAsk &
 
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
+export interface SandboxVolumeMount {
+  readonly volume: string;
+  readonly at: string;
+}
+
 export interface SandboxCreate {
   readonly label: string;
   readonly from: SandboxSource;
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;
+  readonly volumes?: readonly SandboxVolumeMount[];
 }
 
 export interface SandboxGetOrCreate extends SandboxCreate {

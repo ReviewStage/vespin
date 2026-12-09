@@ -1,10 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   AGENT_USER,
-  AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
-  PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
   SANDBOX_TOOLS_DIRECTORY,
@@ -89,6 +87,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import { ownDriveReleased } from "../drive-era.js";
 import {
   githubCommandEnv,
   githubCredentialFiles,
@@ -158,37 +157,6 @@ import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
 const ATTACHMENT_DIRECTORY = `${DRIVE_STATE_FOLDER}/attachments`;
-
-const DRIVE_SHARED_FILES = `${DRIVE_STATE_FOLDER}/shared`;
-
-const LINK_SHARED_FILES = [
-  `if [ ! -d ${DRIVE_STATE_FOLDER} ]; then install -d -o "$(stat -c %u ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -g "$(stat -c %g ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE})" -m 0775 ${DRIVE_STATE_FOLDER}; fi`,
-  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${DRIVE_SHARED_FILES}`,
-  `if [ ! -L ${SHARED_FILES_DIRECTORY} ]; then if [ -d ${SHARED_FILES_DIRECTORY} ]; then cp -a ${SHARED_FILES_DIRECTORY}/. ${DRIVE_SHARED_FILES}/ && rm -rf ${SHARED_FILES_DIRECTORY}; fi; ln -s ${DRIVE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}; fi`,
-];
-
-const DRIVE_AGY_SESSIONS = `${DRIVE_STATE_FOLDER}/agy`;
-
-const HOME_AGY_FOLDER = `/home/${AGENT_USER}/${AGY_FOLDER.IN_HOME}`;
-
-const LINK_AGY_SESSIONS = [
-  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0700 $(dirname ${HOME_AGY_FOLDER}) ${HOME_AGY_FOLDER} ${DRIVE_AGY_SESSIONS} ${AGY_FOLDER.SESSIONS.map((folder) => `${DRIVE_AGY_SESSIONS}/${folder}`).join(" ")}`,
-  ...AGY_FOLDER.SESSIONS.map(
-    (folder) =>
-      `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/; rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
-  ),
-];
-
-const DRIVE_PLAYWRIGHT_CACHE = `${DRIVE_STATE_FOLDER}/ms-playwright`;
-
-const HOME_PLAYWRIGHT_CACHE = `/home/${AGENT_USER}/.cache/ms-playwright`;
-
-const LINK_PLAYWRIGHT_CACHE = [
-  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${DRIVE_PLAYWRIGHT_CACHE} ${DRIVE_PLAYWRIGHT_CACHE}/.links`,
-  `runuser -u ${AGENT_USER} -- mkdir -p $(dirname ${HOME_PLAYWRIGHT_CACHE})`,
-  `if [ ! -L ${HOME_PLAYWRIGHT_CACHE} ]; then if [ -d ${HOME_PLAYWRIGHT_CACHE} ]; then cp -a ${HOME_PLAYWRIGHT_CACHE}/. ${DRIVE_PLAYWRIGHT_CACHE}/ && rm -rf ${HOME_PLAYWRIGHT_CACHE}; fi; ln -s ${DRIVE_PLAYWRIGHT_CACHE} ${HOME_PLAYWRIGHT_CACHE}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_PLAYWRIGHT_CACHE}; fi`,
-  `runuser -u ${AGENT_USER} -- sh -c 'for browser in ${PLAYWRIGHT_PIN.BROWSERS}/*; do link=${DRIVE_PLAYWRIGHT_CACHE}/$(basename "$browser"); [ -e "$link" ] || [ -L "$link" ] || ln -s "$browser" "$link"; done && printf %s ${PLAYWRIGHT_PIN.CORE} > ${DRIVE_PLAYWRIGHT_CACHE}/.links/vespin-image'`,
-];
 
 const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
@@ -263,9 +231,6 @@ function readyScript(uploaded: boolean): string {
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
     SHARE_DRIVE_REPOSITORIES,
-    ...LINK_SHARED_FILES,
-    ...LINK_AGY_SESSIONS,
-    ...LINK_PLAYWRIGHT_CACHE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }
@@ -707,12 +672,17 @@ function lifecycleOver(
     discard: (found) =>
       Effect.gen(function* () {
         yield* api.delete(found.name);
+        yield* ownDriveReleased(api, found.name);
         yield* savedSnapshotDeleted(api, found.session);
         yield* recordedSandboxDiscarded(found.name);
         yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
         const recorded = yield* recordedSandboxName(found.session);
 
-        if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
+        if (recorded !== undefined && recorded !== found.name) {
+          yield* api.delete(recorded);
+          yield* ownDriveReleased(api, recorded);
+        }
+
         yield* forgetSessionSandbox(found.session, recorded ?? found.name);
       }).pipe(Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry))),
 

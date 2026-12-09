@@ -383,6 +383,16 @@ provision_agent_user() {
   chmod 0700 "$home"
 }
 
+provision_agent_layout() {
+  install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0755 /tmp/shared
+  local cache="/home/$AGENT_USER/.cache/ms-playwright" browser
+  install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0755 "/home/$AGENT_USER/.cache" "$cache"
+  for browser in "$PLAYWRIGHT_BROWSERS"/*; do
+    ln -sfn "$browser" "$cache/$(basename "$browser")"
+    chown -h "$AGENT_USER:$AGENT_USER" "$cache/$(basename "$browser")"
+  done
+}
+
 provision_workspace() {
   local owner
   owner="$(machine_user)"
@@ -400,5 +410,8 @@ step provision_git_credential
 step provision_docker_wrapper
 step provision_agent_sudo
 step provision_runner
-if [ "$agent_user" = made ]; then step provision_agent_user; fi
+if [ "$agent_user" = made ]; then
+  step provision_agent_user
+  step provision_agent_layout
+fi
 step provision_workspace

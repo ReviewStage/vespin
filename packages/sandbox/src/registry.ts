@@ -11,6 +11,7 @@ import {
   computeSandbox,
   type SandboxCreateOptions,
   type SandboxStateReader,
+  type SandboxVolumeReader,
 } from "./compute-sandbox.js";
 import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
@@ -63,6 +64,7 @@ export interface SandboxProviderEntry {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly volumeStands?: SandboxVolumeReader;
 }
 
 export interface SandboxRegistryService {
@@ -113,6 +115,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
+    volumeStands: entry.volumeStands,
   });
 }
 

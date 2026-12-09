@@ -10,6 +10,7 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { organization as organizationTable } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -29,7 +30,7 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireRecord } from "@repo/wire";
+import { SANDBOX_PROVIDER, type WireRecord } from "@repo/wire";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
@@ -42,6 +43,7 @@ import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deleti
 import { onboardingEventsFromEnvironment } from "../accounts/onboarding-events.js";
 import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
 import { SESSION_TAG } from "../agents/agent-sandbox-open.js";
+import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
@@ -277,6 +279,7 @@ const openWorkspaces = (
       sharedTask: sharedTask.id,
       sharedAgent,
       leftBehind: agent.conversationId,
+      agentId,
       mac,
       local,
       schedule: scheduled.id,
@@ -313,6 +316,48 @@ it.effect(
             .where(eq(organizationTable.id, solo))).length,
           1,
         );
+      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
+    }),
+);
+
+it.effect(
+  "deleting an account deletes the workspace it alone belongs to with every drive it left, its own, its repositories', and its agents' sandboxes', and keeps a shared workspace's drive",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
+        Effect.promise(() => opened.close()),
+      );
+
+      yield* Effect.gen(function* () {
+        const db = yield* Database;
+        const route = yield* openAuthRoute(client);
+        const ada = yield* route.signUp("ada");
+        const grace = yield* route.signUp("grace");
+        const { solo, shared, agentId } = yield* openWorkspaces(route, ada.id, grace.id);
+        yield* db.insert(agentSessionSandboxTable).values({
+          sessionId: "session-of-grace",
+          agentId,
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          instanceId: "sandbox-of-grace",
+          recordedAt: new Date("2099-01-01T00:00:00.000Z"),
+        });
+
+        const left = [
+          ...workspaceDrivesOf("", solo, ["acme/relay"]),
+          ownDriveOf("sandbox-of-grace"),
+        ];
+
+        const [sharedDrive] = workspaceDrivesOf("", shared, []);
+        assert.ok(sharedDrive !== undefined);
+
+        for (const drive of [...left, sharedDrive]) route.sandboxes.state.volumes.add(drive);
+
+        const deleted = yield* route.post("delete-user", {}, ada.cookie);
+
+        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
+        assert.deepEqual(route.sandboxes.state.deletedVolumes.toSorted(), left.toSorted());
+        assert.deepEqual([...route.sandboxes.state.volumes], [sharedDrive]);
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),
 );

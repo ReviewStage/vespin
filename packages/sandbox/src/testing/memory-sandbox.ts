@@ -94,6 +94,8 @@ export function memorySandbox(
     resumed: [],
     sent: [],
     started: { last: 0 },
+    volumes: new Set(),
+    deletedVolumes: [],
   };
 
   const clock = { now: () => Date.now() };
@@ -138,6 +140,7 @@ export function memorySandbox(
         vcpus: undefined,
         env: {},
         lifetimeMs: undefined,
+        mounts: {},
         ...sandbox,
         createdAt,
         running: String(createdAt),

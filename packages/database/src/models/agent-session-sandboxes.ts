@@ -1,8 +1,10 @@
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { union } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import {
@@ -97,6 +99,18 @@ const findSessionSandboxes = SqlSchema.findAll({
         .select({ sessionId: agentSessionSandboxTable.sessionId, ...SESSION_SANDBOX_COLUMNS })
         .from(agentSessionSandboxTable)
         .where(inArray(agentSessionSandboxTable.sessionId, sessionIds)),
+    ),
+});
+
+const findKnownSandboxNames = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: () =>
+    Database.use((db) =>
+      union(
+        db.select({ name: agentSessionSandboxTable.instanceId }).from(agentSessionSandboxTable),
+        db.select({ name: agentSandboxTable.sandboxName }).from(agentSandboxTable),
+      ),
     ),
 });
 
@@ -321,6 +335,10 @@ export function sessionSandboxesOf(
   sessionIds: readonly string[],
 ): SessionSandboxEffect<readonly (SessionSandbox & { readonly sessionId: string })[]> {
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
+}
+
+export function knownSandboxNames(): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findKnownSandboxNames(undefined), (rows) => rows.map((row) => row.name));
 }
 
 const isHome = (stored: SandboxHome, home: SandboxHome) =>

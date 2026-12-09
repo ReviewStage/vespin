@@ -7,6 +7,7 @@ import {
   type SandboxProviderKey,
   sandboxProviderOf,
 } from "@repo/wire";
+import { Drive, DriveAPIError } from "@vercel/sandbox";
 import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
@@ -16,6 +17,21 @@ import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
+
+const NOT_FOUND_STATUS = 404;
+
+function vercelDriveStands(name: string): Promise<boolean> {
+  return Drive.get({ name }).then(
+    () => true,
+    (cause: unknown) => {
+      if (cause instanceof DriveAPIError && cause.response.status === NOT_FOUND_STATUS) {
+        return false;
+      }
+
+      throw cause;
+    },
+  );
+}
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
@@ -36,6 +52,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  volumeStands: vercelDriveStands,
 };
 
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {

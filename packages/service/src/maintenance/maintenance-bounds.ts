@@ -8,6 +8,13 @@ export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
+export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
+
+export const ORPHANED_DRIVE_SWEEP = {
+  DELETE_PARAMETER: "delete",
+  DELETE_VALUE: "true",
+} as const;
+
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
