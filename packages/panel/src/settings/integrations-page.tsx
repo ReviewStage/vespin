@@ -291,6 +291,7 @@ function SearchedRows({
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
       <CustomMcpServersSection />
+      <SlackConfigTokensSection />
     </>
   );
 }
@@ -309,15 +310,6 @@ export function IntegrationsSection({
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;
-
-  if (sub === INTEGRATION_PROVIDER.SLACK) {
-    return (
-      <Stack gap={GAP.PAGE}>
-        <IntegrationProviderPage provider={sub} />
-        <SlackConfigTokensSection />
-      </Stack>
-    );
-  }
 
   if (sub !== undefined) return <IntegrationProviderPage provider={sub} />;
 

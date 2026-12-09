@@ -20,8 +20,9 @@ import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import {
+  slackConfigTokenMissing,
   slackConfigTokenQuery,
-  slackConfigTokenSaved,
+  useSignedInAccountId,
   useSlackConfigTokenForm,
 } from "./slack-config-token.js";
 import { ConnectButton, useSlackConnect } from "./workspace-integrations.js";
@@ -183,7 +184,7 @@ export function ManagerSlackAppRow({
   const [tokenRefusal, setTokenRefusal] = useState<TokenFailure>();
   const asked = { workspaceId, agentId };
   const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
-  const tokenRead = useQuery(slackConfigTokenQuery(workspaceId));
+  const tokenRead = useQuery(slackConfigTokenQuery(workspaceId, useSignedInAccountId()));
 
   const read = useQuery({
     queryKey: key,
@@ -222,11 +223,11 @@ export function ManagerSlackAppRow({
 
   const unmade = standing?.state === SLACK_MANAGER_APP_ROW_STATE.NONE;
 
-  if (unmade && slack !== undefined && slack.team === undefined) {
-    return <ConnectSlackRow workspaceId={workspaceId} />;
-  }
+  if (unmade && slack === undefined) return null;
 
-  const tokenMissing = unmade && tokenRead.isSuccess && !slackConfigTokenSaved(tokenRead.data);
+  if (unmade && slack?.team === undefined) return <ConnectSlackRow workspaceId={workspaceId} />;
+
+  const tokenMissing = unmade && slackConfigTokenMissing(tokenRead.data);
 
   if (tokenMissing || tokenRefusal !== undefined) {
     return (

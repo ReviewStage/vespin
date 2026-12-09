@@ -103,10 +103,12 @@ describe("slackManagerAppManifest", () => {
 });
 
 describe("slackManagerTitle", () => {
-  it("names each member's Chief of Staff after its member, so two never share a Slack name, and leaves a shared Manager's title", () => {
+  it("names each member's Chief of Staff after its member, by full name where first names repeat, so two never share a Slack name, and leaves a shared Manager's title", () => {
     const members = [
       { userId: "dean", name: "Dean Stratakos" },
       { userId: "charles", name: "Charles Pan" },
+      { userId: "alex-k", name: "Alex Kim" },
+      { userId: "alex-r", name: "Alex Rivera" },
     ];
 
     const chief = { title: "Chief of Staff", managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
@@ -115,8 +117,16 @@ describe("slackManagerTitle", () => {
       [
         { ...chief, userId: "dean" },
         { ...chief, userId: "charles" },
+        { ...chief, userId: "alex-k" },
+        { ...chief, userId: "alex-r" },
         { title: "Release manager", managerRole: null, userId: "dean" },
       ].map((manager) => slackManagerTitle(manager, members)),
-    ).toEqual(["Dean's Chief of Staff", "Charles's Chief of Staff", "Release manager"]);
+    ).toEqual([
+      "Dean's Chief of Staff",
+      "Charles's Chief of Staff",
+      "Alex Kim's Chief of Staff",
+      "Alex Rivera's Chief of Staff",
+      "Release manager",
+    ]);
   });
 });

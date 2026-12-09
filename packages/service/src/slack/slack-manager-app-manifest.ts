@@ -131,6 +131,10 @@ interface SlackManagerMember {
   readonly name: string;
 }
 
+function firstNameOf(name: string): string {
+  return name.trim().split(/\s+/u)[0] ?? "";
+}
+
 export function slackManagerTitle(
   manager: SlackManagerNamed,
   members: readonly SlackManagerMember[],
@@ -139,9 +143,15 @@ export function slackManagerTitle(
 
   if (manager.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF) return title;
   const served = members.find((member) => member.userId === manager.userId);
-  const firstName = served?.name.trim().split(/\s+/u)[0];
 
-  return firstName ? `${firstName}'s ${CHIEF_OF_STAFF_TITLE}` : title;
+  if (served === undefined || served.name.trim() === "") return title;
+  const firstName = firstNameOf(served.name);
+
+  const shared = members.some(
+    (member) => member.userId !== served.userId && firstNameOf(member.name) === firstName,
+  );
+
+  return `${shared ? served.name.trim() : firstName}'s ${CHIEF_OF_STAFF_TITLE}`;
 }
 
 export function slackManagerBotName(title: string, memberNames: readonly string[]): string {

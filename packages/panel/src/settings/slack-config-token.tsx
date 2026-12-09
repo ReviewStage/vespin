@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -34,7 +35,7 @@ import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
@@ -70,15 +71,23 @@ interface SlackConfigTokenForm {
   readonly error: ShownError | undefined;
 }
 
-export function slackConfigTokenQuery(workspaceId: string) {
+export function slackConfigTokenQuery(workspaceId: string, accountId: string | undefined) {
   return {
-    queryKey: [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId] as const,
+    queryKey: [ACT_KIND.SLACK_CONFIG_TOKEN_READ, workspaceId, accountId] as const,
     queryFn: (): Promise<TokenAnswer> => askAct(ACT_KIND.SLACK_CONFIG_TOKEN_READ, { workspaceId }),
   };
 }
 
-export function slackConfigTokenSaved(answer: TokenAnswer | undefined): boolean {
+function slackConfigTokenSaved(answer: TokenAnswer | undefined): boolean {
   return answer !== undefined && !("failure" in answer) && answer.saved;
+}
+
+export function slackConfigTokenMissing(answer: TokenAnswer | undefined): boolean {
+  return answer !== undefined && !("failure" in answer) && !answer.saved;
+}
+
+export function useSignedInAccountId(): string | undefined {
+  return signedInAccountId(useAppStateSlice(selectAccount));
 }
 
 function AppsLink(): React.JSX.Element {
@@ -106,6 +115,7 @@ export function useSlackConfigTokenForm(
   { refused = false, onSaved }: { refused?: boolean; onSaved?: () => void } = {},
 ): SlackConfigTokenForm {
   const client = useQueryClient();
+  const accountId = useSignedInAccountId();
   const [accessToken, setAccessToken] = useState("");
   const [refreshToken, setRefreshToken] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -125,7 +135,9 @@ export function useSlackConfigTokenForm(
         return;
       }
 
-      void client.invalidateQueries({ queryKey: slackConfigTokenQuery(workspaceId).queryKey });
+      void client.invalidateQueries({
+        queryKey: slackConfigTokenQuery(workspaceId, accountId).queryKey,
+      });
       setAccessToken("");
       setRefreshToken("");
       onSaved?.();
@@ -211,7 +223,7 @@ function useTokenRemoval(workspaceId: string, onRemoved: () => void) {
 
 function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const client = useQueryClient();
-  const query = slackConfigTokenQuery(workspace.id);
+  const query = slackConfigTokenQuery(workspace.id, useSignedInAccountId());
   const saved = slackConfigTokenSaved(useQuery(query).data);
 
   const removal = useTokenRemoval(workspace.id, () => {
@@ -268,7 +280,11 @@ export function SlackConfigTokensSection(): React.JSX.Element | null {
     queries: workspaces.map((workspace) => workspaceIntegrationsQuery(workspace.id)),
   });
 
-  const connected = workspaces.filter((_, at) => reads[at]?.data?.slack.team !== undefined);
+  const connected = workspaces.filter((_, at) => {
+    const slack = reads[at]?.data?.slack;
+
+    return slack?.configured === true && slack.team !== undefined;
+  });
 
   if (connected.length === 0) return null;
 
