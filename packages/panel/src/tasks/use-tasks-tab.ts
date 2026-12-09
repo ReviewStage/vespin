@@ -164,7 +164,6 @@ import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
   DRAWN_KINDS,
-  type SidebarPin,
   type SidePanelControl,
   type SidePanelTab,
   type TaskHolds,
@@ -324,9 +323,7 @@ export interface TasksControl {
   atHome: boolean;
   taskPlaceStands: boolean;
   onShowFile: (taskId: string, ref: CodeRef, commit: string | undefined) => void;
-  onOpenPinnedTab: (pin: SidebarPin) => void;
   onReopenClosedTab: (() => void) | undefined;
-  chosenPin: SidebarPin | undefined;
   repositoryMenu: RepositoryMenuAsk | undefined;
   onChangeRepository: (taskId: string) => void;
   relationMenu: RelationMenuAsk | undefined;
@@ -356,25 +353,6 @@ export interface VersionHistoryControl extends DescriptionHistoryControl {
 interface HistorySeek {
   readonly taskId: string;
   readonly save: number;
-}
-
-function chosenPinOf(
-  chosen: PinChoice | undefined,
-  boundFor: string | undefined,
-): SidebarPin | undefined {
-  if (chosen === undefined) return undefined;
-  const { pin } = chosen;
-
-  return pin.task === boundFor ? pin : undefined;
-}
-
-function pinOnTask(pin: SidebarPin, taskId: string): boolean {
-  return pin.task === taskId;
-}
-
-interface PinChoice {
-  readonly pin: SidebarPin;
-  readonly over: string | undefined;
 }
 
 const NO_TAKE_BACK = (): void => undefined;
@@ -482,7 +460,6 @@ export function useTasksTab(input: {
   const { mutate: refreshTasks } = useMutationCalls(pressMutation(ACT_KIND.TASKS_REFRESH));
   const copyWithToast = useCopyToast();
   const toast = useToast();
-  const [chosen, setChosen] = useState<PinChoice | undefined>(undefined);
   const [historySeek, setHistorySeek] = useState<HistorySeek | undefined>(undefined);
   const narrowRoom = input.room === SHELL_ROOM.NARROW;
   const historyRoute = useVersionHistoryRoute({ narrow: narrowRoom });
@@ -1206,11 +1183,6 @@ export function useTasksTab(input: {
     showMissingTask.current(routedStep);
   }, [numberMissing, routedStep]);
 
-  if (chosen !== undefined && openTaskId !== chosen.over) {
-    const pinTask = "task" in chosen.pin ? chosen.pin.task : undefined;
-    setChosen(openTaskId === pinTask ? { pin: chosen.pin, over: openTaskId } : undefined);
-  }
-
   const listedId = listedWorkspace?.id;
   const workspacesNow = viewed.workspaces;
   const lastOpenIn = useRef(new Map<string, string>());
@@ -1671,11 +1643,6 @@ export function useTasksTab(input: {
     onRestored: (undo) => sayRestored(toast, undo),
   });
 
-  const openUnpinned = (taskId: string) => {
-    setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
-    select(taskId);
-  };
-
   const arriveAt = (taskId: string, door: () => void, over = false) => {
     let moved = false;
     placeLeave.arrive(
@@ -1730,7 +1697,7 @@ export function useTasksTab(input: {
   };
 
   const openOnDetails = (taskId: string) => {
-    openUnpinned(taskId);
+    select(taskId);
 
     if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
 
@@ -2772,14 +2739,13 @@ export function useTasksTab(input: {
     },
     onOpenHistory: (taskId: string, save?: number) => openHistory(taskId, { save }),
     onSelect: (taskId) => arriveAt(taskId, () => openOnDetails(taskId), true),
-    onRestoreTask: (taskId, over) => arriveAt(taskId, () => openUnpinned(taskId), over),
+    onRestoreTask: (taskId, over) => arriveAt(taskId, () => select(taskId), over),
     onStandTask: () => {
       if (boundFor !== undefined) standTaskPlace(boundFor);
     },
     taskView: { taskId: taskRouted },
     onArriveTask: (taskId: string) => {
       if (boundNow(taskId)) return;
-      setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
       select(taskId);
     },
     onShowAgent: (taskId, agentId) =>
@@ -2859,27 +2825,6 @@ export function useTasksTab(input: {
       const home = listedRows.task(taskId)?.workspaceId;
       standInbox(inboxIn(home ?? listedWorkspace?.id), chosen);
     },
-    onOpenPinnedTab: (pin: SidebarPin) =>
-      placeLeave.arrive(
-        () => standTaskPlace(pin.task, true),
-        () => {
-          const { tab } = pin;
-          setChosen({ pin, over: openTaskId });
-
-          if (Predicate.isString(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) {
-            showPanelTab(pin.task, tab);
-
-            return;
-          }
-
-          openOnTask(pin.task, {
-            kind: LINK_DESTINATION.AGENT,
-            taskId: pin.task,
-            agentId: tab.agent,
-          });
-        },
-      ),
-    chosenPin: chosenPinOf(chosen, boundFor),
     onReopenClosedTab: reopenable.length === 0 ? undefined : reopenClosedTab,
     ...menus,
     onMoveTask: moveTask,

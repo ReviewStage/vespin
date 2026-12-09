@@ -1,5 +1,6 @@
 import { type RouterHistory, useRouter } from "@tanstack/react-router";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useWindowStore } from "../window-store.js";
 import type { RoutedPlace } from "./routed-places.js";
 
 export const PLACE_BINDING = {
@@ -184,43 +185,41 @@ function askOver(made: TaskAsk | undefined, open: string | undefined): TaskAsk |
 }
 
 export function useTaskAsk(open: string | undefined): TaskAsking {
-  const [asked, setAsked] = useState<TaskAsk | undefined>(undefined);
-  const latest = useRef<TaskAsk | undefined>(undefined);
-
-  if (asked !== undefined && asked.over !== open) setAsked(askOver(asked, open));
-  useLayoutEffect(() => {
-    latest.current = askOver(latest.current, open);
-  }, [open]);
-  const carried = askOver(asked, open);
+  const store = useWindowStore<TaskAsk | undefined>(() => undefined);
+  const raw = store.now();
+  const carried = askOver(raw, open);
   const boundFor = carried === undefined ? open : carried.taskId;
   const openNow = useRef(open);
   openNow.current = open;
 
-  const ask = useCallback((taskId: string | undefined) => {
-    const prior = askOver(latest.current, openNow.current);
-    const ticket = {};
+  useLayoutEffect(() => {
+    if (store.now() === raw) store.settle(carried);
+  }, [store, raw, carried]);
 
-    const made: TaskAsk = {
-      taskId,
-      over: openNow.current,
-      passing: prior === undefined ? [] : [...prior.passing, prior.taskId],
-      ticket,
-    };
+  const ask = useCallback(
+    (taskId: string | undefined) => {
+      const prior = askOver(store.now(), openNow.current);
+      const ticket = {};
 
-    latest.current = made;
-    setAsked(made);
+      store.write({
+        taskId,
+        over: openNow.current,
+        passing: prior === undefined ? [] : [...prior.passing, prior.taskId],
+        ticket,
+      });
 
-    return () => {
-      if (latest.current?.ticket === ticket) latest.current = undefined;
-      setAsked((held) => (held?.ticket === ticket ? undefined : held));
-    };
-  }, []);
+      return () => {
+        if (store.now()?.ticket === ticket) store.write(undefined);
+      };
+    },
+    [store],
+  );
 
   const boundForNow = useCallback(() => {
-    const made = askOver(latest.current, openNow.current);
+    const made = askOver(store.now(), openNow.current);
 
     return made === undefined ? openNow.current : made.taskId;
-  }, []);
+  }, [store]);
 
   const boundNow = useCallback((taskId: string) => boundForNow() === taskId, [boundForNow]);
 

@@ -2,7 +2,6 @@ import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/pag
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
-  type AgentStripTab,
   type ChangesStripTab,
   type CloudBrowserStripTab,
   cloudBrowserTab,
@@ -32,17 +31,9 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import { InboxIcon } from "lucide-react";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useWindowStore } from "../window-store.js";
 import {
   type ByPullRequest,
   NO_PULL_REQUESTS_KEPT,
@@ -297,17 +288,6 @@ interface PinFields {
 }
 
 type PinnedTab = PinFields & PinHolder;
-
-interface AgentPin {
-  readonly task: string;
-  readonly tab: AgentStripTab;
-  readonly label: string;
-  readonly at: number;
-  readonly position?: string;
-  readonly model: string;
-}
-
-export type SidebarPin = PinnedTab | AgentPin;
 
 const taskTabsSchema = Schema.Struct({
   opened: Schema.Array(sidePanelTabSchema),
@@ -1756,40 +1736,6 @@ interface PanelArrival {
   shownFor: (held: HeldState, holds: TaskHolds) => SidePanelTab | undefined;
 }
 
-interface PanelStore {
-  now: () => PanelStand;
-  told: () => object;
-  write: (next: PanelStand) => void;
-  settle: (next: PanelStand) => void;
-  subscribe: (reader: () => void) => () => void;
-}
-
-function makePanelStore(first: PanelStand): PanelStore {
-  const readers = new Set<() => void>();
-  let stand = first;
-  let told = {};
-
-  return {
-    now: () => stand,
-    told: () => told,
-    write: (next) => {
-      if (next === stand) return;
-      stand = next;
-      told = {};
-
-      for (const reader of readers) reader();
-    },
-    settle: (next) => {
-      stand = next;
-    },
-    subscribe: (reader) => {
-      readers.add(reader);
-
-      return () => readers.delete(reader);
-    },
-  };
-}
-
 function heldOf(stand: PanelStand, stage: HeldState | undefined): HeldState {
   return stage === undefined ? stand.kept : (stand.moved ?? stage);
 }
@@ -1947,23 +1893,20 @@ export function useSidePanel(
   const narrow = room === SHELL_ROOM.NARROW;
   const keptOn = (task.stop === undefined || taskId === undefined) && !narrow ? place : undefined;
 
-  const [store] = useState(() =>
-    makePanelStore({
-      kept: readStored(),
-      moved: undefined,
-      fullScreen: false,
-      newTabAsked: false,
-      toggleAskedOn: undefined,
-      seen: task,
-      asked: undefined,
-      carrying: false,
-      opened: 0,
-      standing: stop,
-      lastAgents: new Map(),
-    }),
-  );
+  const store = useWindowStore<PanelStand>(() => ({
+    kept: readStored(),
+    moved: undefined,
+    fullScreen: false,
+    newTabAsked: false,
+    toggleAskedOn: undefined,
+    seen: task,
+    asked: undefined,
+    carrying: false,
+    opened: 0,
+    standing: stop,
+    lastAgents: new Map(),
+  }));
 
-  useSyncExternalStore(store.subscribe, store.told, store.told);
   const raw = store.now();
   const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
 
