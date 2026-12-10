@@ -44,7 +44,8 @@ interface RigHold {
 
 interface HeldStretch {
   readonly ms: number;
-  readonly from: number;
+  readonly freeAt: number;
+  readonly seenAt: number;
 }
 
 interface EventTimingInit extends PerformanceObserverInit {
@@ -171,12 +172,12 @@ function stepBefore(atMs: number, offset: number): LaunchPhase | InputMark | und
   return latest?.step;
 }
 
-function keepHold(ms: number, from: number): void {
+function keepHold(held: HeldStretch): void {
   const smallest = heldStretches.at(RIG_HOLDS_KEPT - 1);
 
-  if (smallest !== undefined && smallest.ms >= ms) return;
+  if (smallest !== undefined && smallest.ms >= held.ms) return;
 
-  heldStretches = [...heldStretches, { ms, from }]
+  heldStretches = [...heldStretches, held]
     .sort((left, right) => right.ms - left.ms)
     .slice(0, RIG_HOLDS_KEPT);
 }
@@ -190,11 +191,11 @@ function holdsPlaced(): RigHold[] {
 
   const offset = performance.now() - since;
 
-  return heldStretches.map(({ ms, from }) => {
-    const atMs = Math.round(from - offset);
-
-    return { ms, at_ms: atMs, after: stepBefore(atMs, offset) };
-  });
+  return heldStretches.map(({ ms, freeAt, seenAt }) => ({
+    ms,
+    at_ms: Math.round(freeAt - offset),
+    after: stepBefore(seenAt - offset, offset),
+  }));
 }
 
 function noteRecordCost(startedAt: number): void {
@@ -285,7 +286,9 @@ function startRig(marks: RigMarks): void {
       const since = Math.round(Math.max(0, now - startedAt));
       marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, since);
 
-      if (since > 0) keepHold(since, Math.max(lastBeat, screensMountedAt));
+      if (since > 0) {
+        keepHold({ ms: since, freeAt: Math.max(lastBeat, screensMountedAt), seenAt: startedAt });
+      }
     }
 
     lastBeat = now;
