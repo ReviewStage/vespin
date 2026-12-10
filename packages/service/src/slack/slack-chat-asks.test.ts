@@ -38,7 +38,7 @@ const ITEM: InboxItem = {
     {
       id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
-      text: "The layout held,\nbut it still says (edited).",
+      text: "<!channel> The layout held,\nbut it still says (edited).",
       answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
       createdAt: 2_000,
     },
@@ -48,6 +48,8 @@ const ITEM: InboxItem = {
 it("quotes an answer in the member's own words in the settled post", () => {
   const drawn = JSON.stringify(chatAskBlocks({ item: ITEM, answeredAs: undefined }, undefined));
 
-  expect(drawn).toContain(JSON.stringify("> The layout held,\n> but it still says (edited)."));
+  expect(drawn).toContain(
+    JSON.stringify("> !channel The layout held,\n> but it still says (edited)."),
+  );
   expect(drawn).toContain(JSON.stringify("Answered by Dean Stratakos"));
 });

@@ -29,6 +29,7 @@ import {
 import { type ChatAsk, chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
 import {
   slackClipped,
+  slackControlsPlain,
   slackEditedBlock,
   slackMarkdownBlock,
   slackOpenInBlock,
@@ -39,8 +40,6 @@ import type { SlackSender } from "./slack-sender.js";
 const NOTIFICATION_CHARS = 2_500;
 
 const SLACK_NAME_CHARS = 80;
-
-const SLACK_CONTROL = /<([!@#][^<>]*)>/gu;
 
 const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
   [AGENT_ATTACHMENT_TYPE.PNG, "png"],
@@ -207,7 +206,7 @@ function chatReplyContent(
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
-    const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
+    const plain = direct ? text : slackControlsPlain(text);
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
     const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
     const mirrored = mirroredAttachments(author);

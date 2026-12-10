@@ -35,7 +35,7 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import type { SlackBlock, SlackTeammate } from "./slack-bot.js";
-import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
+import { slackClipped, slackControlsPlain, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
 
@@ -439,7 +439,7 @@ function answerOf(item: InboxItem, asked: InboxMessage): InboxMessage | undefine
 }
 
 function answerQuote(answer: InboxMessage | undefined): readonly SlackBlock[] {
-  const words = markersAsNames(answer?.text ?? "").trim();
+  const words = slackControlsPlain(markersAsNames(answer?.text ?? "")).trim();
 
   if (words === "") return [];
 
