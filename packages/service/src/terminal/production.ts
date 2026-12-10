@@ -64,6 +64,7 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
               ),
               memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
               environment: run(workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL)),
+              machine: agent.machine ?? AGENT_MACHINE.VERCEL,
             });
           }),
         ),
