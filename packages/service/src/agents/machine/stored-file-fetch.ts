@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { BlobStore, type BlobStoreFailure } from "../../storage/blob-store.js";
 import { assertConfigSafe } from "./sandbox-upload.js";
 
-export const FILE_FETCH_SECONDS = DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS / 1_000;
+const FILE_FETCH_SECONDS = DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS / 1_000;
 
 const FETCH_URL_SECONDS = 15 * 60;
 
@@ -70,7 +70,7 @@ export function fileFetched(run: Pick<CommandRun, "exitCode">): boolean {
   return run.exitCode === 0;
 }
 
-export function fetchMissed(fetch: FileFetch): Effect.Effect<readonly string[]> {
+function fetchMissed(fetch: FileFetch): Effect.Effect<readonly string[]> {
   return Effect.as(
     Effect.logWarning(`an attached file was not fetched onto its machine: ${fetch.path}`),
     [fetch.path],

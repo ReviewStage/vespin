@@ -416,7 +416,7 @@ const gotFile = (fetch: typeof deviceAgentFetchArgsSchema.Type, staged: string) 
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   );
 
-export const fetchedAgentFile = (
+const fetchedAgentFile = (
   layout: DeviceAgentLayout,
   anchors: HostAnchors,
   fetch: typeof deviceAgentFetchArgsSchema.Type,

@@ -139,7 +139,7 @@ class SlackFileFailure extends Data.TaggedError("SlackFileFailure") {
   }
 }
 
-export interface SlackFileBody {
+interface SlackFileBody {
   readonly stream: ReadableStream<Uint8Array>;
   readonly size: number;
 }
