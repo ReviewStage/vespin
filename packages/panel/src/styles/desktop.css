@@ -1994,6 +1994,10 @@ body,
   padding-inline: var(--column-inset);
 }
 
+.side-panel[data-full-screen="true"] > .side-panel-bar {
+  --ui-tabs-underline-drop: var(--ui-tight-gap);
+}
+
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
