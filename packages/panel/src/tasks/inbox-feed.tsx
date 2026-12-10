@@ -2058,7 +2058,9 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      mark={<ChatSlackMark message={thread.root} />}
+      mark={
+        thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined
+      }
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
       fold={handling.fold}
