@@ -3,7 +3,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
@@ -16,17 +16,8 @@ import {
   functionEntryPath,
   HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
-import {
-  bundledFunction,
-  functionBundlePlan,
-  profilerBinaryFiles,
-} from "../server/function-bundles";
-import {
-  bundlePath,
-  FUNCTION_BUNDLE_DIRECTORY,
-  functionPublicPath,
-  webFunctions,
-} from "../server/function-layout";
+import { functionBundlePlan, profilerBinaryFiles } from "../server/function-bundles";
+import { functionPublicPath, webFunctions } from "../server/function-layout";
 import { apiRewrites } from "../server/function-rewrites";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -50,7 +41,6 @@ const execFileAsync = promisify(execFile);
 
 interface EmittedTree {
   readonly outputDirectory: string;
-  readonly functions: readonly EmittedFunction[];
   readonly paths: readonly string[];
 }
 
@@ -64,24 +54,26 @@ function emitFromTask(): Promise<EmittedTree> {
 
 async function emitTree(): Promise<EmittedTree> {
   const task = await functionBundlePlan(WEB);
-  const outdir = mkdtempSync(join(tmpdir(), "function-bundles-"));
-  const { metafile } = await build({ ...task.options, outdir, write: true });
-  const profilerBinary = await profilerBinaryFiles(metafile, WEB);
+  const result = await build({ ...task.options, write: false });
+  const profilerBinary = await profilerBinaryFiles(result.metafile, WEB);
+  const contentsOf = new Map(result.outputFiles.map((file) => [file.path, file.contents] as const));
   const outputDirectory = mkdtempSync(join(tmpdir(), "build-output-"));
 
   const functions: EmittedFunction[] = [
-    ...(await Promise.all(
-      task.functions.map(async (definition) => ({
+    ...task.functions.map((definition) => {
+      const bundle = join(WEB, "dist-functions", `${definition.file}.js`);
+      const contents = contentsOf.get(bundle);
+      assert.ok(contents, definition.file);
+      const binary = profilerBinary.get(bundle);
+
+      return {
         path: functionPublicPath(definition),
+        contents,
         maxDuration: definition.maxDuration,
         queueTopic: definition.queueTopic,
-        ...(await bundledFunction(
-          { metafile, web: WEB, outdir },
-          join(outdir, relative(FUNCTION_BUNDLE_DIRECTORY, bundlePath(definition))),
-          (output) => [profilerBinary.get(output)].filter((file) => file !== undefined),
-        )),
-      })),
-    )),
+        files: binary === undefined ? [] : [binary],
+      };
+    }),
     ...(await Promise.all(
       HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
         path: fn.path,
@@ -93,14 +85,7 @@ async function emitTree(): Promise<EmittedTree> {
 
   const paths = await emitBuildOutput({ outputDirectory, functions });
 
-  return { outputDirectory, functions, paths };
-}
-
-function emitted(tree: EmittedTree, path: string): EmittedFunction {
-  const fn = tree.functions.find((each) => each.path === path);
-  assert.ok(fn, path);
-
-  return fn;
+  return { outputDirectory, paths };
 }
 
 test("every planned function and every rewrite lands on a .func, and a queue's consumer carries its trigger", {
@@ -141,8 +126,7 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
 });
 
 test("each .func loads with nothing above it available", { timeout: 180_000 }, async () => {
-  const tree = await emitFromTask();
-  const { outputDirectory, paths } = tree;
+  const { outputDirectory, paths } = await emitFromTask();
 
   const pending = [...paths];
 
@@ -150,12 +134,7 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
     for (let path = pending.shift(); path !== undefined; path = pending.shift()) {
       const loaded = await execFileAsync(
         process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          LOAD_MODULE,
-          functionEntryPath(outputDirectory, emitted(tree, path)),
-        ],
+        ["--input-type=module", "-e", LOAD_MODULE, functionEntryPath(outputDirectory, path)],
         { cwd: functionDirectory(outputDirectory, path), encoding: "utf8", env: LOAD_ENVIRONMENT },
       ).then(
         () => undefined,
@@ -172,8 +151,7 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
 test("the default .func, loaded alone, lands the fallback's requests on the hosted oRPC router", {
   timeout: 180_000,
 }, async () => {
-  const tree = await emitFromTask();
-  const { outputDirectory } = tree;
+  const { outputDirectory } = await emitFromTask();
   const grouped = (await webFunctions(WEB)).find((definition) => definition.file === "default");
   assert.ok(grouped);
   const path = functionPublicPath(grouped);
@@ -185,7 +163,7 @@ test("the default .func, loaded alone, lands the fallback's requests on the host
         "--input-type=module",
         "-e",
         ANSWER_REQUEST,
-        functionEntryPath(outputDirectory, emitted(tree, path)),
+        functionEntryPath(outputDirectory, path),
         `https://app.test/${path}?${query}`,
         CLIENT,
       ],

@@ -8,7 +8,6 @@ const ROUTES_DIRECTORY = join("server", "routes");
 const API_DIRECTORY = "api";
 const ROUTE_EXTENSION = ".ts";
 const FUNCTION_EXTENSION = ".js";
-const BUNDLE_EXTENSION = ".mjs";
 
 async function routeKeys(routesDirectory: string): Promise<readonly string[]> {
   const listing = await readdir(routesDirectory, { recursive: true });
@@ -34,5 +33,5 @@ export function functionPublicPath(definition: FunctionDefinition): string {
 }
 
 export function bundlePath(definition: FunctionDefinition): string {
-  return posix.join(FUNCTION_BUNDLE_DIRECTORY, `${definition.file}${BUNDLE_EXTENSION}`);
+  return posix.join(FUNCTION_BUNDLE_DIRECTORY, `${definition.file}${FUNCTION_EXTENSION}`);
 }
