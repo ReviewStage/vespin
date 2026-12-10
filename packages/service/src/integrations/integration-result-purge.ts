@@ -19,7 +19,7 @@ import {
 import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { TOOL_PART_STATE, toolPartName, toolPartType } from "@repo/wire/ui-messages";
 import { Data, Effect } from "effect";
-import { readIntegrationConnections } from "./integration-store.js";
+import { readIntegrationConnection } from "./integration-store.js";
 
 const PURGED_ON_DISCONNECT: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.GMAIL,
@@ -37,7 +37,7 @@ export const LAPSED_RESULTS_BACKFILL = {
 export type LapsedResultsBackfill =
   (typeof LAPSED_RESULTS_BACKFILL)[keyof typeof LAPSED_RESULTS_BACKFILL];
 
-export interface LapsedResultsCounts {
+interface LapsedResultsCounts {
   readonly accounts: number;
   readonly connections: number;
   readonly parts: number;
@@ -46,7 +46,7 @@ export interface LapsedResultsCounts {
 }
 
 class CountedOnly extends Data.TaggedError("CountedOnly")<{
-  readonly counts: ToolResultsPurged;
+  readonly counts: LapsedResultsCounts;
 }> {}
 
 function purgedPartTypes(provider: IntegrationProvider): readonly string[] {
@@ -101,26 +101,6 @@ function purgedPartOf(provider: IntegrationProvider, connection: string, on: Res
   };
 }
 
-export function purgeConnectionResults(
-  userId: string,
-  connection: string,
-  on: ResultsPurgedOn,
-): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
-  const account = integrationConnectionOf(connection);
-
-  if (account === undefined || !PURGED_ON_DISCONNECT.has(account.provider)) {
-    return Effect.succeed(NOTHING_PURGED);
-  }
-
-  const { provider } = account;
-
-  return purgeToolResults(userId, {
-    partTypes: purgedPartTypes(provider),
-    purgedPart: purgedPartOf(provider, connection, on),
-    sessionMarks: [mcpToolPrefix(connection)],
-  });
-}
-
 function heldConnection(holder: ToolPartHolder): string | undefined {
   const tool = toolPartName(holder.type);
   const provider = [...PURGED_ON_DISCONNECT].find((each) => INTEGRATION_REMOTE_TOOL[each] === tool);
@@ -152,50 +132,92 @@ function heldConnectionsByAccount(
 }
 
 function countedOnly(
-  purge: Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices>,
-): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
+  purge: Effect.Effect<LapsedResultsCounts, StoreFailure, DatabaseServices>,
+): Effect.Effect<LapsedResultsCounts, StoreFailure, DatabaseServices> {
   return transactionArmingDueChecks(
     Effect.flatMap(purge, (counts) => Effect.fail(new CountedOnly({ counts }))),
   ).pipe(Effect.catchTag("CountedOnly", (rolledBack) => Effect.succeed(rolledBack.counts)));
 }
+
+export function purgeConnectionResults(
+  userId: string,
+  connection: string,
+  on: ResultsPurgedOn,
+): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
+  const account = integrationConnectionOf(connection);
+
+  if (account === undefined || !PURGED_ON_DISCONNECT.has(account.provider)) {
+    return Effect.succeed(NOTHING_PURGED);
+  }
+
+  const { provider } = account;
+
+  return purgeToolResults(userId, {
+    partTypes: purgedPartTypes(provider),
+    purgedPart: purgedPartOf(provider, connection, on),
+    sessionMarks: [mcpToolPrefix(connection)],
+  });
+}
+
+const NOTHING_BACKFILLED: LapsedResultsCounts = {
+  accounts: 0,
+  connections: 0,
+  parts: 0,
+  pictures: 0,
+  sessions: 0,
+};
+
+const lapsedResultsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  names: ReadonlySet<string>,
+) {
+  let connections = 0;
+  let parts = 0;
+  let pictures = 0;
+  let sessions = 0;
+
+  for (const connection of names) {
+    const standing = yield* readIntegrationConnection(userId, connection);
+
+    if (standing?.status === INTEGRATION_ROW_STATUS.CONNECTED) continue;
+
+    const counts = yield* purgeConnectionResults(
+      userId,
+      connection,
+      RESULTS_PURGED_ON.ACCESS_ENDED,
+    );
+
+    if (counts.parts + counts.pictures + counts.sessions === 0) continue;
+    connections += 1;
+    parts += counts.parts;
+    pictures += counts.pictures;
+    sessions += counts.sessions;
+  }
+
+  return { accounts: connections === 0 ? 0 : 1, connections, parts, pictures, sessions };
+});
 
 export const backfillLapsedResults = /* @__PURE__ */ Effect.fnUntraced(function* (
   mode: LapsedResultsBackfill,
 ) {
   const partTypes = [...new Set([...PURGED_ON_DISCONNECT].flatMap(purgedPartTypes))];
   const held = heldConnectionsByAccount(yield* listToolPartHolders(partTypes));
-  let accounts = 0;
-  let connections = 0;
-  let parts = 0;
-  let pictures = 0;
-  let sessions = 0;
+  let total = NOTHING_BACKFILLED;
 
   for (const [userId, names] of held) {
-    const standing = new Set(
-      (yield* readIntegrationConnections(userId))
-        .filter((row) => row.status === INTEGRATION_ROW_STATUS.CONNECTED)
-        .map((row) => row.connectionName),
-    );
+    const purge = lapsedResultsOf(userId, names);
 
-    let touched = false;
+    const counts =
+      mode === LAPSED_RESULTS_BACKFILL.COUNT ? yield* countedOnly(purge) : yield* purge;
 
-    for (const connection of names) {
-      if (standing.has(connection)) continue;
-      const purge = purgeConnectionResults(userId, connection, RESULTS_PURGED_ON.ACCESS_ENDED);
-
-      const counts =
-        mode === LAPSED_RESULTS_BACKFILL.COUNT ? yield* countedOnly(purge) : yield* purge;
-
-      if (counts.parts + counts.pictures + counts.sessions === 0) continue;
-      touched = true;
-      connections += 1;
-      parts += counts.parts;
-      pictures += counts.pictures;
-      sessions += counts.sessions;
-    }
-
-    if (touched) accounts += 1;
+    total = {
+      accounts: total.accounts + counts.accounts,
+      connections: total.connections + counts.connections,
+      parts: total.parts + counts.parts,
+      pictures: total.pictures + counts.pictures,
+      sessions: total.sessions + counts.sessions,
+    };
   }
 
-  return { accounts, connections, parts, pictures, sessions } satisfies LapsedResultsCounts;
+  return total;
 });
