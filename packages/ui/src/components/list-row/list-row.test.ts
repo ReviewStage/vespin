@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cloneElement, createElement, createRef, Fragment, useState } from "react";
+import { act, cloneElement, createElement, createRef, Fragment, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IconButton } from "../button/button.js";
@@ -1014,6 +1014,37 @@ test("a row a run draws stands where the run places it, at the top level and nes
   expect(rows.map((row) => row.dataset.rowKey)).toEqual(keys);
   expect(rows.map((row) => row.style.position)).toEqual(["absolute", "absolute", "absolute"]);
   expect(rows.map((row) => row.style.top)).toEqual(["0px", "40px", "80px"]);
+});
+
+test("a row its run's caller draws again with new words under the same key shows the new words", () => {
+  const keys = ["message"];
+  let write: (words: string) => void = () => {};
+
+  function Streaming(): React.JSX.Element {
+    const scroller = useRef<HTMLDivElement>(null);
+    const [words, setWords] = useState("The agent is");
+    write = setWords;
+
+    return createElement(
+      "div",
+      { ref: scroller },
+      createElement(VirtualRows, {
+        scroller,
+        keys,
+        estimate: 40,
+        listItems: true,
+        children: (_index: number, place) =>
+          createElement(ListRow, { title: words, onPress: ignore, place }),
+      }),
+    );
+  }
+
+  const container = draw(createElement(Streaming));
+  expect(button(container, "The agent is")).toBeDefined();
+
+  act(() => write("The agent is writing"));
+
+  expect(button(container, "The agent is writing")).toBeDefined();
 });
 
 test("a row that ticks a box is read as a checkbox, checked as its owner holds it, and its press turns it", () => {
