@@ -43,6 +43,7 @@ import { modEnterSends } from "../enter-sends.js";
 import { failureShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
+import type { FileDrop } from "../use-file-drop.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
@@ -55,9 +56,10 @@ import { useWordsOf } from "./box-words.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
 import {
   FOLD_WIDTH,
-  MessageBox,
+  MessageBoxBody,
+  MessageBoxFrame,
   OVERFLOW_PRESS,
-  UnopenedMessageBox,
+  UnopenedMessageBody,
   useMessageBox,
 } from "./message-box.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -148,6 +150,7 @@ export interface ComposerTaking {
   readonly focus: () => void;
   readonly files: (files: readonly File[]) => void;
   readonly send: (focused: boolean) => void;
+  readonly type: (words: string) => void;
 }
 
 function placeholderOf(
@@ -260,6 +263,64 @@ export interface AgentComposerProps {
   pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
   taking?: RefObject<ComposerTaking | undefined> | undefined;
+  shell?: ComposerShell | undefined;
+}
+
+interface ShellDoor {
+  readonly submit: () => void;
+  readonly target: FileDrop["target"];
+}
+
+interface ComposerShell {
+  readonly frame: RefObject<HTMLElement | null>;
+  readonly door: RefObject<ShellDoor | undefined>;
+  readonly dropping: (dropping: boolean) => void;
+}
+
+function ComposerCardFrame({
+  status,
+  closed,
+  inPlace,
+  over,
+  className,
+  head,
+  frame,
+  dropping,
+  onSubmit,
+  target,
+  children,
+}: {
+  status: AgentStatus;
+  closed: boolean;
+  inPlace: boolean;
+  over: ReactNode;
+  className: string | undefined;
+  head: ReactNode;
+  frame: RefObject<HTMLElement | null>;
+  dropping: boolean;
+  onSubmit: () => void;
+  target: FileDrop["target"];
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <ComposerCard
+      data-status={status}
+      data-closed={closed ? "" : undefined}
+      inPlace={inPlace}
+      {...target}
+    >
+      {over}
+      <MessageBoxFrame
+        frame={frame}
+        className={className}
+        dropping={dropping}
+        onSubmit={onSubmit}
+        head={head}
+      >
+        {children}
+      </MessageBoxFrame>
+    </ComposerCard>
+  );
 }
 
 export function AgentComposer({
@@ -312,6 +373,7 @@ export function AgentComposer({
   startsGoal = false,
   pooledAs,
   taking,
+  shell,
 }: AgentComposerProps): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -396,6 +458,7 @@ export function AgentComposer({
     focusedByOwner,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
     pooledAs,
+    frame: shell?.frame,
   });
 
   const talk = useAgentTalk(
@@ -504,6 +567,7 @@ export function AgentComposer({
       focus: () => editor.current?.focus(),
       files: (dropped) => taken.current(dropped),
       send: (focused) => sentFrom.current(focused),
+      type: (words) => editor.current?.insertText(words),
     };
 
     return () => {
@@ -655,100 +719,117 @@ export function AgentComposer({
     [servers, statuses, plus],
   );
 
+  const dropping = files.drop.dropping;
+  const target = files.drop.target;
+  useLayoutEffect(() => {
+    if (shell !== undefined) shell.door.current = { submit: () => submit(), target };
+  });
+  useEffect(() => shell?.dropping(dropping), [shell, dropping]);
+
+  const body = (
+    <MessageBoxBody
+      box={box}
+      plus={plusRows}
+      tools={toolsDrawn}
+      call={talk?.press}
+      talk={talk?.talk}
+      dictates={talk?.onCall !== true}
+      actions={
+        <>
+          {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}
+          {modelChip}
+          <AgentContextRing
+            context={context}
+            brief={brief}
+            payer={payerValue}
+            open={contextOpen}
+            onOpenChange={box.handBack(setContextOpen)}
+          />
+        </>
+      }
+      more={[
+        ...(context === undefined
+          ? []
+          : [
+              {
+                press: OVERFLOW_PRESS.CONTEXT,
+                entries: [
+                  {
+                    label: contextHint(context),
+                    icon: <ContextRingIcon context={context} />,
+                    onSelect: () => setContextOpen(true),
+                  },
+                ],
+              },
+            ]),
+      ]}
+      beforeSend={beforeSend?.(box.folds(FOLD_WIDTH.ACTIONS))}
+      send={{
+        label: sendWay?.label ?? sendLabel,
+        ...(sendWay === undefined ? undefined : { icon: sendWay.icon }),
+        inWords: sendsInWords(answer, wording),
+        refuses: answer?.refuses,
+        chord: wording?.chord,
+        onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
+        empty,
+        held: sendHeld,
+        busy: composer.sending,
+        busyLabel: BUTTON.SENDING,
+      }}
+      stop={
+        showsStop
+          ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
+          : undefined
+      }
+      notes={[answer?.note, boxNote]}
+    />
+  );
+
+  if (shell !== undefined) return body;
+
   return (
-    <ComposerCard
-      data-status={status}
-      data-closed={closed ? "" : undefined}
+    <ComposerCardFrame
+      status={status}
+      closed={closed}
       inPlace={inPlace}
-      {...files.drop.target}
+      over={over}
+      className={boxClassOf(closed, answer)}
+      head={headOf(answer, approvalsWaiting, closed)}
+      frame={frame}
+      dropping={dropping}
+      onSubmit={() => submit()}
+      target={target}
     >
-      {over}
-      <MessageBox
-        box={box}
-        className={boxClassOf(closed, answer)}
-        head={headOf(answer, approvalsWaiting, closed)}
-        plus={plusRows}
-        tools={toolsDrawn}
-        call={talk?.press}
-        talk={talk?.talk}
-        dictates={talk?.onCall !== true}
-        actions={
-          <>
-            {actions?.(box.folds(FOLD_WIDTH.ACTIONS))}
-            {modelChip}
-            <AgentContextRing
-              context={context}
-              brief={brief}
-              payer={payerValue}
-              open={contextOpen}
-              onOpenChange={box.handBack(setContextOpen)}
-            />
-          </>
-        }
-        more={[
-          ...(context === undefined
-            ? []
-            : [
-                {
-                  press: OVERFLOW_PRESS.CONTEXT,
-                  entries: [
-                    {
-                      label: contextHint(context),
-                      icon: <ContextRingIcon context={context} />,
-                      onSelect: () => setContextOpen(true),
-                    },
-                  ],
-                },
-              ]),
-        ]}
-        beforeSend={beforeSend?.(box.folds(FOLD_WIDTH.ACTIONS))}
-        send={{
-          label: sendWay?.label ?? sendLabel,
-          ...(sendWay === undefined ? undefined : { icon: sendWay.icon }),
-          inWords: sendsInWords(answer, wording),
-          refuses: answer?.refuses,
-          chord: wording?.chord,
-          onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
-          empty,
-          held: sendHeld,
-          busy: composer.sending,
-          busyLabel: BUTTON.SENDING,
-        }}
-        stop={
-          showsStop
-            ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
-            : undefined
-        }
-        notes={[answer?.note, boxNote]}
-      />
-    </ComposerCard>
+      {body}
+    </ComposerCardFrame>
   );
 }
 
-export function UnopenedAgentComposer({
-  status,
+interface UnopenedDoors {
+  readonly onFocusIn: () => void;
+  readonly onTyped: (words: string) => void;
+  readonly onDragIn: () => void;
+  readonly onFiles: (files: readonly File[]) => void;
+  readonly onSend: () => void;
+}
+
+function UnopenedAgentBody({
   composer,
   owner,
   followsUp,
   wording,
   sendSays,
-  over,
-  inPlace = false,
   takesFiles = true,
   sendsEmpty = false,
   sendable = true,
   answer,
-  approvalsWaiting = 0,
+  shell,
   onFocusIn,
+  onTyped,
   onDragIn,
   onFiles,
   onSend,
-}: AgentComposerProps & {
-  onFocusIn: () => void;
-  onDragIn: () => void;
-  onFiles: (files: readonly File[]) => void;
-  onSend: () => void;
-}): React.JSX.Element {
+}: AgentComposerProps & UnopenedDoors & { shell: ComposerShell }): React.JSX.Element {
   const closed = composer.closed !== undefined;
   const held = composer.sending || closed;
   const takes = takesFiles && !held;
@@ -756,43 +837,98 @@ export function UnopenedAgentComposer({
 
   useEffect(() => prefetchEditor(), [prefetchEditor]);
   useWarmComposerWhenIdle();
+  useLayoutEffect(() => {
+    shell.door.current = {
+      submit: onSend,
+      target: {
+        onDragOver: (event) => {
+          onDragIn();
+
+          if (takes && event.dataTransfer.types.includes("Files")) event.preventDefault();
+        },
+        onDragLeave: () => undefined,
+        onDrop: (event) => {
+          if (!takes || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          onFiles([...event.dataTransfer.files]);
+        },
+      },
+    };
+  });
 
   return (
-    <ComposerCard
-      data-status={status}
-      data-closed={closed ? "" : undefined}
-      inPlace={inPlace}
-      onDragOver={(event) => {
-        onDragIn();
+    <UnopenedMessageBody
+      placeholder={placeholderOf(closed, wording, owner, followsUp)}
+      label={labelOf(wording)}
+      onOpen={onFocusIn}
+      onTyped={onTyped}
+      send={{
+        label: sendLabelOf(sendSays, wording),
+        inWords: sendsInWords(answer, wording),
+        refuses: answer?.refuses,
+        chord: wording?.chord,
+        empty: sendsNothing(answer, sendsEmpty, false, false),
+        held: held || !sendable,
+        busy: composer.sending,
+        busyLabel: BUTTON.SENDING,
+      }}
+      notes={[answer?.note]}
+    />
+  );
+}
 
-        if (takes && event.dataTransfer.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        if (!takes || !event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        onFiles([...event.dataTransfer.files]);
-      }}
+export function OpeningAgentComposer({
+  opened,
+  onFocusIn,
+  onTyped,
+  onDragIn,
+  onFiles,
+  onSend,
+  ...props
+}: AgentComposerProps & UnopenedDoors & { opened: boolean }): React.JSX.Element {
+  const { status, composer, over, inPlace = false, answer, approvalsWaiting = 0 } = props;
+  const frame = useRef<HTMLElement>(null);
+  const door = useRef<ShellDoor | undefined>(undefined);
+  const [dropping, setDropping] = useState(false);
+  const shell = useMemo<ComposerShell>(() => ({ frame, door, dropping: setDropping }), []);
+
+  const target = useMemo<FileDrop["target"]>(
+    () => ({
+      onDragOver: (event) => door.current?.target.onDragOver(event),
+      onDragLeave: (event) => door.current?.target.onDragLeave(event),
+      onDrop: (event) => door.current?.target.onDrop(event),
+    }),
+    [],
+  );
+
+  const closed = composer.closed !== undefined;
+
+  return (
+    <ComposerCardFrame
+      status={status}
+      closed={closed}
+      inPlace={inPlace}
+      over={over}
+      className={boxClassOf(closed, answer)}
+      head={headOf(answer, approvalsWaiting, closed)}
+      frame={frame}
+      dropping={dropping}
+      onSubmit={() => door.current?.submit()}
+      target={target}
     >
-      {over}
-      <UnopenedMessageBox
-        className={boxClassOf(closed, answer)}
-        onSubmit={onSend}
-        head={headOf(answer, approvalsWaiting, closed)}
-        placeholder={placeholderOf(closed, wording, owner, followsUp)}
-        label={labelOf(wording)}
-        onOpen={onFocusIn}
-        send={{
-          label: sendLabelOf(sendSays, wording),
-          inWords: sendsInWords(answer, wording),
-          refuses: answer?.refuses,
-          chord: wording?.chord,
-          empty: sendsNothing(answer, sendsEmpty, false, false),
-          held: held || !sendable,
-          busy: composer.sending,
-          busyLabel: BUTTON.SENDING,
-        }}
-        notes={[answer?.note]}
-      />
-    </ComposerCard>
+      {opened ? (
+        <AgentComposer {...props} shell={shell} />
+      ) : (
+        <UnopenedAgentBody
+          {...props}
+          shell={shell}
+          onFocusIn={onFocusIn}
+          onTyped={onTyped}
+          onDragIn={onDragIn}
+          onFiles={onFiles}
+          onSend={onSend}
+        />
+      )}
+    </ComposerCardFrame>
   );
 }

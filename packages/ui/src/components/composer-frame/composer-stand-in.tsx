@@ -1,22 +1,34 @@
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
-function refuseInput(event: InputEvent): void {
-  if (event.cancelable) event.preventDefault();
-}
+const TYPED_INPUT = "insertText";
 
 export function ComposerStandIn({
   className,
   label,
   placeholder,
   onOpen,
+  onTyped,
 }: {
   className?: string | undefined;
   label: string;
   placeholder: string;
   onOpen: () => void;
+  onTyped?: ((words: string) => void) | undefined;
 }): React.JSX.Element {
+  const typed = useRef(onTyped);
+  useLayoutEffect(() => {
+    typed.current = onTyped;
+  });
+
   const refusing = useCallback((node: HTMLDivElement | null) => {
     if (node === null) return undefined;
+
+    const refuseInput = (event: InputEvent) => {
+      if (event.inputType === TYPED_INPUT && event.data !== null) typed.current?.(event.data);
+
+      if (event.cancelable) event.preventDefault();
+    };
+
     node.addEventListener("beforeinput", refuseInput);
 
     return () => node.removeEventListener("beforeinput", refuseInput);

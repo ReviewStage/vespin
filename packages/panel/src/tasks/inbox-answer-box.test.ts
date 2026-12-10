@@ -4,15 +4,17 @@ import assert from "node:assert/strict";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
+  INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { Button } from "@repo/ui";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
-import { act, createElement, Fragment, type ReactElement } from "react";
+import { act, createElement, Fragment, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { sideBundles } from "../bundle-loader.js";
@@ -25,6 +27,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { onSideBundles } from "../testing/side-bundles.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
+import { InboxFormText } from "./inbox-form-text.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -66,6 +69,7 @@ const ITEM_SENT: InboxItem = {
 const ITEM_PLACE = { kind: DRAFT_PLACE.INBOX, taskId: TASK, agentId: AGENT, itemId: ITEM } as const;
 
 const roots: Root[] = [];
+const writers: DraftWriter[] = [];
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
@@ -75,6 +79,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const writer of writers.splice(0)) {
+    act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "", attachments: [] })));
+  }
+
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   vi.restoreAllMocks();
@@ -105,6 +113,7 @@ interface Drawn {
 
 async function drawnBox(
   around: (box: ReactElement) => ReactElement = (box) => box,
+  controls: ReactNode = undefined,
 ): Promise<Drawn> {
   fakeAppBridge({});
   const container = document.body.appendChild(document.createElement("div"));
@@ -115,6 +124,7 @@ async function drawnBox(
 
   function Writer() {
     writer = useDraftWriter();
+    writers.push(writer);
 
     return null;
   }
@@ -134,7 +144,7 @@ async function drawnBox(
               agent: AGENT_SUMMARY,
               agents: agentsControl({ agents: [AGENT_SUMMARY] }),
               thread: ITEM_SENT.thread ?? [],
-              controls: undefined,
+              controls,
               skills: undefined,
               keywords: [],
               replyScope: { current: null },
@@ -158,7 +168,10 @@ async function drawnBox(
 }
 
 function standIn(container: HTMLElement): HTMLElement {
-  const field = container.querySelector<HTMLElement>('form.inbox-answer [role="textbox"]');
+  const field = container.querySelector<HTMLElement>(
+    'form.inbox-answer [role="textbox"]:not(.ProseMirror)',
+  );
+
   assert.ok(field, "the box draws a field");
 
   return field;
@@ -221,6 +234,27 @@ test("an answer box focused while its editor still loads takes focus into the ed
   assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 
+test("a key typed into an answer box while its editor still loads lands in the editor", async () => {
+  const editor = await pendingEditor();
+  const { container } = await drawnBox(editor.around);
+  const field = standIn(container);
+
+  act(() => field.focus());
+  act(() => {
+    field.dispatchEvent(
+      new InputEvent("beforeinput", {
+        inputType: "insertText",
+        data: "Y",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await editor.land();
+
+  assert.equal(composerEditor(container).editor?.getText(), "Y");
+});
+
 test("a reply quoted into an answer box while its editor still loads lands in the editor", async () => {
   const editor = await pendingEditor();
   const { container, quote } = await drawnBox(editor.around);
@@ -229,4 +263,71 @@ test("a reply quoted into an answer box while its editor still loads lands in th
   await editor.land();
 
   assert.match(composerEditor(container).textContent ?? "", /At 80%/);
+});
+
+test("an answer box opened by a draft while its focus waits on the editor takes focus once it lands", async () => {
+  const editor = await pendingEditor();
+  const { container, writer } = await drawnBox(editor.around);
+
+  act(() => standIn(container).focus());
+  act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "Kept" })));
+  await editor.land();
+
+  assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
+});
+
+test("an ask option sent from with the note box unopened keeps its focus", async () => {
+  const option = createElement(Button, { onClick: () => undefined, children: "Fire at 80%" });
+  const { container } = await drawnBox(undefined, option);
+
+  const pressed = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Fire at 80%",
+  );
+
+  assert.ok(pressed, "the box draws the ask's option");
+  const form = container.querySelector("form");
+  assert.ok(form, "the box draws its form");
+
+  act(() => pressed.focus());
+  act(() => form.requestSubmit());
+
+  assert.ok(document.activeElement === pressed, "the option keeps focus");
+});
+
+test("an ask text field keeps its undo history when the note box opens", async () => {
+  const field = createElement(InboxFormText, {
+    field: { type: INBOX_FIELD.TEXT, label: "Threshold" },
+    control: {
+      id: "threshold",
+      labelId: "threshold-label",
+      "aria-describedby": undefined,
+      "aria-invalid": undefined,
+      "aria-required": undefined,
+    },
+    value: "",
+    disabled: false,
+    onChange: () => undefined,
+    doors: {
+      self: undefined,
+      agent: AGENT_SUMMARY,
+      skills: undefined,
+      keywords: [],
+      onEnter: () => undefined,
+    },
+  });
+
+  const { container } = await drawnBox(undefined, field);
+  const asked = composerEditor(container).editor;
+  assert.ok(asked, "the ask draws its field's editor");
+
+  act(() => {
+    asked.view.dispatch(asked.state.tr.insertText("80"));
+  });
+  act(() => standIn(container).focus());
+  assert.equal(container.querySelectorAll(".composer-editor").length, 2, "the note box opened");
+
+  assert.ok(
+    composerEditor(container).editor?.can().undo() === true,
+    "the field can undo its typing",
+  );
 });

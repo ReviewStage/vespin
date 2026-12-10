@@ -70,10 +70,12 @@ export function UnopenedComposerField({
   placeholder,
   label,
   onOpen,
+  onTyped,
 }: {
   placeholder: string;
   label: string;
   onOpen: () => void;
+  onTyped: (words: string) => void;
 }): React.JSX.Element {
   return (
     <ComposerFieldRoom>
@@ -83,6 +85,7 @@ export function UnopenedComposerField({
         label={label}
         placeholder={placeholder}
         onOpen={onOpen}
+        onTyped={onTyped}
       />
     </ComposerFieldRoom>
   );

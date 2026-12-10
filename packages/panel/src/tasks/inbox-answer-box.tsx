@@ -24,10 +24,9 @@ import { failureShown } from "../failure-report.js";
 import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import {
-  AgentComposer,
   type AgentComposerProps,
   type ComposerTaking,
-  UnopenedAgentComposer,
+  OpeningAgentComposer,
 } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
@@ -212,19 +211,19 @@ function AnswerCard({
   const replyDoor = useRef<((words: string) => void) | undefined>(undefined);
   const taking = useRef<ComposerTaking | undefined>(undefined);
   const [opened, setOpened] = useState(false);
+  const [focusWaits, setFocusWaits] = useState(false);
   const holds = useWordsOf(typed, (text) => text !== "") || beside.attachments.length > 0;
 
-  if (holds && !opened) setOpened(true);
-  const open = opened || holds;
-  const shownOpen = useRef(open);
-  shownOpen.current = open;
+  if (holds && !opened && !focusWaits) setOpened(true);
+  const open = opened || (holds && !focusWaits);
   const quotes = !sending;
   const quoted = useRef(onQuoted);
   quoted.current = onQuoted;
   const onceLoaded = useOnceEditorLoaded();
+  const keyed = useRef("");
 
   const openNow = useCallback(() => {
-    if (!shownOpen.current) flushSync(() => setOpened(true));
+    if (taking.current === undefined) flushSync(() => setOpened(true));
   }, []);
 
   const layQuote = useCallback(
@@ -239,11 +238,19 @@ function AnswerCard({
 
   const focusIn = () => {
     const standing = document.activeElement;
+    keyed.current = "";
+    setFocusWaits(true);
 
     onceLoaded(() => {
+      const words = keyed.current;
+      keyed.current = "";
+      setFocusWaits(false);
+
       if (document.activeElement !== standing) return;
       openNow();
       taking.current?.focus();
+
+      if (words !== "") taking.current?.type(words);
     });
   };
 
@@ -302,20 +309,20 @@ function AnswerCard({
 
   return (
     <div ref={box}>
-      {open ? (
-        <AgentComposer {...boxProps} />
-      ) : (
-        <UnopenedAgentComposer
-          {...boxProps}
-          onFocusIn={focusIn}
-          onDragIn={() => setOpened(true)}
-          onSend={sendUnopened}
-          onFiles={(files) => {
-            openNow();
-            taking.current?.files(files);
-          }}
-        />
-      )}
+      <OpeningAgentComposer
+        {...boxProps}
+        opened={open}
+        onFocusIn={focusIn}
+        onTyped={(words) => {
+          keyed.current += words;
+        }}
+        onDragIn={() => setOpened(true)}
+        onSend={sendUnopened}
+        onFiles={(files) => {
+          openNow();
+          taking.current?.files(files);
+        }}
+      />
       {quotes ? <ReplyToSelection scope={replyScope} onReply={layQuote} /> : null}
     </div>
   );
