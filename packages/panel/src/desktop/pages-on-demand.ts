@@ -252,6 +252,12 @@ export function prefetchPullRequestTab(): void {
   void pullRequestTabGate.opened.then(() => pullRequestTab.load()).catch(() => undefined);
 }
 
+export function usePullRequestTabAsked(asked: boolean): void {
+  useEffect(() => {
+    if (asked) prefetchPullRequestTab();
+  }, [asked]);
+}
+
 export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
   return Promise.all(places.map((place) => PLACES_ON_DEMAND[place]())).then(
     () => undefined,
