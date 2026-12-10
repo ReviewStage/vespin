@@ -66,10 +66,12 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { useSetupGate } from "../onboarding/setup-gate.js";
+import type { SetupStepsProps } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
@@ -946,6 +948,20 @@ interface ShellPlacesInput {
 
 const ShellPlacesContext = createContext<ShellPlacesInput | undefined>(undefined);
 
+function OwedSetup(props: SetupStepsProps): React.JSX.Element {
+  useHoldExpiredServerToasts();
+
+  return (
+    <LazyBoundary
+      fallback={null}
+      loaded={setupStepsLoaded}
+      landedFailure={LANDED_FAILURE.PASSED_UP}
+    >
+      <SETUP_STEPS {...props} />
+    </LazyBoundary>
+  );
+}
+
 export function useShellPlaces(): ShellPlacesInput {
   const places = useContext(ShellPlacesContext);
 
@@ -1139,20 +1155,14 @@ export function DesktopShell({
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
-            <LazyBoundary
-              fallback={null}
-              loaded={setupStepsLoaded}
-              landedFailure={LANDED_FAILURE.PASSED_UP}
-            >
-              <SETUP_STEPS
-                tasks={tasks}
-                accountId={signedInId}
-                onFinish={() => {
-                  setFinishedHere(signedInId);
-                  tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
-                }}
-              />
-            </LazyBoundary>
+            <OwedSetup
+              tasks={tasks}
+              accountId={signedInId}
+              onFinish={() => {
+                setFinishedHere(signedInId);
+                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
+              }}
+            />
           ) : null}
         </div>
       </ScrollArea>

@@ -41,7 +41,6 @@ import { actMutation } from "../act-mutations.js";
 import { browserOnMac } from "../app-platform.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
-import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
 import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
@@ -82,8 +81,6 @@ const JOINING_WORDS = {
 } as const;
 
 export function SetupSteps(props: SetupStepsProps): React.JSX.Element {
-  useHoldExpiredServerToasts();
-
   return (
     <ReplayUnmask>
       <SetupStep {...props} />
