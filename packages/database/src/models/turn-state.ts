@@ -615,11 +615,6 @@ const WaitedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
 });
 
-const ReleasedTurnSchema = Schema.Struct({
-  ...WaitedTurnSchema.fields,
-  waitedUntil: Schema.Date,
-});
-
 const WAITING_STATUSES = [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED];
 
 function waitingTurn() {
@@ -703,47 +698,6 @@ const pushQueued = SqlSchema.void({
           ),
         ),
     ),
-});
-
-const releaseWaited = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: ReleasedTurnSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) => {
-      const waited = db.$with("waited").as(
-        db
-          .select({
-            id: turns.id,
-            waitedUntil: sql<Date>`${turns.waitsUntil}`
-              .mapWith(turns.waitsUntil)
-              .as("waited_until"),
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-              isNull(turns.cancelRequestedAt),
-              lte(turns.waitsUntil, at),
-            ),
-          )
-          .orderBy(asc(turns.waitsUntil), asc(turns.id))
-          .limit(limit),
-      );
-
-      return db
-        .with(waited)
-        .update(turns)
-        .set({ waitsUntil: null })
-        .from(waited)
-        .where(eq(turns.id, waited.id))
-        .returning({
-          userId: turns.userId,
-          conversationId: turns.conversationId,
-          turnId: turns.id,
-          status: turns.status,
-          waitedUntil: waited.waitedUntil,
-        });
-    }),
 });
 
 const releasePlanWaits = SqlSchema.findAll({
@@ -1345,13 +1299,6 @@ export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffe
 }
 
 export type WaitedTurn = typeof WaitedTurnSchema.Type;
-
-export function releaseWaitedTurns(
-  at: Date,
-  limit: number,
-): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
-  return releaseWaited({ at, limit });
-}
 
 export function waitedTurnOf(
   turnId: string,
