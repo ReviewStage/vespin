@@ -16481,7 +16481,7 @@ snapshots:
 
   '@vercel/schedules@0.0.4':
     dependencies:
-      '@vercel/oidc': 3.8.10
+      '@vercel/oidc': 3.2.0
 
   '@vitejs/plugin-react@5.1.2(vite@7.3.8)':
     dependencies:
