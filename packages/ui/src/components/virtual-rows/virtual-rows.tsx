@@ -629,9 +629,14 @@ export function VirtualRows({
   useLayoutEffect(() => {
     if (!firstFrame) leftUnseen.current = false;
 
-    if (!leftUnseen.current) return;
-    placeBlock(setMargin);
-    recheck(setScrolledEarly);
+    if (!leftUnseen.current) return undefined;
+
+    const frame = requestAnimationFrame(() => {
+      placeBlock((at) => flushSync(() => setMargin(at)));
+      recheck((early) => flushSync(() => setScrolledEarly(early)));
+    });
+
+    return () => cancelAnimationFrame(frame);
   });
   useLayoutEffect(() => {
     const heard = watching.current;

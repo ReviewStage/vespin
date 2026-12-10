@@ -1228,7 +1228,11 @@ test("a run left below the view in its first frame draws its row once the view g
   expect(drawn("run-below")).toEqual(["below 0"]);
 });
 
-test("a run left below the view in its first frame draws its row once a redraw above moves it into view, with no scroll or resize", () => {
+test("a run left below the view in its first frame draws its row in the next frame once a redraw above moves it into view, before the frame paints", () => {
+  const frames: FrameRequestCallback[] = [];
+
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => frames.push(frame));
+
   const { drawn, view, redraw } = drawTwoRuns(nameRows("above", 20), ["below 0"], {
     top: 0,
     height: 400,
@@ -1236,6 +1240,9 @@ test("a run left below the view in its first frame draws its row once a redraw a
 
   view.belowAt = 200;
   act(() => redraw());
+  act(() => {
+    for (const frame of frames.splice(0)) frame(0);
+  });
 
   expect(drawn("run-below")).toEqual(["below 0"]);
 });
