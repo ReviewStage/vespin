@@ -6,6 +6,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
+  inboxThreadRunStart,
   recommendedLabels,
 } from "./inbox-wire.js";
 
@@ -19,8 +20,10 @@ function readersOwn(message: InboxMessage, readerId: string | undefined): boolea
   );
 }
 
-function holdsAnswer(draft: InboxDraft): boolean {
+function touched(draft: InboxDraft): boolean {
   return (
+    draft.note.trim() !== "" ||
+    draft.attachments.length > 0 ||
     draft.choices.length > 0 ||
     draft.values.length > 0 ||
     (draft.steps ?? []).length > 0 ||
@@ -56,16 +59,19 @@ export function catchUpNewFrom(
 ): string | undefined {
   if (item.unread !== true) return undefined;
   const { readThrough } = item;
+  const thread = item.thread ?? [];
 
-  return (item.thread ?? []).find(
+  const first = thread.find(
     (message) =>
       (readThrough === undefined || message.createdAt > readThrough) &&
       !readersOwn(message, readerId),
-  )?.id;
+  );
+
+  return first === undefined || first === inboxThreadRunStart(thread) ? undefined : first.id;
 }
 
 export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft {
-  if (holdsAnswer(draft)) return draft;
+  if (touched(draft)) return draft;
 
   switch (ask.type) {
     case INBOX_ASK.DECIDE:

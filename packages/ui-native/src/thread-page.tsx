@@ -9,7 +9,6 @@ import {
   ToolbarItem,
   useNativeState,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -1429,8 +1428,6 @@ export function ThreadPage(props: ThreadPageProps) {
   );
 }
 
-const CATCH_UP_TOP = "catch-up-top";
-
 const PILL_PART = " · ";
 
 const PILL_INSET = SPACE.S2;
@@ -1457,13 +1454,7 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly foot?: ReactNode | undefined;
 };
 
-function CatchUpPillView({
-  pill,
-  onHeight,
-}: {
-  readonly pill: CatchUpPill;
-  readonly onHeight: (height: number) => void;
-}) {
+function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   const colors = useColors();
   const words = pill.names.join(PILL_PART);
 
@@ -1471,13 +1462,12 @@ function CatchUpPillView({
     () => [
       padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 }),
       PILL_GLASS,
-      padding({ horizontal: SPACE.S4, top: PILL_INSET }),
+      padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
       accessibilityElement("ignore"),
       accessibilityLabel(words),
       accessibilityAddTraits(["isHeader"]),
-      onGeometryChange(({ height }) => onHeight(height)),
     ],
-    [words, onHeight],
+    [words],
   );
 
   return (
@@ -1496,8 +1486,13 @@ function CatchUpPillView({
   );
 }
 
-function openingHeld(opening: string | undefined, newFrom: string | undefined) {
-  return opening === THREAD_NEW ? newFrom : opening;
+function openingHeld(
+  opening: string | undefined,
+  { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
+) {
+  if (opening === THREAD_NEW) return newFrom;
+
+  return opening === THREAD_OLDER ? root : opening;
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
@@ -1507,26 +1502,25 @@ export function CatchUpCard(props: CatchUpCardProps) {
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
 
+  const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
+  const position = useNativeState<string | null>(null);
+
   const runs = useMemo(
     () =>
       threadRuns(
         messages,
         root,
-        [olderFrom, newFrom].filter((lead) => lead !== undefined),
+        [olderFrom, newFrom, opening].filter((lead) => lead !== undefined),
         askingId,
       ),
-    [messages, root, olderFrom, newFrom, askingId],
+    [messages, root, olderFrom, newFrom, opening, askingId],
   );
-
-  const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
-  const position = useNativeState<string | null>(null);
 
   const shown = useDeferredValue(
     runs,
-    newestRuns(runs, FIRST_DRAWN, openingHeld(opening, newFrom)),
+    newestRuns(runs, FIRST_DRAWN, openingHeld(opening, { newFrom, root })),
   );
 
-  const [pillHeight, setPillHeight] = useState(0);
   const [olderSeen, showOlder] = useState(false);
   const olderShown = olderSeen && older?.words !== undefined;
   const onOlderShown = older?.onShown;
@@ -1557,43 +1551,41 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <ZStack alignment="top">
-          <Scroll
-            bar={SCROLL_BAR.APART}
+        <CatchUpPillView pill={pill} />
+        <Scroll
+          bar={SCROLL_BAR.APART}
+          modifiers={[
+            scrollDismissesKeyboard("interactively"),
+            defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
+            defaultScrollAnchorForRole("top", "alignment"),
+            reported,
+          ]}
+        >
+          <VStack
+            alignment="leading"
+            spacing={PAGE_GAP}
             modifiers={[
-              scrollDismissesKeyboard("interactively"),
-              defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
-              defaultScrollAnchorForRole("top", "alignment"),
-              reported,
+              scrollTargetLayout(),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
             ]}
           >
-            <VStack
-              alignment="leading"
-              spacing={PAGE_GAP}
-              modifiers={[
-                scrollTargetLayout(),
-                frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-                ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
-              ]}
-            >
-              <Spacer modifiers={[frame({ height: pillHeight + PILL_INSET }), id(CATCH_UP_TOP)]} />
-              <ThreadRunViews
-                runs={shown}
-                drawing={drawing}
-                asking={asking}
-                replies={undefined}
-                older={older}
-                root={root}
-                newFrom={newFrom}
-                onAskRun={undefined}
-                onAskFrame={undefined}
-                onOlderStanding={showOlder}
-              />
-              <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
-            </VStack>
-          </Scroll>
-          <CatchUpPillView pill={pill} onHeight={setPillHeight} />
-        </ZStack>
+            <ThreadRunViews
+              runs={shown}
+              drawing={drawing}
+              asking={undefined}
+              replies={undefined}
+              older={older}
+              root={root}
+              newFrom={newFrom}
+              onAskRun={undefined}
+              onAskFrame={undefined}
+              onOlderStanding={showOlder}
+            />
+            {asking === undefined ? null : <AskInThread card={asking.card} onFrame={undefined} />}
+            <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
+          </VStack>
+        </Scroll>
         {foot}
       </VStack>
     </PictureSetProvider>

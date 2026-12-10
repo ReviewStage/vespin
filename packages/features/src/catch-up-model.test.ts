@@ -5,6 +5,7 @@ import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   type InboxMessage,
@@ -33,6 +34,16 @@ describe("catchUpNewFrom", () => {
   it("marks nothing on a thread already read", () => {
     expect(catchUpNewFrom({ thread, unread: false, readThrough: 20 }, READER)).toBeUndefined();
   });
+
+  it("marks nothing where the first unread may lie in the messages left out before the newest", () => {
+    const newest = Array.from({ length: INBOX_BOUNDS.MAX_MESSAGES_READ }, (_, at) =>
+      said(`newest-${at}`, 100 + at),
+    );
+
+    const long = [said("opened", 0), ...newest];
+
+    expect(catchUpNewFrom({ thread: long, unread: true, readThrough: 50 }, READER)).toBeUndefined();
+  });
 });
 
 describe("catchUpDraft", () => {
@@ -52,9 +63,10 @@ describe("catchUpDraft", () => {
     expect(catchUpDraft(decide(multiple), EMPTY_INBOX_DRAFT).choices).toEqual(picked);
   });
 
-  it("leaves a pick the reader already made", () => {
-    const draft = { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] };
-
+  it.each([
+    { held: "a pick", draft: { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] } },
+    { held: "words", draft: { ...EMPTY_INBOX_DRAFT, note: "Hold off until Friday" } },
+  ])("leaves a draft that already holds $held", ({ draft }) => {
     expect(catchUpDraft(decide(false), draft)).toBe(draft);
   });
 
