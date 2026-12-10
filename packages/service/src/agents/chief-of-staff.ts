@@ -36,6 +36,7 @@ import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { providerModelOf } from "../providers/model-catalog.js";
+import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager, MANAGER_MAKER } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
@@ -92,7 +93,11 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
     }
 
     const keys = yield* listAccountProviderKeyRows(membership.userId);
-    const connected = new Set<string>(keys.map((key) => key.provider));
+    const unconnected = yield* unconnectedProviders(membership.userId, keys);
+
+    const connected = new Set<string>(
+      Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),
+    );
 
     const choice = madeOn(
       preferences?.agent,

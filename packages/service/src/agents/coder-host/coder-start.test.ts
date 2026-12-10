@@ -14,6 +14,7 @@ import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -38,7 +39,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
-import { type StartAsk, startAgent } from "./start.js";
+import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -435,6 +436,19 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(Result.isFailure(refused));
         assert.equal(refused.failure, HOSTED_REFUSAL.NOT_FOUND);
         assert.equal(opened.length, 1, "only the member's Start opened a session");
+      }),
+  );
+
+  it.effect(
+    "a Start that names no model, by a member with only a Cursor key, runs on Composer",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.CURSOR] });
+
+        const choice = yield* acceptedAgentChoice(owner, undefined).pipe(Effect.provide(services));
+
+        assert.equal(choice.model, "cursor/composer-2.5");
       }),
   );
 });
