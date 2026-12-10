@@ -2,17 +2,18 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
   recordSlackChatMessage,
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
@@ -49,14 +50,35 @@ export type ChatReplyAuthor =
   | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
   | { readonly manager: true; readonly messageId: string };
 
-const findChatAskPlace = SqlSchema.findOneOption({
+const findMirroredChatAsk = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ userId: Schema.String, agentId: Schema.String, key: Schema.String }),
+  Result: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    key: Schema.String,
+    text: Schema.String,
+  }),
   execute: (itemId) =>
     Database.use((db) =>
       db
-        .select({ userId: inboxItem.userId, agentId: inboxItem.agentId, key: inboxItem.key })
+        .select({
+          userId: inboxItem.userId,
+          agentId: inboxItem.agentId,
+          key: inboxItem.key,
+          text: inboxMessage.text,
+        })
         .from(inboxItem)
+        .innerJoin(
+          slackChatMessage,
+          and(
+            eq(slackChatMessage.agentId, inboxItem.agentId),
+            eq(slackChatMessage.chatId, inboxItem.key),
+          ),
+        )
+        .innerJoin(
+          inboxMessage,
+          and(eq(inboxMessage.agentId, inboxItem.agentId), eq(inboxMessage.chatId, inboxItem.key)),
+        )
         .where(eq(inboxItem.id, itemId)),
     ),
 });
@@ -284,15 +306,14 @@ export function redrawChatAskInSlack(itemId: string): Effect.Effect<void, never,
     const slack = yield* Effect.serviceOption(SlackBot);
 
     if (Option.isNone(slack) || !slack.value.configured) return;
-    const place = yield* findChatAskPlace(itemId);
+    const mirrored = yield* findMirroredChatAsk(itemId);
 
-    if (Option.isNone(place)) return;
-    const { userId, agentId, key } = place.value;
+    if (Option.isNone(mirrored)) return;
+    const { userId, agentId, key, text } = mirrored.value;
     const manager = yield* readAgent(userId, agentId);
-    const said = yield* readManagerChatMessage(userId, agentId, key);
 
-    if (Option.isNone(manager) || Option.isNone(said)) return;
-    yield* editChatReplyInSlack(manager.value, key, said.value.text).pipe(
+    if (Option.isNone(manager)) return;
+    yield* editChatReplyInSlack(manager.value, key, text).pipe(
       Effect.provideService(SlackBot, slack.value),
     );
   }).pipe(
