@@ -16,7 +16,7 @@ import {
   type TaskRelationKind,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -72,7 +72,7 @@ export function useOpenRelation(): OpenRelation {
   };
 }
 
-const READING_TASK = readingWords("the task");
+const READING_TASK = loadingWords("the task");
 
 const TASK_UNREAD = readFailedWords("the task");
 

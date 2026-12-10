@@ -61,6 +61,7 @@ import {
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
+import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -77,10 +78,10 @@ import { cardTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
+  loadingWords,
   noSelectionWords,
   PATH_OPENS,
   readFailedWords,
-  readingWords,
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -171,6 +172,7 @@ import {
   useThreadMedia,
 } from "../inbox/use-inbox.js";
 import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
+import { useItemReactions } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
@@ -187,7 +189,7 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
@@ -204,9 +206,9 @@ import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
   answeredParts,
+  askCardMedia,
   HeldAskCard,
   NO_THREAD_ACTS,
-  openAskMedia,
   ThreadComposer,
   threadActs,
   threadAsking,
@@ -220,7 +222,7 @@ const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
-const READING_THREAD = readingWords("the thread");
+const READING_THREAD = loadingWords("the thread");
 
 const FEED_WORDS = {
   reading: READING_INBOX,
@@ -268,7 +270,7 @@ type InboxRowActs = {
   readonly readerId: string | undefined;
   readonly pictureOf: PictureOf;
   readonly onMark: (item: ListedRow, unread: boolean) => void;
-  readonly remindMenu: (item: InboxFields) => RowSubmenu;
+  readonly laterMenu: (item: LaterThread) => RowSubmenu;
   readonly onResolve: (item: InboxFields) => void;
 };
 
@@ -320,7 +322,7 @@ function InboxRowView({
   readerId,
   pictureOf,
   onMark,
-  remindMenu,
+  laterMenu,
   onResolve,
 }: InboxRowActs & InboxRowThread) {
   const unread = isUnread(item);
@@ -398,7 +400,7 @@ function InboxRowView({
         : { name: waitsOn.name, id: waitsOn.userId, picture: pictureOf(waitsOn.userId) },
     at: item.updatedAt,
     due: item.remindAt,
-    trailingActions: [...resolve, remindMenu(item)],
+    trailingActions: [...resolve, laterMenu(item)],
     leadingActions: [mark],
     link,
     menu: [
@@ -410,7 +412,7 @@ function InboxRowView({
           onPress: () => keeping.copyWords(link),
         },
       ],
-      [mark, remindMenu(item), ...resolve],
+      [mark, laterMenu(item), ...resolve],
     ],
     preview: threadPreview({
       title,
@@ -665,7 +667,7 @@ function ThreadDetail({
   const noteSaid = useMemo(() => inboxNoteSaid(item), [item]);
 
   const media = useMemo(
-    () => [...messagesMedia(messages), ...openAskMedia(item)],
+    () => [...messagesMedia(messages), ...askCardMedia(item)],
     [messages, item],
   );
 
@@ -763,13 +765,14 @@ function ThreadDetail({
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const later = useLater();
+  const reacting = useItemReactions(item.id, item.agentId);
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
 
   const doors = {
     onMark: (unread: boolean) => inboxActs.mark(inboxRowOf(item), unread),
-    remind: later.threadMenu(item),
+    later: later.threadMenu(item),
     onCopyLink: () =>
       keeping.copyWords(
         linkOf(
@@ -836,11 +839,27 @@ function ThreadDetail({
 
   const persisted = new Set((item.thread ?? []).map((message) => message.id));
 
-  const laterOf = (id: string): Pick<ThreadMessage, "menu" | "reminded"> => {
+  const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
     const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
+    const offered = reacting.offersOf(id);
 
-    return { menu: [later.messageGroup(subject)], reminded: later.marked(subject) };
+    return {
+      menu: [...offered.groups, later.messageGroup(subject)],
+      reminded: later.marked(subject),
+      reactions: offered.reactions,
+    };
+  };
+
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+
+  const askDoors: OptionMediaDoors = {
+    source: sourceOf,
+    retry,
+    openPage: openOptionPage,
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
   };
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
@@ -856,7 +875,7 @@ function ThreadDetail({
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:
         held !== undefined ? (
-          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
+          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
@@ -871,7 +890,7 @@ function ThreadDetail({
         onOpen: writerOpen(item.agentId, message.writer),
       },
       ...messageFiles(message, threadFiles, openOnWeb),
-      ...laterOf(message.id),
+      ...marksOf(message.id),
     };
   });
 
@@ -917,17 +936,6 @@ function ThreadDetail({
   );
 
   const chipPullRequests = useChipPullRequests(task?.id);
-
-  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
-
-  const askDoors: OptionMediaDoors = {
-    source: sourceOf,
-    retry,
-    openPage: openOptionPage,
-    openLink,
-    openVideoElsewhere: openOnWeb,
-    repository: holderRepository(holder),
-  };
 
   const threadAsk = threadAsking(item, answer, askDoors);
 
@@ -994,6 +1002,7 @@ function ThreadDetail({
         {APP_SIDEBAR ? <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} /> : null}
         {page}
         {later.sheet}
+        {reacting.sheet}
       </>,
     );
   }
@@ -1037,6 +1046,7 @@ function ThreadDetail({
         <Screen>{page}</Screen>
       </GlassDock>
       {later.sheet}
+      {reacting.sheet}
     </>,
   );
 }
@@ -1280,25 +1290,18 @@ function useFeedPush(
   };
 }
 
+const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
+
 const InboxFeedBar = memo(function InboxFeedBar() {
   const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const later = useLaterBarAct();
 
-  const options = useMemo(
-    () => ({
-      title: INBOX_TITLE,
-      headerLargeTitleEnabled: false,
-      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-    }),
-    [colors.TEXT],
-  );
-
   return (
     <>
-      <Stack.Screen options={options} />
-      <SettingsBarButton switcher={switcher} />
+      <Stack.Screen options={INBOX_BAR} />
+      <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
       <Stack.Toolbar placement="right">
         {stackAct(later, colors.TEXT)}
         {railSwitcher}
@@ -1407,7 +1410,6 @@ function InboxOwnRoot() {
   return (
     <>
       <InboxLayouts held={held} />
-      {held.remind.sheet}
       {held.later.sheet}
     </>
   );
@@ -1498,7 +1500,6 @@ export function AgentInboxList({
   return (
     <>
       <AgentFeedStack held={held} agentId={id} views={views} />
-      {held.remind.sheet}
       {held.later.sheet}
     </>
   );
@@ -1518,7 +1519,6 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
   return (
     <InboxHeldContext value={held}>
       {children}
-      {held.remind.sheet}
       {held.later.sheet}
     </InboxHeldContext>
   );

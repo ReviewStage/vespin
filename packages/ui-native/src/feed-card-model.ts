@@ -34,19 +34,6 @@ export function feedCardBody<Message extends NewLineMessage>(
   };
 }
 
-export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
-
-export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
-
-export interface FeedFootStanding {
-  readonly onScreen: boolean;
-  readonly elsewhere: boolean;
-}
-
-export function feedFootOf(standing: FeedFootStanding): FeedFoot {
-  return standing.onScreen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
-}
-
 interface KeyedRow {
   readonly key: string;
 }

@@ -66,7 +66,7 @@ import {
 } from "./workspace-screens.js";
 
 const WORDS = {
-  READING: "Reading your account",
+  READING: "Loading your account",
   WELCOME: `Welcome to ${PRODUCT_NAME}`,
   JOINING: (team: string) => `You're joining ${team}`,
   INVITED_BY: (inviter: string) => `Invited by ${inviter}`,

@@ -495,6 +495,7 @@ export type TranscriptItem = {
       readonly channel?: ChatSender | undefined;
       readonly thread?: ChatThreadMark | undefined;
       readonly slackMirrored?: boolean | undefined;
+      readonly slackThreadUrl?: string | undefined;
       readonly inbox?: ChatInboxReply | undefined;
       readonly answer?: ChatAnswerShown | undefined;
       readonly edited?: boolean | undefined;
@@ -707,7 +708,10 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
   readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
   readonly readerThreads?: ReaderThreadsReading | undefined;
+  readonly inboxReactions?: InboxReactions | undefined;
 }
+
+type InboxReactions = (messageId: string) => readonly ManagerChatReactionCount[] | undefined;
 
 interface ReaderThreadsReading {
   readonly agentId: string;
@@ -2781,6 +2785,7 @@ function chatLineItems(
     channel: chatSenderOf(message, reading),
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
     slackMirrored: message.slackMirrored,
+    slackThreadUrl: message.slackThreadUrl,
     edited: message.editedAt !== null,
     reactions: message.reactions ?? [],
   } as const;
@@ -2986,6 +2991,7 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
+  reactionsOf: InboxReactions | undefined,
   settled?: SettledSaid,
   named?: string,
 ): TranscriptItem {
@@ -3013,6 +3019,7 @@ function inboxReplyItem(
           : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
     },
     inbox: { itemId: item.id, messageId: message.id },
+    reactions: reactionsOf?.(message.id),
     sender: own ? undefined : name,
     received: !own,
     by: own ? undefined : userId,
@@ -3023,10 +3030,12 @@ function resolvedItems(
   item: Pick<InboxItem, "id">,
   resolve: ChatAskResolve,
   reading: ItemsReading,
+  reactionsOf: InboxReactions | undefined,
 ): readonly TranscriptItem[] {
   const { note, closer } = resolve;
 
-  if (note !== undefined) return [inboxReplyItem(item, note, reading, SETTLED_SAID.RESOLVED)];
+  if (note !== undefined)
+    return [inboxReplyItem(item, note, reading, reactionsOf, SETTLED_SAID.RESOLVED)];
 
   const name = chatResolveShown(resolve, {
     agentName: "",
@@ -3042,7 +3051,7 @@ function resolvedItems(
     ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
   };
 
-  return [inboxReplyItem(item, bare, reading, SETTLED_SAID.RESOLVED, name)];
+  return [inboxReplyItem(item, bare, reading, undefined, SETTLED_SAID.RESOLVED, name)];
 }
 
 export function managerThreadItems(
@@ -3080,10 +3089,10 @@ export function managerThreadItems(
 
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.INBOX)
-      return [inboxReplyItem(line.item, line.message, read)];
+      return [inboxReplyItem(line.item, line.message, read, reading.inboxReactions)];
 
     if (line.kind === CHAT_THREAD_LINE.RESOLVED)
-      return resolvedItems(line.item, line.resolve, read);
+      return resolvedItems(line.item, line.resolve, read, reading.inboxReactions);
     const reply = byId.get(line.message.id);
 
     if (reply === undefined) return [];

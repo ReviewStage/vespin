@@ -268,6 +268,31 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
+    "an agent started by a Manager acting on its own, with no member behind it, commits as the App though its owner may push, even where the initiative was recorded naming a member",
+    () =>
+      Effect.gen(function* () {
+        const installation = installationOf(11);
+        const { agent, target } = yield* openAgent(installation);
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.INITIATIVE, agentId: agent.id },
+          requesterUserId: target.userId,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+        const github = githubReaching([installation], undefined, {}, developerReach(true));
+        const sandbox = sandboxDouble(() => undefined);
+
+        yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
+
+        assert.deepEqual(sandbox.identities, [BOT_IDENTITY]);
+        assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.APP_AUTOMATION);
+      }),
+  );
+
+  it.effect(
     "each further requester is credited as a co-author unless they chose the bot alone",
     () =>
       Effect.gen(function* () {

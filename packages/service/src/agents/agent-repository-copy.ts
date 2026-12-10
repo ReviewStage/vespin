@@ -1,11 +1,17 @@
+import {
+  recordAgentSandboxBeat,
+  releaseAgentSandboxBeat,
+} from "@repo/database/models/agent-sandbox-holds";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
 import { launchFirewallSources } from "./coder-host/checkout.js";
 import { firewallSessionOf } from "./machine/sandbox-checkout.js";
 import {
+  COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
@@ -26,6 +32,8 @@ const AGENT_COPY = {
   RENEW_AFTER: Duration.minutes(45),
   LIMIT: Duration.hours(6),
 } as const;
+
+const COPY_BEAT = { kind: AGENT_SANDBOX_BEAT_KIND.COPY, holder: "repository-copy" } as const;
 
 const HELD_SCRIPT = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done; exit 0`;
 
@@ -116,7 +124,23 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
     unreached,
   }));
 
-export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
+const copyHeld = (sessionId: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    recordAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT, new Date(now)),
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's repository copy did not hold its sandbox: ${failure._tag}`),
+    ),
+  );
+
+const copyLetGo = (sessionId: string) =>
+  releaseAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's repository copy did not let its sandbox go: ${failure._tag}`),
+    ),
+  );
+
+const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   agentId: string,
   userId: string,
   sessionId: string,
@@ -167,7 +191,7 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   yield* Effect.gen(function* () {
     yield* credentialsKept(agentId, userId, place, credentials);
     yield* firewallWritten(agentId, userId, place);
-    yield* copiesStarted(yield* Sandbox, place, run, copies);
+    yield* copiesStarted(yield* Sandbox, place, run, copies, COPY_HELD.KEEP);
   }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
@@ -186,11 +210,17 @@ export const agentCopyStarted = Effect.fn("web/agentCopyStarted")(function* (
   } satisfies AgentCopy;
 });
 
+export const agentCopyStarted = (agentId: string, userId: string, sessionId: string, run: string) =>
+  Effect.tap(copyStartedIn(agentId, userId, sessionId, run), (started) =>
+    started === null ? copyLetGo(sessionId) : copyHeld(sessionId),
+  );
+
 export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy: AgentCopy) {
   const place = yield* runningSandbox(copy.sessionId);
 
   if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
   yield* touchAgentSandbox(place.name);
+  yield* copyHeld(copy.sessionId);
   const now = (yield* DateTime.nowAsDate).getTime();
   const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
@@ -235,17 +265,22 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   } satisfies AgentCopy;
 });
 
-export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
-  const place = yield* runningSandbox(copy.sessionId);
-  yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
+const copyCredentialsCleared = (copy: AgentCopy) =>
+  Effect.gen(function* () {
+    const place = yield* runningSandbox(copy.sessionId);
+    yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
 
-  if (place !== undefined && place.running === copy.running) {
-    yield* firewallWritten(copy.agentId, copy.userId, place);
-  }
+    if (place !== undefined && place.running === copy.running) {
+      yield* firewallWritten(copy.agentId, copy.userId, place);
+    }
+  });
+
+export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: AgentCopy) {
+  yield* copyCredentialsCleared(copy).pipe(Effect.ensuring(copyLetGo(copy.sessionId)));
 });
 
 interface AgentRepositoryCopiesService {
-  readonly started: (agentId: string, userId: string, sessionId: string) => Effect.Effect<void>;
+  readonly started: (agentId: string, userId: string, sessionId: string) => Effect.Effect<boolean>;
 }
 
 export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesService>(
@@ -253,14 +288,25 @@ export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesServ
   {
     defaultValue: () => ({
       started: (agentId) =>
-        Effect.logDebug("an agent's repositories are copied only on a Vercel deployment").pipe(
-          Effect.annotateLogs({ agentId }),
+        Effect.as(
+          Effect.logDebug("an agent's repositories are copied only on a Vercel deployment").pipe(
+            Effect.annotateLogs({ agentId }),
+          ),
+          false,
         ),
     }),
   },
 );
 
 export const agentRepositoryCopyStarted = (agentId: string, userId: string, sessionId: string) =>
-  Effect.flatMap(AgentRepositoryCopies, (copies) =>
-    afterResponse("an agent's repository copy", copies.started(agentId, userId, sessionId)),
+  Effect.andThen(
+    copyHeld(sessionId),
+    Effect.flatMap(AgentRepositoryCopies, (copies) =>
+      afterResponse(
+        "an agent's repository copy",
+        Effect.flatMap(copies.started(agentId, userId, sessionId), (runs) =>
+          runs ? Effect.void : copyLetGo(sessionId),
+        ),
+      ),
+    ),
   );

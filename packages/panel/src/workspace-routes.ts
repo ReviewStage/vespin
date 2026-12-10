@@ -14,8 +14,15 @@ import { type InboxRoute, useInboxRoute } from "./inbox-route.js";
 import { automationsQuery } from "./live-reads.js";
 import { placeParamsOf } from "./places/place-params.js";
 import { type PersonLanding, useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { ROUTED_PLACE, routedPlaceOf, useWindowPlace } from "./places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  type RoutedPlace,
+  routedPlaceOf,
+  useWindowPlace,
+  useWindowPlaceAt,
+  useWindowPlaceNow,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
+} from "./places/routed-places.js";
 import { useRouteAccess } from "./route-gates.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./tasks/automations-place.js";
 
@@ -28,12 +35,13 @@ export interface HomeRoute {
 
 export function useHomeRoute(input: { listed: () => string | undefined }): HomeRoute {
   const navigate = useNavigate();
-  const here = useWindowPlace();
-  const open = here.place === ROUTED_PLACE.HOME;
-  const standingIn = open ? here.params.workspace : undefined;
+  const here = useWindowPlaceAt(ROUTED_PLACE.HOME);
+  const placeNow = useWindowPlaceNow();
+  const open = here !== undefined;
+  const standingIn = here?.params.workspace;
 
   const onOpen = () => {
-    if (open) return;
+    if (placeNow().place === ROUTED_PLACE.HOME) return;
     const workspace = input.listed();
 
     if (workspace === undefined) void navigate({ to: "/app" });
@@ -41,7 +49,9 @@ export function useHomeRoute(input: { listed: () => string | undefined }): HomeR
   };
 
   const onTurn = (workspace: string, pushes = false) => {
-    if (standingIn === workspace) return;
+    const now = placeNow();
+
+    if (now.place === ROUTED_PLACE.HOME && now.params.workspace === workspace) return;
     void navigate({ to: "/$workspace", params: { workspace }, replace: !pushes });
   };
 
@@ -71,12 +81,19 @@ export interface PersonRoute {
   readonly onPreload: (userId: string, workspace: string) => void;
 }
 
-export function useBoardRoute(): BoardRoute {
+const LIST_PLACE_PATH = {
+  BOARD: "/$workspace/tasks",
+  MACHINES: "/$workspace/machines",
+} as const;
+
+type ListPlacePath = (typeof LIST_PLACE_PATH)[keyof typeof LIST_PLACE_PATH];
+
+function useListPlaceRoute(place: RoutedPlace, to: ListPlacePath): BoardRoute {
   const exits = useRoutedExits();
   const router = useRouter();
   const navigate = useNavigate();
   const here = useWindowPlace();
-  const open = here.place === ROUTED_PLACE.BOARD;
+  const open = here.place === place;
   const standingIn = open ? here.params.workspace : undefined;
 
   const onOpen = (workspace: string) => {
@@ -86,19 +103,27 @@ export function useBoardRoute(): BoardRoute {
       return;
     }
 
-    void navigate({ to: "/$workspace/tasks", params: { workspace } });
+    void navigate({ to, params: { workspace } });
   };
 
   const onTurn = (workspace: string, pushes = false) => {
     if (standingIn === workspace) return;
-    void navigate({ to: "/$workspace/tasks", params: { workspace }, replace: !pushes });
+    void navigate({ to, params: { workspace }, replace: !pushes });
   };
 
   const onPreload = (workspace: string) => {
-    void router.preloadRoute({ to: "/$workspace/tasks", params: { workspace } });
+    void router.preloadRoute({ to, params: { workspace } });
   };
 
   return { open, standingIn, onOpen, onTurn, onPreload };
+}
+
+export function useBoardRoute(): BoardRoute {
+  return useListPlaceRoute(ROUTED_PLACE.BOARD, LIST_PLACE_PATH.BOARD);
+}
+
+export function useMachinesRoute(): BoardRoute {
+  return useListPlaceRoute(ROUTED_PLACE.MACHINES, LIST_PLACE_PATH.MACHINES);
 }
 
 export function usePersonPreload(): PersonRoute["onPreload"] {
@@ -171,6 +196,7 @@ export function usePersonRoute(): PersonRoute {
 
 export interface RoutedViews {
   readonly board: boolean;
+  readonly machines: boolean;
   readonly person: Pick<PersonRoute, "userId" | "name" | "workspace">;
   readonly automations: AutomationsPlace | undefined;
   readonly automationName: string | undefined;
@@ -202,6 +228,7 @@ export function useRoutedViews(): RoutedViews {
 
   return {
     board: open,
+    machines: here.place === ROUTED_PLACE.MACHINES,
     person: { userId, name, workspace },
     automations: automations.open ? place : undefined,
     automationName: editing === undefined ? undefined : automationName,

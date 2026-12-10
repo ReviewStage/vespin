@@ -73,6 +73,13 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
   },
   { src: "/api/workspaces/([^/]+)/photo", route: "workspaces/photo", query: "id=$1" },
   { src: "/api/automations/([^/]+)/webhook", route: "automations/webhook", query: "id=$1" },
+  { src: "/api/slack/managers/([^/]+)/oauth", route: "slack/managers/oauth", query: "id=$1" },
+  { src: "/api/slack/managers/([^/]+)/events", route: "slack/managers/events", query: "id=$1" },
+  {
+    src: "/api/slack/managers/([^/]+)/interactivity",
+    route: "slack/managers/interactivity",
+    query: "id=$1",
+  },
   { src: "/api/agents/mcp", route: "agents/mcp", query: `${DISPATCH_QUERY.PATH}=agents/mcp` },
   {
     src: "/api/agents/mcp/integrations/([^/]+)",

@@ -30,7 +30,7 @@ import {
   sentForm,
 } from "@repo/features/skill-form-model";
 import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -188,13 +188,13 @@ function EditSkill({
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState
-          title={readingWords("the skill")}
+          title={loadingWords("the skill")}
           symbol={GLYPH.SKILL}
           action={{
             label: TRY_AGAIN_WORDS,
             onPress: () =>
               void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Reading the skills again did not go.", cause),
+                (cause: unknown) => console.error("Failed to refetch skills.", cause),
               ),
           }}
         />
@@ -213,7 +213,7 @@ function EditSkill({
         />
       ) : (
         <EmptyState
-          title={readingWords(summary?.name ?? "the skill")}
+          title={loadingWords(summary?.name ?? "the skill")}
           symbol={GLYPH.SKILL}
           loading
         />

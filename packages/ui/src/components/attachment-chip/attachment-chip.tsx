@@ -67,7 +67,7 @@ function ChipFace({
   if (state === ATTACHMENT_CHIP_STATE.LOADING) {
     return (
       <Spinner
-        label={`Reading ${name}`}
+        label={`Loading ${name}`}
         size={SPINNER_SIZE.INLINE}
         means={SPINNER_MEANS.PROGRESS}
       />

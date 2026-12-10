@@ -5,9 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { fakeAppBridge, fakeAppBridgeCalls } from "./app-bridge.js";
 import { DESKTOP_LINKS, fakeAppPlatform, QUIET_PANEL } from "./app-platform.js";
 import { readAppState, settleQueries, withQueryClient, writeAppState } from "./copy-feedback.js";
-import { windowRouter } from "./window-router.js";
+import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
 const FLUSHES = 8;
+
+const ROUTE_LOAD_ROUNDS = 80;
 
 let root: Root | undefined;
 
@@ -16,6 +18,18 @@ export async function settleWindow(): Promise<void> {
     await settleQueries();
     await act(async () => undefined);
   }
+}
+
+async function settleVisit(router: TestWindowRouter): Promise<void> {
+  for (let round = 0; round < ROUTE_LOAD_ROUNDS; round += 1) {
+    await settleWindow();
+
+    if (router.pendingAt() === undefined) return;
+  }
+
+  throw new Error(
+    `The window's route to ${String(router.pendingAt())} was still loading ${String(ROUTE_LOAD_ROUNDS)} settles after its visit.`,
+  );
 }
 
 export function layAppState(
@@ -43,7 +57,7 @@ export async function drawAppWindow(): Promise<(address: string) => Promise<void
 
   return async (address: string) => {
     act(() => router.history.push(address));
-    await settleWindow();
+    await settleVisit(router);
   };
 }
 

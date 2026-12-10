@@ -11,7 +11,7 @@ import {
   skillGroups,
   workspaceGroupTitle,
 } from "@repo/features/skills-settings-words";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -43,7 +43,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const SKILLS_SYMBOL = GLYPH.SKILL;
 
-const READING = readingWords("your skills");
+const READING = loadingWords("your skills");
 
 function heldSkills(workspaceId: string) {
   return (state: AppStateSnapshot) => ({
@@ -157,7 +157,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
           readFailed
           retry={() =>
             void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-              console.error("Reading the skills again did not go.", cause),
+              console.error("Failed to refetch skills.", cause),
             )
           }
         />

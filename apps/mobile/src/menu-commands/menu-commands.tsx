@@ -118,7 +118,8 @@ interface Subject {
   readonly enabled: readonly MenuCommand[];
   readonly toggled: readonly MenuCommand[];
   readonly thread: InboxItem | undefined;
-  readonly remind: (until: number | null) => void;
+  readonly remind: (until: number) => void;
+  readonly removeFromLater: () => void;
   readonly agentId: string | undefined;
   readonly agentPinned: boolean;
   readonly threadUnread: boolean;
@@ -212,7 +213,7 @@ function useSubject(signedIn: boolean): Subject {
 
     if (laterSubject !== undefined) enabled.push(...REMIND_PRESETS.keys());
 
-    if (laterSubject !== undefined && later.reminds(laterSubject))
+    if (laterSubject !== undefined && later.holds(laterSubject))
       enabled.push(MENU_COMMAND.REMIND_CLEAR);
 
     if (isUnread(thread.item)) toggled.push(MENU_COMMAND.TOGGLE_READ);
@@ -258,7 +259,10 @@ function useSubject(signedIn: boolean): Subject {
     toggled,
     thread: thread?.item,
     remind: (until) => {
-      if (laterSubject !== undefined) later.remind(laterSubject, until);
+      if (laterSubject !== undefined) later.later(laterSubject, until);
+    },
+    removeFromLater: () => {
+      if (laterSubject !== undefined) later.remove(laterSubject);
     },
     agentId: agent?.id,
     agentPinned: agent !== undefined && agentPinned,
@@ -488,7 +492,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.REMIND_CLEAR:
-        subject.remind(null);
+        subject.removeFromLater();
 
         return;
       case MENU_COMMAND.OPEN_IN_BROWSER:

@@ -101,7 +101,7 @@ const DISCONNECT = {
   RUNNING: "Disconnecting",
 } as const;
 
-function ConnectButton({
+export function ConnectButton({
   running,
   busyLabel,
   onConnect,
@@ -295,7 +295,7 @@ function useIntegrationsRead(workspace: Workspace) {
   };
 }
 
-function useSlackConnect(workspaceId: string) {
+export function useSlackConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));

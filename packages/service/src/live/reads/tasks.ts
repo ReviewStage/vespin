@@ -90,7 +90,7 @@ import {
 } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED } from "@repo/features/task-wire";
 import { typedTaskKeyOf } from "@repo/features/workspace-key";
-import { SANDBOX_IDLE } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
 import {
   and,
   asc,
@@ -466,7 +466,7 @@ const SANDBOX_STATE_AT_OF_AGENT = sql<Date | null>`coalesce(${agentSandboxTable.
 
 const SANDBOX_RUNS_UNTIL_OF_AGENT = sql<number | null>`case
   when ${agentSandboxTable.state} = ${AGENT_SANDBOX_STATE.LIVE} and ${agentSandboxTable.bootingSince} is null
-  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_IDLE)} end`;
+  then floor(extract(epoch from (${agentSandboxTable.usedAt} at time zone 'UTC')) * 1000)::float8 + ${Duration.toMillis(SANDBOX_LEASE_TTL)} end`;
 
 const PENDING_APPROVALS_OF_AGENT = sql<
   AgentRow["pendingApprovals"]

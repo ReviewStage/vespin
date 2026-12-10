@@ -1,5 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { SettingsRowsSkeleton, SettingsSection } from "@repo/ui";
 import { Fragment } from "react";
 import type { SettingsSearchInput } from "../settings-search.js";
@@ -37,7 +37,7 @@ export function CloudEnvironmentPage({
       </SettingsSection>
     ) : (
       <SettingsRowsSkeleton
-        label={readingWords("the cloud environment")}
+        label={loadingWords("the cloud environment")}
         rows={[VARIABLE_ROW_SKELETON]}
       />
     );

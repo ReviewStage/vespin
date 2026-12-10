@@ -14,8 +14,8 @@ catalog:
   tsx: 4.23.15
   react: 19.2.8
   react-dom: 19.2.8
-  ws: 8.23.1
-  ai: 7.1.1
+  ws: 8.23.2
+  ai: 7.1.4
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -29,8 +29,8 @@ catalog:
   "@orpc/publisher": 2.0.0-beta.44
   "@orpc/shared": 2.0.0-beta.44
   "@orpc/server": 2.0.0-beta.44
-  "@modelcontextprotocol/server": 2.4.0
-  "@modelcontextprotocol/client": 2.4.0
+  "@modelcontextprotocol/server": 2.5.0
+  "@modelcontextprotocol/client": 2.5.0
   "@vercel/sandbox": 3.9.1
   "@vercel/oidc": 4.0.9
   "@tanstack/react-router": 1.171.0
@@ -41,7 +41,6 @@ catalog:
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/geist": 5.3.1
   "@fontsource-variable/geist-mono": 5.3.1
-  "@sentry/esbuild-plugin": 5.4.1
   "@sentry/node": 11.9.0
   "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5
@@ -50,7 +49,7 @@ catalog:
   "@tanstack/db": 1.0.0-rc.1.5
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
   "@tanstack/react-db": 1.0.0-rc.1.5
-  "@tanstack/react-query": 5.108.6
+  "@tanstack/react-query": 5.108.7
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/pg": 8.23.1
@@ -58,7 +57,7 @@ catalog:
   "@types/react-dom": 19.2.4
   "@types/ws": 8.18.2
   "@vercel/functions": 3.11.3
-  "@vitejs/plugin-react": 5.1.2
+  "@vitejs/plugin-react": 6.3.1
   better-auth: 1.7.30
   bottleneck: 2.19.5
   diff: 9.0.0
@@ -79,7 +78,7 @@ catalog:
   react-native-webview: 14.0.1
   recharts: 3.11.1
   tailwindcss: 4.3.5
-  vite: 7.3.8
+  vite: 8.4.2
   zod: 4.6.7
 
 catalogs:
@@ -109,7 +108,6 @@ ignoredOptionalDependencies:
 
 patchedDependencies:
   "@better-auth/oauth-provider@1.7.30": patches/@better-auth__oauth-provider@1.7.30.patch
-  "@effect/sql-pg@4.0.4": patches/@effect__sql-pg@4.0.4.patch
   drizzle-orm@1.0.0-rc.4: patches/drizzle-orm@1.0.0-rc.4.patch
   "@sentry/browser@11.8.0": patches/@sentry__browser@11.8.0.patch
   "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
@@ -153,6 +151,7 @@ overrides:
   "@sentry/cli>undici": 6.29.2
   "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
   "glob@>=13.0.0 <13.0.7": 13.0.7
-  "@effect/platform-node-shared>ws": 8.23.1
+  "@effect/platform-node-shared>ws": 8.23.2
+  "ws@>=8.0.0 <8.23.2": 8.23.2
 
 dedupePeers: true

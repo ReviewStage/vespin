@@ -53,6 +53,10 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import {
+  SLACK_MANAGER_APP_FAILURE,
+  SLACK_MANAGER_APP_ROW_STATE,
+} from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import {
@@ -104,6 +108,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
+import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -124,6 +129,19 @@ const ACCOUNT: AccountSnapshot = {
 };
 
 const ADMIN_ACCESS = { admin: true } as const;
+
+const STAGED_SLACK_MANAGERS = [
+  {
+    agentId: FIXTURE_MANAGER_ID.RELEASE,
+    title: "Release manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+  },
+  {
+    agentId: FIXTURE_MANAGER_ID.REVIEW,
+    title: "Review manager",
+    state: SLACK_MANAGER_APP_ROW_STATE.NONE,
+  },
+];
 
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.REWIND_FILES]: true,
@@ -162,7 +180,7 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
-  [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.INTEGRATIONS }],
+  [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }],
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
   [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
@@ -1272,6 +1290,15 @@ const ANSWERS: StagedAnswers = {
     arch: DEVICE_ARCH.X64,
     ip: "203.0.113.24",
     expiresAt: NOW + 15 * MINUTE,
+  }),
+  [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+    managers: STAGED_SLACK_MANAGERS,
+    channelNames: ["general", "releases", "review-manager"],
+  }),
+  [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
+    app: null,
+    failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
   [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
     acmeSlackBot = { ...acmeSlackBot, notifications };

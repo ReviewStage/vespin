@@ -162,7 +162,7 @@ function Models(): React.JSX.Element {
         onActiveChange={setActive}
         onChoose={setActive}
         steer={keys}
-        note="Reading more models"
+        note="Loading more models"
       />
     </div>
   );

@@ -16,8 +16,11 @@ export function createElectronUpdaterEngine(): UpdaterEngine {
     wire(events: UpdaterEngineEvents) {
       autoUpdater.autoDownload = true;
       autoUpdater.autoInstallOnAppQuit = true;
-      autoUpdater.disableDifferentialDownload = true;
-      autoUpdater.setFeedURL({ provider: "generic", url: UPDATE_ENDPOINT.UPDATE_FEED_URL });
+      autoUpdater.setFeedURL({
+        provider: "generic",
+        url: UPDATE_ENDPOINT.UPDATE_FEED_URL,
+        useMultipleRangeRequest: false,
+      });
       autoUpdater.on("checking-for-update", () => events.onChecking());
       autoUpdater.on("update-available", (info) => events.onAvailable(info.version));
       autoUpdater.on("update-not-available", () => events.onNotAvailable());

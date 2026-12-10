@@ -25,6 +25,8 @@ const ACCOUNT = "account-1";
 
 const WRITTEN_AT_READ = 1;
 
+const TEMP_STORE_MEMORY = 2;
+
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
 afterEach(() => vi.restoreAllMocks());
@@ -84,6 +86,20 @@ it.effect("opens a database the user alone may read, holding every table", () =>
     ]);
     const info = yield* fileSystem.stat(yield* databaseFile(root, ACCOUNT));
     assert.equal(info.mode & 0o777, 0o600);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("sorts in memory, never spilling a sort to a file on main's disk", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+
+    const [stored] = yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+        database.prepare("PRAGMA temp_store").all(),
+      ),
+    );
+
+    assert.equal(stored?.temp_store, TEMP_STORE_MEMORY);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 

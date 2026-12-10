@@ -107,6 +107,18 @@
     "dest": "/api/default.js?route=automations/webhook&id=$1"
   },
   {
+    "src": "/api/slack/managers/([^/]+)/oauth",
+    "dest": "/api/default.js?route=slack/managers/oauth&id=$1"
+  },
+  {
+    "src": "/api/slack/managers/([^/]+)/events",
+    "dest": "/api/default.js?route=slack/managers/events&id=$1"
+  },
+  {
+    "src": "/api/slack/managers/([^/]+)/interactivity",
+    "dest": "/api/default.js?route=slack/managers/interactivity&id=$1"
+  },
+  {
     "src": "/api/agents/mcp",
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
   },

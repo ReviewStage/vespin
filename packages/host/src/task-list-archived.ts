@@ -110,7 +110,11 @@ export function archivedAgents(
       const now =
         row === undefined
           ? undefined
-          : { row, listed: undefined, pullRequest: agentPullRequestOf(row) };
+          : {
+              row,
+              listed: listedAgentOf(row, false, continuedOf(row.id)),
+              pullRequest: agentPullRequestOf(row),
+            };
 
       if (now === undefined) held.delete(key);
       else held.set(key, now);

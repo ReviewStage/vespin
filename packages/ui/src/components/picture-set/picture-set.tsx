@@ -28,7 +28,7 @@ export const PICTURE_SET_SHOWN = 6;
 
 const WAITING_RATIO = 16 / 10;
 
-const READING_LABEL = "Reading the picture";
+const READING_LABEL = "Loading the picture";
 
 const PICTURE = { one: "picture", many: "pictures" } as const;
 

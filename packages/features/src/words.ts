@@ -26,6 +26,7 @@ export const TERM = {
   MEMORY: { one: "memory", many: "memories" },
   CHANNEL: { one: "channel", many: "channels" },
   AUTOMATION: { one: "automation", many: "automations" },
+  MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
   STEP: { one: "step", many: "steps" },
@@ -113,8 +114,8 @@ export const SIGNED_OUT_WORDS = "Sign in to use this page.";
 
 export const BUILD_TOO_OLD_WORDS = `This ${PRODUCT_NAME} is older than the one now live`;
 
-export function readingWords(things: string): string {
-  return `Reading ${things}`;
+export function loadingWords(things: string): string {
+  return `Loading ${things}`;
 }
 
 export function backToWords(place: string): string {

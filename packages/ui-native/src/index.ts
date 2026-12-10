@@ -89,6 +89,14 @@ export type { CaretAtWord } from "./caret-at-word.js";
 export { ChangedFileRow } from "./changed-file-row.js";
 
 export {
+  type ChatReact,
+  type ChatReactionPicking,
+  ChatReactionPickSheet,
+  chatReactionGroups,
+  chatReactionPills,
+} from "./chat-reaction-offers.js";
+
+export {
   AppIconAskProvider,
   ChipMarkProvider,
   type UseAskedAppIcon,
@@ -110,7 +118,13 @@ export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-nam
 
 export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
 
-export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
+export {
+  CHOICE_LIST_LOOK,
+  type Choice,
+  ChoiceList,
+  type ChoiceListLook,
+  type NoneChoice,
+} from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 
@@ -121,7 +135,6 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
-  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -196,24 +209,20 @@ export {
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
-  type FeedCardThread,
+  type FeedLatest,
   FeedList,
   type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
-  FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
 
 export {
-  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
-  type FeedFoot,
   type FeedThread,
   feedCardBody,
-  feedFootOf,
 } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
@@ -290,7 +299,7 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
-export { type LaterKnownSubject, LaterRow } from "./later-row.js";
+export { type LaterAgentLook, type LaterKnownSubject, LaterRow } from "./later-row.js";
 
 export {
   NO_WRITES,

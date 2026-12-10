@@ -1,3 +1,13 @@
+import {
+  type CallToolResult,
+  Client,
+  type ListToolsResult,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   isRecord,
@@ -7,23 +17,9 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import { Data, Duration, Effect, Option, Schema } from "effect";
+import { type Context, Data, Duration, Effect, Option, Schema, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-
-const PROTOCOL_VERSION = "2025-06-18";
-
-const MCP_HEADER = {
-  SESSION: "mcp-session-id",
-  PROTOCOL: "mcp-protocol-version",
-} as const;
-
-const MCP_METHOD = {
-  INITIALIZE: "initialize",
-  INITIALIZED: "notifications/initialized",
-  TOOLS_LIST: "tools/list",
-  TOOLS_CALL: "tools/call",
-} as const;
 
 const MAX_PAGES = 50;
 
@@ -34,6 +30,14 @@ const CALL_TIMEOUT = Duration.minutes(5);
 const END_TIMEOUT = Duration.seconds(2);
 
 const DESCRIPTION_MAX_CHARS = 8000;
+
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
+
+const UNREADABLE_SDK_CODES: ReadonlySet<SdkErrorCode> = new Set([
+  SdkErrorCode.InvalidResult,
+  SdkErrorCode.UnsupportedResultType,
+  SdkErrorCode.ListPaginationExceeded,
+]);
 
 const MESSAGE_MAX_CHARS = 200;
 
@@ -92,11 +96,7 @@ const RpcError = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
 });
 
-const RpcAnswer = Schema.Struct({
-  id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String, Schema.Null])),
-  result: Schema.optionalKey(Schema.Unknown),
-  error: Schema.optionalKey(RpcError),
-});
+const RpcErrorAnswer = Schema.Struct({ error: RpcError });
 
 const ToolsPage = Schema.Struct({
   tools: Schema.Array(
@@ -112,18 +112,7 @@ const ToolsPage = Schema.Struct({
   nextCursor: Schema.optionalKey(Schema.String),
 });
 
-type RpcAnswerType = typeof RpcAnswer.Type;
-
-const decodeAnswerText = Schema.decodeUnknownOption(Schema.fromJsonString(RpcAnswer));
-
-interface RpcParams {
-  readonly protocolVersion?: string;
-  readonly capabilities?: Readonly<Record<string, never>>;
-  readonly clientInfo?: { readonly name: string; readonly version: string };
-  readonly cursor?: string;
-  readonly name?: string;
-  readonly arguments?: WireRecord;
-}
+const decodeErrorAnswerText = Schema.decodeUnknownOption(Schema.fromJsonString(RpcErrorAnswer));
 
 export const McpToolSchemaSchema = Schema.Struct({
   name: Schema.String,
@@ -163,20 +152,6 @@ const decodeTextBlock = Schema.decodeUnknownOption(
 );
 
 const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(WireValueSchema));
-
-function answersOf(contentType: string, body: string): readonly RpcAnswerType[] {
-  const texts = contentType.includes("text/event-stream")
-    ? body.split(/\r?\n\r?\n/).map((event) =>
-        event
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice("data:".length).trimStart())
-          .join("\n"),
-      )
-    : [body];
-
-  return texts.flatMap((text) => Option.toArray(decodeAnswerText(text)));
-}
 
 function bounded(text: string | undefined, max: number): string {
   const whole = (text ?? "").trim();
@@ -231,125 +206,132 @@ function rpcFailure(error: typeof RpcError.Type, credential: McpCredential): Mcp
   });
 }
 
-type McpSend = (
-  method: string,
-  params: RpcParams,
-  notification?: boolean,
-) => Effect.Effect<unknown, McpToolsFailure>;
+interface McpSession {
+  readonly listTools: (
+    cursor: string | undefined,
+  ) => Effect.Effect<ListToolsResult, McpToolsFailure>;
+  readonly callTool: (
+    name: string,
+    input: WireRecord,
+  ) => Effect.Effect<CallToolResult, McpToolsFailure>;
+}
 
 function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
   return credential === undefined ? {} : { [credential.header]: credential.value };
+}
+
+function fetchThrough(
+  client: HttpClient.HttpClient,
+  context: Context.Context<never>,
+): typeof globalThis.fetch {
+  return (input, init) => {
+    const sent = new Request(input, init);
+
+    const answered = Effect.gen(function* () {
+      const text = yield* Effect.promise(() => sent.text());
+
+      const bare = HttpClientRequest.fromWeb(
+        new Request(sent.url, { method: sent.method, headers: sent.headers }),
+      );
+
+      const request =
+        text === ""
+          ? bare
+          : HttpClientRequest.bodyText(bare, text, sent.headers.get("content-type") ?? undefined);
+
+      const response = yield* client.execute(request);
+
+      return new Response(
+        NULL_BODY_STATUSES.has(response.status)
+          ? null
+          : Stream.toReadableStreamWith(response.stream, context, { signal: sent.signal }),
+        { status: response.status, headers: response.headers },
+      );
+    });
+
+    return Effect.runPromiseWith(context)(answered, { signal: sent.signal });
+  };
+}
+
+function httpFailure(error: SdkHttpError, credential: McpCredential): McpToolsFailure {
+  if (error.status === 401 || error.status === 403) return refused;
+  const answer = Option.getOrUndefined(decodeErrorAnswerText(error.data.text ?? ""));
+
+  return answer === undefined ? unreachable : rpcFailure(answer.error, credential);
+}
+
+function sessionFailure(error: Error | undefined, credential: McpCredential): McpToolsFailure {
+  if (SdkHttpError.isInstance(error)) return httpFailure(error, credential);
+
+  if (ProtocolError.isInstance(error)) return rpcFailure(error, credential);
+
+  if (SdkError.isInstance(error) && UNREADABLE_SDK_CODES.has(error.code)) return unreadable;
+
+  return unreachable;
 }
 
 function inMcpSession<A>(
   url: string,
   credential: McpCredential,
   timeout: Duration.Input,
-  body: (send: McpSend) => Effect.Effect<A, McpToolsFailure>,
+  body: (session: McpSession) => Effect.Effect<A, McpToolsFailure>,
 ): Effect.Effect<A, McpToolsFailure, HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    let session: string | undefined;
-    let opened = false;
-    let nextId = 0;
+    const fetch = fetchThrough(yield* HttpClient.HttpClient, yield* Effect.context<never>());
+    const options = { timeout: Duration.toMillis(timeout) };
 
-    const send: McpSend = (method, params, notification = false) =>
-      Effect.gen(function* () {
-        const id = notification ? undefined : ++nextId;
-
-        const request = HttpClientRequest.post(url).pipe(
-          HttpClientRequest.setHeaders({
-            ...signedIn(credential),
-            accept: "application/json, text/event-stream",
-            ...(session !== undefined ? { [MCP_HEADER.SESSION]: session } : undefined),
-            ...(opened ? { [MCP_HEADER.PROTOCOL]: PROTOCOL_VERSION } : undefined),
-          }),
-          HttpClientRequest.bodyJsonUnsafe({
-            jsonrpc: "2.0",
-            method,
-            params,
-            ...(id !== undefined ? { id } : undefined),
-          }),
-        );
-
-        const response = yield* Effect.mapError(client.execute(request), () => unreachable);
-
-        if (response.status === 401 || response.status === 403) {
-          return yield* refused;
-        }
-
-        if (response.status >= 400) {
-          const failed = yield* Effect.mapError(response.text, () => unreachable);
-
-          const error = answersOf(response.headers["content-type"] ?? "", failed).find(
-            (message) => message.error !== undefined,
-          )?.error;
-
-          return yield* error === undefined ? unreachable : rpcFailure(error, credential);
-        }
-
-        session = Option.getOrElse(
-          Option.fromUndefinedOr(response.headers[MCP_HEADER.SESSION]),
-          () => session,
-        );
-
-        if (id === undefined) return undefined;
-        const text = yield* Effect.mapError(response.text, () => unreachable);
-
-        const answer = answersOf(response.headers["content-type"] ?? "", text).find(
-          (message) => message.id === id,
-        );
-
-        if (answer === undefined) return yield* unreadable;
-
-        if (answer.error !== undefined) return yield* rpcFailure(answer.error, credential);
-
-        return answer.result;
+    const sdk = <A>(run: (signal: AbortSignal) => Promise<A>): Effect.Effect<A, McpToolsFailure> =>
+      Effect.tryPromise({
+        try: run,
+        catch: (error) => sessionFailure(error instanceof Error ? error : undefined, credential),
       });
 
-    const read = Effect.gen(function* () {
-      yield* send(MCP_METHOD.INITIALIZE, {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: PRODUCT_NAME, version: "1" },
-      });
-      opened = true;
-      yield* send(MCP_METHOD.INITIALIZED, {}, true);
-
-      return yield* body(send);
+    const opened = Effect.try({
+      try: () => ({
+        client: new Client({ name: PRODUCT_NAME, version: "1" }),
+        transport: new StreamableHTTPClientTransport(new URL(url), {
+          fetch,
+          requestInit: { headers: signedIn(credential) },
+        }),
+      }),
+      catch: () => unreachable,
     });
 
-    const end = Effect.suspend(() =>
-      session === undefined
-        ? Effect.void
-        : Effect.ignore(
-            client
-              .execute(
-                HttpClientRequest.delete(url).pipe(
-                  HttpClientRequest.setHeaders({
-                    ...signedIn(credential),
-                    [MCP_HEADER.SESSION]: session,
-                  }),
-                ),
-              )
-              .pipe(Effect.timeout(END_TIMEOUT)),
-          ),
-    );
+    return yield* Effect.acquireUseRelease(
+      opened,
+      ({ client, transport }) =>
+        Effect.gen(function* () {
+          yield* sdk((signal) => client.connect(transport, { ...options, signal }));
 
-    return yield* read.pipe(
-      Effect.ensuring(end),
-      Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unreachable) }),
-    );
+          return yield* body({
+            listTools: (cursor) =>
+              sdk((signal) =>
+                client.listTools(cursor !== undefined ? { cursor } : undefined, {
+                  ...options,
+                  signal,
+                }),
+              ),
+            callTool: (name, input) =>
+              sdk((signal) => client.callTool({ name, arguments: input }, { ...options, signal })),
+          });
+        }),
+      ({ client, transport }) =>
+        Effect.promise(() => transport.terminateSession().catch(() => undefined)).pipe(
+          Effect.timeout(END_TIMEOUT),
+          Effect.ignore,
+          Effect.andThen(Effect.promise(() => client.close().catch(() => undefined))),
+        ),
+    ).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unreachable) }));
   });
 }
 
-function listedTools(send: McpSend): Effect.Effect<readonly ListedTool[], McpToolsFailure> {
+function listedTools(session: McpSession): Effect.Effect<readonly ListedTool[], McpToolsFailure> {
   return Effect.gen(function* () {
     const tools: ListedTool[] = [];
     let cursor: string | undefined;
 
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const result = yield* send(MCP_METHOD.TOOLS_LIST, cursor !== undefined ? { cursor } : {});
+      const result = yield* session.listTools(cursor);
       const read = Option.getOrUndefined(decodePage(result));
 
       if (read === undefined) return yield* unreadable;
@@ -403,15 +385,15 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
   name: string,
   input: WireRecord,
 ): Effect.fn.Return<McpToolCall, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, credential, CALL_TIMEOUT, (send) =>
+  return yield* inMcpSession(url, credential, CALL_TIMEOUT, (session) =>
     Effect.gen(function* () {
-      const tools = (yield* listedTools(send)).map(toolSchema);
+      const tools = (yield* listedTools(session)).map(toolSchema);
       const tool = tools.find((each) => each.name === name);
 
       if (tool === undefined) return { called: false, tools } as const;
 
       const called = Effect.gen(function* () {
-        const result = yield* send(MCP_METHOD.TOOLS_CALL, { name, arguments: input });
+        const result = yield* session.callTool(name, input);
         const answered = Option.getOrUndefined(decodeWireValue(result));
 
         if (answered === undefined) return yield* unreadable;
@@ -442,9 +424,9 @@ export const readMcpTool = /* @__PURE__ */ Effect.fn("web/readMcpTool")(function
   input: WireRecord,
   timeout: Duration.Input,
 ): Effect.fn.Return<WireValue, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, credential, timeout, (send) =>
+  return yield* inMcpSession(url, credential, timeout, (session) =>
     Effect.gen(function* () {
-      const result = yield* send(MCP_METHOD.TOOLS_CALL, { name, arguments: input });
+      const result = yield* session.callTool(name, input);
       const answered = Option.getOrUndefined(decodeWireValue(result));
 
       if (answered === undefined) return yield* unreadable;

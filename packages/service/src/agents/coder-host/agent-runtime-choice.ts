@@ -253,6 +253,8 @@ const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
 
 const runsCursor = (device: Device): boolean => device.cursorSdk !== null;
 
+const runsGemini = (device: Device): boolean => device.agyExecutable !== null;
+
 function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   switch (provider) {
     case MODEL_PROVIDER.ANTHROPIC:
@@ -262,7 +264,7 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
     case MODEL_PROVIDER.CURSOR:
       return runsCursor(device);
     case MODEL_PROVIDER.GOOGLE:
-      return false;
+      return runsGemini(device);
   }
 }
 
@@ -288,6 +290,15 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
+});
+
+export const macProvidersOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+): Effect.fn.Return<readonly ModelProvider[], StoreFailure, DatabaseServices> {
+  const offer = (yield* macOffers(userId)).find((each) => each.deviceId === deviceId);
+
+  return offer?.providers ?? [];
 });
 
 export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (

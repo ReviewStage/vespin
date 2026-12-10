@@ -4375,7 +4375,7 @@ const connectionProvider = (connection: string): string =>
 const LIST_INTEGRATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATIONS,
   description:
-    "List the member's own integrations, as Settings › Integrations shows them: where each " +
+    "List the member's own integrations, as Settings › Connected accounts shows them: where each " +
     "provider stands for them (connected, pending, expired, disconnected, or unavailable on " +
     "this deployment), every account they hold, each by its connection name, its provider, " +
     "its label, and where it stands, the providers they may add another account at, and any " +
@@ -4413,7 +4413,7 @@ const CONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CONNECT_INTEGRATION,
   description:
     "Begin connecting one of the member's integrations, as their Connect in Settings › " +
-    "Integrations does, and answer the link they open in their own browser to sign in to the " +
+    "Connected accounts does, and answer the link they open in their own browser to sign in to the " +
     "provider: nothing is connected until they finish it there, so hand them the link, and " +
     `read where it stands afterwards with ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS}. Answers ` +
     "`accepted` with the link and the connection name of the account it signs in, or " +
@@ -4431,7 +4431,7 @@ const LIST_INTEGRATION_TOOLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATION_TOOLS,
   description:
     "List the tools one of the member's connected integration accounts offers their agents, " +
-    "by its connection name, as Settings › Integrations lists them: each tool's name, which " +
+    "by its connection name, as Settings › Connected accounts lists them: each tool's name, which " +
     "an agent calls it by, and what it does as the provider's server describes it. Where the " +
     "server listed none, such as a grant the provider no longer honors, it answers why " +
     `instead, which ${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} may mend. Answers \`accepted\` with ` +
@@ -4453,7 +4453,7 @@ const RENAME_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.RENAME_INTEGRATION,
   description:
     "Rename one of the member's integration accounts, by its connection name, as their " +
-    "Rename in Settings › Integrations does: the label they know it by. Answers `accepted` " +
+    "Rename in Settings › Connected accounts does: the label they know it by. Answers `accepted` " +
     "with the account as it then stands, or `rejected` and why.",
   input: RenameIntegrationInputSchema,
   annotations: IDEMPOTENT_CHANGE,
@@ -4469,7 +4469,7 @@ const DISCONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_INTEGRATION,
   description:
     "Disconnect one of the member's integration accounts, by its connection name, as their " +
-    "Disconnect in Settings › Integrations does: their agents lose its tools from their next " +
+    "Disconnect in Settings › Connected accounts does: their agents lose its tools from their next " +
     "step, and the provider's grant is revoked; every other account stands. GitHub, whose " +
     `grant is the member's own GitHub sign-in, is refused. Connecting it again takes ` +
     `${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} and the member's browser. Answers \`accepted\` with ` +
@@ -4521,7 +4521,7 @@ const LIST_SENTRY_INSTALLATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_SENTRY_INSTALLATIONS,
   description:
     "List the Sentry organizations a workspace the member belongs to has linked through " +
-    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Integrations shows them: whether ` +
+    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Workspace shows them: whether ` +
     "this deployment offers the integration, and each installation by its id and the " +
     `organization it is on, where known. ${WORKSPACE_WORDS} Linking one takes the member's ` +
     "browser, in the app. Answers `accepted` with them, or `rejected` and why.",
@@ -4542,7 +4542,7 @@ const DISCONNECT_SENTRY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_SENTRY,
   description:
     "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in " +
-    "Settings › Integrations does: its issues and alerts start no automation of the workspace " +
+    "Settings › Workspace does: its issues and alerts start no automation of the workspace " +
     "from then on, though the integration stays installed on the Sentry organization until " +
     "it is uninstalled there. Only an owner or an admin of the workspace may. " +
     `${WORKSPACE_WORDS} Answers \`accepted\` with the installations left, or \`rejected\` and why.`,

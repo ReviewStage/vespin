@@ -265,7 +265,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const read = yield* withAttachmentUploads(readableBodyFiles(agent, body, noSandbox));
 
         assert.deepEqual(
-          read.map((file) => ({ path: file.path, bytes: new Uint8Array(file.bytes) })),
+          read.map((file) => ({
+            path: file.path,
+            bytes: "bytes" in file ? new Uint8Array(file.bytes) : undefined,
+          })),
           [{ path: ownId, bytes: window }],
         );
       }),

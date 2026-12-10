@@ -181,6 +181,7 @@
         "apps/mobile/release/",
         "apps/mobile/vitest.config.ts",
         "apps/mobile/src/rig-",
+        "apps/mobile/src/dev/busy-render.ts",
         "apps/mobile/src/inbox-widget/"
       ],
       "flows": []
@@ -289,6 +290,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/integration",
+        "apps/mobile/src/app/(app)/settings/connected-accounts",
         "apps/mobile/src/integrations/",
         "packages/ui-native/src/integration-marks.ts"
       ],
@@ -372,7 +374,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent", "ask-scroll"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react"]
     },
     {
       "paths": [
@@ -380,7 +382,14 @@
         "packages/ui-native/src/activity-row.tsx",
         "packages/features/src/inbox-list-model.ts"
       ],
-      "flows": ["activity", "inbox", "thread-latest", "agent", "message-reminder"]
+      "flows": [
+        "activity",
+        "inbox",
+        "thread-latest",
+        "agent",
+        "message-reminder",
+        "item-thread-react"
+      ]
     },
     {
       "paths": [
@@ -389,7 +398,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+      "flows": ["inbox-feed", "inbox-feed-large", "sign-in"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
@@ -568,6 +577,10 @@
         "manager-thread-apart",
         "link-same-route"
       ]
+    },
+    {
+      "paths": ["packages/ui-native/src/chat-reaction-offers.tsx"],
+      "flows": ["item-thread-react", "managers"]
     },
     {
       "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
@@ -778,13 +791,7 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": [
-        "home-first-read",
-        "lists-new-above",
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "manager-chat-new-below"
-      ]
+      "flows": ["home-first-read", "lists-new-above", "inbox-feed", "manager-chat-new-below"]
     },
     {
       "paths": [
@@ -898,7 +905,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+      "flows": ["lists-new-above", "inbox-feed", "home-first-read"]
     },
     {
       "paths": [
@@ -926,7 +933,6 @@
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
-        "inbox-feed-landing-focus",
         "share-page",
         "sidebar",
         "skeleton",

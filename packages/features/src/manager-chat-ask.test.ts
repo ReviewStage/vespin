@@ -18,6 +18,7 @@ import {
   type ChatThreadAsk,
   chatAnswerShown,
   chatAskOf,
+  chatHeldAsk,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
@@ -293,6 +294,58 @@ describe("an agent's replace of its ask", () => {
         at: 4_000,
       },
     ]);
+  });
+});
+
+describe("a Manager's settled ask on its own chat message", () => {
+  const replaced: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.REPLACED,
+    },
+  };
+
+  it.each([
+    { said: "withdrew", thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] },
+    { said: "replaced", thread: [replaced] },
+  ])("stands whole, every option unpicked, once the Manager $said it", ({ thread }) => {
+    const item: InboxItem = { ...WITHDRAWN_ITEM, thread };
+
+    expect(chatHeldAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
+  });
+
+  it("stands withdrawn as its row says, over an open copy the device kept before the withdraw", () => {
+    const keptOpen: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const row = inboxRowOf({ ...WITHDRAWN_ITEM, thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] });
+
+    expect(chatHeldAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
+  });
+
+  it("stands from the messages kept on the device once its message has fallen out of its row's digest", () => {
+    const later = ["c", "d", "e", "f", "a", "b"].map(
+      (last, at): InboxMessage => ({
+        id: `0b0e0f0a-0000-4000-8000-00000000010${last}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Still on it.",
+        createdAt: 4_000 + at,
+      }),
+    );
+
+    const thread = [WITHDRAWN_ASK, WITHDRAW_NOTE, ...later];
+
+    expect(chatHeldAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread)).toEqual(
+      WITHDRAWN_ASK.ask,
+    );
   });
 });
 

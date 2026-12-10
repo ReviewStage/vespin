@@ -1,4 +1,4 @@
-import { type Noun, readingWords } from "@repo/features/words";
+import { loadingWords, type Noun } from "@repo/features/words";
 import {
   DetailPage,
   GAP,
@@ -72,12 +72,13 @@ export function PersonBody({ children }: { children: ReactNode }): React.JSX.Ele
 }
 
 export function PersonReadingSkeleton(): React.JSX.Element {
-  return <SkeletonRegion label={readingWords("who they are")}>{null}</SkeletonRegion>;
+  return <SkeletonRegion label={loadingWords("who they are")}>{null}</SkeletonRegion>;
 }
 
 export function PersonSectionFrame({
   label,
   title,
+  glyph,
   count,
   noun,
   tone,
@@ -88,6 +89,7 @@ export function PersonSectionFrame({
 }: {
   label?: string | undefined;
   title: ReactNode;
+  glyph?: ReactNode;
   count?: number | undefined;
   noun?: Noun | undefined;
   tone?: StatusTone | undefined;
@@ -104,6 +106,7 @@ export function PersonSectionFrame({
       <GroupHeader
         heading={label === undefined ? GROUP_HEADING.NONE : GROUP_HEADING.H2}
         label={title}
+        glyph={glyph}
         count={
           count === undefined
             ? undefined

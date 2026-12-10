@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -31,33 +32,10 @@ env:
 - assertVisible: "The task could not be unpinned\\..*"
 - assertVisible: "Pinned"
 - runFlow:
-    when:
-      notVisible: "Select a task"
-    commands:
-      - swipe:
-          from:
-            id: "failure-notice"
-          direction: UP
-- runFlow:
-    when:
-      visible: "Select a task"
-    commands:
-      - swipe:
-          start: "50%, 10%"
-          end: "50%, 1%"
+    file: subflows/notice-away.yaml
 - extendedWaitUntil:
     notVisible: "The task could not be unpinned\\..*"
     timeout: 3000
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-      refuseWrites: "true"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Tasks
-- assertVisible: "Weekly digest email"
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -73,6 +51,11 @@ env:
     timeout: 5000
 - assertVisible: "Weekly digest email"
 - takeScreenshot: failure-notice-mark-done
+- runFlow:
+    file: subflows/notice-away.yaml
+- extendedWaitUntil:
+    notVisible: "The task could not be marked done\\..*"
+    timeout: 3000
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -97,6 +80,7 @@ env:
     arguments:
       fixture: inbox
       refuseWrites: "true"
+      holdNotices: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:

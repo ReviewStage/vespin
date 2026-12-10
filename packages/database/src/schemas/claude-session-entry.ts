@@ -3,7 +3,9 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -36,6 +38,8 @@ export const claudeSessionEntries = pgTable(
     resumeRole: text("resume_role").$type<ResumeRole>(),
     entryUuid: text("entry_uuid"),
     resumeFrom: bigint("resume_from", { mode: "number" }),
+    blobKeys: text("blob_keys").array(),
+    blobBytes: bigint("blob_bytes", { mode: "number" }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -62,4 +66,14 @@ export const claudeBrokenSessions = pgTable(
     createdAt: createdAt(),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.sessionId] })],
+);
+
+export const claudeSessionBlob = pgTable(
+  "claude_session_blob",
+  {
+    key: text("key").primaryKey(),
+    refs: integer("refs").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [check("claude_session_blob_refs", sql`${table.refs} >= 0`)],
 );

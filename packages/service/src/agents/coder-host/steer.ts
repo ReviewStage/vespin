@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleEndedSessionTurn } from "@repo/database/models/abandoned-turns";
 import {
   QUEUE_OUTCOME,
@@ -189,20 +189,41 @@ function headingOf(label: string | undefined, header: string | undefined): strin
   return pieces.length === 0 ? undefined : pieces.join("\n");
 }
 
-const chatHeaderOfLine = (agent: Agent, line: LostLine) =>
-  agent.kind !== AGENT_KIND.MANAGER || line.senderUserId === null
+function chatReaderOf(agent: Agent, line: LostLine): string | null {
+  return line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
+}
+
+const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
+  const reader = chatReaderOf(agent, line);
+
+  return agent.kind !== AGENT_KIND.MANAGER || reader === null
     ? Effect.succeed(undefined)
     : Effect.map(
-        readManagerChatMessageOfLine(line.senderUserId, agent.id, line.id),
+        readManagerChatMessageOfLine(reader, agent.id, line.id),
         Option.match({
           onNone: () => undefined,
           onSome: (message) =>
             chatHeader(message.authorName, { id: message.id, threadRoot: message.threadRoot }),
         }),
       );
+};
 
-const chatAuthorOf = (sender: LineSender, chat: SteerChat | undefined) => {
-  if (chat === undefined || sender.kind !== MESSAGE_SENDER.MEMBER) return Effect.succeed(undefined);
+interface ChatAuthor {
+  readonly userId: string | null;
+  readonly name: string;
+}
+
+const chatAuthorOf = (
+  sender: LineSender,
+  chat: SteerChat | undefined,
+): Effect.Effect<ChatAuthor | undefined, StoreFailure, DatabaseServices> => {
+  if (chat === undefined) return Effect.succeed(undefined);
+
+  if (sender.kind === MESSAGE_SENDER.SLACK) {
+    return Effect.succeed({ userId: null, name: sender.name });
+  }
+
+  if (sender.kind !== MESSAGE_SENDER.MEMBER) return Effect.succeed(undefined);
   const { userId } = sender;
 
   return Effect.map(readAccountNames([userId]), (names) => ({
@@ -567,7 +588,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           id: line.chat.id,
           inReplyTo: line.chat.threadRoot,
           agentId: agent.id,
-          userId: author.userId,
+          userId: author.userId ?? userId,
+          authorUserId: author.userId,
           authorName: author.name,
           text: line.chat.text,
           inboxMessageId: line.chat.inboxMessageId,

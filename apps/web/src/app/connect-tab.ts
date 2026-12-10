@@ -1,5 +1,7 @@
+import { CUSTOM_MCP_AUTH } from "@repo/features/custom-mcp-wire";
 import { isWebAddress } from "@repo/host/acts";
 import {
+  ACCOUNT_ASK_ACT_KIND,
   type ActPortClient,
   actContract,
   INTEGRATION_ACT_KIND,
@@ -73,8 +75,11 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const integration = client[INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT];
     const github = client[WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT];
     const slack = client[WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL];
+    const managerSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL];
     const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
     const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
+    const customMcpAdd = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD];
+    const customMcpSignIn = client[INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN];
 
     // SAFETY: every procedure the contract names is read off the client, so this answers each one the client does.
     const procedures = Object.fromEntries(
@@ -91,10 +96,20 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
         press(() => github(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: (...args: Parameters<typeof slack>) =>
         press(() => slack(...args)),
+      [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (
+        ...args: Parameters<typeof managerSlack>
+      ) => press(() => managerSlack(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (...args: Parameters<typeof billingSetup>) =>
         press(() => billingSetup(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (...args: Parameters<typeof billingPortal>) =>
         press(() => billingPortal(...args)),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: (...args: Parameters<typeof customMcpAdd>) =>
+        args[0].auth === CUSTOM_MCP_AUTH.OAUTH
+          ? press(() => customMcpAdd(...args))
+          : customMcpAdd(...args),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: (
+        ...args: Parameters<typeof customMcpSignIn>
+      ) => press(() => customMcpSignIn(...args)),
     };
   };
 

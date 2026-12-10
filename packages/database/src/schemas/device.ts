@@ -30,6 +30,7 @@ export const device = pgTable(
     claudeExecutable: text("claude_executable"),
     codexExecutable: text("codex_executable"),
     cursorSdk: text("cursor_sdk"),
+    agyExecutable: text("agy_executable"),
     capabilities: text("capabilities").$type<DeviceCapability>().array().notNull().default([]),
     setup: text("setup").$type<DeviceSetup>(),
     setupFailure: text("setup_failure"),

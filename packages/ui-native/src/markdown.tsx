@@ -33,7 +33,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useSizeScale } from "./accessibility.js";
+import { useScaledSize, useSizeScale } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
@@ -57,13 +57,16 @@ import {
 } from "./held-menu.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
+import { LinkCard } from "./link-card.js";
 import {
   COLUMN_ALIGN,
   type ColumnAlign,
   heardLine,
   LINK_TARGET,
   type LinkTarget,
+  lineLinkCard,
   lineWords,
+  linkCardLine,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
   type MarkdownBlock,
@@ -86,7 +89,7 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { Press } from "./press.js";
+import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
@@ -104,7 +107,9 @@ import {
   useColors,
 } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   LAYOUT_SIZE,
+  LINK_CARD_SIZE,
   MARK_SIZE,
   RADIUS,
   RADIUS_OFF_GRID,
@@ -112,7 +117,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 const HEADING_LOOK: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, TextStyle>> = {
@@ -231,6 +236,8 @@ interface NamedChips {
 
 const NO_NAMED_CHIPS: ReadonlyMap<MarkdownChip, string> = new Map();
 
+const NO_LINK_CARDS: ReadonlyMap<MarkdownBlock, MarkdownChip> = new Map();
+
 interface Drawing {
   readonly colors: BrandColors;
   readonly fontScale: number;
@@ -253,6 +260,7 @@ interface Drawing {
   readonly viewPictures: ReturnType<typeof usePicturesView>;
   readonly listDepth?: number | undefined;
   readonly openMarked: ((id: string) => void) | undefined;
+  readonly linkCards: ReadonlyMap<MarkdownBlock, MarkdownChip>;
 }
 
 function standingLook(chip: MarkdownChip, drawing: Drawing): StandingLook | undefined {
@@ -383,6 +391,7 @@ function MentionChip({
         corner={RADIUS.S}
       >
         <Press
+          {...HOLD_UNDER_MENU}
           onPress={onPress}
           disabled={onPress === undefined}
           accessibilityRole={onPress === undefined ? "text" : "link"}
@@ -413,6 +422,71 @@ function MentionChip({
         </Press>
       </ContextMenu>
     </View>
+  );
+}
+
+function MentionCard({
+  chip,
+  drawing,
+}: {
+  readonly chip: MarkdownChip;
+  readonly drawing: Drawing;
+}) {
+  const { colors } = drawing;
+  const onPress = open(chip.target, drawing);
+  const standing = standingLook(chip, drawing);
+  const named = useNamedChip(chip);
+  const menu = useChipMenu(chip.target, onPress);
+  const preview = useChipPreview(chip, drawing, onPress);
+  const glyph = useScaledSize(LINK_CARD_SIZE.GLYPH);
+  const name = standing?.name ?? named.name;
+
+  const mark =
+    standing === undefined && named.of !== undefined
+      ? (named.mark ?? drawing.markOf(named.of))
+      : undefined;
+
+  return (
+    <ContextMenu
+      key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
+      groups={menu}
+      title={preview === undefined ? name : undefined}
+      preview={preview}
+      corner={CARD_SIZE.RADIUS}
+    >
+      <LinkCard
+        tile={
+          mark === undefined ? (
+            <ChipSymbol
+              glyph={standing?.glyph ?? ENTITY_GLYPH[chip.entity]}
+              size={glyph}
+              color={standing === undefined ? colors.TEXT_MUTED : toneColor(colors, standing.tone)}
+            />
+          ) : (
+            <ChipMarkView mark={mark} size={glyph} colors={colors} />
+          )
+        }
+        title={name}
+        line={linkCardLine(chip)}
+        heard={standing?.heard ?? named.heard}
+        onPress={onPress}
+      />
+    </ContextMenu>
+  );
+}
+
+function linkCardsOf(
+  blocks: readonly MarkdownBlock[],
+  drawn: boolean,
+): ReadonlyMap<MarkdownBlock, MarkdownChip> {
+  if (!drawn) return NO_LINK_CARDS;
+
+  return new Map(
+    blocks.flatMap((block) => {
+      const chip = block.kind === MARKDOWN_BLOCK.PARAGRAPH ? lineLinkCard(block.runs) : undefined;
+
+      return chip === undefined ? [] : [[block, chip] as const];
+    }),
   );
 }
 
@@ -1603,8 +1677,16 @@ function BlockView({
           onFirstLine={onFirstLine}
         />
       );
-    case MARKDOWN_BLOCK.PARAGRAPH:
-      return <Line runs={block.runs} drawing={drawing} onFirstLine={onFirstLine} after={after} />;
+    case MARKDOWN_BLOCK.PARAGRAPH: {
+      const card = drawing.linkCards.get(block);
+
+      return card === undefined ? (
+        <Line runs={block.runs} drawing={drawing} onFirstLine={onFirstLine} after={after} />
+      ) : (
+        <MentionCard chip={card} drawing={drawing} />
+      );
+    }
+
     case MARKDOWN_BLOCK.LIST:
       return <ListView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.QUOTE:
@@ -1701,7 +1783,6 @@ function Blocks({
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
   CONVERSATION: "conversation",
-  FEED: "feed",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
@@ -1726,14 +1807,8 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
     case MARKDOWN_LOOK.CONVERSATION:
       return {
-        fontSize: PROSE_SIZE,
-        lineHeight: PROSE_SIZE * PROSE_LEADING,
-        color: colors.TEXT_BODY,
-      };
-    case MARKDOWN_LOOK.FEED:
-      return {
-        fontSize: ROLE_SIZE.ROW_LINE,
-        lineHeight: ROLE_SIZE.ROW_LINE * PROSE_LEADING,
+        fontSize: ROLE_SIZE.MESSAGE.SIZE,
+        lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT,
         color: colors.TEXT_BODY,
       };
   }
@@ -1763,6 +1838,7 @@ type MarkdownProps = {
   readonly after?: string | undefined;
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
+  readonly linkCards?: boolean | undefined;
 };
 
 export interface MarkdownWordPicture {
@@ -1834,6 +1910,7 @@ export function Markdown({
   after,
   marked,
   onOpenMarked,
+  linkCards = false,
 }: MarkdownProps) {
   const colors = useColors();
   const { fontScale, width } = useWindowDimensions();
@@ -1856,6 +1933,8 @@ export function Markdown({
       }),
     [words, repository, typed, githubWords, diagrams, wordPictures, marked],
   );
+
+  const cards = useMemo(() => linkCardsOf(blocks, linkCards), [blocks, linkCards]);
 
   const [named, setNamed] = useState<NamedChips>({ blocks, chips: NO_NAMED_CHIPS });
 
@@ -1900,9 +1979,11 @@ export function Markdown({
     wordPicture,
     viewPictures,
     openMarked: onOpenMarked,
+    linkCards: cards,
   };
 
-  const runsOn = blocks.at(-1)?.kind === MARKDOWN_BLOCK.PARAGRAPH;
+  const last = blocks.at(-1);
+  const runsOn = last?.kind === MARKDOWN_BLOCK.PARAGRAPH && !cards.has(last);
 
   return (
     <PictureSetProvider>

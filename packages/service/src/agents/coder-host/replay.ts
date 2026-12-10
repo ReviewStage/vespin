@@ -18,7 +18,6 @@ import type { StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   firstMessageParts,
-  newestStepsWithin,
   REPLAY_SENDER,
   REPLAY_STEP_KIND,
   REPLAY_TOOL_STATE,
@@ -76,7 +75,6 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import {
   type FittedSteps,
   fitReplay,
-  REPLAY_FIT,
   replayBudgetBytes,
   replayTokens,
   withinWindow,
@@ -90,7 +88,6 @@ const REPLAY_BOUNDS = {
   MAX_ROWS: 10_000,
   EDITED_FILES: 50,
   CHAIN_DEPTH: 8,
-  OLDER_STEPS_FILE_BYTES: 4_000_000,
 } as const;
 
 const PAGE_ROWS = 200;
@@ -308,6 +305,8 @@ function senderOf(sent: LineSent | undefined): NonNullable<ReplayStep["sender"]>
       return { kind: REPLAY_SENDER.AUTOMATION };
     case MESSAGE_SENDER.GITHUB:
       return { kind: REPLAY_SENDER.GITHUB };
+    case MESSAGE_SENDER.SLACK:
+      return { kind: REPLAY_SENDER.MEMBER };
     case MESSAGE_SENDER.AGENT:
       return { kind: REPLAY_SENDER.AGENT };
   }
@@ -325,6 +324,7 @@ export function senderName(sent: LineSent | undefined): string {
       return sent.name;
     case MESSAGE_SENDER.GITHUB:
       return sent.login;
+    case MESSAGE_SENDER.SLACK:
     case MESSAGE_SENDER.AGENT:
       return sent.name;
   }
@@ -1151,118 +1151,44 @@ export const restartReplayOf = (
     return textOf(held);
   });
 
-export interface SwitchHistory {
-  readonly olderSteps: number;
-  readonly summary?: ReplaySummary | undefined;
-}
-
-export const switchHistoryOf = (
-  agent: Agent,
-  windowTokens: number,
-  compacted: string | undefined,
-): Effect.Effect<SwitchHistory, StoreFailure, DatabaseServices> =>
-  Effect.gen(function* () {
-    const own = yield* ownStepsOf(agent, undefined);
-
-    if (own === undefined) return { olderSteps: 0, summary: undefined };
-    const budget = replayBudgetBytes(windowTokens, REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS, 0);
-    const none = () => Effect.succeed(Option.none<ReplaySummary>());
-    const whole = yield* fitReplay(own.steps, own.carried, budget, none);
-
-    if (whole.kept.length === own.steps.length || compacted === undefined) {
-      return { olderSteps: own.steps.length - whole.kept.length, summary: undefined };
-    }
-
-    const recap: ReplaySummary = { text: compacted, steps: own.steps.length };
-    const fitted = yield* fitReplay(own.steps, recap, budget, none);
-    const olderSteps = own.steps.length - fitted.kept.length;
-
-    return {
-      olderSteps,
-      summary: fitted.summary === undefined ? undefined : { ...recap, steps: olderSteps },
-    };
-  });
-
-export interface SwitchReplay {
-  readonly text: string;
-  readonly older: { readonly text: string; readonly steps: number } | undefined;
-}
-
-function olderStepsPreamble(leftOut: number): string {
-  const lead =
-    "The oldest steps of your conversation, before you were switched to the harness you run on now, " +
-    "which no longer fit your window. Each is as it was said or run then.";
-
-  return leftOut === 0
-    ? lead
-    : `${lead} The oldest ${leftOut} of them ${leftOut === 1 ? "is" : "are"} left out, since they no longer fit this file.`;
-}
-
 export const switchReplayOf = (
   agent: Agent,
   fit: RestartFit,
-  measured: SwitchHistory,
-  preambleOf: (olderSteps: number | undefined) => string,
+  preambleOf: (cutSteps: number | undefined) => string,
   sending?: string,
-): Effect.Effect<SwitchReplay, StoreFailure, DatabaseServices> =>
+): Effect.Effect<string, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     const own = yield* ownStepsOf(agent, sending);
 
-    if (own === undefined) return { text: preambleOf(undefined), older: undefined };
+    if (own === undefined) return preambleOf(undefined);
     const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
-    const cut = Math.min(measured.olderSteps, steps.length);
-    const budget = replayBudgetBytes(windowTokens, instructionsTokens, besideBytes);
-    const none = () => Effect.succeed(Option.none<ReplaySummary>());
 
     const fitted = yield* fitReplay(
-      steps.slice(cut),
-      cut === 0 ? own.carried : measured.summary,
-      budget,
-      none,
+      steps,
+      own.carried,
+      replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
+      () => Effect.succeed(Option.none()),
     );
 
-    const textOf = (held: FittedSteps, olderSteps: number | undefined) =>
+    const textOf = (held: FittedSteps, cutSteps: number | undefined) =>
       replayText({
         agentId: agent.id,
-        preamble: preambleOf(olderSteps),
+        preamble: preambleOf(cutSteps),
         ...(held.summary === undefined ? undefined : { summary: held.summary }),
         steps: held.kept,
         totalSteps,
       });
 
-    const heldOf = (each: FittedSteps) =>
-      withinWindow(
-        each,
-        (told) =>
-          instructionsTokens +
-          replayTokens(
-            new TextEncoder().encode(textOf(told, steps.length)).byteLength + besideBytes,
-          ),
-        windowTokens,
-      );
+    const held = withinWindow(
+      fitted,
+      (each) =>
+        instructionsTokens +
+        replayTokens(new TextEncoder().encode(textOf(each, steps.length)).byteLength + besideBytes),
+      windowTokens,
+    );
 
-    const recapped = heldOf(fitted);
+    const cut = (held.summary === undefined ? totalSteps : steps.length) - held.kept.length;
 
-    const held =
-      cut > 0 && recapped.summary === undefined
-        ? heldOf(yield* fitReplay(steps, own.carried, budget, none))
-        : recapped;
-
-    const left = steps.slice(0, steps.length - held.kept.length);
-
-    if (left.length === 0) return { text: textOf(held, undefined), older: undefined };
-
-    const filed = newestStepsWithin(left, REPLAY_BOUNDS.OLDER_STEPS_FILE_BYTES);
-    const whole = filed.length === left.length;
-
-    const older = replayText({
-      agentId: agent.id,
-      preamble: olderStepsPreamble(left.length - filed.length),
-      ...(own.carried === undefined || !whole ? undefined : { summary: own.carried }),
-      steps: filed,
-      totalSteps,
-    });
-
-    return { text: textOf(held, filed.length), older: { text: older, steps: filed.length } };
+    return textOf(held, cut === 0 ? undefined : cut);
   });

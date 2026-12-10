@@ -1,18 +1,30 @@
 import { Equal, Predicate } from "effect";
-import { answeredDraft, answerOf, editedAnswers, type InboxDraft } from "./inbox-draft.js";
-import { type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
+import {
+  answeredDraft,
+  answerOf,
+  EMPTY_INBOX_DRAFT,
+  editedAnswers,
+  type InboxDraft,
+} from "./inbox-draft.js";
+import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_FIELD,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
+  INBOX_STATUS,
   type InboxAnswers,
   type InboxAsk,
   type InboxAsking,
   type InboxField,
   type InboxFormValue,
+  type InboxItem,
   type InboxMessage,
+  type InboxOptionFile,
   type InboxReadAsk,
+  knownOptionMedia,
+  openAskOf,
 } from "./inbox-wire.js";
 
 export interface InboxAnsweredAsk {
@@ -67,7 +79,9 @@ function answeredAskOf(
 ): InboxAnsweredAsk | undefined {
   const ask = asked === undefined ? askOfAnswers(answers) : asked;
 
-  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || answerPicksNothing(answers)) {
+    return undefined;
+  }
 
   return { ask, draft: answeredDraft(ask, answers) };
 }
@@ -77,6 +91,19 @@ export function threadAnsweredAsk(
   answers: InboxAnswers,
 ): InboxAnsweredAsk | undefined {
   return answeredAskOf(thread.find((message) => message.id === answers.ask)?.ask, answers);
+}
+
+export function threadAnsweredInWords(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers,
+): InboxAnsweredAsk | undefined {
+  const ask = thread.find((message) => message.id === answers.ask)?.ask;
+
+  if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !answerPicksNothing(answers)) {
+    return undefined;
+  }
+
+  return { ask, draft: EMPTY_INBOX_DRAFT };
 }
 
 export function inboxAnsweredAsks(
@@ -108,27 +135,84 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
 
       if (ask?.status !== INBOX_ASK_STATUS.ANSWERED) return [];
 
-      const replied = answerOf(thread, message.id)?.answers !== undefined;
+      const answers = answerOf(thread, message.id)?.answers;
 
-      return !replied || (knownAsk(ask) && !askHasControls(ask)) ? [message.id] : [];
+      if (answers === undefined) return [message.id];
+
+      return knownAsk(ask) && (!askHasControls(ask) || answerPicksNothing(answers))
+        ? [message.id]
+        : [];
     }),
   );
 }
 
-export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+function settledInWords(thread: readonly InboxMessage[], message: InboxMessage): boolean {
+  const answers = answerOf(thread, message.id)?.answers;
+
+  return (
+    message.ask?.status === INBOX_ASK_STATUS.ANSWERED &&
+    answers !== undefined &&
+    answerPicksNothing(answers)
+  );
+}
+
+function setAside(message: InboxMessage): boolean {
+  const status = message.ask?.status;
+
+  return status === INBOX_ASK_STATUS.WITHDRAWN || status === INBOX_ASK_STATUS.REPLACED;
+}
+
+function asksHeldWhere(
+  thread: readonly InboxMessage[],
+  held: (message: InboxMessage, ask: InboxKnownAsk) => boolean,
+): ReadonlyMap<string, InboxKnownAsk> {
   return new Map(
     thread.flatMap((message): (readonly [string, InboxKnownAsk])[] => {
       const ask = message.ask;
 
       if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
 
-      if (ask.status !== INBOX_ASK_STATUS.WITHDRAWN && ask.status !== INBOX_ASK_STATUS.REPLACED) {
-        return [];
-      }
-
-      return ask.type === INBOX_ASK.DO && ask.steps.length === 0 ? [] : [[message.id, ask]];
+      return held(message, ask) ? [[message.id, ask]] : [];
     }),
   );
+}
+
+function stepsShown(ask: InboxKnownAsk): boolean {
+  return ask.type !== INBOX_ASK.DO || ask.steps.length > 0;
+}
+
+export function inboxSetAsideAsks(
+  thread: readonly InboxMessage[],
+): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(thread, (message, ask) => setAside(message) && stepsShown(ask));
+}
+
+export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
+  return asksHeldWhere(
+    thread,
+    (message, ask) => (setAside(message) && stepsShown(ask)) || settledInWords(thread, message),
+  );
+}
+
+function askOptionFiles(ask: InboxReadAsk | undefined): readonly InboxOptionFile[] {
+  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return [];
+
+  return ask.options.flatMap((option) =>
+    knownOptionMedia(option).flatMap((piece) =>
+      piece.type === INBOX_OPTION_MEDIA.FILE ? [piece] : [],
+    ),
+  );
+}
+
+export function inboxOpenAskFiles(item: InboxItem): readonly InboxOptionFile[] {
+  return item.status === INBOX_STATUS.OPEN ? askOptionFiles(openAskOf(item.thread ?? [])?.ask) : [];
+}
+
+export function inboxAskCardFiles(item: InboxItem): readonly InboxOptionFile[] {
+  return [
+    ...inboxOpenAskFiles(item),
+    ...[...inboxHeldAsks(item.thread ?? []).values()].flatMap(askOptionFiles),
+  ];
 }
 
 export interface AnswerEdit {

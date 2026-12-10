@@ -85,7 +85,7 @@ function LaterRows(): React.JSX.Element {
           ))}
         </List>
       </CatalogSection>
-      <CatalogSection id="later-rows-skeleton" title="Reading">
+      <CatalogSection id="later-rows-skeleton" title="Loading">
         <List label="Later">
           {SKELETON_ROWS.map((widths) => (
             <LaterRowSkeleton key={widths.line} widths={widths} />

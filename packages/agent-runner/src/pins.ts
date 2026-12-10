@@ -32,9 +32,31 @@ export const RUNNER_UNIT = {
   PROFILER: "sentry_cpu_profiler-linux-x64-glibc-137.node",
 } as const;
 
+export const LINUX_ARCH = {
+  X64: "x64",
+  ARM64: "arm64",
+} as const;
+
+export type LinuxArch = (typeof LINUX_ARCH)[keyof typeof LINUX_ARCH];
+
+export const DEBIAN_ARCH = {
+  [LINUX_ARCH.X64]: "amd64",
+  [LINUX_ARCH.ARM64]: "arm64",
+} as const;
+
+export const HOST_RUNNER_PROFILER = {
+  [LINUX_ARCH.X64]: RUNNER_UNIT.PROFILER,
+  [LINUX_ARCH.ARM64]: "sentry_cpu_profiler-linux-arm64-glibc-137.node",
+} as const;
+
+export const hostRunnerUnitFiles = (arch: LinuxArch): readonly string[] => [
+  RUNNER_UNIT.BUNDLE,
+  HOST_RUNNER_PROFILER[arch],
+];
+
 export const CLAUDE_CODE_PIN = {
-  SDK_VERSION: "0.3.337",
-  VERSION: "2.1.337",
+  SDK_VERSION: "0.3.341",
+  VERSION: "2.1.341",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/claude-agent-sdk`,
   BINARY: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
   LINK: "/usr/local/bin/claude",
@@ -50,7 +72,7 @@ export const CODEX_PIN = {
 } as const;
 
 export const CURSOR_SDK_PIN = {
-  VERSION: "1.5.5",
+  VERSION: "1.5.6",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/cursor-sdk`,
   ENTRY: "node_modules/@cursor/sdk/dist/esm/index.js",
 } as const;
@@ -64,8 +86,9 @@ export interface AgyBuild {
 }
 
 export const AGY_PIN = {
-  VERSION: "1.5.25",
-  BUILD: "4542227695927296",
+  VERSION: "1.5.27",
+  BUILD: "6126849739325440",
+  USAGE_READ_AT: "1.5.27",
   MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
   MEMBER: "antigravity",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
@@ -78,22 +101,23 @@ export const AGY_PIN = {
   BUILDS: {
     x64: {
       ARCHIVE:
-        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz",
-      BYTES: 108_905_425,
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-x64/cli_linux_x64.tar.gz",
+      BYTES: 110_165_050,
       SHA512:
-        "b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a",
+        "10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be",
     },
     arm64: {
       ARCHIVE:
-        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-arm/cli_linux_arm64.tar.gz",
-      BYTES: 99_467_579,
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-arm/cli_linux_arm64.tar.gz",
+      BYTES: 100_618_040,
       SHA512:
-        "dc0b974affde9623b159eec34d72fd48f0d220538a7fa60c68ff78615e65b732a3e02069f0c46c3c7d25493a19f9a6da6fe60dd71d35dc3eb1dc5718b747d446",
+        "a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23",
     },
   } satisfies Record<string, AgyBuild>,
 } as const;
 
 export const AGY_FOLDER = {
+  GEMINI: ".gemini",
   IN_HOME: ".gemini/antigravity-cli",
   SESSIONS: ["conversations", "brain"],
 } as const;
@@ -163,9 +187,9 @@ export const NODE_MAC_PIN: AgentToolPin = {
 };
 
 const HOST_CLI_VERSION = {
-  CLAUDE_CODE: "0.3.337",
+  CLAUDE_CODE: "0.3.341",
   CODEX: "0.174.0",
-  CURSOR_SDK: "1.5.5",
+  CURSOR_SDK: "1.5.6",
   GH: "2.103.3",
 } as const;
 
@@ -173,13 +197,13 @@ export const CLAUDE_CODE_MAC_PIN: AgentToolPin = {
   NAME: "claude",
   VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
   ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-  SHA256: "d85cd6c114191a9655018e6a8bbfd5a0e086a7b86029a676e73622c30dcfe8d8",
-  BYTES: 186_567_869,
+  SHA256: "4e7900ab349f6d7b43b1b5ef09b9c4b3370d2aa54c647e034d3ba588fc2b3bbb",
+  BYTES: 147_104_526,
   ROOT: "package",
   MEMBERS: ["claude"],
   BINARY: "claude",
   TEAM: "Q6L2SF6YDW",
-  FILES: { claude: "75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f" },
+  FILES: { claude: "d8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd" },
 };
 
 export const CODEX_MAC_PIN: AgentToolPin = {
@@ -206,8 +230,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
   NAME: "cursor-sdk",
   VERSION: HOST_CLI_VERSION.CURSOR_SDK,
   ARCHIVE: npmArchive("@cursor/sdk", `sdk-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`),
-  SHA256: "a9d041aef6fd154c2ec1f9c58334767db323823838c6f881db28b8c8db302b95",
-  BYTES: 5_398_578,
+  SHA256: "a7ccf3a776e6b1647e5c4a1b9551d1389576bf0f6ed2b2bef7c24baf6a681a0d",
+  BYTES: 5_580_890,
   ROOT: "package",
   MEMBERS: ["package.json", "dist"],
   BINARY: "dist/esm/index.js",
@@ -217,15 +241,15 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox",
   ],
   FILES: {
-    "dist/esm/index.js": "de20b3b418c56aa4d06fb5e0d4f2c1972091f726957fb7752cd228911a6e5436",
+    "dist/esm/index.js": "2138d82fc6ad2e080ac306d2e97e7f9df5d1e3efced1ae822d0c292599bd3da9",
     "node_modules/@cursor/sdk-darwin-arm64/bin/rg":
-      "6eb125934d6b0803376f6cc1a107710f55fc2a4ad63f44b27d1761b4e98e8f00",
+      "738e0d24b8c3233a48c82a7449662f0dc92f1770a99ac182a6aabcc82f33196c",
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox":
-      "bd30d20f385a180664ea14b343285381f533deed008f05994726d9298981a563",
+      "02d80985de6e6183fd6710aff959a4be6dc097f94b956a1393b422b2e0afe6bf",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter/binding.node":
-      "567da2f4213b211b832d2c1c78e179111933e8da28342ad1754129f79ec72386",
+      "03dd26237662997d70eda7893f7bd0d8c4ee4c64c5f516a91def60b0a841a237",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter-bash/binding.node":
-      "37f335d4a173b7c997c88ba21a7eea3ca55ea06b2e5b3126d3a3669ca717672c",
+      "4df32dbfd5e0e88140962b76962e93b4808ee5143f05f791ce0f548926c20fe3",
   },
   PARTS: [
     {
@@ -233,8 +257,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
         "@cursor/sdk-darwin-arm64",
         `sdk-darwin-arm64-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`,
       ),
-      SHA256: "30ddcf4c3819ef569fff0fcf923901bf32c80f18647c5ef3c05bc8e3b72e8201",
-      BYTES: 3_524_327,
+      SHA256: "a6790ace7ffb56591215a8888081b7cf5627c73b7c03354bff9dddbbfa16eff6",
+      BYTES: 3_406_010,
       ROOT: "package",
       INTO: "node_modules/@cursor/sdk-darwin-arm64",
     },
@@ -280,23 +304,23 @@ export const CLAUDE_CODE_LINUX_PINS: LinuxToolPins = {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "c84566f0c5b307dea0c7acb44f1a6a2d0fd6850599e723dbebb100e99754f2fb",
-    BYTES: 196_161_342,
+    SHA256: "560349daa467195230024651fed27787e5b6a27e92fc7773e45547000bee1d2d",
+    BYTES: 152_620_365,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282" },
+    FILES: { claude: "7ed575937424744e244f16560d71438c1f4e77f3d1487b24d153d2750eb4baaa" },
   },
   arm64: {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "601a0656cc6454410606a93fc905d4f9d913e487c53bdf4c3a040b1857e94850",
-    BYTES: 194_088_945,
+    SHA256: "8df28c3fcaf3126292d313b026a77805280bb712ea495d5b399ddbbb7c51ad29",
+    BYTES: 156_638_644,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "1159d8c5981163c3c988f8f543f0314ae2decee19d9c97926bad203ce93fb5ca" },
+    FILES: { claude: "b406fb810df10643416b6699bcab0c64a4bb6c7a766b5c09a591ae0f7d3f6b91" },
   },
 };
 

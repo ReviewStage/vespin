@@ -19,6 +19,7 @@ export const PHONE_VIDEO_BOUNDS = {
 const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3] as const;
 
 const EBML_ID = {
+  HEADER: 0x1a45dfa3,
   DOC_TYPE: 0x4282,
   SEGMENT: 0x18538067,
   TRACKS: 0x1654ae6b,
@@ -338,4 +339,245 @@ export function recordingHasSound(head: Uint8Array): boolean {
   }
 
   return startsLikeMp4(head) && mp4IndexHoldsSound(head);
+}
+
+const MP4_HEADER_BYTES = { SHORT: 8, LONG: 16 } as const;
+
+const MP4_KEPT_BOXES: ReadonlySet<string> = new Set([MP4_BOX.FTYP, MP4_BOX.MOOV]);
+
+const MP4_LONG_SIZE = 1;
+
+const MP4_SIZE_TO_END = 0;
+
+interface OpenMp4Box {
+  readonly header: Uint8Array;
+  readonly kept: boolean;
+  readonly toEnd: boolean;
+  readonly parts: Uint8Array[];
+  remaining: number;
+}
+
+interface MediaSkeleton {
+  readonly take: (chunk: Uint8Array) => void;
+  readonly recognized: () => boolean;
+  readonly skeleton: () => Uint8Array;
+}
+
+export function joinedBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+  let at = 0;
+
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+
+  return bytes;
+}
+
+function emptyMp4Box(header: Uint8Array): Uint8Array {
+  const box = new Uint8Array(MP4_HEADER_BYTES.SHORT);
+  new DataView(box.buffer).setUint32(0, MP4_HEADER_BYTES.SHORT);
+  box.set(header.subarray(4, 8), 4);
+
+  return box;
+}
+
+function skeletonBoxOf(box: OpenMp4Box): Uint8Array {
+  return box.kept ? joinedBytes([box.header, ...box.parts]) : emptyMp4Box(box.header);
+}
+
+function mp4BoxOf(header: Uint8Array): OpenMp4Box | undefined {
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const short = view.getUint32(0);
+  const size = short === MP4_LONG_SIZE ? Number(view.getBigUint64(8)) : short;
+  const toEnd = short === MP4_SIZE_TO_END;
+
+  if (!toEnd && size < header.byteLength) return undefined;
+
+  return {
+    header,
+    kept: MP4_KEPT_BOXES.has(fourCc(header, 4)),
+    toEnd,
+    parts: [],
+    remaining: toEnd ? Number.POSITIVE_INFINITY : size - header.byteLength,
+  };
+}
+
+export function mp4Skeleton(): MediaSkeleton {
+  const header = new Uint8Array(MP4_HEADER_BYTES.LONG);
+  const boxes: Uint8Array[] = [];
+  let heard = 0;
+  let open: OpenMp4Box | undefined;
+  let stopped = false;
+  let first = true;
+
+  const close = (box: OpenMp4Box) => {
+    boxes.push(skeletonBoxOf(box));
+    open = undefined;
+    heard = 0;
+  };
+
+  const headerNeeded = () =>
+    heard >= MP4_HEADER_BYTES.SHORT && new DataView(header.buffer).getUint32(0) === MP4_LONG_SIZE
+      ? MP4_HEADER_BYTES.LONG
+      : MP4_HEADER_BYTES.SHORT;
+
+  const openFromHeader = () => {
+    const box = mp4BoxOf(header.slice(0, heard));
+
+    if (box === undefined || (first && fourCc(box.header, 4) !== MP4_BOX.FTYP)) {
+      stopped = true;
+
+      return;
+    }
+
+    first = false;
+    open = box;
+
+    if (box.remaining === 0) close(box);
+  };
+
+  const take = (chunk: Uint8Array) => {
+    let at = 0;
+
+    while (!stopped && at < chunk.length) {
+      if (open === undefined) {
+        const needed = headerNeeded();
+        const count = Math.min(needed - heard, chunk.length - at);
+        header.set(chunk.subarray(at, at + count), heard);
+        heard += count;
+        at += count;
+
+        if (heard === needed && headerNeeded() === needed) openFromHeader();
+      } else {
+        const count = Math.min(open.remaining, chunk.length - at);
+
+        if (open.kept) open.parts.push(chunk.slice(at, at + count));
+        open.remaining -= count;
+        at += count;
+
+        if (open.remaining === 0) close(open);
+      }
+    }
+  };
+
+  const skeleton = () =>
+    joinedBytes(open?.toEnd === true ? [...boxes, skeletonBoxOf(open)] : boxes);
+
+  return { take, recognized: () => !first, skeleton };
+}
+
+const EBML_HEADER_MAX_BYTES = 12;
+
+const EBML_EMPTY_SIZE = 0x80;
+
+const WEBM_KEPT: ReadonlySet<number> = new Set([EBML_ID.HEADER, EBML_ID.TRACKS]);
+
+interface OpenEbmlElement {
+  readonly header: Uint8Array;
+  readonly kept: boolean;
+  readonly parts: Uint8Array[];
+  remaining: number;
+}
+
+function emptyEbmlElement(header: Uint8Array): Uint8Array {
+  const id = readVint(header, 0, true);
+
+  return joinedBytes([header.subarray(0, id?.length ?? 0), Uint8Array.of(EBML_EMPTY_SIZE)]);
+}
+
+export function webmSkeleton(): MediaSkeleton {
+  const header = new Uint8Array(EBML_HEADER_MAX_BYTES);
+  const elements: Uint8Array[] = [];
+  let heard = 0;
+  let open: OpenEbmlElement | undefined;
+  let segmentLeft: number | undefined;
+  let stopped = false;
+  let first = true;
+
+  const spent = (count: number) => {
+    if (segmentLeft === undefined) return;
+    segmentLeft -= count;
+
+    if (segmentLeft <= 0) segmentLeft = undefined;
+  };
+
+  const close = (element: OpenEbmlElement) => {
+    if (element.kept) elements.push(joinedBytes([element.header, ...element.parts]));
+    open = undefined;
+  };
+
+  const openElement = (id: number, bytes: Uint8Array, size: number) => {
+    const inSegment = segmentLeft !== undefined;
+    const refused = (first && id !== EBML_ID.HEADER) || (inSegment && id === EBML_ID.CLUSTER);
+    first = false;
+
+    if (refused) {
+      stopped = true;
+
+      return;
+    }
+
+    if (!inSegment && id === EBML_ID.SEGMENT) {
+      elements.push(bytes);
+      segmentLeft = size > 0 ? size : undefined;
+
+      return;
+    }
+
+    if (size === Number.POSITIVE_INFINITY) {
+      stopped = true;
+
+      return;
+    }
+
+    spent(bytes.length);
+    const kept = WEBM_KEPT.has(id);
+
+    if (!kept) elements.push(emptyEbmlElement(bytes));
+    open = { header: bytes, kept, parts: [], remaining: size };
+
+    if (size === 0) close(open);
+  };
+
+  const hear = (byte: number) => {
+    header[heard] = byte;
+    heard += 1;
+    const parsed = readHeader(header.subarray(0, heard), 0, Number.POSITIVE_INFINITY);
+
+    if (parsed === undefined) {
+      if (heard === EBML_HEADER_MAX_BYTES) stopped = true;
+
+      return;
+    }
+
+    heard = 0;
+    openElement(parsed.id, header.slice(0, parsed.body), parsed.end - parsed.body);
+  };
+
+  const take = (chunk: Uint8Array) => {
+    let at = 0;
+
+    while (!stopped && at < chunk.length) {
+      if (open === undefined) {
+        hear(chunk[at] ?? 0);
+        at += 1;
+      } else {
+        const count = Math.min(open.remaining, chunk.length - at);
+
+        if (open.kept) open.parts.push(chunk.slice(at, at + count));
+        open.remaining -= count;
+        spent(count);
+        at += count;
+
+        if (open.remaining === 0) close(open);
+      }
+    }
+  };
+
+  const skeleton = () =>
+    joinedBytes(open?.kept === true ? [...elements, open.header, ...open.parts] : elements);
+
+  return { take, recognized: () => !first && elements.length > 0, skeleton };
 }

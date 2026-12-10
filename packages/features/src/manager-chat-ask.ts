@@ -1,7 +1,13 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
-import { type InboxDigest, inboxAskingThread } from "./inbox-digest.js";
+import {
+  type InboxDigest,
+  type InboxRow,
+  inboxAskingThread,
+  inboxRowThread,
+} from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  answerPicksNothing,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -23,6 +29,8 @@ import {
   type AnswerEdit,
   answerEditOf,
   type InboxAnsweredAsk,
+  inboxHeldAsks,
+  inboxSetAsideAsks,
   threadAnsweredAsk,
 } from "./inbox-settled-asks.js";
 import {
@@ -506,7 +514,7 @@ export function chatAnswerShown(
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
-  if (answers === undefined) return undefined;
+  if (answers === undefined || answerPicksNothing(answers)) return undefined;
   const thread = line.askThread ?? [];
   const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
   const stamp = { words: sent.words, ahead: sent.tone === ANSWER_TONE.AHEAD };
@@ -703,6 +711,31 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
   return readersItem(item, readerId) || waitsOn === undefined
     ? { kind: CHAT_ASK.READER, item, ask }
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
+}
+
+function latestAskHeld(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+  held: (thread: readonly InboxMessage[]) => ReadonlyMap<string, InboxKnownAsk>,
+): InboxKnownAsk | undefined {
+  const thread = inboxRowThread(row.digest, kept);
+  const asked = thread.findLast((message) => message.ask !== undefined);
+
+  return asked === undefined ? undefined : held(thread).get(asked.id);
+}
+
+export function chatHeldAsk(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+): InboxKnownAsk | undefined {
+  return latestAskHeld(row, kept, inboxHeldAsks);
+}
+
+export function chatSetAsideAsk(
+  row: InboxRow,
+  kept: readonly InboxMessage[] | undefined,
+): InboxKnownAsk | undefined {
+  return latestAskHeld(row, kept, inboxSetAsideAsks);
 }
 
 export interface ChatAskSeed {

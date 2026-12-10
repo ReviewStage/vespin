@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import { noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -75,7 +75,7 @@ function useRepositoryRows(workspaceId: string) {
   const note = failed
     ? readFailedWords(TERM.REPOSITORY.many)
     : listed === undefined
-      ? readingWords(TERM.REPOSITORY.many)
+      ? loadingWords(TERM.REPOSITORY.many)
       : undefined;
 
   return {

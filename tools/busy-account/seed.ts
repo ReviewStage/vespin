@@ -58,6 +58,7 @@ import {
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
+import { leadingAgent } from "../../packages/host/src/task-list-first.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
@@ -1197,7 +1198,10 @@ const seed = Effect.gen(function* () {
       );
       yield* write(
         KEPT_LIST.TASK_LIST_AGENTS,
-        agents.map((row) => ({ key: row.id, row })),
+        agents
+          .filter(leadingAgent)
+          .concat(agents.filter((row) => !leadingAgent(row)))
+          .map((row) => ({ key: row.id, row })),
         listKept,
       );
       yield* write(

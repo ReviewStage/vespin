@@ -108,7 +108,6 @@ export interface MainTabsControl {
     at: number,
   ) => void;
   onDoze: (tab: AgentStripTab) => void;
-  onWake: (agents: readonly string[]) => void;
 }
 
 interface DrawnTabs {
@@ -433,6 +432,7 @@ export function useMainTabs(
   agents: readonly string[] | undefined,
   archived: readonly string[] | undefined,
   draft: string | undefined,
+  awake: readonly string[],
 ): MainTabsControl {
   const [kept, setKept] = useState<HeldState>(readStored);
   const [staged, setStaged] = useState<HeldState>(NOTHING_KEPT);
@@ -445,7 +445,9 @@ export function useMainTabs(
     [staged, taskId, fixtureTab],
   );
 
-  const state = staging ? fixtureState : kept;
+  const stood = staging ? fixtureState : kept;
+  const state = useMemo(() => withWoken(stood, awake), [stood, awake]);
+  const wakes = state !== stood;
 
   const update = useCallback(
     (change: (held: HeldState) => HeldState) =>
@@ -462,6 +464,9 @@ export function useMainTabs(
   useEffect(() => {
     if (letGo) update((held) => withLiveLetGo(held, agents));
   }, [letGo, agents, update]);
+  useEffect(() => {
+    if (wakes) update((held) => withWoken(held, awake));
+  }, [wakes, awake, update]);
   useEffect(() => {
     if (staging) return;
 
@@ -512,11 +517,6 @@ export function useMainTabs(
     [update, drawn],
   );
 
-  const onWake = useCallback(
-    (woken: readonly string[]) => update((held) => withWoken(held, woken)),
-    [update],
-  );
-
   return {
     tabs,
     tab: shownIn(state, drawn),
@@ -532,6 +532,5 @@ export function useMainTabs(
     viewedAt: choicesOn(state, taskId).viewedAt ?? NO_STAMPS,
     onViewedAt,
     onDoze,
-    onWake,
   };
 }

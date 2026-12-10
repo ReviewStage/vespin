@@ -8,7 +8,6 @@ import {
   LINK_DESTINATION,
   type LinkDestination,
   type NumberedAddress,
-  pullRequestAddressOf,
   type ReadLink,
   taskLinkStep,
   taskNumberOf,
@@ -43,7 +42,6 @@ import {
   changesTab,
   draftTab,
   pageTab,
-  pullRequestLabelOf,
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
@@ -59,7 +57,7 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { absurd, Predicate } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { askAct, sendAct, unreachedAs } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useAdminRoute } from "../admin/admin-route.js";
@@ -106,12 +104,12 @@ import {
   type HomeRoute,
   type UnknownWorkspaceRoute,
   useBoardRoute,
+  useMachinesRoute,
   usePersonRoute,
 } from "../workspace-routes.js";
 import { inboxItemHomeQueryOptions, taskByNumberQueryOptions } from "./agent-reads.js";
 import { type AgentThreadViews, useAgentThreadViews } from "./agent-thread-views.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
-import { type ByPullRequest, NO_PULL_REQUESTS_KEPT, withPullRequest } from "./by-pull-request.js";
 import {
   CLOSED_TAB_STRIP,
   type ClosedTab,
@@ -167,18 +165,16 @@ import { usePinWrites } from "./use-pin-writes.js";
 import { usePinnedTabTasks } from "./use-pinned-tab-tasks.js";
 import {
   DRAWN_KINDS,
-  type SidebarPin,
   type SidePanelControl,
   type SidePanelTab,
   type TaskHolds,
   useSidePanel,
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-import { useTaskPullRequests } from "./use-task-work.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
-import { sayRestored } from "./version-view.js";
+import { sayRestored } from "./version-restored.js";
 
 export type InboxChoice = (
   | { readonly taskId: string; readonly itemAgentId?: string; readonly itemId: string }
@@ -328,9 +324,7 @@ export interface TasksControl {
   atHome: boolean;
   taskPlaceStands: boolean;
   onShowFile: (taskId: string, ref: CodeRef, commit: string | undefined) => void;
-  onOpenPinnedTab: (pin: SidebarPin) => void;
   onReopenClosedTab: (() => void) | undefined;
-  chosenPin: SidebarPin | undefined;
   repositoryMenu: RepositoryMenuAsk | undefined;
   onChangeRepository: (taskId: string) => void;
   relationMenu: RelationMenuAsk | undefined;
@@ -360,25 +354,6 @@ export interface VersionHistoryControl extends DescriptionHistoryControl {
 interface HistorySeek {
   readonly taskId: string;
   readonly save: number;
-}
-
-function chosenPinOf(
-  chosen: PinChoice | undefined,
-  boundFor: string | undefined,
-): SidebarPin | undefined {
-  if (chosen === undefined) return undefined;
-  const { pin } = chosen;
-
-  return pin.task === boundFor ? pin : undefined;
-}
-
-function pinOnTask(pin: SidebarPin, taskId: string): boolean {
-  return pin.task === taskId;
-}
-
-interface PinChoice {
-  readonly pin: SidebarPin;
-  readonly over: string | undefined;
 }
 
 const NO_TAKE_BACK = (): void => undefined;
@@ -486,16 +461,18 @@ export function useTasksTab(input: {
   const { mutate: refreshTasks } = useMutationCalls(pressMutation(ACT_KIND.TASKS_REFRESH));
   const copyWithToast = useCopyToast();
   const toast = useToast();
-  const [chosen, setChosen] = useState<PinChoice | undefined>(undefined);
   const [historySeek, setHistorySeek] = useState<HistorySeek | undefined>(undefined);
   const narrowRoom = input.room === SHELL_ROOM.NARROW;
   const historyRoute = useVersionHistoryRoute({ narrow: narrowRoom });
   const routedInbox = useInboxRoute();
   const backs = useNarrowBacks(narrowRoom);
   const routedBoard = useBoardRoute();
+  const routedMachines = useMachinesRoute();
   const routedPerson = usePersonRoute();
   const pagesNow = useRef({ board: routedBoard, person: routedPerson });
-  pagesNow.current = { board: routedBoard, person: routedPerson };
+  useLayoutEffect(() => {
+    pagesNow.current = { board: routedBoard, person: routedPerson };
+  });
   const routedAutomations = useAutomationsRoute({ narrow: narrowRoom });
 
   const overPlan =
@@ -522,66 +499,69 @@ export function useTasksTab(input: {
     () => () => undefined,
   );
 
-  pressedOverNow.current = (history, moved) => {
-    const landed = arrivals() + (moved ? 1 : 0);
-    const unknownBefore = input.unknownWorkspaceView.workspace;
+  useLayoutEffect(() => {
+    pressedOverNow.current = (history, moved) => {
+      const landed = arrivals() + (moved ? 1 : 0);
+      const unknownBefore = input.unknownWorkspaceView.workspace;
 
-    const agentBefore =
-      agentView?.agentId === undefined || agentView.workspace === undefined
-        ? undefined
-        : { agentId: agentView.agentId, workspace: agentView.workspace };
+      const agentBefore =
+        agentView?.agentId === undefined || agentView.workspace === undefined
+          ? undefined
+          : { agentId: agentView.agentId, workspace: agentView.workspace };
 
-    const inboxBefore =
-      inboxView?.standingIn === undefined
-        ? undefined
-        : {
-            workspace: inboxView.standingIn,
-            chosen: inboxView.chosen,
-          };
+      const inboxBefore =
+        inboxView?.standingIn === undefined
+          ? undefined
+          : {
+              workspace: inboxView.standingIn,
+              chosen: inboxView.chosen,
+            };
 
-    const boardBefore = routedBoard.standingIn;
+      const boardBefore = routedBoard.standingIn;
 
-    const personBefore =
-      routedPerson.userId === undefined || routedPerson.workspace === undefined
-        ? undefined
-        : {
-            userId: routedPerson.userId,
-            name: routedPerson.name,
-            workspace: routedPerson.workspace,
-          };
+      const personBefore =
+        routedPerson.userId === undefined || routedPerson.workspace === undefined
+          ? undefined
+          : {
+              userId: routedPerson.userId,
+              name: routedPerson.name,
+              workspace: routedPerson.workspace,
+            };
 
-    const historyBefore =
-      !history || historyRoute.workspace === undefined || historyRoute.task === undefined
-        ? undefined
-        : { workspace: historyRoute.workspace, task: historyRoute.task, spot: historyRoute.spot };
+      const historyBefore =
+        !history || historyRoute.workspace === undefined || historyRoute.task === undefined
+          ? undefined
+          : { workspace: historyRoute.workspace, task: historyRoute.task, spot: historyRoute.spot };
 
-    const { unknownWorkspaceView, agentView: agentRoute } = input;
-    const inboxRoute = routedInbox;
+      const { unknownWorkspaceView, agentView: agentRoute } = input;
+      const inboxRoute = routedInbox;
 
-    return () => {
-      if (arrivals() > landed) return;
+      return () => {
+        if (arrivals() > landed) return;
 
-      if (unknownBefore !== undefined) unknownWorkspaceView.onOpen(unknownBefore);
+        if (unknownBefore !== undefined) unknownWorkspaceView.onOpen(unknownBefore);
 
-      if (agentBefore !== undefined) agentRoute.onOpen(agentBefore.agentId, agentBefore.workspace);
+        if (agentBefore !== undefined)
+          agentRoute.onOpen(agentBefore.agentId, agentBefore.workspace);
 
-      if (inboxBefore !== undefined) {
-        if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.workspace);
-        else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.workspace);
-      }
+        if (inboxBefore !== undefined) {
+          if (inboxBefore.chosen === undefined) inboxRoute.onOpen(inboxBefore.workspace);
+          else inboxRoute.onChoose(inboxBefore.chosen, inboxBefore.workspace);
+        }
 
-      if (boardBefore !== undefined) pagesNow.current.board.onOpen(boardBefore);
+        if (boardBefore !== undefined) pagesNow.current.board.onOpen(boardBefore);
 
-      if (personBefore !== undefined) {
-        const { userId, name, workspace } = personBefore;
-        pagesNow.current.person.onOpen(userId, name, workspace);
-      }
+        if (personBefore !== undefined) {
+          const { userId, name, workspace } = personBefore;
+          pagesNow.current.person.onOpen(userId, name, workspace);
+        }
 
-      if (historyBefore !== undefined) {
-        historyRoute.onOpen(historyBefore.workspace, historyBefore.task, historyBefore.spot);
-      }
+        if (historyBefore !== undefined) {
+          historyRoute.onOpen(historyBefore.workspace, historyBefore.task, historyBefore.spot);
+        }
+      };
     };
-  };
+  });
 
   const tasksFixture = loadedTasksFixture();
 
@@ -761,12 +741,25 @@ export function useTasksTab(input: {
     keywords: dictationWords,
   });
 
+  const workingAgents = agents.workingIds ?? NO_IDS;
+
+  const waitingAgents = useMemo(
+    () => inboxWaiting.flatMap((task) => task.items.map((item) => item.agentId)),
+    [inboxWaiting],
+  );
+
+  const awakeAgents = useMemo(
+    () => [...new Set([...workingAgents, ...waitingAgents])],
+    [workingAgents, waitingAgents],
+  );
+
   const mainTabs = useMainTabs(
     fixture === undefined ? undefined : { tab: tasksFixture?.fixtureColumnTab(input.run) },
     viewed.activeTaskId,
     agents.agentIds,
     agents.archivedIds,
     agents.draft?.id,
+    awakeAgents,
   );
 
   mainRef.current = mainTabs;
@@ -956,26 +949,6 @@ export function useTasksTab(input: {
     }
   }, [besideAsked, drawnTaskId, input.room, mainTabs, agents]);
 
-  const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
-
-  const pinLabels = useMemo(
-    () => ({
-      pullRequests: activePullRequests.reduce<ByPullRequest<string>>((named, line) => {
-        const address = line.url === undefined ? undefined : pullRequestAddressOf(line.url);
-
-        return address === undefined
-          ? named
-          : withPullRequest(named, address, pullRequestLabelOf(line));
-      }, NO_PULL_REQUESTS_KEPT),
-    }),
-    [activePullRequests],
-  );
-
-  const { onRenamePins } = sidePanel;
-  useEffect(() => {
-    if (viewed.activeTaskId !== undefined) onRenamePins(viewed.activeTaskId, pinLabels);
-  }, [viewed.activeTaskId, pinLabels, onRenamePins]);
-
   const markTaskNow = useRef<(taskId: string, mark: TaskMark) => Promise<boolean>>(() =>
     Promise.resolve(false),
   );
@@ -1007,6 +980,7 @@ export function useTasksTab(input: {
   const routedOver =
     routedAdmin.open ||
     routedBoard.open ||
+    routedMachines.open ||
     routedPerson.userId !== undefined ||
     routedAutomations.open;
 
@@ -1217,11 +1191,6 @@ export function useTasksTab(input: {
     showMissingTask.current(routedStep);
   }, [numberMissing, routedStep]);
 
-  if (chosen !== undefined && openTaskId !== chosen.over) {
-    const pinTask = "task" in chosen.pin ? chosen.pin.task : undefined;
-    setChosen(openTaskId === pinTask ? { pin: chosen.pin, over: openTaskId } : undefined);
-  }
-
   const listedId = listedWorkspace?.id;
   const workspacesNow = viewed.workspaces;
   const lastOpenIn = useRef(new Map<string, string>());
@@ -1344,7 +1313,9 @@ export function useTasksTab(input: {
   const standTask = useRef(standTaskPlace);
   standTask.current = standTaskPlace;
   const routedTask = useRef({ taskId: taskRouted, opens: opensTaskPlace });
-  routedTask.current = { taskId: taskRouted, opens: opensTaskPlace };
+  useLayoutEffect(() => {
+    routedTask.current = { taskId: taskRouted, opens: opensTaskPlace };
+  });
   const arrivedMove = useRef<boolean | undefined>(undefined);
 
   const openTask = useCallback(
@@ -1396,7 +1367,9 @@ export function useTasksTab(input: {
 
   const homeOpen = input.homeView.open;
   const homeNow = useRef({ home: input.homeView, boundFor });
-  homeNow.current = { home: input.homeView, boundFor };
+  useLayoutEffect(() => {
+    homeNow.current = { home: input.homeView, boundFor };
+  });
 
   const leaveMove = useCallback((): boolean => {
     const now = homeNow.current;
@@ -1495,6 +1468,7 @@ export function useTasksTab(input: {
     const step = stepOf(target);
 
     if (routedBoard.open) turnBoard(step, true);
+    else if (routedMachines.open) routedMachines.onTurn(step, true);
     else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
     else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
     else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
@@ -1523,7 +1497,9 @@ export function useTasksTab(input: {
   };
 
   const standingNow = useRef({ listed: listedId, open: openTaskId });
-  standingNow.current = { listed: listedId, open: openTaskId };
+  useLayoutEffect(() => {
+    standingNow.current = { listed: listedId, open: openTaskId };
+  });
 
   const select = useCallback(
     (taskId: string, stays = false) => {
@@ -1584,7 +1560,9 @@ export function useTasksTab(input: {
   const typedNamesNow = useCallback(() => typedNames.current, []);
 
   const openNow = useRef(openTaskId);
-  openNow.current = openTaskId;
+  useLayoutEffect(() => {
+    openNow.current = openTaskId;
+  });
 
   markTaskNow.current = usePinWrites(typedNamesNow).onMarkTask;
 
@@ -1682,11 +1660,6 @@ export function useTasksTab(input: {
     onRestored: (undo) => sayRestored(toast, undo),
   });
 
-  const openUnpinned = (taskId: string) => {
-    setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
-    select(taskId);
-  };
-
   const arriveAt = (taskId: string, door: () => void, over = false) => {
     let moved = false;
     placeLeave.arrive(
@@ -1741,7 +1714,7 @@ export function useTasksTab(input: {
   };
 
   const openOnDetails = (taskId: string) => {
-    openUnpinned(taskId);
+    select(taskId);
 
     if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
 
@@ -2569,18 +2542,6 @@ export function useTasksTab(input: {
 
   const reopenable = withUndrawnPassed(closedTabs, viewed.activeTaskId, drawsAgain, drawsOnAnyTask);
 
-  const workingAgents = agents.workingIds ?? NO_IDS;
-
-  const waitingAgents = useMemo(
-    () => inboxWaiting.flatMap((task) => task.items.map((item) => item.agentId)),
-    [inboxWaiting],
-  );
-
-  const awakeAgents = useMemo(
-    () => [...new Set([...workingAgents, ...waitingAgents])],
-    [workingAgents, waitingAgents],
-  );
-
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
   useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
@@ -2628,8 +2589,6 @@ export function useTasksTab(input: {
             onIdle: closeSidePanelTab,
             keeps: (tab) => !stripTabClosesIdle(tab) || pinnedHere(tab),
           },
-    awake: awakeAgents,
-    onWake: mainTabs.onWake,
   });
 
   const reopenHere = (closed: ClosedTab) => {
@@ -2797,14 +2756,13 @@ export function useTasksTab(input: {
     },
     onOpenHistory: (taskId: string, save?: number) => openHistory(taskId, { save }),
     onSelect: (taskId) => arriveAt(taskId, () => openOnDetails(taskId), true),
-    onRestoreTask: (taskId, over) => arriveAt(taskId, () => openUnpinned(taskId), over),
+    onRestoreTask: (taskId, over) => arriveAt(taskId, () => select(taskId), over),
     onStandTask: () => {
       if (boundFor !== undefined) standTaskPlace(boundFor);
     },
     taskView: { taskId: taskRouted },
     onArriveTask: (taskId: string) => {
       if (boundNow(taskId)) return;
-      setChosen((held) => (held !== undefined && pinOnTask(held.pin, taskId) ? undefined : held));
       select(taskId);
     },
     onShowAgent: (taskId, agentId) =>
@@ -2884,27 +2842,6 @@ export function useTasksTab(input: {
       const home = listedRows.task(taskId)?.workspaceId;
       standInbox(inboxIn(home ?? listedWorkspace?.id), chosen);
     },
-    onOpenPinnedTab: (pin: SidebarPin) =>
-      placeLeave.arrive(
-        () => standTaskPlace(pin.task, true),
-        () => {
-          const { tab } = pin;
-          setChosen({ pin, over: openTaskId });
-
-          if (Predicate.isString(tab) || tab.kind !== STRIP_TAB_KIND.AGENT) {
-            showPanelTab(pin.task, tab);
-
-            return;
-          }
-
-          openOnTask(pin.task, {
-            kind: LINK_DESTINATION.AGENT,
-            taskId: pin.task,
-            agentId: tab.agent,
-          });
-        },
-      ),
-    chosenPin: chosenPinOf(chosen, boundFor),
     onReopenClosedTab: reopenable.length === 0 ? undefined : reopenClosedTab,
     ...menus,
     onMoveTask: moveTask,

@@ -49,7 +49,7 @@ env:
       ELEMENT: ".*Keeping the row and replacing the link.*"
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
-- assertNotVisible: "Reading the whole thought"
+- assertNotVisible: "Loading the whole thought"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-thinking-cut-open
@@ -59,7 +59,7 @@ env:
       fixture: inbox
       agent: 00000000-0000-4000-8000-000000000000
 - extendedWaitUntil:
-    visible: "Reading the transcript|No messages yet|The transcript could not be read\\."
+    visible: "Loading the transcript|No messages yet|The transcript could not be read\\."
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

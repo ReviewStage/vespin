@@ -31,7 +31,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -92,6 +92,11 @@ import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
+import {
+  PAGE_COMMENT_LAYER,
+  PAGE_COMMENTS,
+  PENDING_PAGE_COMMENT,
+} from "../desktop/pages-on-demand.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import {
@@ -110,14 +115,12 @@ import {
   holdsFiles,
   ownWordsIn,
   PAGE_COMMENT_WORDS,
-  PageCommentLayer,
   type PageCommentOn,
-  PageComments,
-  PendingPageComment,
   pageDraftPlace,
   threadsByElement,
   withQuote,
-} from "./description-comments.js";
+} from "./comment-focus.js";
+import type { PageComments } from "./description-comments.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -410,7 +413,7 @@ const PAGE_SKELETON = { TITLE: "42%", LINES: ["96%", "90%", "64%", "0%", "92%", 
 function PageSkeleton(): React.JSX.Element {
   return (
     <div className="page-skeleton">
-      <SkeletonRegion label={readingWords("the page")} delay>
+      <SkeletonRegion label={loadingWords("the page")} delay>
         <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV}>
           <Skeleton width={PAGE_SKELETON.TITLE} />
         </Text>
@@ -522,7 +525,7 @@ function PageSource({
   );
 
   if (read.kind === SOURCE_READ.READING) {
-    return <WholeFileSkeleton label={readingWords("the source")} />;
+    return <WholeFileSkeleton label={loadingWords("the source")} />;
   }
 
   if (read.kind === SOURCE_READ.FAILED) {
@@ -1012,7 +1015,7 @@ function PagePaneBody({
                       review={review}
                       lead={PAGE_REVIEW_LEAD}
                       pendingOf={(held, busy) => (
-                        <PendingPageComment
+                        <PENDING_PAGE_COMMENT
                           comment={held}
                           review={review}
                           busy={busy}
@@ -1056,7 +1059,7 @@ function PagePaneBody({
               onLoaded={framed.loaded}
             >
               {comments === undefined ? null : (
-                <PageCommentLayer
+                <PAGE_COMMENT_LAYER
                   starting={startingCard}
                   control={comments.control}
                   doors={comments.doors}
@@ -1094,7 +1097,7 @@ function PagePaneBody({
               style={cssCustomProperties({ "--page-comments-width": `${commentsWidth.width}px` })}
             >
               <ResizeEdge edge={commentsEdge} />
-              <PageComments
+              <PAGE_COMMENTS
                 control={comments.control}
                 doors={comments.doors}
                 review={reviewing}

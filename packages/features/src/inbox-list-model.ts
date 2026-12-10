@@ -51,14 +51,14 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
-import { countWords, readingWords, TERM } from "./words.js";
+import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: readingWords("earlier messages"),
-  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+  READING_EARLIER: loadingWords("earlier messages"),
+  EARLIER_NOT_READ: readFailedWords("the thread's earlier messages"),
 } as const;
 
 export const INBOX_FEED_EMPTY = {
@@ -73,7 +73,7 @@ export const INBOX_READ_MARK = {
   UNREAD: "Mark as unread",
 } as const;
 
-export const READING_INBOX = readingWords("your inbox");
+export const READING_INBOX = loadingWords("your inbox");
 
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
@@ -144,6 +144,19 @@ function toneOf(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTon
 
 export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerStamp {
   return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
+}
+
+export function answerPicksNothing(answers: InboxAnswers): boolean {
+  const picks = [answers.steps, answers.choices, answers.values];
+
+  return answers.reply === INBOX_REPLY.ANSWERED && picks.every((each) => (each ?? []).length === 0);
+}
+
+export function messageStamp(
+  answers: InboxAnswers,
+  ask: InboxReadAsk | undefined,
+): AnswerStamp | undefined {
+  return answerPicksNothing(answers) ? undefined : sentStamp(answers, ask);
 }
 
 function closedByMember(item: InboxFields): boolean {
@@ -1491,7 +1504,7 @@ export function inboxThreadMessages(
       media,
       named,
       drawn,
-      ...(answers === undefined ? undefined : { stamp: sentStamp(answers, asked?.ask) }),
+      ...(answers === undefined ? undefined : { stamp: messageStamp(answers, asked?.ask) }),
       ...((answers?.values ?? []).length === 0
         ? undefined
         : {

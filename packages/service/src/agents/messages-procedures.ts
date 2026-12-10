@@ -6,6 +6,7 @@ import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
 import {
+  deleteOwnManagerChatThread,
   editManagerChatMessage,
   type ManagerChatMessage,
   readManagerChatMessage,
@@ -35,6 +36,7 @@ import {
   AGENT_CURSOR_START,
   AGENT_KIND,
   AGENT_STATUS,
+  type AgentAttachment,
   type AgentMessagesAnswer,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -64,15 +66,23 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
+  closeInboxItem,
   editInboxMessage,
   INBOX_MESSAGE_EDIT,
+  readInboxMessageHolder,
   undoInboxMessageEdit,
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
+import { pushThreadSettled } from "../push/inbox-pushes.js";
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { chatEditLine, chatOfLine, inboxEditLine } from "./coder-host/manager-chat-line.js";
+import {
+  chatEditLine,
+  chatOfLine,
+  chatThreadDeleteLine,
+  inboxEditLine,
+} from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
@@ -104,6 +114,8 @@ import { reactionNamed } from "./reaction-emoji.js";
 import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
+
+const THREAD_DELETED_REASON = "The thread this was asked in was deleted.";
 
 export interface MessagesProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -289,18 +301,44 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
     hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
     (message) => sentBy(message) && message.id === id,
   );
+  yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
 
-const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
+const mirroredReply = (
+  userId: string,
+  agent: Agent,
+  threadRoot: string,
+  words: { readonly text: string; readonly attachments?: readonly AgentAttachment[] },
+) =>
   Effect.gen(function* () {
     const names = yield* readAccountNames([userId]);
     const member = names.get(userId);
 
     if (member === undefined) return;
-    yield* postChatReplyToSlack(agent, threadRoot, text, { member });
+    yield* postChatReplyToSlack(agent, threadRoot, words.text, {
+      member,
+      attachments: words.attachments ?? [],
+    });
   });
 
 const isRowId = Schema.is(wireUuidSchema);
+
+const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
+  agent: Agent,
+  named: string,
+  byChat: Effect.Effect<Outcome, E, R>,
+  byRow: Effect.Effect<Outcome, E, R>,
+  noMessage: Outcome["status"],
+) =>
+  Effect.gen(function* () {
+    if (agent.kind !== AGENT_KIND.MANAGER) return yield* byRow;
+
+    const chatOutcome = yield* byChat;
+
+    if (chatOutcome.status !== noMessage || !isRowId(named)) return chatOutcome;
+
+    return yield* byRow;
+  });
 
 const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -490,7 +528,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
             "a chat reply's Slack post",
-            mirroredReply(context.userId, agent, chat.threadRoot, words.text),
+            mirroredReply(context.userId, agent, chat.threadRoot, words),
           );
         }
 
@@ -512,9 +550,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .chatReact.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const named = input.params.message;
-        const byRow = isRowId(named);
 
-        if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+        if (!isRowId(named) && agent.kind !== AGENT_KIND.MANAGER) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
         }
 
@@ -533,7 +570,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         };
 
         const outcome = yield* hostedStoreOrUnavailable(
-          byRow ? reactMessage(context.userId, write) : reactManagerChat(context.userId, write),
+          markedByChatThenRow(
+            agent,
+            named,
+            reactManagerChat(context.userId, write),
+            reactMessage(context.userId, write),
+            MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE,
+          ),
         );
 
         if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
@@ -549,9 +592,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     }) {
       const { agent } = yield* reachedAgent(context.userId, input.params.id);
       const named = input.params.message;
-      const byRow = isRowId(named);
 
-      if (!byRow && agent.kind !== AGENT_KIND.MANAGER) {
+      if (!isRowId(named) && agent.kind !== AGENT_KIND.MANAGER) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
@@ -564,7 +606,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       };
 
       const outcome = yield* hostedStoreOrUnavailable(
-        byRow ? pinMessage(context.userId, write) : pinManagerChat(context.userId, write),
+        markedByChatThenRow(
+          agent,
+          named,
+          pinManagerChat(context.userId, write),
+          pinMessage(context.userId, write),
+          MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE,
+        ),
       );
 
       if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {
@@ -583,7 +631,14 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         const { text, clientKey, answers } = input.body;
         const named = input.params.message;
 
-        if (isRowId(named)) {
+        const standing =
+          agent.kind === AGENT_KIND.MANAGER
+            ? Option.getOrUndefined(
+                yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
+              )
+            : undefined;
+
+        if (standing === undefined && isRowId(named)) {
           return yield* itemMessageEdit(writer, userId, agent, {
             messageId: named,
             text,
@@ -591,12 +646,6 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             clientKey,
           });
         }
-
-        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        const standing = Option.getOrUndefined(
-          yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
-        );
 
         if (standing === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -634,6 +683,61 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (Option.isNone(edited)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
         return { changed: true };
+      }),
+
+    chatThreadDelete: hosted.messages
+      .use(accountMiddleware(seams.resolveUserId))
+      .chatThreadDelete.effect(function* ({ input, context }) {
+        const { userId } = context;
+        const { agent } = yield* reachedAgent(userId, input.params.id);
+
+        if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+        const root = yield* hostedStoreOrUnavailable(
+          readManagerChatMessage(userId, agent.id, input.params.message),
+        );
+
+        if (Option.isNone(root) || root.value.threadRoot !== null) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        if (
+          root.value.authorKind !== MANAGER_CHAT_AUTHOR.PERSON ||
+          root.value.authorUserId !== userId ||
+          root.value.inboxMessageId !== null
+        ) {
+          return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+        }
+
+        const deleted = yield* hostedStoreOrUnavailable(
+          deleteOwnManagerChatThread(userId, agent.id, root.value.id),
+        );
+
+        if (Option.isNone(deleted)) return { deleted: false };
+
+        yield* Effect.forEach(deleted.value.itemKeys, (key) =>
+          closeInboxItem(
+            { userId: agent.userId, agentId: agent.id },
+            key,
+            THREAD_DELETED_REASON,
+          ).pipe(
+            Effect.flatMap((closed) =>
+              Option.isNone(closed)
+                ? Effect.void
+                : afterResponse("a deleted thread's push", pushThreadSettled(closed.value.id)),
+            ),
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          ),
+        );
+        yield* steerMemberWords(
+          writer,
+          userId,
+          agent,
+          chatThreadDeleteLine(root.value, input.body.clientKey),
+        ).pipe(Effect.ignore);
+
+        return { deleted: true };
       }),
 
     recordVoiceLine: hosted.messages

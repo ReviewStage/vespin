@@ -28,7 +28,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { type Noun, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, type Noun, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type Workspace,
@@ -1023,6 +1023,7 @@ function PersonColumn({
     <ReplayUnmask>
       <DetailPage
         frame={PAGE_FRAME.PAGE}
+        subject={userId}
         onPickUp={away === undefined ? undefined : setPickUp}
         title={
           unnamed ? (
@@ -1054,7 +1055,7 @@ function PersonColumn({
             </div>
           ) : !tasksShown ? (
             <RecentTasksSkeleton
-              label={readingWords(`${theirs} tasks`)}
+              label={loadingWords(`${theirs} tasks`)}
               face={false}
               fold={PERSON_SECTION_FOLD}
             />
@@ -1127,7 +1128,7 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirAutomations.reading ? (
-            <RowsSkeleton label={readingWords(`${theirs} automations`)} />
+            <RowsSkeleton label={loadingWords(`${theirs} automations`)} />
           ) : null}
           {machines.length === 0 ? null : (
             <PersonSection
@@ -1153,7 +1154,7 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirMachines.reading ? (
-            <RowsSkeleton label={readingWords(`${theirs} machines`)} />
+            <RowsSkeleton label={loadingWords(`${theirs} machines`)} />
           ) : null}
           {unnamed ||
           !tasks.listRead ||

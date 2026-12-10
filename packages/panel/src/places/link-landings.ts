@@ -1,16 +1,18 @@
 import type { ReadLink } from "@repo/features/link-grammar";
-import { type HistoryLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { type HistoryLocation, type RouterHistory, useRouter } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { landedLinkOf } from "./link-places.js";
+import { useHistoryReading } from "./routed-places.js";
 import { savesStep } from "./window-steps.js";
+
+function landingAt(history: RouterHistory): HistoryLocation | undefined {
+  return savesStep(history.location) ? undefined : history.location;
+}
 
 export function useLinkDestinationLandings(open: (link: ReadLink) => void): void {
   const router = useRouter();
-  const { history } = router;
 
-  const location = useSyncExternalStore(history.subscribe, () =>
-    savesStep(history.location) ? undefined : history.location,
-  );
+  const location = useHistoryReading(landingAt);
 
   const landed = useRef<HistoryLocation | undefined>(undefined);
 

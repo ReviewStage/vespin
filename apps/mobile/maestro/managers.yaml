@@ -218,23 +218,33 @@ env:
 - assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
-- longPressOn: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "Thumbs down"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: "On it. The invitations agent has its pull request open.*"
+      MENU_ITEM: "Thumbs down"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-add-reaction
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
     visible: "Grace Hopper and Release manager reacted with thumbs up"
     timeout: 10000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "Thumbs up"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: "On it. The invitations agent has its pull request open.*"
+      MENU_ITEM: "Thumbs up"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-quick-row-unreacted
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
     visible: "You, Grace Hopper, and Release manager reacted with thumbs up"
     timeout: 10000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: "On it. The invitations agent has its pull request open.*"
+      MENU_ITEM: "More emoji…"
 - tapOn: "More emoji…"
 - extendedWaitUntil:
     visible: "Search emoji"

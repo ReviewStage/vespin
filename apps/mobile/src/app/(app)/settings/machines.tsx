@@ -13,7 +13,7 @@ import {
   nextCallInLapse,
   removeMachineQuestion,
 } from "@repo/features/machines-settings-words";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -38,7 +38,7 @@ import { useWrite } from "../../../use-write.js";
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const READ_WORDS = {
-  READING: readingWords("your machines"),
+  READING: loadingWords("your machines"),
   FAILED: readFailedWords("your machines"),
 } as const;
 
@@ -114,7 +114,7 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
           readFailed
           retry={() =>
             void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
-              console.error("Reading the machines again did not go.", cause),
+              console.error("Failed to refetch machines.", cause),
             )
           }
         />

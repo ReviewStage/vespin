@@ -30,7 +30,7 @@ import {
 } from "@repo/features/models-wire";
 import type { ProviderKeyStatus, ProviderKeySummary } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
@@ -352,7 +352,7 @@ function AgentsSection({
           onRetry={() => void drawn.retry()}
         />
       ) : (
-        <SettingsRowsSkeleton label={readingWords("your default")} rows={DEFAULT_SKELETON} />
+        <SettingsRowsSkeleton label={loadingWords("your default")} rows={DEFAULT_SKELETON} />
       )}
       {signedIn && view !== undefined ? (
         <SchemaSettingRows

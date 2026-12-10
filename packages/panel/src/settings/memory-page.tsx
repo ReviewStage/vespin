@@ -29,8 +29,8 @@ import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   countWords,
+  loadingWords,
   readFailedWords,
-  readingWords,
   SIGNED_OUT_WORDS,
   TERM,
 } from "@repo/features/words";
@@ -148,7 +148,7 @@ const SKELETON_ROWS = [MEMORY_ROW_SKELETON, MEMORY_ROW_SKELETON, MEMORY_ROW_SKEL
 
 const READING_LABEL = {
   MEMORY: MEMORY_PAGE_WORDS.READING,
-  WORKSPACES: readingWords("your workspaces"),
+  WORKSPACES: loadingWords("your workspaces"),
 } as const;
 
 const SELECTION_FOOT =

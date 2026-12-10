@@ -23,6 +23,7 @@ import { type Agent, hasRepository, type WithRepository } from "@repo/database/m
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
@@ -103,6 +104,7 @@ import {
 } from "../sandbox-firewall.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
+  recordedBootStep,
   recordedSandboxBooted,
   recordedSandboxBootFailed,
   recordedSandboxBooting,
@@ -205,6 +207,7 @@ const SANDBOX_LAYOUT: MachineLayout = {
   claudeExecutable: undefined,
   codexExecutable: CODEX_PIN.LINK,
   cursorSdk: CURSOR_SDK_ENTRY,
+  agyExecutable: undefined,
   codexHome: CODEX_PIN.HOME,
   linesRead: true,
   diskSessions: false,
@@ -896,6 +899,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         concurrency: "unbounded",
         discard: true,
       });
+      yield* Effect.provideContext(
+        recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
+        context,
+      );
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
       yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
     });
@@ -1100,6 +1107,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     open: (ask, use) =>
       Effect.gen(function* () {
         yield* recordedSandboxBooting(ask.agent.id, agentSandboxName(ask.session));
+        yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
         const agent = ask.agent;
 
         const identifying = yield* Effect.forkChild(
@@ -1137,6 +1145,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             ? openWorkingFolder(repositorySandbox)
             : finishCheckoutWith(repositorySandbox, read),
         );
+
+        yield* recordedBootStep(agent.id, BOOT_STEP.AGENT);
 
         return yield* use(
           {

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -15,7 +16,7 @@ import {
 import * as PlatformError from "effect/PlatformError";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { agyPath } from "../agy-install.js";
-import { AGY_RELAY_LISTED_DIR } from "../agy-mcp.js";
+import { AGY_RELAY_BEARER, AGY_RELAY_LISTED_DIR } from "../agy-mcp.js";
 
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
@@ -51,28 +52,55 @@ export interface FakeAgyScript {
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
   readonly lists?: boolean;
+  readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
 
 const decodeConfig = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
-      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      mcpServers: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({ env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
+        ),
+      ),
     }),
   ),
 );
 
-function listServers(env: Readonly<Record<string, string | undefined>>): void {
-  const folder = env[AGY_RELAY_LISTED_DIR];
-  const home = env.HOME;
+const decodeEnv = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 
-  const path = join(home ?? "", ".gemini", "config", "mcp_config.json");
+function launchedEnv(command: ChildProcess.StandardCommand): Record<string, string | undefined> {
+  return decodeEnv(
+    execFileSync(command.command, [...command.args], {
+      env: command.options.env,
+      encoding: "utf8",
+    }),
+  );
+}
 
-  if (folder === undefined || home === undefined || !existsSync(path)) return;
+function listServers(
+  env: Readonly<Record<string, string | undefined>>,
+  args: readonly string[],
+): void {
+  const named = args.indexOf("--gemini-dir");
+  const geminiDir = named === -1 ? join(env.HOME ?? "", ".gemini") : args[named + 1];
+
+  if (geminiDir === undefined) return;
+  const path = join(geminiDir, "config", "mcp_config.json");
+
+  if (!existsSync(path)) return;
 
   const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
 
-  for (const server of Object.keys(servers)) {
+  for (const [server, entry] of Object.entries(servers)) {
+    const relayEnv = { ...env, ...entry.env };
+    const folder = relayEnv[AGY_RELAY_LISTED_DIR];
+
+    if (folder === undefined || relayEnv[AGY_RELAY_BEARER] === undefined) continue;
     writeFileSync(join(folder, encodeURIComponent(server)), "");
   }
 }
@@ -270,12 +298,29 @@ function installRun(stalls: boolean) {
   });
 }
 
+function usageRun(output: string | undefined) {
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(2),
+    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(output === undefined ? 1 : 0)),
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    stdin: Sink.drain,
+    stdout: output === undefined ? Stream.empty : Stream.make(encoder.encode(output)),
+    stderr: Stream.empty,
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
+}
+
 export function fakeAgy(
   scripts: readonly FakeAgyScript[],
-  install: { readonly stalls?: boolean } = {},
+  install: { readonly stalls?: boolean; readonly usage?: string | undefined } = {},
 ) {
   const spawned: SpawnedAgy[] = [];
   const installs: string[][] = [];
+  const usages: (Readonly<Record<string, string | undefined>> | undefined)[] = [];
   const installing = Deferred.makeUnsafe<void>();
 
   const spawn = (command: ChildProcess.Command) =>
@@ -288,6 +333,12 @@ export function fakeAgy(
         yield* Deferred.succeed(installing, undefined);
 
         return installRun(install.stalls === true);
+      }
+
+      if (command.args[0] === "usage") {
+        usages.push(command.options.env);
+
+        return usageRun(install.usage);
       }
 
       const script = scripts[spawned.length];
@@ -315,7 +366,10 @@ export function fakeAgy(
 
       spawned.push(record);
 
-      if (script.lists !== false) listServers(record.env);
+      if (script.lists !== false) {
+        listServers(script.launcher === true ? launchedEnv(command) : record.env, record.args);
+      }
+
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
       let canceled = Deferred.makeUnsafe<void>();
@@ -549,6 +603,7 @@ export function fakeAgy(
     layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     spawned,
     installs,
+    usages,
     installing: Deferred.await(installing),
   };
 }

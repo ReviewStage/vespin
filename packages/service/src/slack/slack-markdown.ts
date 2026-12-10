@@ -1,4 +1,5 @@
 import { mentionLinksIn, mentionName } from "@repo/features/mention-link";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { SlackBlock } from "./slack-bot.js";
 
 const SLACK_MARKDOWN_CHARS = 12_000;
@@ -32,4 +33,15 @@ export function slackMarkdownBlock(markdown: string, bound = SLACK_MARKDOWN_CHAR
     type: "markdown",
     text: slackClipped(withPlainMentions(markdown), Math.min(bound, SLACK_MARKDOWN_CHARS)),
   };
+}
+
+export function slackOpenInBlock(link: string): SlackBlock {
+  return {
+    type: "context",
+    elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
+  };
+}
+
+export function slackEditedBlock(): SlackBlock {
+  return { type: "context", elements: [{ type: "mrkdwn", text: "(edited)" }] };
 }

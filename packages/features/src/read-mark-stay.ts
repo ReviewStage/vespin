@@ -58,13 +58,24 @@ export function readMarkStay(look: StayLook): ReadMarkStay {
   };
 }
 
+function chatSaidPastRead(mark: ChatMark | undefined): boolean {
+  return (
+    mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough
+  );
+}
+
+export function chatMarkUnread(mark: ChatMark | undefined): boolean {
+  return mark?.markedUnread === true || chatSaidPastRead(mark);
+}
+
 export function openedChatStay(agentId: string | undefined, mark: ChatMark | undefined): ChatStay {
   const marked = mark?.markedUnread === true;
 
-  const said =
-    mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough;
-
-  return { agentId, newAfter: marked || said ? mark?.readThrough : undefined, newOverOwn: marked };
+  return {
+    agentId,
+    newAfter: chatMarkUnread(mark) ? mark?.readThrough : undefined,
+    newOverOwn: marked,
+  };
 }
 
 export function unreadChatStay(agentId: string, sentAt: number): ChatStay {

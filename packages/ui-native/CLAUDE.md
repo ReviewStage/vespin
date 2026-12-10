@@ -88,8 +88,12 @@ builds a control of its own.
   chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
-  regular window, `ModelChoicePopover`), Dictate, and
-  its round button, Send, or, with nothing typed, Stop while an agent works,
+  regular window, `ModelChoicePopover`; in a compact window only the
+  model's provider mark and its chevron, its words left to VoiceOver, so
+  the placeholder keeps its room, as the panel's narrow chip stands),
+  Dictate, and its round button, Send (with nothing to send still standing
+  whole, its glyph muted on `FILL_STRONG`, never a dimmed copy of the
+  filled round, STAG-11407), or, with nothing typed, Stop while an agent works,
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
@@ -117,10 +121,13 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column, led while a thread's open
-  ask has scrolled out of sight by an Ask capsule, the ask's glyph and head
-  words in copper, whose press scrolls the thread to it (`useOfferAsk`); and
-  its head, inside the same glass, holds an agent's
+  scrolling sideways where it outruns the column, starting flush with the
+  pill under it and fading out by the pill's own edges (`FadingScroll`'s
+  `inset`), while its scroll still reaches the screen's edge so no glass
+  edge or shadow is clipped (#11225), led while a thread's open ask has
+  scrolled out of sight by an Ask capsule, the ask's glyph and head words
+  in copper, whose press scrolls the thread to it (`useOfferAsk`); and its
+  head, inside the same glass, holds an agent's
   `HeldCallBanner` of a call no row draws, standing while it waits until its
   capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
   approval.", as the panel's box says it over its field while a call waits),
@@ -609,11 +616,30 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   fill, which reads as disabled; `Card` and `cardLook` draw it in SwiftUI and
   `useCardStyle` in React Native. They are kept for those, an open ask in a
   Manager's chat, a call's approval, a tool-call group, a page or GitHub
-  link an agent showed, and the pull request
+  link an agent showed, a link a chat message's line holds alone (`LinkCard`,
+  STAG-11398: its glyph on a 40 pt tile, its name, and its kind or a web
+  link's host under it, in place of the inline chip, `Markdown`'s
+  `linkCards`), and the pull request
   (`PullRequestCard`: its state's glyph, its title, its lines in green and
   red, and its acts outlined; a press on it opens its own page). A file's
   chip stands on `CARD`, the soft gray in light, so it reads off the page's
   white as iOS's own cards do rather than by a faint hairline alone.
+  A chat stands at Slack's proportions (R2, STAG-11449, Dec 7, 2026): a
+  message's words at 16 pt on 21.5 pt lines (`MARKDOWN_LOOK.CONVERSATION`),
+  20 pt between writers and 4 within a run (`LAYOUT_SIZE.MESSAGE`); a
+  decide's options in the chat, the reader's to answer or another's held,
+  as 32 pt outlined buttons side by side, stacked once they outrun the
+  column (`ChoiceList`'s `CHOICE_LIST_LOOK.BUTTONS`, `ChoiceButton`), rows
+  again where an option carries a detail, media, or a link or markup only a
+  row draws; an agent's calls as one
+  card whose one-line rows are ruled apart (`CallGroup`); and a short
+  transcript laid from its top, its first row clear of the bar, the bar's
+  height its content's own top inset (`AgentTranscript`'s `bar`) rather
+  than UIKit's adjusted one, which React Native's scroll clamp ignores.
+  Under a chat message, on its words' column, stand its reactions as 26 pt
+  pills (`ReactionChips`), then one 24 pt replies line (`ThreadReplies`:
+  20 pt faces, the count in the accent, the last reply's time), which leaves
+  out a "Waiting on …" the held ask over it already says (STAG-11398).
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place

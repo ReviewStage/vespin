@@ -1,6 +1,6 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ChannelMessage,
   ComposerFoot,
@@ -44,8 +44,8 @@ const THREAD_MESSAGES: readonly ChannelMessageSkeletonLines[] = [
 ];
 
 const CHAT_LOADING_LABEL = {
-  CHAT: readingWords("the messages"),
-  THREAD: readingWords("the thread"),
+  CHAT: loadingWords("the messages"),
+  THREAD: loadingWords("the thread"),
 } as const;
 
 const MODEL_NAME_WIDTH = "96px";

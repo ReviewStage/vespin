@@ -1467,6 +1467,107 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "a member reacts to, pins and edits their own Manager chat message by the id their client chose for it; no client may choose an id an Inbox message already holds",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+        const chosen = randomUUID();
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: chosen,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada",
+          text: "Send the invites Friday.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const reacted = yield* ask(
+          request(chatReactionPath(chosen), owner, {
+            method: "POST",
+            id: agent.id,
+            body: { kind: MANAGER_CHAT_REACTION.THUMBS_UP, reacted: true },
+          }),
+        );
+
+        const pinned = yield* ask(
+          request(chatPinPath(chosen), owner, {
+            method: "POST",
+            id: agent.id,
+            body: { pinned: true },
+          }),
+        );
+
+        const edited = yield* ask(
+          request(chatMessagePath(chosen), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: { text: "Send the invites Monday.", clientKey: randomUUID() },
+          }),
+        );
+
+        assert.deepEqual(
+          [
+            readAnswer(managerChatReactAnswerSchema, HOSTED_HTTP_STATUS.OK, reacted).changed,
+            readAnswer(managerChatPinAnswerSchema, HOSTED_HTTP_STATUS.OK, pinned).changed,
+            readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          ],
+          [true, true, true],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatReactions(owner, agent.id, [chosen]))
+            .get(chosen)
+            ?.map((given) => given.kind),
+          ["thumbsup"],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatPins(owner, agent.id)).map((given) => given.messageId),
+          [chosen],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map(
+            (message) => message.text,
+          ),
+          ["Send the invites Monday."],
+        );
+
+        const [stored] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.chatId, chosen));
+
+        const rowId = stored?.id ?? assert.fail("the chat message was not written");
+
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id: rowId, text: "Tag it.", clientKey: rowId },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+      }),
+  );
+
+  it.effect(
     "a member's edit of their own Manager chat message changes it in place and tells the Manager its words before and after in a turn of their own, dropping nothing; none edits another's message",
     () =>
       Effect.gen(function* () {

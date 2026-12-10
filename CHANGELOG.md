@@ -74,6 +74,211 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.60.1 — 2026-12-10
+
+### Improvements
+
+- Managers can now edit their own messages, in Vespin and in Slack
+  ([#13901](https://github.com/ReviewStage/vespin/pull/13901),
+  [#13907](https://github.com/ReviewStage/vespin/pull/13907),
+  [#13955](https://github.com/ReviewStage/vespin/pull/13955),
+  [#13904](https://github.com/ReviewStage/vespin/pull/13904))
+- You can now delete a Manager chat thread from its menu
+  ([#13892](https://github.com/ReviewStage/vespin/pull/13892))
+- Slack members without a Vespin account can now work with a Manager's own app
+  ([#13926](https://github.com/ReviewStage/vespin/pull/13926))
+- A Manager now reads the whole Slack thread the first time it's tagged
+  ([#13934](https://github.com/ReviewStage/vespin/pull/13934),
+  [#13936](https://github.com/ReviewStage/vespin/pull/13936))
+- Slack @mentions now show as names, and Slack people's chips show their photo
+  ([#13937](https://github.com/ReviewStage/vespin/pull/13937),
+  [#13962](https://github.com/ReviewStage/vespin/pull/13962))
+- Pictures and files now reach Slack as real files, up to 8 MiB
+  ([#13914](https://github.com/ReviewStage/vespin/pull/13914),
+  [#13910](https://github.com/ReviewStage/vespin/pull/13910),
+  [#13908](https://github.com/ReviewStage/vespin/pull/13908))
+- Agents can now hand pictures to other agents
+  ([#13923](https://github.com/ReviewStage/vespin/pull/13923))
+- Antigravity plan usage now shows as bars, with its real reset time
+  ([#13944](https://github.com/ReviewStage/vespin/pull/13944))
+- Agents' pull requests now say where the work started, which you can turn off
+  ([#13938](https://github.com/ReviewStage/vespin/pull/13938),
+  [#13952](https://github.com/ReviewStage/vespin/pull/13952))
+- Updates now download only what changed
+  ([#13929](https://github.com/ReviewStage/vespin/pull/13929),
+  [#13933](https://github.com/ReviewStage/vespin/pull/13933))
+- Files from agents on your Mac now upload faster
+  ([#13918](https://github.com/ReviewStage/vespin/pull/13918),
+  [#13921](https://github.com/ReviewStage/vespin/pull/13921))
+- The app opens pages, tabs, and lists faster
+  ([#13990](https://github.com/ReviewStage/vespin/pull/13990),
+  [#13988](https://github.com/ReviewStage/vespin/pull/13988),
+  [#13985](https://github.com/ReviewStage/vespin/pull/13985),
+  [#13987](https://github.com/ReviewStage/vespin/pull/13987),
+  [#13986](https://github.com/ReviewStage/vespin/pull/13986),
+  [#13983](https://github.com/ReviewStage/vespin/pull/13983),
+  [#13984](https://github.com/ReviewStage/vespin/pull/13984),
+  [#13980](https://github.com/ReviewStage/vespin/pull/13980),
+  [#13972](https://github.com/ReviewStage/vespin/pull/13972),
+  [#13973](https://github.com/ReviewStage/vespin/pull/13973),
+  [#13969](https://github.com/ReviewStage/vespin/pull/13969),
+  [#13906](https://github.com/ReviewStage/vespin/pull/13906),
+  [#13963](https://github.com/ReviewStage/vespin/pull/13963),
+  [#13947](https://github.com/ReviewStage/vespin/pull/13947),
+  [#13945](https://github.com/ReviewStage/vespin/pull/13945),
+  [#13946](https://github.com/ReviewStage/vespin/pull/13946),
+  [#13930](https://github.com/ReviewStage/vespin/pull/13930),
+  [#13905](https://github.com/ReviewStage/vespin/pull/13905))
+
+### Fixes
+
+- Fixed local Gemini agents on a Mac failing every turn after 20 seconds
+  ([#13995](https://github.com/ReviewStage/vespin/pull/13995))
+- Fixed custom MCP servers losing tools and opening sign-in in the wrong tab
+  ([#13966](https://github.com/ReviewStage/vespin/pull/13966),
+  [#13965](https://github.com/ReviewStage/vespin/pull/13965),
+  [#13961](https://github.com/ReviewStage/vespin/pull/13961),
+  [#13964](https://github.com/ReviewStage/vespin/pull/13964))
+- Fixed the Environments filter on New issue triggers blocking every run
+  ([#13932](https://github.com/ReviewStage/vespin/pull/13932))
+- Fixed questions staying open after the person asked had replied
+  ([#13968](https://github.com/ReviewStage/vespin/pull/13968))
+- Fixed a workspace drive's files going stale
+  ([#13956](https://github.com/ReviewStage/vespin/pull/13956))
+- Fixed background work running under the wrong name
+  ([#13939](https://github.com/ReviewStage/vespin/pull/13939),
+  [#13940](https://github.com/ReviewStage/vespin/pull/13940))
+- Fixed list rows and the agent rail's lines drawing a beat late
+  ([#13978](https://github.com/ReviewStage/vespin/pull/13978),
+  [#13975](https://github.com/ReviewStage/vespin/pull/13975))
+- Fixed loop animations failing to load
+  ([#13942](https://github.com/ReviewStage/vespin/pull/13942))
+- Fixed profile pictures loading more than once
+  ([#13977](https://github.com/ReviewStage/vespin/pull/13977))
+- Fixed a held mention chip opening when let go on iPhone
+  ([#13967](https://github.com/ReviewStage/vespin/pull/13967))
+
+### Misc
+
+- Updated the quickstart around the Chief of Staff
+  ([#13950](https://github.com/ReviewStage/vespin/pull/13950))
+- Updated dependencies to close security advisories
+  ([#13979](https://github.com/ReviewStage/vespin/pull/13979))
+
+## 0.60.0 — 2026-12-09
+
+### Gemini on your own machine
+
+Gemini agents can now run on your own machine, using the agy you've
+installed and its own Google sign-in. Install agy on a machine you connected,
+and Gemini's models show up for it when you pick where an agent runs.
+
+[#13880](https://github.com/ReviewStage/vespin/pull/13880),
+[#13879](https://github.com/ReviewStage/vespin/pull/13879)
+
+### Slack handles for Managers
+
+You now pick a Manager's Slack handle before you create its Slack app. The
+field starts from the Manager's name, and you can change it before you press
+Create.
+
+[#13895](https://github.com/ReviewStage/vespin/pull/13895)
+
+![The Review manager's settings, where the Slack app row's handle field reads Review manager, filled in from its name, beside a Create button](apps/web/public/changelog/0.60.0/pick-a-managers-slack-handle.png)
+
+### Improvements
+
+- Managers now hear back when an agent they started finishes its turn
+  ([#13890](https://github.com/ReviewStage/vespin/pull/13890))
+- A Manager's replies in Slack now link back to the chat in Vespin
+  ([#13886](https://github.com/ReviewStage/vespin/pull/13886))
+- The Slack chip on a mirrored thread now opens that thread in Slack
+  ([#13885](https://github.com/ReviewStage/vespin/pull/13885),
+  [#13874](https://github.com/ReviewStage/vespin/pull/13874))
+- Questions you set aside now look faded, and typed answers show the question
+  ([#13884](https://github.com/ReviewStage/vespin/pull/13884),
+  [#13887](https://github.com/ReviewStage/vespin/pull/13887))
+- The web app and Manager chats open faster
+  ([#13889](https://github.com/ReviewStage/vespin/pull/13889),
+  [#13878](https://github.com/ReviewStage/vespin/pull/13878),
+  [#13876](https://github.com/ReviewStage/vespin/pull/13876),
+  [#13875](https://github.com/ReviewStage/vespin/pull/13875))
+
+### Fixes
+
+- Fixed Managers that ran for a long time being unable to share pictures
+  ([#13891](https://github.com/ReviewStage/vespin/pull/13891),
+  [#13894](https://github.com/ReviewStage/vespin/pull/13894),
+  [#13881](https://github.com/ReviewStage/vespin/pull/13881),
+  [#13882](https://github.com/ReviewStage/vespin/pull/13882))
+- Fixed the Inbox jumping when you come back to the window
+  ([#13883](https://github.com/ReviewStage/vespin/pull/13883),
+  [#13897](https://github.com/ReviewStage/vespin/pull/13897))
+
+## 0.59.0 — 2026-12-09
+
+### Managers in Slack
+
+Each Manager can now have a Slack app of its own. Save your Slack config
+token under Workspace settings › Slack, then create and install the app from
+the Manager's settings: it posts as that Manager and answers its DMs and
+mentions.
+
+[#13427](https://github.com/ReviewStage/vespin/pull/13427),
+[#13415](https://github.com/ReviewStage/vespin/pull/13415),
+[#13410](https://github.com/ReviewStage/vespin/pull/13410),
+[#13403](https://github.com/ReviewStage/vespin/pull/13403),
+[#13395](https://github.com/ReviewStage/vespin/pull/13395),
+[#13387](https://github.com/ReviewStage/vespin/pull/13387),
+[#13382](https://github.com/ReviewStage/vespin/pull/13382),
+[#13374](https://github.com/ReviewStage/vespin/pull/13374),
+[#13371](https://github.com/ReviewStage/vespin/pull/13371),
+[#13368](https://github.com/ReviewStage/vespin/pull/13368),
+[#13367](https://github.com/ReviewStage/vespin/pull/13367),
+[#13365](https://github.com/ReviewStage/vespin/pull/13365)
+
+![A mockup of acme's Slack with a DM to the Release manager, which posts as its own app under its own name and face: Dean asks it to cut Relay's release, and it answers in short messages, links the version pull request with checks passing, and says when v2.4.0 is out](apps/web/public/changelog/0.59.0/managers-in-slack.png)
+
+### Improvements
+
+- Agents now commit and open pull requests as the member who asked for the work
+  ([#13738](https://github.com/ReviewStage/vespin/pull/13738),
+  [#13869](https://github.com/ReviewStage/vespin/pull/13869))
+- An agent you switch to another model now picks up its latest steps
+  ([#13771](https://github.com/ReviewStage/vespin/pull/13771))
+- Moving around the app is snappier
+  ([#13769](https://github.com/ReviewStage/vespin/pull/13769),
+  [#13793](https://github.com/ReviewStage/vespin/pull/13793),
+  [#13800](https://github.com/ReviewStage/vespin/pull/13800),
+  [#13803](https://github.com/ReviewStage/vespin/pull/13803),
+  [#13849](https://github.com/ReviewStage/vespin/pull/13849),
+  [#13864](https://github.com/ReviewStage/vespin/pull/13864),
+  [#13871](https://github.com/ReviewStage/vespin/pull/13871))
+- Settings › Usage and Machines are shorter and easier to read
+  ([#13862](https://github.com/ReviewStage/vespin/pull/13862))
+- Loading screens now say Loading instead of Reading
+  ([#13870](https://github.com/ReviewStage/vespin/pull/13870))
+
+### Fixes
+
+- Fixed questions losing their options once withdrawn, replaced, or answered in
+  words ([#13777](https://github.com/ReviewStage/vespin/pull/13777),
+  [#13770](https://github.com/ReviewStage/vespin/pull/13770),
+  [#13768](https://github.com/ReviewStage/vespin/pull/13768))
+- Fixed an agent saying it is starting long after it started
+  ([#13799](https://github.com/ReviewStage/vespin/pull/13799))
+- Fixed an expired ChatGPT sign-in failing agents instead of signing you out
+  ([#13762](https://github.com/ReviewStage/vespin/pull/13762),
+  [#13763](https://github.com/ReviewStage/vespin/pull/13763))
+- Fixed a cloud agent missing repositories when you left its chat right away
+  ([#13772](https://github.com/ReviewStage/vespin/pull/13772))
+
+### Misc
+
+- Updated the landing page
+  ([#13752](https://github.com/ReviewStage/vespin/pull/13752),
+  [#13861](https://github.com/ReviewStage/vespin/pull/13861))
+
 ## 0.58.0 — 2026-12-08
 
 ### Cursor
@@ -85,6 +290,8 @@ picker.
 [#13745](https://github.com/ReviewStage/vespin/pull/13745),
 [#13749](https://github.com/ReviewStage/vespin/pull/13749)
 
+![Cursor's mark, large and centered on a plain dark background](apps/web/public/changelog/0.58.0/cursor.png)
+
 ### Change your answer
 
 Edit your answer to an agent's question to change what you picked, not just
@@ -93,6 +300,8 @@ your words. The agent hears what you changed.
 [#13660](https://github.com/ReviewStage/vespin/pull/13660),
 [#13636](https://github.com/ReviewStage/vespin/pull/13636),
 [#13729](https://github.com/ReviewStage/vespin/pull/13729)
+
+![A Release manager thread about #128. Dean Stratakos's answer is open in place for editing: the question's choices, Merge now and Wait, stand above his words, with Wait now picked and the words changed to Hold it until the audit log line lands., above Cancel and Save](apps/web/public/changelog/0.58.0/change-your-answer.png)
 
 ### See what a message started
 
@@ -103,6 +312,8 @@ requests it started right under it, after a ↳ Started label.
 [#13462](https://github.com/ReviewStage/vespin/pull/13462),
 [#13465](https://github.com/ReviewStage/vespin/pull/13465),
 [#13730](https://github.com/ReviewStage/vespin/pull/13730)
+
+![Dean Stratakos's message in the Release manager's chat. Under each of its three lines a muted ↳ Started label leads what that line started: the Weekly digest email task, the Docs manager, and the agent Find why the rounding test flakes](apps/web/public/changelog/0.58.0/see-what-a-message-started.png)
 
 ### Improvements
 
@@ -146,14 +357,7 @@ the desktop notifies you when a reminder comes due.
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
 
-### See what a message started
-
-In a Manager's chat, your message now shows the tasks, agents, and pull
-requests it started right under it.
-
-[#13488](https://github.com/ReviewStage/vespin/pull/13488),
-[#13462](https://github.com/ReviewStage/vespin/pull/13462),
-[#13465](https://github.com/ReviewStage/vespin/pull/13465)
+![A conversation in acme with the hover toolbar showing on the message "Left before it ships: the Resend button and the audit log line." Its More menu is open beside the message with Later highlighted, and Later's choices are open beside it: Just set aside, In 1 hour, Tomorrow, Next week, and Pick a time](apps/web/public/changelog/0.57.0/later.png)
 
 ### Improvements
 
@@ -575,6 +779,8 @@ experiment.
 [#12862](https://github.com/ReviewStage/vespin/pull/12862),
 [#12867](https://github.com/ReviewStage/vespin/pull/12867),
 [#12841](https://github.com/ReviewStage/vespin/pull/12841)
+
+![Gemini's spark in its blue-to-violet gradient, large and centered on a plain dark background](apps/web/public/changelog/0.53.0/gemini-for-everyone.png)
 
 ### Switch providers mid-chat
 

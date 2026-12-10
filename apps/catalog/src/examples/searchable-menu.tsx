@@ -1,5 +1,5 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   Badge,
   BUTTON_VARIANT,
@@ -590,11 +590,11 @@ function SearchableMenuExample(): React.JSX.Element {
         <div className="catalog-popover-stage">
           <Inline gap={GAP.CONTROL}>
             <Hung
-              label="Reading"
+              label="Loading"
               align={POPOVER_ALIGN.START}
               held={{
                 rows: [],
-                note: <Spinner label={readingWords("repositories")} />,
+                note: <Spinner label={loadingWords("repositories")} />,
               }}
             />
             <Failed />

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
@@ -14,6 +15,7 @@ const MANAGER = "agent-manager";
 const MISSING = ".sandbox/agent.env";
 const SHARED_KEY = "app.sidePanel";
 const OTHER_WIDTH = 612;
+const NEXT = "task-next";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -106,4 +108,26 @@ test("A page open in the side panel stands open again after a reload, beside a w
 
   assert.notDeepEqual(panel?.tab, pageTab(PAGE));
   act(() => relaunched.unmount());
+});
+
+test("A task with no panel of its own stands closed when a press lands there while a stamp from the task left is still queued", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const draw = (id: string) => createElement(Probe, { task: { id, holds: {} } });
+
+  act(() => root.render(draw(LINKED)));
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => root.render(draw(LINKED)));
+  act(() => panel?.onViewedAt(LINKED, [], [], 1));
+  act(() => flushSync(() => root.render(draw(NEXT))));
+
+  assert.equal(panel?.open, false);
+  act(() => root.unmount());
 });

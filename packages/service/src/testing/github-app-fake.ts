@@ -251,6 +251,7 @@ export interface RepositoryFixture {
   readonly owner: string;
   readonly name: string;
   readonly updatedAt?: string;
+  readonly pushedAt?: string;
   readonly private?: boolean;
   readonly defaultBranch?: string;
 }
@@ -291,7 +292,7 @@ function repositoryJson(fixture: RepositoryFixture) {
     private: fixture.private ?? false,
     default_branch: fixture.defaultBranch ?? "main",
     updated_at: fixture.updatedAt ?? "2026-10-01T00:00:00Z",
-    pushed_at: fixture.updatedAt ?? "2026-10-01T00:00:00Z",
+    pushed_at: fixture.pushedAt ?? fixture.updatedAt ?? "2026-10-01T00:00:00Z",
     html_url: `https://github.com/${fixture.owner}/${fixture.name}`,
   };
 }

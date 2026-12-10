@@ -186,7 +186,7 @@ const START = {
   COMMAND: 'vespin task create "Invite link" -F bug.md --start',
   ANSWER: [
     "Created ACME-58 Invite link in acme/relay.",
-    "Started agent 4f1c9a2e on claude-opus-5-5 (high).",
+    "Started agent 4f1c9a2e on anthropic/claude-opus-5.5 (high).",
   ],
 } as const;
 

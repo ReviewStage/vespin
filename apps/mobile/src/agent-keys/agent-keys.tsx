@@ -49,7 +49,7 @@ const WORDS = {
   ADD_CLAUDE_PLAN: "Paste a Claude token",
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
-  READING: "Reading your keys",
+  READING: "Loading your keys",
 } as const;
 
 const AGENT_KEY_ROUTE = {
@@ -107,7 +107,7 @@ export function useAgentKeys(followed = true): AgentKeysRead {
     failed: held?.failed === true,
     retry: () =>
       void acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
-        console.error("Reading the agent keys again did not go.", cause),
+        console.error("Failed to refetch agent keys.", cause),
       ),
   };
 }

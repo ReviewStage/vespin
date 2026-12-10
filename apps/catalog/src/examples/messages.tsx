@@ -34,7 +34,6 @@ import {
   ReminderMark,
   RetryIcon,
   SlackThreadMark,
-  SlackThreadNote,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -530,7 +529,7 @@ function Messages(): React.JSX.Element {
             avatar={MANAGER_AVATAR}
             name="Release manager"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            mark={<SlackThreadMark />}
+            mark={<SlackThreadMark href="https://slack.com/archives/C0FIXTURE/p1760000000000100" />}
             under={
               <>
                 <ThreadReplies
@@ -546,7 +545,6 @@ function Messages(): React.JSX.Element {
           >
             <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
           </ChannelMessage>
-          <SlackThreadNote />
         </div>
       </CatalogSection>
     </>

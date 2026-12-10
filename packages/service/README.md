@@ -842,7 +842,7 @@ deployment without the App, and a turn is handed GitHub's server wherever the
 App is configured. The token is read afresh at every call, through
 `userToken`, which refreshes it if need be before it lapses. What the agents reach is what the App reaches
 for the account, under the App's permissions, on the repositories it is
-installed on. Settings › Integrations' GitHub row is where an account links its own GitHub, through the connect
+installed on. Settings › Connected accounts' GitHub row is where an account links its own GitHub, through the connect
 page, or disconnects it, under the Mac's session; that link reaches no
 repository of a workspace's, which comes from the workspace's installation
 alone. The grant ends with the account's GitHub, when the developer
@@ -954,7 +954,7 @@ more than one sees exactly what it saw before:
 - `GET /api/account/integrations/{provider}/tools` answers the tools the
   provider's server offers the account's agents, `{ tools: [{ name, title?,
   description, annotations?, parameters? }] }`, for the composer's MCP
-  popover and Settings › Integrations. It reads them as an MCP client does
+  popover and Settings › Connected accounts. It reads them as an MCP client does
   (`src/integrations/mcp-tools.ts`: `initialize`, then `tools/list` page by
   page, JSON or event-stream answers), with the account's token from
   Connect. A title is the tool's own, else its annotations', the spec's
@@ -1630,7 +1630,7 @@ writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
 Sync. The runner stays warm past its turn, and the sandbox, its credential
 on the firewall, stops five minutes after anything last touched it
-(`@repo/sandbox`'s `SANDBOX_IDLE`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
+(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
 harness and handed to it at every launch) tell the agent to read `AGENTS.md`
 and `CLAUDE.md` first, reread the code the description names and say where it no
 longer fits, run the repository's checks, work on an `agent/<slug>` branch and
@@ -2904,8 +2904,8 @@ Preview, and anywhere else each message is delivered in the process. Unless
 `METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
 (`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
-ledger is written all the same: each delivery is acknowledged with its charges
-left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+ledger is written all the same: a check publishes no send, a delete's
+delivery is acknowledged with its charges left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
 rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under

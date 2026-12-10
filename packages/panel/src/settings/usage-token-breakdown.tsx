@@ -3,7 +3,7 @@ import { type DayRange, sameRange } from "@repo/features/day-range";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
-import { countWords, readingWords, TERM } from "@repo/features/words";
+import { countWords, loadingWords, TERM } from "@repo/features/words";
 import {
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
@@ -48,8 +48,8 @@ const BREAKDOWN_LABEL = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
-  CAPTION: "Tokens agents and their workers read and wrote in the days picked above.",
-  AGENTS_CAPTION: "The agents that read and wrote the most in the days picked above.",
+  CAPTION: "Includes tokens used by workers.",
+  AGENTS_CAPTION: "Agents that used the most tokens.",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
@@ -348,5 +348,5 @@ export function UsageTokenBreakdown({
 }
 
 export function UsageTokenBreakdownSkeleton(): React.JSX.Element {
-  return <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
+  return <SettingsRowsSkeleton label={loadingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
 }

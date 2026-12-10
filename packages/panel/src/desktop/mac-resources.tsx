@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { RESOURCE_SORT, type ResourceFact, type ResourceSort, ResourcesPopover } from "@repo/ui";
@@ -17,7 +17,7 @@ const WORDS = {
   MEMORY: "Memory",
   NAME: "Name",
   MEM: "Mem",
-  READING: readingWords("this Mac's processes"),
+  READING: loadingWords("this Mac's processes"),
   COPY_WHAT: "processes",
 } as const;
 

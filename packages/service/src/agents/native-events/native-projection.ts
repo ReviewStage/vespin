@@ -1,9 +1,8 @@
-import type { CheckoutSnapshot } from "@repo/agent-runner/protocol";
+import type { CheckoutSnapshot, Harness } from "@repo/agent-runner/protocol";
 import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
-import type { ModelProvider } from "@repo/features/models-wire";
 import {
   isRecord,
   isWireString,
@@ -26,7 +25,6 @@ import {
   TURN_FAILURE,
   type TurnFailure,
 } from "../../core.js";
-import { providerModelOf } from "../../providers/model-catalog.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { SESSION_TURN, SESSION_TURN_KIND } from "../sessions/agent-sessions.js";
 import {
@@ -36,6 +34,7 @@ import {
   type NativeContextUsage,
   type NativeEnding,
   type NativeMoment,
+  type NativeUsageWindow,
   PLAN_STATUS,
   type PlanStatus,
 } from "./native-moments.js";
@@ -114,6 +113,7 @@ const NativeProjectionSchema = Schema.Struct({
   session: Schema.optionalKey(Schema.String),
   rateLimit: Schema.optionalKey(Schema.String),
   rateLimitResetsAt: Schema.optionalKey(Schema.Number),
+  quotaResetsAt: Schema.optionalKey(Schema.Number),
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -208,6 +208,7 @@ export const NATIVE_WRITE = {
   COMPACTED: "compacted",
   PLAN_STATUS: "plan_status",
   PLAN_USAGE: "plan_usage",
+  PLAN_USAGE_READ: "plan_usage_read",
   CONTEXT: "context",
   FAILED: "failed",
   RETRY: "retry",
@@ -262,6 +263,10 @@ export type NativeWrite =
       readonly model?: string;
       readonly resetsAt?: number;
       readonly turnOpenedAt?: number;
+    }
+  | {
+      readonly kind: typeof NATIVE_WRITE.PLAN_USAGE_READ;
+      readonly windows: readonly NativeUsageWindow[];
     };
 
 export interface NativeProjectionContext {
@@ -271,6 +276,7 @@ export interface NativeProjectionContext {
   readonly attempt: number;
   readonly queuedTurnId: string | undefined;
   readonly model: string | undefined;
+  readonly harness: Harness;
   readonly ownKey: boolean;
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
@@ -608,7 +614,7 @@ class Fold {
 
   #ended(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>): void {
     const ended = this.#endedTurn(moment);
-    const { warm: _warm, rateLimit, rateLimitResetsAt, ...cold } = this.state;
+    const { warm: _warm, rateLimit, rateLimitResetsAt, quotaResetsAt, ...cold } = this.state;
     this.state = moment.warm === true ? { ...cold, warm: true } : cold;
 
     if (ended === undefined) return;
@@ -616,7 +622,11 @@ class Fold {
 
     if (this.#replayed(turn, ended.openedForEnd, moment.ending)) return;
 
-    if (this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt)) return;
+    if (
+      this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
+    ) {
+      return;
+    }
 
     if (turn.limited === true && moment.ending !== NATIVE_ENDING.STOPPED) {
       turn = this.#limitNotice(turn, null);
@@ -688,21 +698,15 @@ class Fold {
     this.#setTurn(undefined);
   }
 
-  #modelProvider(): ModelProvider | undefined {
-    return this.#context.model === undefined
-      ? undefined
-      : providerModelOf(this.#context.model)?.provider;
-  }
-
   #provider(): ConnectionLostNotice["provider"] {
-    return connectionLostProviderOf(this.#modelProvider());
+    return connectionLostProviderOf(this.#context.harness);
   }
 
   #limitNotice(turn: Turn, resetsAt: number | null, moved?: UsageLimitMove): Turn {
     return this.#tell(turn, {
       kind: RUN_EVENT.USAGE_LIMIT_REACHED,
       notice: {
-        agent: usageLimitAgentOf(this.#modelProvider()),
+        agent: usageLimitAgentOf(this.#context.harness),
         resetsAt,
         ...(moved === undefined ? undefined : { moved }),
       },
@@ -962,6 +966,16 @@ class Fold {
         return;
       }
 
+      case NATIVE_MOMENT.PLAN_USAGE_READ:
+        this.writes.push({ kind: NATIVE_WRITE.PLAN_USAGE_READ, windows: moment.windows });
+
+        return;
+      case NATIVE_MOMENT.QUOTA_RESET:
+        if (moment.resetsAt > this.#context.now) {
+          this.state = { ...this.state, quotaResetsAt: moment.resetsAt };
+        }
+
+        return;
       case NATIVE_MOMENT.PLAN: {
         const keyResetsAt =
           moment.keyResets === undefined
@@ -970,7 +984,7 @@ class Fold {
 
         const resetsAt =
           moment.status === PLAN_STATUS.LIMIT_REACHED
-            ? (this.state.rateLimitResetsAt ?? keyResetsAt)
+            ? (this.state.rateLimitResetsAt ?? this.state.quotaResetsAt ?? keyResetsAt)
             : undefined;
 
         const turnOpenedAt = this.state.turn?.openedAt;

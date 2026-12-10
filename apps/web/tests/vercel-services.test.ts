@@ -111,7 +111,7 @@ function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
   );
 }
 
-test("every path the web app is served at sends its own Content Security Policy and no other, refuses to be framed, keeps the connect tabs it opens, and is never sniffed", () => {
+test("every path the web app is served at sends its own Content Security Policy and no other, runs only its own scripts and the boot scripts it inlines by digest, refuses to be framed, keeps the connect tabs it opens, and is never sniffed", () => {
   const app = WEB_ROUTES.filter((route) => route.dest === "/app.html");
   assert.ok(app.length > 0);
 
@@ -121,7 +121,13 @@ test("every path the web app is served at sends its own Content Security Policy 
     assert.deepEqual([...policiesSent(answer)], [headers.get("content-security-policy")], path);
     const directives = directivesOf(headers.get("content-security-policy") ?? "");
     assert.deepEqual(directives.get("default-src"), ["'self'"], path);
-    assert.deepEqual(directives.get("script-src"), ["'self'", "'wasm-unsafe-eval'"], path);
+    const [self, wasm, ...inlined] = directives.get("script-src") ?? [];
+    assert.deepEqual([self, wasm], ["'self'", "'wasm-unsafe-eval'"], path);
+    assert.equal(inlined.length, 3, path);
+    assert.ok(
+      inlined.every((source) => /^'sha256-[A-Za-z0-9+/]{43}='$/u.test(source)),
+      path,
+    );
     assert.deepEqual(directives.get("object-src"), ["'none'"], path);
     assert.deepEqual(directives.get("base-uri"), ["'self'"], path);
     assert.deepEqual(directives.get("form-action"), ["'self'"], path);

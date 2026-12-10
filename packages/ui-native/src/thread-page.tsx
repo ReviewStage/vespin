@@ -47,11 +47,9 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
-  createContext,
   Fragment,
   type ReactNode,
   useCallback,
-  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -94,7 +92,6 @@ import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
-  type MarkdownLook,
   type MarkdownVideo,
   type MarkdownWordPicture,
   Picture,
@@ -563,7 +560,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
@@ -591,7 +588,7 @@ function SettledDid({ settles }: { readonly settles: SettledSaid }) {
   );
 }
 
-export function EventLine({
+function EventLine({
   event,
   now,
 }: {
@@ -766,18 +763,6 @@ export function MessageAnswer({
   );
 }
 
-const MessageWordsLook = createContext<MarkdownLook>(MARKDOWN_LOOK.CONVERSATION);
-
-export function MessageWordsLookProvider({
-  look,
-  children,
-}: {
-  readonly look: MarkdownLook;
-  readonly children: ReactNode;
-}) {
-  return <MessageWordsLook value={look}>{children}</MessageWordsLook>;
-}
-
 export function MessageBody({
   message,
   drawing,
@@ -793,7 +778,6 @@ export function MessageBody({
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
-  const look = useContext(MessageWordsLook);
 
   return scoped(
     <View style={[styles.body, style]}>
@@ -807,7 +791,7 @@ export function MessageBody({
       {message.words.trim() === "" ? null : (
         <MessageWords>
           <Markdown
-            look={look}
+            look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
             repository={drawing.repository}
             githubWords={drawing.githubWords}
@@ -860,9 +844,7 @@ export type ThreadDrawing = Pick<
   | "now"
 >;
 
-export const THREAD_WORDS_INSET = WORDS_INSET;
-
-export function MessageView({
+function MessageView({
   message,
   head,
   repository,

@@ -8,7 +8,7 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   WORKSPACE_ENVIRONMENT_BOUNDS,
   type WorkspaceEnvironmentAnswer,
@@ -996,7 +996,7 @@ export function EnvironmentVariablesSection({
           </SettingsSection>
         ) : variables === undefined ? (
           <SettingsRowsSkeleton
-            label={readingWords("the variables")}
+            label={loadingWords("the variables")}
             rows={[VARIABLE_ROW_SKELETON]}
           />
         ) : variables.length === 0 ? (

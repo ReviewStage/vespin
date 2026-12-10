@@ -10,7 +10,6 @@ import {
   READING_INBOX,
   SEARCHING_OLDER_INBOX,
 } from "@repo/features/inbox-list-model";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import {
   IOS_TAB,
   iosAgentRoute,
@@ -18,6 +17,7 @@ import {
   iosRouteOnTab,
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
+import type { LaterThread } from "@repo/features/later-model";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   SEARCH_FOUND_KIND,
@@ -45,7 +45,7 @@ import {
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
 import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { NO_RESULTS_HINT, noResultsForWords, readingWords } from "@repo/features/words";
+import { loadingWords, NO_RESULTS_HINT, noResultsForWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { SettingsView } from "@repo/settings/settings-views";
@@ -98,6 +98,7 @@ import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-ro
 import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
@@ -117,7 +118,6 @@ import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
   type AgentAsking,
@@ -133,17 +133,17 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = readingWords("your tasks");
+const READING_TASKS = loadingWords("your tasks");
 
-const READING_RECENT = readingWords("your recent places");
+const READING_RECENT = loadingWords("your recent places");
 
-const READING_PEOPLE = readingWords("the members");
+const READING_PEOPLE = loadingWords("the members");
 
-const READING_AUTOMATIONS = readingWords("the automations");
+const READING_AUTOMATIONS = loadingWords("the automations");
 
-const READING_AGENTS = readingWords("the agents");
+const READING_AGENTS = loadingWords("the agents");
 
-const READING_SETTINGS = readingWords("settings");
+const READING_SETTINGS = loadingWords("settings");
 
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
@@ -532,7 +532,7 @@ function FoundList({
   setScope,
   listing,
   onOpen,
-  remindMenu,
+  laterMenu,
   asking,
   scopes,
   picked,
@@ -545,7 +545,7 @@ function FoundList({
   readonly setScope: (scope: SearchScope) => void;
   readonly listing: TasksListing;
   readonly onOpen: (id: string) => void;
-  readonly remindMenu: (item: InboxItem) => RowSubmenu;
+  readonly laterMenu: (item: LaterThread) => RowSubmenu;
   readonly asking: AgentAsking;
   readonly scopes: ListScopes;
   readonly picked?: SearchPicked | undefined;
@@ -607,7 +607,7 @@ function FoundList({
             readerId={found.readerId}
             pictureOf={pictureOf}
             onMark={mark}
-            remindMenu={remindMenu}
+            laterMenu={laterMenu}
             onResolve={resolve}
           />
         </ListSection>
@@ -684,7 +684,7 @@ function useRecentScreen(opens: SearchOpens) {
   const pictureOf = useMemberPictures();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(recent.listing, doors);
-  const remind = useRemind();
+  const later = useLater();
   const asking = useAgentRowAsk();
   const managers = useWorkspaceManagers(recent.listing.workspace?.id);
   const goTo = useGoTo(opens.leave);
@@ -727,7 +727,7 @@ function useRecentScreen(opens: SearchOpens) {
                       readerId={recent.readerId}
                       pictureOf={pictureOf}
                       onMark={mark}
-                      remindMenu={remind.itemMenu}
+                      laterMenu={later.threadMenu}
                       onResolve={resolve}
                     />
                   );
@@ -753,7 +753,7 @@ function useRecentScreen(opens: SearchOpens) {
     </RowList>
   );
 
-  return { results, status, deletion, remind };
+  return { results, status, deletion, later };
 }
 
 function StartSections({
@@ -812,14 +812,14 @@ function SearchOpening() {
 }
 
 function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined }) {
-  const { results, status, deletion, remind } = useRecentScreen({ leave });
+  const { results, status, deletion, later } = useRecentScreen({ leave });
 
   return (
     <>
       <Screen>{results}</Screen>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
-      {remind.sheet}
+      {later.sheet}
     </>
   );
 }
@@ -841,7 +841,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
-  const remind = useRemind();
+  const later = useLater();
   const asking = useAgentRowAsk();
   const shown = scopedFound(found, scope);
   const open = useOpenPicked(foundRoutes(shown), opens);
@@ -868,7 +868,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
       setScope={setScope}
       listing={listing}
       onOpen={open}
-      remindMenu={remind.itemMenu}
+      laterMenu={later.threadMenu}
       asking={asking}
       picked={opens.beside}
       after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
@@ -888,21 +888,21 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
     />
   );
 
-  return { listing, results, status, deletion, remind };
+  return { listing, results, status, deletion, later };
 }
 
 function SearchStackFound({
   leave,
   ...words
 }: SearchWords & { readonly leave: (() => void) | undefined }) {
-  const { results, status, deletion, remind } = useSearchScreen(words, { leave });
+  const { results, status, deletion, later } = useSearchScreen(words, { leave });
 
   return (
     <>
       <Screen>{results}</Screen>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
-      {remind.sheet}
+      {later.sheet}
     </>
   );
 }
@@ -983,8 +983,8 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
       />
       <StatusQuestionAsk question={shown.status} />
       <StatusQuestionAsk question={shown.deletion} />
-      {found.remind.sheet}
-      {recent.remind.sheet}
+      {found.later.sheet}
+      {recent.later.sheet}
     </>
   );
 }

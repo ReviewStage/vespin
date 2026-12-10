@@ -3,7 +3,7 @@ import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { readingWords, type SignInFailure } from "@repo/features/words";
+import { loadingWords, type SignInFailure } from "@repo/features/words";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { SETUP_GATE } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
@@ -66,6 +66,7 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { MACHINES_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
@@ -137,7 +138,7 @@ function TasksLoading(): React.JSX.Element {
         label="Tasks"
         toolbar={<Toolbar title="Tasks" titleReplayUnmasked />}
         state={COLLECTION_STATE.LOADING}
-        loadingLabel="Reading tasks"
+        loadingLabel="Loading tasks"
       />
     </ReplayUnmask>
   );
@@ -161,7 +162,7 @@ function AdminLoading({
         controls={null}
         filters={undefined}
         state={COLLECTION_STATE.LOADING}
-        loadingLabel={readingWords("the dashboard")}
+        loadingLabel={loadingWords("the dashboard")}
       />
     </AdminPlaceFrameProvider>
   );
@@ -317,7 +318,7 @@ function SettingsLoading({
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
         <SettingsPageSkeleton
-          label={readingWords("Settings")}
+          label={loadingWords("Settings")}
           sections={SETTINGS_SKELETON}
           {...(narrow
             ? {
@@ -564,6 +565,10 @@ function titleSubject(
 
   if (place === ROUTED_PLACE.BOARD) {
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
+  }
+
+  if (place === ROUTED_PLACE.MACHINES) {
+    return { signedIn, subject: MACHINES_WORDS, workspace: tasks.workspace };
   }
 
   if (place === ROUTED_PLACE.UNKNOWN_WORKSPACE)
@@ -1031,6 +1036,7 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
+    place === ROUTED_PLACE.MACHINES ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 

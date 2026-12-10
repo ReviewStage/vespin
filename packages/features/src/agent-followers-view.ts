@@ -36,7 +36,7 @@ export const MANAGER_PEOPLE_WORDS = {
   OWNER: "Owner",
   REMOVE: "Remove",
   OWNER_MACHINES: "Always on for the Manager's owner",
-  READING: "Reading followers",
+  READING: "Loading followers",
   UNREAD: "Followers could not be read.",
 } as const;
 

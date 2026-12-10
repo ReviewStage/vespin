@@ -31,6 +31,7 @@ import { useRouter } from "@tanstack/react-router";
 import {
   type ComponentProps,
   memo,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -54,19 +55,20 @@ import { ServiceReachedByWindow } from "./connection.js";
 import { CommandPalette } from "./desktop/command-palette.js";
 import { DesktopShell } from "./desktop/desktop-shell.js";
 import { ListedAutomations } from "./desktop/listed-automations.js";
-import { SidebarPinnedContext, useSidebarCollapse } from "./desktop/sidebar-collapse.js";
+import {
+  type SidebarCollapse,
+  SidebarPinnedContext,
+  useSidebarCollapse,
+} from "./desktop/sidebar-collapse.js";
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
-import { GitHubConnectProvider } from "./github-connect.js";
-import { useHandoff } from "./handoff.js";
-import { stepTitle } from "./history-titles.js";
+import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
 import { useKeyboardModality } from "./keyboard-modality.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
-import { useCopyLink } from "./links-at-hand.js";
 import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
@@ -77,21 +79,20 @@ import { OpenAiKeyProvider } from "./openai-key.js";
 import { PANEL_TAB, type PanelTab } from "./panel-tabs.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
 import { forgetPictures } from "./picture-query.js";
-import { useHistoryRows } from "./places/history-rows.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
 import { useLinkReads } from "./places/link-reads.js";
 import { useBackToOr, useNarrowBacks } from "./places/narrow-backs.js";
 import { usePlaceArrivals, usePlaceBinding } from "./places/place-binding.js";
-import { type ShellLeaveAsk, usePlaceLeave } from "./places/place-leave.js";
+import { type PlaceLeave, type ShellLeaveAsk, usePlaceLeave } from "./places/place-leave.js";
 import { useAdminDoor, useAutomationsDoor, usePersonDoor } from "./places/routed-doors.js";
 import { RoutedExitsProvider, useRoutedExits } from "./places/routed-exits.js";
 import { ROUTED_PLACE } from "./places/routed-places.js";
 import {
-  type TaskVisits,
-  useHistoryMouseButtons,
-  useRoutedStanding,
-  useWindowHistory,
-} from "./places/window-history.js";
+  useFollowedHistory,
+  useFollowedLinks,
+  WindowFollowers,
+} from "./places/window-followers.js";
+import { type TaskVisits, useRoutedStanding } from "./places/window-history.js";
 import { forgetAccountReads } from "./query-keys.js";
 import { useOpenHostConnect } from "./settings/host-connect-dialog.js";
 import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings/settings-rows.js";
@@ -99,7 +100,7 @@ import { type SettingsRoute, useSettingsRoute } from "./settings-link.js";
 import { landOnSettingsRow } from "./settings-search.js";
 import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
-import { ShellRoomContext, useStageRoom } from "./stage-room.js";
+import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
@@ -144,8 +145,8 @@ import { useWindowEscape } from "./window-escape.js";
 import { useWindowFullScreen } from "./window-full-screen.js";
 import { useWindowZoom } from "./window-zoom.js";
 import { useExperimentsIn } from "./workspace-experiments.js";
-import { useHomeRoute, useRoutedViews, useUnknownWorkspaceRoute } from "./workspace-routes.js";
-import { useWorkspacesRead } from "./workspaces-read.js";
+import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
+import { useWorkspacesRead, type WorkspacesRead } from "./workspaces-read.js";
 
 const NO_UNSEEN_AGENTS: readonly string[] = [];
 
@@ -170,23 +171,31 @@ const tellShellUnsavedWork = (ask: ShellLeaveAsk | undefined): void => {
 function SettingsShell({
   doors,
   ...shell
-}: Omit<ComponentProps<typeof DesktopShell>, "settings"> & {
+}: Omit<ComponentProps<typeof DesktopShell>, "settings" | "history"> & {
   doors: SettingsDoors;
 }): React.JSX.Element | null {
   const settings = useSettingsPanel(doors);
+  const history = useFollowedHistory();
 
   if (settings === undefined) return null;
 
-  return <DesktopShell {...shell} settings={settings} />;
+  return <DesktopShell {...shell} history={history} settings={settings} />;
+}
+
+function FollowedTabSwitcher(
+  props: Omit<ComponentProps<typeof TabSwitcher>, "steps">,
+): React.JSX.Element | null {
+  return <TabSwitcher {...props} steps={useFollowedHistory()} />;
 }
 
 function SettingsPalette({
   doors,
   ...palette
-}: Omit<ComponentProps<typeof CommandPalette>, "settings"> & {
+}: Omit<ComponentProps<typeof CommandPalette>, "settings" | "links"> & {
   doors: SettingsDoors;
 }): React.JSX.Element {
   const settings = useSettingsPanel(doors);
+  const links = useFollowedLinks();
 
   const billing = useBillingShown(
     settings?.workspace ? shownWorkspace(settings.workspace) : undefined,
@@ -195,6 +204,7 @@ function SettingsPalette({
   return (
     <CommandPalette
       {...palette}
+      links={links}
       settings={{
         rows: settings === undefined ? undefined : settingsRowsInput({ ...settings, billing }),
         capabilities: settings?.capabilities ?? NO_CAPABILITIES,
@@ -274,84 +284,78 @@ function useCaptureOnBody(capture: boolean): void {
   }, [capture]);
 }
 
-function AppWindow(): React.JSX.Element {
-  const { mutateAsync: updateSetting } = useMutationCalls(actMutation(ACT_KIND.SETTING_UPDATE));
-  const { mutateAsync: sendSignOut } = useMutationCalls(actMutation(ACT_KIND.ACCOUNT_SIGN_OUT));
+interface DrawnTaskInput {
+  account: AppStateSnapshot["account"] | undefined;
+  run: AppStateSnapshot["run"] | undefined;
+  planning: AppStateSnapshot["tasks"] | undefined;
+  unseenAgents: readonly string[];
+  accountKey: ReturnType<typeof windowAccountOf>;
+  settingsRoute: RefObject<SettingsRoute | undefined>;
+  feedbackKind: FeedbackKind | undefined;
+  feedbackAbout: Experiment | undefined;
+  setFeedbackKind: ComponentProps<typeof FeedbackDialog>["onKind"];
+  closeFeedback: () => void;
+  openFeedbackAbout: (about: Experiment) => void;
+  placeLeave: PlaceLeave;
+  goSettings: (link: SettingsLink, landed?: () => void) => void;
+  countTasksTab: () => void;
+  openSettings: (link: SettingsLink) => void;
+  openAccountLink: (link: AccountLink) => void;
+  openIntegrations: () => void;
+  openApiKeys: (provider: ModelProvider | undefined) => void;
+  accountGated: boolean;
+  signOut: SettingsDoors["onSignOut"];
+  stage: StageRoom;
+  listedTasks: ComponentProps<typeof ListedPullRequests>["tasks"];
+  adminOn: boolean;
+  adminPending: boolean;
+  sidebar: SidebarCollapse;
+  requestMicrophone: SettingsDoors["onRequestMicrophone"];
+  workspacesRead: WorkspacesRead;
+  openWorkspaceGitHub: RepositoryRemedyDoors["openWorkspaceGitHub"];
+  openBilling: RepositoryRemedyDoors["openBilling"];
+  gitHubConnect: GitHubConnectControl;
+  gates: ComponentProps<typeof DesktopShell>["gates"];
+}
 
-  const { mutateAsync: requestMicrophoneAccess } = useMutationCalls(
-    actMutation(ACT_KIND.MICROPHONE_REQUEST),
-  );
-
-  const account = useAppStateSlice(selectAccount);
-  const run = useAppStateSlice(selectRun);
-  const planning = useAppStateSlice(selectTasks);
-  const taskListCollections = useTaskListCollections();
-
-  const unseenAgents = useAppStateSlice(selectUnseenAgents) ?? NO_UNSEEN_AGENTS;
-
-  const accountKey = windowAccountOf(account);
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    void forgetPictures(queryClient);
-    void forgetAccountReads(queryClient);
-    forgetUndo();
-  }, [queryClient, accountKey]);
-  useTerminalsOwner(accountKey);
-  useToastsOwner(accountKey);
-  useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
-  useDescriptionWordsOwner();
+function DrawnTask({
+  account,
+  run,
+  planning,
+  unseenAgents,
+  accountKey,
+  settingsRoute,
+  feedbackKind,
+  feedbackAbout,
+  setFeedbackKind,
+  closeFeedback,
+  openFeedbackAbout,
+  placeLeave,
+  goSettings,
+  countTasksTab,
+  openSettings,
+  openAccountLink,
+  openIntegrations,
+  openApiKeys,
+  accountGated,
+  signOut,
+  stage,
+  listedTasks,
+  adminOn,
+  adminPending,
+  sidebar,
+  requestMicrophone,
+  workspacesRead,
+  openWorkspaceGitHub,
+  openBilling,
+  gitHubConnect,
+  gates,
+}: DrawnTaskInput): React.JSX.Element {
   const [launched] = useState(() => loadedTasksFixture()?.fixturePlace(run ?? IDLE_RUN));
-  const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const routedHere = useRoutedStanding();
   const tab = routedHere?.place === ROUTED_PLACE.SETTINGS ? PANEL_TAB.SETTINGS : PANEL_TAB.TASKS;
   const routedExits = useRoutedExits();
-  const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
-  const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
-
-  const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
-
-  const openFeedbackAbout = useCallback((about: Experiment) => {
-    setFeedbackAbout(about);
-    setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
-  }, []);
-
-  usePrefetchBundles();
-  const placeLeave = usePlaceLeave(tellShellUnsavedWork);
-  const descriptionWordsUnsaved = useDescriptionWordsUnsaved();
-  useEffect(() => {
-    appPlatform().unsavedDescriptionWords?.(descriptionWordsUnsaved);
-  }, [descriptionWordsUnsaved]);
   const { arrive } = placeLeave;
-
-  const goSettings = useCallback(
-    (link: SettingsLink, landed: () => void = NOTHING_MORE) => {
-      const route = settingsRoute.current;
-
-      if (route === undefined) return;
-      const entering = !route.standing;
-      arrive(
-        () => route.open(link),
-        () => {
-          if (entering) {
-            appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
-              panel_tab: PANEL_TAB.SETTINGS,
-            });
-          }
-
-          landed();
-
-          if (link.section !== undefined) landOnSettingsRow(link.section);
-        },
-      );
-    },
-    [arrive],
-  );
-
-  const countTasksTab = useCallback(() => {
-    appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
-      panel_tab: PANEL_TAB.TASKS,
-    });
-  }, []);
 
   const routedStanding =
     routedHere !== undefined &&
@@ -376,48 +380,6 @@ function AppWindow(): React.JSX.Element {
     }, countTasksTab);
   });
 
-  const openSettings = useCallback((link: SettingsLink) => goSettings(link), [goSettings]);
-  const openHostConnect = useOpenHostConnect();
-
-  const openAccountLink = useSteadyDoor(({ place }: AccountLink) => {
-    goSettings({ page: SETTINGS_VIEW.HOSTS }, () => openHostConnect(place.code));
-  });
-
-  const openIntegrations = useCallback(
-    () => openSettings({ page: SETTINGS_VIEW.INTEGRATIONS }),
-    [openSettings],
-  );
-
-  const openApiKeys = useCallback(
-    (provider: ModelProvider | undefined) => openSettings(agentKeyLink(provider)),
-    [openSettings],
-  );
-
-  const accountGated =
-    run?.accountRequired === true && account?.status !== ACCOUNT_STATUS.SIGNED_IN;
-
-  const signIn = useSignIn();
-  const lastSignIn = useLastSignIn(account, run?.fixtureMode === true);
-
-  useAppCommand(APP_COMMAND.SEND_FEEDBACK, () => {
-    setFeedbackAbout(undefined);
-    setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
-  });
-
-  const undo = useUndoWaits();
-  useAppCommand(APP_COMMAND.UNDO, undo.undoes ? () => void undoLast() : undefined);
-  useAppCommand(APP_COMMAND.REDO, undo.redoes ? () => void redoLast() : undefined);
-
-  useWindowZoom(useAppStateSlice(selectZoom), (zoom) =>
-    updateSetting({ field: APP_SETTING_SCHEMA.zoom.field, value: zoom }),
-  );
-  useWindowFullScreen(useAppStateSlice(selectFullScreen));
-
-  const signOut = useCallback(async () => {
-    await sendSignOut();
-  }, [sendSignOut]);
-
-  const stage = useStageRoom();
   const room = stage.room;
   const listedSlug = useRef<string | undefined>(undefined);
   const adminView = useAdminRoute({ listedSlug: () => listedSlug.current });
@@ -519,27 +481,6 @@ function AppWindow(): React.JSX.Element {
     backToOr({ address: pageAddress }, settingsPlace.up);
   });
 
-  const copyLink = useCopyLink(
-    tasks,
-    settingsPlace.standing
-      ? {
-          view: shownView,
-          sub: shownSub,
-          workspace: tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
-          listed: settingsPlace.listed,
-        }
-      : undefined,
-    !accountGated,
-    room,
-    adminView.open ? adminView.view : undefined,
-    routedHere?.place,
-  );
-
-  useHandoff(() => (accountGated ? [] : copyLink.linksAt(false).map(({ link }) => link)), {
-    tasks: { [Symbol.iterator]: () => taskListCollections.tasks.values() },
-    workspaces: tasks.workspaces,
-  });
-
   const launchedOnce = useRef(false);
   const listedForLaunch = tasks.workspace !== undefined;
   const openAutomations = useAutomationsDoor(tasks).open;
@@ -555,24 +496,9 @@ function AppWindow(): React.JSX.Element {
     else openAutomations(launched.automations);
   }, [launched, goSettings, adminView, listedForLaunch, openAutomations]);
 
-  const { data: listedTasks } = useLiveQuery((q) =>
-    q
-      .from({ listed: taskListCollections.taskPullRequests })
-      .join(
-        { task: taskListCollections.tasks },
-        ({ listed, task }) => eq(listed.taskId, task.id),
-        "inner",
-      )
-      .select(({ listed }) => ({ taskId: listed.taskId, pullRequests: listed.pullRequests })),
-  );
-
   const openListedPullRequest = useSteadyDoor((taskId: string, pullRequest: NumberedAddress) =>
     tasks.onShowPanelTab(taskId, changesTab(pullRequest)),
   );
-
-  const adminOn = useAppStateSlice(selectAdminAccess) === true;
-
-  const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
 
   const workspacesUnread = tasks.workspaces.length === 0 && !tasks.listFailed;
 
@@ -606,33 +532,11 @@ function AppWindow(): React.JSX.Element {
       appBridge().onShowLink((link) => ("workspace" in link ? openLink(link) : openAccount(link))),
     [openLink, openAccount],
   );
-  useEffect(() => appBridge().onChime(playCompletionSound), []);
-  useSoundClipLoaded();
   useLinkDestinationLandings(openLink);
   const known = run !== undefined && !accountGated && !workspacesUnread;
-  const routedViews = useRoutedViews();
   const backs = useNarrowBacks(room === SHELL_ROOM.NARROW);
-  const historyRows = useHistoryRows();
-
-  const history = useWindowHistory({
-    known,
-    link: copyLink.placed,
-    title: stepTitle(routedHere?.place, tasks, historyRows, routedViews),
-    routed: routedHere,
-    automations: automationsView,
-    versionHistory: versionHistoryView,
-    inbox: inboxView,
-    room,
-    rows: historyRows,
-    tasks,
-  });
-
   routedExits.leave = tasks.onLeaveRouted;
-  routedExits.behind = history.behind;
   routedExits.stay = placeLeave.stays;
-  visitTask.current = history.onVisitTask;
-  openTaskStep.current = history.onOpenTask;
-  landIn.current = history.onLandIn;
   usePlaceBinding({
     known,
     place: routedHere?.place,
@@ -644,43 +548,13 @@ function AppWindow(): React.JSX.Element {
     onToBound: () => placeLeave.pass(tasks.onLeaveRouted),
     onToUnbound: homeView.onOpen,
   });
-  const sidebar = useSidebarCollapse(run?.fixtureMode === true, stage.compact);
 
-  useKeyboardModality();
-  useActiveBeat(account?.status === ACCOUNT_STATUS.SIGNED_IN);
-  useVisualViewport();
-
-  const drawn = run !== undefined;
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current || !drawn) return;
-    opened.current = true;
-    appBridge().notifyReady();
-  }, [drawn]);
-
-  useWindowEscape(signIn.signInWait === undefined ? undefined : signIn.cancelSignIn);
-
-  useAppKeymap(true);
-  useMenuCommands(true);
-  useMenuOffers();
   useWorkspaceKeys(tasks, !accountGated);
-  useHistoryMouseButtons(history);
-
-  const requestMicrophone = useCallback(
-    () =>
-      requestMicrophoneAccess().then(
-        () => undefined,
-        () => undefined,
-      ),
-    [requestMicrophoneAccess],
-  );
 
   const leftWorkspace = useSteadyDoor((workspaceId: string) => {
     tasks.onLeftWorkspace(workspaceId);
     changeTab(PANEL_TAB.TASKS);
   });
-
-  const workspacesRead = useWorkspacesRead();
 
   const workspace = useMemo(
     () => ({
@@ -720,9 +594,6 @@ function AppWindow(): React.JSX.Element {
     ],
   );
 
-  const openWorkspaceGitHub = useOpenWorkspaceGitHub(openSettings);
-  const openBilling = useOpenTaskBilling(openSettings);
-
   const repositoryRemedies = useMemo<RepositoryRemedyDoors>(
     () => ({
       openWorkspaceGitHub,
@@ -733,8 +604,6 @@ function AppWindow(): React.JSX.Element {
     }),
     [openWorkspaceGitHub, tasks.onChangeRepository, tasks.onMoveTask, openBilling],
   );
-
-  const gitHubConnect = useAccountGitHub();
 
   const messageReveal = useMemo(
     () => ({ reveal: tasks.messageReveal, onRevealed: tasks.onMessageRevealed }),
@@ -756,25 +625,6 @@ function AppWindow(): React.JSX.Element {
     personDoor.preload(userId, workspaceId),
   );
 
-  const gates = useMemo(
-    () => ({
-      accountRequired: run?.accountRequired === true,
-      signInWait: signIn.signInWait,
-      signInFailure: signIn.signInFailure,
-      lastSignIn,
-      onBeginSignIn: signIn.beginSignIn,
-      onCancelSignIn: signIn.cancelSignIn,
-    }),
-    [
-      run?.accountRequired,
-      signIn.signInWait,
-      signIn.signInFailure,
-      lastSignIn,
-      signIn.beginSignIn,
-      signIn.cancelSignIn,
-    ],
-  );
-
   const settingsBack = useSteadyDoor(() =>
     backs.list(ROUTED_PLACE.SETTINGS, settingsPlace.listAddress, settingsPlace.list),
   );
@@ -784,11 +634,37 @@ function AppWindow(): React.JSX.Element {
     [settingsPlace.listed, settingsBack],
   );
 
-  useCaptureOnBody(run?.captureMode === true);
+  const follow = (tree: React.JSX.Element) => (
+    <WindowFollowers
+      known={known}
+      gated={accountGated}
+      tasks={tasks}
+      room={room}
+      routed={routedHere}
+      settings={
+        settingsPlace.standing
+          ? {
+              view: shownView,
+              sub: shownSub,
+              workspace: tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
+              listed: settingsPlace.listed,
+            }
+          : undefined
+      }
+      admin={adminView.open ? adminView.view : undefined}
+      automations={automationsView}
+      versionHistory={versionHistoryView}
+      inbox={inboxView}
+      exits={routedExits}
+      visits={{ visitTask, openTask: openTaskStep, landIn }}
+    >
+      {tree}
+    </WindowFollowers>
+  );
 
-  if (run === undefined) return <div />;
+  if (run === undefined) return follow(<div />);
 
-  return (
+  return follow(
     <OpenSettingsProvider value={openSettings}>
       <NewTaskShownContext value={newTaskShown}>
         <VoiceCallProvider>
@@ -825,7 +701,6 @@ function AppWindow(): React.JSX.Element {
                                             tab={tab}
                                             onTabChange={changeTab}
                                             tasks={tasks}
-                                            history={history}
                                             sidebar={sidebar}
                                             room={room}
                                             settingsStep={settingsStep}
@@ -851,16 +726,11 @@ function AppWindow(): React.JSX.Element {
                                   tab={tab}
                                   onTabChange={changeTab}
                                   tasks={tasks}
-                                  links={copyLink}
                                   doors={settingsDoors}
                                 />
                               </ShellRoomContext>
                               <ShellRoomContext value={room}>
-                                <TabSwitcher
-                                  available={!accountGated}
-                                  steps={history}
-                                  tasks={tasks}
-                                />
+                                <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
                               </ShellRoomContext>
                             </div>
                           </ServiceReachedByWindow>
@@ -874,6 +744,234 @@ function AppWindow(): React.JSX.Element {
           </OpenLinkProvider>
         </VoiceCallProvider>
       </NewTaskShownContext>
-    </OpenSettingsProvider>
+    </OpenSettingsProvider>,
+  );
+}
+
+function AppWindow(): React.JSX.Element {
+  const { mutateAsync: updateSetting } = useMutationCalls(actMutation(ACT_KIND.SETTING_UPDATE));
+  const { mutateAsync: sendSignOut } = useMutationCalls(actMutation(ACT_KIND.ACCOUNT_SIGN_OUT));
+
+  const { mutateAsync: requestMicrophoneAccess } = useMutationCalls(
+    actMutation(ACT_KIND.MICROPHONE_REQUEST),
+  );
+
+  const account = useAppStateSlice(selectAccount);
+  const run = useAppStateSlice(selectRun);
+  const planning = useAppStateSlice(selectTasks);
+  const taskListCollections = useTaskListCollections();
+
+  const unseenAgents = useAppStateSlice(selectUnseenAgents) ?? NO_UNSEEN_AGENTS;
+
+  const accountKey = windowAccountOf(account);
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    void forgetPictures(queryClient);
+    void forgetAccountReads(queryClient);
+    forgetUndo();
+  }, [queryClient, accountKey]);
+  useTerminalsOwner(accountKey);
+  useToastsOwner(accountKey);
+  useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
+  useDescriptionWordsOwner();
+  const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
+  const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
+  const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
+
+  const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
+
+  const openFeedbackAbout = useCallback((about: Experiment) => {
+    setFeedbackAbout(about);
+    setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
+  }, []);
+
+  usePrefetchBundles();
+  const placeLeave = usePlaceLeave(tellShellUnsavedWork);
+  const descriptionWordsUnsaved = useDescriptionWordsUnsaved();
+  useEffect(() => {
+    appPlatform().unsavedDescriptionWords?.(descriptionWordsUnsaved);
+  }, [descriptionWordsUnsaved]);
+  const { arrive } = placeLeave;
+
+  const goSettings = useCallback(
+    (link: SettingsLink, landed: () => void = NOTHING_MORE) => {
+      const route = settingsRoute.current;
+
+      if (route === undefined) return;
+      const entering = !route.standing;
+      arrive(
+        () => route.open(link),
+        () => {
+          if (entering) {
+            appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
+              panel_tab: PANEL_TAB.SETTINGS,
+            });
+          }
+
+          landed();
+
+          if (link.section !== undefined) landOnSettingsRow(link.section);
+        },
+      );
+    },
+    [arrive],
+  );
+
+  const countTasksTab = useCallback(() => {
+    appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
+      panel_tab: PANEL_TAB.TASKS,
+    });
+  }, []);
+
+  const openSettings = useCallback((link: SettingsLink) => goSettings(link), [goSettings]);
+  const openHostConnect = useOpenHostConnect();
+
+  const openAccountLink = useSteadyDoor(({ place }: AccountLink) => {
+    goSettings({ page: SETTINGS_VIEW.HOSTS }, () => openHostConnect(place.code));
+  });
+
+  const openIntegrations = useCallback(
+    () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
+    [openSettings],
+  );
+
+  const openApiKeys = useCallback(
+    (provider: ModelProvider | undefined) => openSettings(agentKeyLink(provider)),
+    [openSettings],
+  );
+
+  const accountGated =
+    run?.accountRequired === true && account?.status !== ACCOUNT_STATUS.SIGNED_IN;
+
+  const signIn = useSignIn();
+  const lastSignIn = useLastSignIn(account, run?.fixtureMode === true);
+
+  useAppCommand(APP_COMMAND.SEND_FEEDBACK, () => {
+    setFeedbackAbout(undefined);
+    setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
+  });
+
+  const undo = useUndoWaits();
+  useAppCommand(APP_COMMAND.UNDO, undo.undoes ? () => void undoLast() : undefined);
+  useAppCommand(APP_COMMAND.REDO, undo.redoes ? () => void redoLast() : undefined);
+
+  useWindowZoom(useAppStateSlice(selectZoom), (zoom) =>
+    updateSetting({ field: APP_SETTING_SCHEMA.zoom.field, value: zoom }),
+  );
+  useWindowFullScreen(useAppStateSlice(selectFullScreen));
+
+  const signOut = useCallback(async () => {
+    await sendSignOut();
+  }, [sendSignOut]);
+
+  const stage = useStageRoom();
+
+  const { data: listedTasks } = useLiveQuery((q) =>
+    q
+      .from({ listed: taskListCollections.taskPullRequests })
+      .join(
+        { task: taskListCollections.tasks },
+        ({ listed, task }) => eq(listed.taskId, task.id),
+        "inner",
+      )
+      .select(({ listed }) => ({ taskId: listed.taskId, pullRequests: listed.pullRequests })),
+  );
+
+  const adminOn = useAppStateSlice(selectAdminAccess) === true;
+
+  const adminPending = useAppStateSlice(selectAdminAccessPending) ?? true;
+  useEffect(() => appBridge().onChime(playCompletionSound), []);
+  useSoundClipLoaded();
+  const sidebar = useSidebarCollapse(run?.fixtureMode === true, stage.compact);
+
+  useKeyboardModality();
+  useActiveBeat(account?.status === ACCOUNT_STATUS.SIGNED_IN);
+  useVisualViewport();
+
+  const drawn = run !== undefined;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !drawn) return;
+    opened.current = true;
+    appBridge().notifyReady();
+  }, [drawn]);
+
+  useWindowEscape(signIn.signInWait === undefined ? undefined : signIn.cancelSignIn);
+
+  useAppKeymap(true);
+  useMenuCommands(true);
+  useMenuOffers();
+
+  const requestMicrophone = useCallback(
+    () =>
+      requestMicrophoneAccess().then(
+        () => undefined,
+        () => undefined,
+      ),
+    [requestMicrophoneAccess],
+  );
+
+  const workspacesRead = useWorkspacesRead();
+
+  const openWorkspaceGitHub = useOpenWorkspaceGitHub(openSettings);
+  const openBilling = useOpenTaskBilling(openSettings);
+
+  const gitHubConnect = useAccountGitHub();
+
+  const gates = useMemo(
+    () => ({
+      accountRequired: run?.accountRequired === true,
+      signInWait: signIn.signInWait,
+      signInFailure: signIn.signInFailure,
+      lastSignIn,
+      onBeginSignIn: signIn.beginSignIn,
+      onCancelSignIn: signIn.cancelSignIn,
+    }),
+    [
+      run?.accountRequired,
+      signIn.signInWait,
+      signIn.signInFailure,
+      lastSignIn,
+      signIn.beginSignIn,
+      signIn.cancelSignIn,
+    ],
+  );
+
+  useCaptureOnBody(run?.captureMode === true);
+
+  return (
+    <DrawnTask
+      account={account}
+      run={run}
+      planning={planning}
+      unseenAgents={unseenAgents}
+      accountKey={accountKey}
+      settingsRoute={settingsRoute}
+      feedbackKind={feedbackKind}
+      feedbackAbout={feedbackAbout}
+      setFeedbackKind={setFeedbackKind}
+      closeFeedback={closeFeedback}
+      openFeedbackAbout={openFeedbackAbout}
+      placeLeave={placeLeave}
+      goSettings={goSettings}
+      countTasksTab={countTasksTab}
+      openSettings={openSettings}
+      openAccountLink={openAccountLink}
+      openIntegrations={openIntegrations}
+      openApiKeys={openApiKeys}
+      accountGated={accountGated}
+      signOut={signOut}
+      stage={stage}
+      listedTasks={listedTasks}
+      adminOn={adminOn}
+      adminPending={adminPending}
+      sidebar={sidebar}
+      requestMicrophone={requestMicrophone}
+      workspacesRead={workspacesRead}
+      openWorkspaceGitHub={openWorkspaceGitHub}
+      openBilling={openBilling}
+      gitHubConnect={gitHubConnect}
+      gates={gates}
+    />
   );
 }

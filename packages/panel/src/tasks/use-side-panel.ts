@@ -2,7 +2,6 @@ import { type PagePlace, pagePlaceId, pagePlaceSchema } from "@repo/features/pag
 import type { CodeRef } from "@repo/features/task-wire";
 import { CommentsIcon, DocumentIcon } from "@repo/ui";
 import {
-  type AgentStripTab,
   type ChangesStripTab,
   type CloudBrowserStripTab,
   cloudBrowserTab,
@@ -32,8 +31,9 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Predicate, Schema, SchemaTransformation } from "effect";
 import { InboxIcon } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useWindowStore } from "../window-store.js";
 import {
   type ByPullRequest,
   NO_PULL_REQUESTS_KEPT,
@@ -289,21 +289,6 @@ interface PinFields {
 
 type PinnedTab = PinFields & PinHolder;
 
-interface AgentPin {
-  readonly task: string;
-  readonly tab: AgentStripTab;
-  readonly label: string;
-  readonly at: number;
-  readonly position?: string;
-  readonly model: string;
-}
-
-export type SidebarPin = PinnedTab | AgentPin;
-
-interface PinNames {
-  readonly pullRequests: ByPullRequest<string>;
-}
-
 const taskTabsSchema = Schema.Struct({
   opened: Schema.Array(sidePanelTabSchema),
   closed: Schema.Array(sidePanelTabSchema),
@@ -458,7 +443,6 @@ export interface SidePanelControl {
   onReopen: (tab: SidePanelTab, at: number, file: OpenFile | undefined) => void;
   onPin: (holder: PinHolder, tab: PinnableTab, label: string) => void;
   onUnpin: (holder: PinHolder, tab: PinnableTab) => void;
-  onRenamePins: (taskId: string, names: PinNames) => void;
   onPlacePins: (places: ReadonlyMap<number, string | undefined>) => void;
   onOpenFile: (ref: CodeRef, commit?: string, reads?: FileReads) => void;
   onBrowseFile: (from: string | undefined, path: string, newTab: boolean) => void;
@@ -647,25 +631,6 @@ function withPinsPlaced(
 
     return position === undefined ? unplaced : { ...pin, position };
   });
-
-  return pins.every((pin, at) => pin === held.pins[at]) ? held : { ...held, pins };
-}
-
-function pullRequestPinLabel(tab: PinnableTab, names: PinNames): string | undefined {
-  if (Predicate.isString(tab) || tab.kind !== STRIP_TAB_KIND.CHANGES) return undefined;
-
-  return ofPullRequest(names.pullRequests, tab.changes);
-}
-
-function withPinsRenamed(held: HeldState, taskId: string, names: PinNames): HeldState {
-  const renamed = (pin: PinnedTab) => {
-    const label =
-      "task" in pin && pin.task === taskId ? pullRequestPinLabel(pin.tab, names) : undefined;
-
-    return label === undefined || label === pin.label ? pin : { ...pin, label };
-  };
-
-  const pins = held.pins.map(renamed);
 
   return pins.every((pin, at) => pin === held.pins[at]) ? held : { ...held, pins };
 }
@@ -1742,6 +1707,172 @@ function arrived(was: TaskHolds, now: TaskHolds): boolean {
   return HELD_KINDS.some((tab) => was[tab] !== true && now[tab] === true);
 }
 
+interface PanelAsk {
+  task: string;
+  tab: SidePanelTab;
+  carry: boolean;
+  from: string | undefined;
+}
+
+interface PanelStand {
+  kept: HeldState;
+  moved: HeldState | undefined;
+  fullScreen: boolean;
+  newTabAsked: boolean;
+  toggleAskedOn: string | undefined;
+  seen: OpenTask;
+  asked: PanelAsk | undefined;
+  carrying: boolean;
+  opened: number;
+  standing: string | undefined;
+  lastAgents: ReadonlyMap<string, string>;
+}
+
+interface PanelArrival {
+  task: OpenTask;
+  stop: string | undefined;
+  place: string | undefined;
+  keptOn: string | undefined;
+  shownFor: (held: HeldState, holds: TaskHolds) => SidePanelTab | undefined;
+}
+
+function heldOf(stand: PanelStand, stage: HeldState | undefined): HeldState {
+  return stage === undefined ? stand.kept : (stand.moved ?? stage);
+}
+
+function withHeld(stand: PanelStand, stage: HeldState | undefined, held: HeldState): PanelStand {
+  if (held === heldOf(stand, stage)) return stand;
+
+  return stage === undefined ? { ...stand, kept: held } : { ...stand, moved: held };
+}
+
+function withSeen(stand: PanelStand, stage: HeldState | undefined, at: PanelArrival): PanelStand {
+  const { seen, asked } = stand;
+  const { task } = at;
+
+  if (
+    seen.id === task.id &&
+    placeOf(seen) === at.place &&
+    seen.bare === task.bare &&
+    seen.threads === task.threads &&
+    sameHolds(seen.holds, task.holds)
+  ) {
+    return stand;
+  }
+
+  const held = heldOf(stand, stage);
+
+  const before =
+    seen.id === task.id && arrived(seen.holds, task.holds)
+      ? at.shownFor(held, seen.holds)
+      : undefined;
+
+  const after = at.shownFor(held, task.holds);
+
+  const awaited =
+    asked !== undefined &&
+    asked.task === task.id &&
+    held.tab !== undefined &&
+    sameTab(asked.tab, held.tab);
+
+  const restored =
+    !awaited && before !== undefined && (after === undefined || !sameTab(before, after))
+      ? { ...held, tab: before }
+      : held;
+
+  return { ...withHeld(stand, stage, restored), seen: task };
+}
+
+function withLastAgent(stand: PanelStand, task: OpenTask): PanelStand {
+  const { id, agent } = task;
+
+  if (id === undefined || agent === undefined || stand.lastAgents.get(id) === agent) return stand;
+
+  return { ...stand, lastAgents: new Map(stand.lastAgents).set(id, agent) };
+}
+
+function passingOf(stand: PanelStand, taskId: string | undefined): PanelAsk | undefined {
+  const { asked } = stand;
+
+  return asked?.carry === true && asked.task !== taskId ? asked : undefined;
+}
+
+function withStanding(
+  stand: PanelStand,
+  stage: HeldState | undefined,
+  at: PanelArrival,
+): PanelStand {
+  const { stop, place, keptOn } = at;
+  const taskId = at.task.id;
+
+  if (stand.standing === stop) return stand;
+
+  const { asked, carrying } = stand;
+  const passing = passingOf(stand, taskId);
+  const settled = { ...stand, standing: stop };
+
+  if (carrying) {
+    const carried = { ...settled, carrying: false };
+
+    return place === undefined
+      ? carried
+      : withHeld(carried, stage, withShownCarried(heldOf(carried, stage), place));
+  }
+
+  if (asked?.carry === true && asked.task === taskId) {
+    return { ...settled, asked: { ...asked, carry: false } };
+  }
+
+  if (passing !== undefined && passing.from !== stop) return settled;
+
+  const left = passing === undefined ? settled : { ...settled, asked: undefined };
+
+  return withHeld(left, stage, withPanelOf(heldOf(left, stage), keptOn));
+}
+
+function withPlaceKept(
+  stand: PanelStand,
+  stage: HeldState | undefined,
+  at: PanelArrival,
+): PanelStand {
+  const { keptOn } = at;
+
+  if (keptOn === undefined || stand.carrying || passingOf(stand, at.task.id) !== undefined) {
+    return stand;
+  }
+
+  return withHeld(stand, stage, withPanelKept(heldOf(stand, stage), keptOn));
+}
+
+function unasked(stand: PanelStand): PanelStand {
+  return stand.asked === undefined ? stand : { ...stand, asked: undefined };
+}
+
+function openedOnce(stand: PanelStand): PanelStand {
+  return { ...stand, opened: stand.opened + 1 };
+}
+
+function arrive(stand: PanelStand, stage: HeldState | undefined, at: PanelArrival): PanelStand {
+  const seen = withSeen(stand, stage, at);
+  const standing = withStanding(withLastAgent(seen, at.task), stage, at);
+
+  return withPlaceKept(standing, stage, at);
+}
+
+function withAsksSettled(stand: PanelStand, shown: boolean, place: string | undefined): PanelStand {
+  const { fullScreen, newTabAsked, toggleAskedOn } = stand;
+  const hidden = !shown && (fullScreen || newTabAsked);
+  const toggleLapsed = toggleAskedOn !== undefined && (shown || toggleAskedOn !== place);
+
+  if (!hidden && !toggleLapsed) return stand;
+
+  return {
+    ...stand,
+    ...(hidden ? { fullScreen: false, newTabAsked: false } : undefined),
+    ...(toggleLapsed ? { toggleAskedOn: undefined } : undefined),
+  };
+}
+
 export function useSidePanel(
   staged: StagedSidePanel | undefined,
   task: OpenTask,
@@ -1754,24 +1885,58 @@ export function useSidePanel(
   heldAgents?: readonly string[] | undefined,
   cloudBrowserAgents?: ReadonlyMap<string, string> | undefined,
 ): SidePanelControl {
-  const [kept, setKept] = useState<HeldState>(readStored);
-  const [moved, setMoved] = useState<HeldState | undefined>(undefined);
-  const [fullScreen, setFullScreen] = useState(false);
-  const [newTabAsked, setNewTabAsked] = useState(false);
-  const [toggleAskedOn, setToggleAskedOn] = useState<string | undefined>(undefined);
-  const [seen, setSeen] = useState<OpenTask>(task);
-
-  const [asked, setAsked] = useState<
-    { task: string; tab: SidePanelTab; carry: boolean; from: string | undefined } | undefined
-  >(undefined);
-
-  const [carrying, setCarrying] = useState(false);
-  const [opened, setOpened] = useState(0);
   const stage = useMemo(() => (staged === undefined ? undefined : stagedHeld(staged)), [staged]);
   const taskId = task.id;
   const place = placeOf(task);
   const { files: fileReads, pages: pagePlace } = task;
-  const state = stage === undefined ? kept : (moved ?? stage);
+  const stop = task.stop ?? taskId;
+  const narrow = room === SHELL_ROOM.NARROW;
+  const keptOn = (task.stop === undefined || taskId === undefined) && !narrow ? place : undefined;
+
+  const store = useWindowStore<PanelStand>(() => ({
+    kept: readStored(),
+    moved: undefined,
+    fullScreen: false,
+    newTabAsked: false,
+    toggleAskedOn: undefined,
+    seen: task,
+    asked: undefined,
+    carrying: false,
+    opened: 0,
+    standing: stop,
+    lastAgents: new Map(),
+  }));
+
+  const raw = store.now();
+  const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
+
+  const shownFor = (held: HeldState, holds: TaskHolds) => {
+    const files =
+      place === undefined
+        ? []
+        : held.files.flatMap((each) => (each.browsedOn === place ? [each.path] : []));
+
+    const beside = held.pages.flatMap((each) =>
+      each.shownOn === place && !pages.includes(each.page) ? [each.page] : [],
+    );
+
+    return shownIn(held, {
+      task: { id: taskId, stop: task.stop, holds, agent: task.agent },
+      agents,
+      subagents,
+      files,
+      pages: beside.length === 0 ? pages : [...pages, ...beside],
+      taskAgents,
+      heldAgents,
+      cloudBrowsers,
+      shells,
+      cloudBrowserAgents,
+    });
+  };
+
+  const arrival = arrive(raw, stage, { task, stop, place, keptOn, shownFor });
+  const state = heldOf(arrival, stage);
+  const { seen, opened } = arrival;
 
   const filesHere = useMemo(
     () =>
@@ -1789,54 +1954,16 @@ export function useSidePanel(
     return beside.length === 0 ? pages : [...pages, ...beside];
   }, [state.pages, pages, place]);
 
-  const update = useCallback(
-    (change: (held: HeldState) => HeldState) => {
-      if (stage === undefined) setKept(change);
-      else setMoved((was) => change(was ?? stage));
-    },
-    [stage],
+  const edit = useCallback(
+    (change: (stand: PanelStand) => PanelStand) => store.write(change(store.now())),
+    [store],
   );
 
-  const shells = useOwnedShells(useContext(TerminalsContext).held, useWindowAccount());
-
-  const shownFor = (holds: TaskHolds) =>
-    shownIn(state, {
-      task: { id: taskId, stop: task.stop, holds, agent: task.agent },
-      agents,
-      subagents,
-      files: taskFiles,
-      pages: pagesHere,
-      taskAgents,
-      heldAgents,
-      cloudBrowsers,
-      shells,
-      cloudBrowserAgents,
-    });
-
-  if (
-    seen.id !== taskId ||
-    placeOf(seen) !== place ||
-    seen.bare !== task.bare ||
-    seen.threads !== task.threads ||
-    !sameHolds(seen.holds, task.holds)
-  ) {
-    setSeen(task);
-
-    const before =
-      seen.id === taskId && arrived(seen.holds, task.holds) ? shownFor(seen.holds) : undefined;
-
-    const after = shownFor(task.holds);
-
-    const awaited =
-      asked !== undefined &&
-      asked.task === taskId &&
-      state.tab !== undefined &&
-      sameTab(asked.tab, state.tab);
-
-    if (!awaited && before !== undefined && (after === undefined || !sameTab(before, after))) {
-      update((held) => ({ ...held, tab: before }));
-    }
-  }
+  const update = useCallback(
+    (change: (held: HeldState) => HeldState) =>
+      edit((stand) => withHeld(stand, stage, change(heldOf(stand, stage)))),
+    [edit, stage],
+  );
 
   const tabs = useMemo(() => drawnFixed(state, seen), [state, seen]);
 
@@ -1892,14 +2019,17 @@ export function useSidePanel(
     [state.locals, shells],
   );
 
-  const [lastAgents, setLastAgents] = useState<ReadonlyMap<string, string>>(new Map());
   const columnAgent = task.agent;
+  const opener = columnAgent ?? (taskId === undefined ? undefined : arrival.lastAgents.get(taskId));
+  const strip = useMemo(() => stripOf(state, drawn), [state, drawn]);
+  const shown = state.open && strip.length > 0;
+  const stand = withAsksSettled(arrival, shown, place);
+  const { fullScreen, newTabAsked, toggleAskedOn, kept } = stand;
 
-  if (taskId !== undefined && columnAgent !== undefined && lastAgents.get(taskId) !== columnAgent) {
-    setLastAgents((was) => new Map(was).set(taskId, columnAgent));
-  }
+  useLayoutEffect(() => {
+    if (store.now() === raw) store.settle(stand);
+  }, [store, raw, stand]);
 
-  const opener = columnAgent ?? (taskId === undefined ? undefined : lastAgents.get(taskId));
   useEffect(() => {
     if (staged !== undefined) return;
 
@@ -1910,100 +2040,92 @@ export function useSidePanel(
     writeSidePanelSession(encodeSession(storedForSession(kept)));
   }, [staged, kept]);
 
-  const strip = useMemo(() => stripOf(state, drawn), [state, drawn]);
-  const narrow = room === SHELL_ROOM.NARROW;
-  const shown = state.open && strip.length > 0;
-  const stop = task.stop ?? taskId;
-  const keptOn = (task.stop === undefined || taskId === undefined) && !narrow ? place : undefined;
-
-  const passing = asked?.carry === true && asked.task !== taskId ? asked : undefined;
-
-  const elsewhere = carrying || passing !== undefined;
-
-  useEffect(() => {
-    if (keptOn === undefined || elsewhere || withPanelKept(state, keptOn) === state) return;
-    update((held) => withPanelKept(held, keptOn));
-  }, [keptOn, elsewhere, state, update]);
-  const [standing, setStanding] = useState(stop);
-
-  if (standing !== stop) {
-    if (carrying) {
-      setCarrying(false);
-
-      if (place !== undefined) update((held) => withShownCarried(held, place));
-    } else if (asked?.carry === true && asked.task === taskId) setAsked({ ...asked, carry: false });
-    else if (passing === undefined || passing.from === stop) {
-      if (passing !== undefined) setAsked(undefined);
-      update((held) => withPanelOf(held, keptOn));
-    }
-
-    setStanding(stop);
-  }
-
-  if (!shown && (fullScreen || newTabAsked)) {
-    setFullScreen(false);
-    setNewTabAsked(false);
-  }
-
-  if (toggleAskedOn !== undefined && (shown || toggleAskedOn !== place)) {
-    setToggleAskedOn(undefined);
-  }
-
   const onToggle = useCallback(() => {
-    setFullScreen(false);
-    setNewTabAsked(false);
+    const quiet = (was: PanelStand) =>
+      was.fullScreen || was.newTabAsked ? { ...was, fullScreen: false, newTabAsked: false } : was;
 
     if (shown) {
-      update((held) => ({ ...held, open: false }));
+      edit((was) => quiet(withHeld(was, stage, { ...heldOf(was, stage), open: false })));
 
       return;
     }
 
     if (strip.length === 0) {
-      setToggleAskedOn((was) => (was === place ? undefined : place));
+      edit((was) => ({
+        ...quiet(was),
+        toggleAskedOn: was.toggleAskedOn === place ? undefined : place,
+      }));
 
       return;
     }
 
-    update((held) => (held.open ? held : { ...held, open: true }));
-  }, [update, shown, strip.length, place]);
+    edit((was) => {
+      const held = heldOf(was, stage);
+
+      return quiet(withHeld(was, stage, held.open ? held : { ...held, open: true }));
+    });
+  }, [edit, stage, shown, strip.length, place]);
 
   const onSetOpen = useCallback(
-    (open: boolean) => {
-      update((held) => (held.open === open ? held : { ...held, open }));
+    (open: boolean) =>
+      edit((was) => {
+        const held = heldOf(was, stage);
+        const set = withHeld(was, stage, held.open === open ? held : { ...held, open });
 
-      if (open) return;
-      setFullScreen(false);
-      setNewTabAsked(false);
-      setToggleAskedOn(undefined);
-    },
-    [update],
+        return open || (!set.fullScreen && !set.newTabAsked && set.toggleAskedOn === undefined)
+          ? set
+          : { ...set, fullScreen: false, newTabAsked: false, toggleAskedOn: undefined };
+      }),
+    [edit, stage],
   );
 
   const onToggleFullScreen = useCallback(() => {
     if (narrow) onSetOpen(false);
-    else setFullScreen((was) => !was);
-  }, [narrow, onSetOpen]);
+    else edit((was) => ({ ...was, fullScreen: !was.fullScreen }));
+  }, [narrow, onSetOpen, edit]);
 
   const onNewTab = useCallback(() => {
     if (strip.length === 0) {
-      setToggleAskedOn(place);
+      edit((was) => (was.toggleAskedOn === place ? was : { ...was, toggleAskedOn: place }));
 
       return;
     }
 
-    update((held) => (held.open ? held : { ...held, open: true }));
-    setNewTabAsked(true);
-  }, [update, strip.length, place]);
+    edit((was) => {
+      const held = heldOf(was, stage);
 
-  const onNewTabAnswered = useCallback(() => setNewTabAsked(false), []);
-  const onToggleAskedAnswered = useCallback(() => setToggleAskedOn(undefined), []);
+      return {
+        ...withHeld(was, stage, held.open ? held : { ...held, open: true }),
+        newTabAsked: true,
+      };
+    });
+  }, [edit, stage, strip.length, place]);
+
+  const onNewTabAnswered = useCallback(
+    () => edit((was) => (was.newTabAsked ? { ...was, newTabAsked: false } : was)),
+    [edit],
+  );
+
+  const onToggleAskedAnswered = useCallback(
+    () =>
+      edit((was) => (was.toggleAskedOn === undefined ? was : { ...was, toggleAskedOn: undefined })),
+    [edit],
+  );
+
+  const withAsk = useCallback(
+    (ask: (was: PanelStand) => PanelStand, change: (held: HeldState) => HeldState) =>
+      edit((was) => {
+        const asked = ask(was);
+
+        return withHeld(asked, stage, change(heldOf(asked, stage)));
+      }),
+    [edit, stage],
+  );
 
   const onChoose = useCallback(
     (tab: SidePanelTab) => {
       if (retiredKind(tab)) return;
-      setAsked(undefined);
-      update((held) => ({
+      withAsk(unasked, (held) => ({
         ...withPagePlaced(
           withTab(
             withTabLast(
@@ -2021,15 +2143,20 @@ export function useSidePanel(
         open: true,
       }));
     },
-    [update, drawn, place, pagePlace, columnAgent],
+    [withAsk, drawn, place, pagePlace, columnAgent],
   );
 
   const onShow = useCallback(
     (on: string, tab: SidePanelTab) => {
       if (retiredKind(tab)) return;
-      setAsked({ task: on, tab, carry: on !== taskId || stop !== taskId, from: stop });
-      setOpened((was) => was + 1);
-      update((held) => {
+
+      const ask = (was: PanelStand) => ({
+        ...was,
+        asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop },
+        opened: was.opened + 1,
+      });
+
+      withAsk(ask, (held) => {
         const here =
           on === taskId
             ? withTabLast(withChosenViewed(held, tab, drawn), tab, drawn)
@@ -2038,13 +2165,17 @@ export function useSidePanel(
         return { ...withTab(here, tab, on), open: true };
       });
     },
-    [update, drawn, taskId, stop],
+    [withAsk, drawn, taskId, stop],
   );
 
-  const onCarry = useCallback(() => {
-    setCarrying(true);
-    update((held) => withShownPlaced(held, pagePlace, fileReads));
-  }, [update, pagePlace, fileReads]);
+  const onCarry = useCallback(
+    () =>
+      withAsk(
+        (was) => (was.carrying ? was : { ...was, carrying: true }),
+        (held) => withShownPlaced(held, pagePlace, fileReads),
+      ),
+    [withAsk, pagePlace, fileReads],
+  );
 
   const onClose = useCallback(
     (tab: SidePanelTab) => update((held) => withoutTab(held, tab, drawn)),
@@ -2058,8 +2189,7 @@ export function useSidePanel(
 
   const onOpenFile = useCallback(
     (ref: CodeRef, commit?: string, reads?: FileReads) => {
-      setOpened((was) => was + 1);
-      update((held) => ({
+      withAsk(openedOnce, (held) => ({
         ...withFileAsked(
           withOwner(held, drawn, fileTab(ref.path), opener),
           ref,
@@ -2071,14 +2201,11 @@ export function useSidePanel(
         open: true,
       }));
     },
-    [update, drawn, place, fileReads, opener],
+    [withAsk, drawn, place, fileReads, opener],
   );
 
   const onOpen = useCallback(
     (tab: SidePanelTab, at?: PagePlace) => {
-      setAsked(undefined);
-      setOpened((was) => was + 1);
-
       const unlisted =
         !Predicate.isString(tab) &&
         tab.kind === STRIP_TAB_KIND.PAGE &&
@@ -2099,21 +2226,28 @@ export function useSidePanel(
           ? drawn
           : { ...drawn, pages: [...drawn.pages, tab.page] };
 
-      update((held) => ({
-        ...withPagePlaced(
-          withTab(
-            withTabLast(withChosenViewed(withOwner(held, here, tab, opener), tab, here), tab, here),
+      withAsk(
+        (was) => openedOnce(unasked(was)),
+        (held) => ({
+          ...withPagePlaced(
+            withTab(
+              withTabLast(
+                withChosenViewed(withOwner(held, here, tab, opener), tab, here),
+                tab,
+                here,
+              ),
+              tab,
+              place,
+            ),
             tab,
-            place,
+            pagePlace,
+            beside,
           ),
-          tab,
-          pagePlace,
-          beside,
-        ),
-        open: true,
-      }));
+          open: true,
+        }),
+      );
     },
-    [update, drawn, place, pagePlace, opener],
+    [withAsk, drawn, place, pagePlace, opener],
   );
 
   const ownedNow = useRef({ state, drawn });
@@ -2194,8 +2328,7 @@ export function useSidePanel(
   const onReopen = useCallback(
     (tab: SidePanelTab, at: number, file: OpenFile | undefined) => {
       if (retiredKind(tab)) return;
-      setAsked(undefined);
-      update((held) => {
+      withAsk(unasked, (held) => {
         const others = held.files.filter((each) => each.path !== file?.path);
         const restored = file === undefined ? held : { ...held, files: [...others, file] };
 
@@ -2209,7 +2342,7 @@ export function useSidePanel(
         return { ...withTabAt(opened, tab, at, here), open: true };
       });
     },
-    [update, drawn, place, columnAgent],
+    [withAsk, drawn, place, columnAgent],
   );
 
   const onPin = useCallback(
@@ -2222,11 +2355,6 @@ export function useSidePanel(
 
   const onUnpin = useCallback(
     (holder: PinHolder, tab: PinnableTab) => update((held) => withoutPin(held, holder, tab)),
-    [update],
-  );
-
-  const onRenamePins = useCallback(
-    (on: string, names: PinNames) => update((held) => withPinsRenamed(held, on, names)),
     [update],
   );
 
@@ -2292,7 +2420,6 @@ export function useSidePanel(
     onReopen,
     onPin,
     onUnpin,
-    onRenamePins,
     onPlacePins,
     onOpenFile,
     onOpen,

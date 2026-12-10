@@ -149,12 +149,19 @@ env:
     direction: DOWN
 - swipe:
     from:
-      text: "Who sees pending invites.*"
-    direction: DOWN
+      text: "A few values the invite flow needs.*"
+    direction: UP
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 5000
 - scrollUntilVisible:
     element:
       id: "answer-field-Invites a member may send a day"
     direction: UP
+- assertVisible:
+    id: "answer-field-Invites a member may send a day"
+    above:
+      text: "Write a number in Invites a member may send a day."
 - tapOn:
     id: "answer-field-Invites a member may send a day"
 - eraseText: 1

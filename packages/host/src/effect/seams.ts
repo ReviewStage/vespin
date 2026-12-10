@@ -7,6 +7,7 @@ import type {
   DeviceMachine,
   DevicePlatform,
 } from "@repo/features/device-agent-wire";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { ListenOnLoopback, OpenTerminalSocket } from "@repo/features/relay-socket";
 import {
   type ConfigProvider,
@@ -234,6 +235,11 @@ export interface ThisMacHostSeam {
       readonly platform: DevicePlatform;
       readonly arch: DeviceArch;
     } & DeviceMachine
+  >;
+  readonly usage: Effect.Effect<
+    MachineUsage | undefined,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
   >;
   readonly status: Effect.Effect<ThisMacAgentStatus>;
   readonly job: Effect.Effect<

@@ -6,9 +6,6 @@ export const LATER_WORDS = {
   PICK: "Pick a time…",
   PAST: "Pick a time after now",
   REMOVE: "Remove from Later",
-  SAVE: "Save for later",
-  UNSAVE: "Remove from Later",
-  SAVED: "Saved for later",
 } as const;
 
 function onSubject(row: Pick<LaterRow, "subject">, subject: LaterSubject): boolean {

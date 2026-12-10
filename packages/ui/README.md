@@ -29,6 +29,11 @@ An app imports the sheets after its reset and before its utilities:
 @import "@repo/ui/styles.css"; /* every component, in the `components` layer */
 ```
 
+`styles.css` holds every component but the marketing site's: `LandingPage`,
+`PublicPage`, `LostPage`, and the site frame and foot they share are drawn by
+`@repo/ui/landing.css`, kept out of the app's boot sheet, which a page that
+draws them imports right after `styles.css`.
+
 ## Tokens
 
 Every token is a `--ui-*` custom property under `src/tokens/`.
@@ -451,6 +456,7 @@ is refused where it reaches Tailwind's own scale (`text-sm`, `font-medium`,
 | `edge-clip` | A box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip), in one rule or one class list under one set of variants | Keep the border, corner, ground, and shadow on the frame, drop its clip, and clip what it holds with `EdgeClip` inside it, its corner inherited: Chromium clips a layer it composites apart, a playing video and the bar over it among them, at the frame's outer corner, so on one box it paints over the inside of the border's curve, as the file viewer's recording did at its card's foot |
 | `edge-ring` | A card's or a sheet's edge (`--ui-color-card-edge`) drawn past its box: a `box-shadow` layer that is not `inset`, an `outline`, or a `ring-*`, `shadow-*` or `outline-*` utility naming `card-edge`; a stylesheet counts one per selector its rule names, so a box added to a counted rule is refused too | Draw the edge as a border inside the box, `border: 1px solid var(--ui-color-card-edge)` or `border border-card-edge`, as `Card` does: a ring past the box falls on the column beside it, and wherever that column paints after the box (a positioned list on an opaque ground) it covers the edge, as the Settings list cut the sheet's left edge off on the web |
 | `fold-motion` | A transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), `disclosure.css` included | Nothing: every fold built on `useDisclosureFold` (a `Disclosure`, a `GroupHeader`, a transcript's `Fold`) opens and closes at once, its chevron standing turned while open, and what stands under it jumps to its new place, as a setting's revealed rows do |
+| `drag-region` | `-webkit-app-region: drag`, in a stylesheet or as a `[-webkit-app-region:drag]` utility, on anything but a title strip `tools/oxlint/vespin/title-strips.json` names | Nothing on a page: only a window's title strip drags, since Electron counts a drag region in DOM order whatever covers it, a hidden kept page's among them, and swallows the presses under it. A screen with no window title bar draws a `.desktop-drag-strip`; a new title strip joins `title-strips.json` with its reason, and the controls in it are `no-drag` |
 
 No comment silences it, and it refuses one that asks to
 (`style-guard-disable`). A rule that had places left when it landed starts

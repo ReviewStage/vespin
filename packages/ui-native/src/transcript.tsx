@@ -1,24 +1,15 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
-import type { EmojiGroup } from "@repo/features/emoji-model";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
-  MANAGER_CHAT_REACTION,
-  type ManagerChatReactionCount,
-  type ManagerChatReactionPress,
-  reactionOfEmoji,
-} from "@repo/features/manager-chat-live";
-import {
-  CHAT_ADD_REACTION_WORDS,
   CHAT_EDIT_WORDS,
-  CHAT_REACTION_PICKER_WORDS,
   CHAT_THREAD_WORDS,
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
   chatWorkWords,
-  MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -64,6 +55,7 @@ import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import {
@@ -93,7 +85,6 @@ import {
   useCopyWords,
   useMessageGround,
 } from "./held-menu.js";
-import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { InlineHost } from "./inline-host.js";
 import { useKept } from "./kept.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
@@ -126,7 +117,7 @@ import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
-import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
+import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts } from "./settled-ask.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
@@ -183,12 +174,11 @@ const DEPTH_INSET = SPACE_OFF_GRID.S4_5;
 const AUTOSCROLL_SHARE = 0.1;
 
 const FOLLOWING_END = {
-  startRenderingFromBottom: true,
   autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
   animateAutoScrollToBottom: false,
 } as const;
 
-const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+const HOLDING_PLACE = { disabled: false } as const;
 
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
@@ -243,11 +233,13 @@ const OLDER_WORDS = {
 
 const GAP_WORDS = {
   WAITING: "Earlier messages",
-  READING: "Reading earlier messages",
+  READING: "Loading earlier messages",
   HINT: "Reads the messages between these",
 } as const;
 
 const BODY_STEP = SPACE.S6;
+
+const CONTENT_EDGE = SPACE.S3;
 
 const styles = StyleSheet.create({
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE_OFF_GRID.S2_5 },
@@ -259,7 +251,7 @@ const styles = StyleSheet.create({
   chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
   list: { flex: 1 },
   unplaced: { opacity: 0 },
-  content: { paddingVertical: SPACE_OFF_GRID.S2_5 },
+  content: { paddingVertical: CONTENT_EDGE },
   emptyContent: { flexGrow: 1 },
   emptyHost: { flex: 1 },
   landed: {
@@ -426,24 +418,6 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
-const MORE_EMOJI = "More emoji…";
-
-const OFFERED_REACTIONS = Object.values(MANAGER_CHAT_REACTION);
-
-const QUICK_REACTIONS: EmojiGroup = {
-  name: CHAT_REACTION_PICKER_WORDS.QUICK,
-  emojis: OFFERED_REACTIONS.map((kind) => ({
-    emoji: MANAGER_CHAT_REACTION_FACES[kind].emoji,
-    name: MANAGER_CHAT_REACTION_FACES[kind].name,
-    terms: [],
-    words: [],
-  })),
-};
-
-function reactedWith(reactions: readonly ManagerChatReactionCount[], kind: string): boolean {
-  return reactions.some((reaction) => reaction.kind === kind && reaction.reacted);
-}
-
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
   drawing: RowDrawing,
@@ -453,36 +427,8 @@ function reactionGroups(
   const pick = drawing.onPickReaction;
 
   if (reactions === undefined || react === undefined || pick === undefined) return [];
-  const messageId = item.place.row;
 
-  return [
-    [
-      {
-        label: CHAT_ADD_REACTION_WORDS,
-        symbol: GLYPH.REACT,
-        look: SUBMENU_LOOK.QUICK_ROW,
-        choices: OFFERED_REACTIONS.map((kind) => {
-          const reacted = reactedWith(reactions, kind);
-          const face = MANAGER_CHAT_REACTION_FACES[kind];
-
-          return {
-            label: face.press,
-            mark: { kind: CHOICE_MARK.EMOJI, emoji: face.emoji },
-            on: reacted,
-            onPress: () => react({ messageId, kind, reacted: !reacted }),
-          };
-        }),
-        actions: [
-          {
-            label: MORE_EMOJI,
-            symbol: GLYPH.REACT,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => pick(messageId),
-          },
-        ],
-      },
-    ],
-  ];
+  return chatReactionGroups({ messageId: item.place.row, reactions }, react, pick);
 }
 
 function ChatReactionChips({
@@ -531,11 +477,13 @@ function InboxReplyBody({
   reply,
   at,
   width,
+  groups,
   drawing,
 }: {
   readonly reply: MessageParts;
   readonly at: number | undefined;
   readonly width: number;
+  readonly groups: readonly LongPressGroup[];
   readonly drawing: RowDrawing;
 }) {
   return (
@@ -547,7 +495,14 @@ function InboxReplyBody({
           <MessageAnswer message={reply} />
         </InlineHost>
       )}
-      <MessageMenu words={reply.words} at={at} link={undefined} more={[]} groups={[]} width={width}>
+      <MessageMenu
+        words={reply.words}
+        at={at}
+        link={undefined}
+        more={[]}
+        groups={groups}
+        width={width}
+      >
         <MessageBody
           message={reply}
           drawing={{
@@ -597,6 +552,10 @@ function ShownRun({
   ));
 }
 
+function slackMarkOf(url: string | undefined, drawing: RowDrawing) {
+  return <SlackThreadMark onOpen={url === undefined ? undefined : () => drawing.onOpenLink(url)} />;
+}
+
 function ChannelSaid({
   item,
   sender,
@@ -615,6 +574,7 @@ function ChannelSaid({
   const wordless = words.trim() === "";
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
+  const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
   const ground = useMessageGround();
 
@@ -639,7 +599,7 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
-      mark={item.slackMirrored === true ? <SlackThreadMark /> : undefined}
+      mark={item.slackMirrored === true ? slackMarkOf(item.slackThreadUrl, drawing) : undefined}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
@@ -682,7 +642,13 @@ function ChannelSaid({
         </InlineHost>
       )}
       {inboxReply === undefined ? null : (
-        <InboxReplyBody reply={inboxReply} at={item.at} width={width} drawing={drawing} />
+        <InboxReplyBody
+          reply={inboxReply}
+          at={item.at}
+          width={width}
+          groups={reacting}
+          drawing={drawing}
+        />
       )}
       {wordless || inboxReply !== undefined ? null : (
         <MessageMenu
@@ -700,6 +666,7 @@ function ChannelSaid({
                   words={words}
                   look={MARKDOWN_LOOK.CONVERSATION}
                   typed={!sender.manager}
+                  linkCards
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
@@ -718,7 +685,7 @@ function ChannelSaid({
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
-        <ThreadReplies thread={thread} faces={faces} onOpen={open} />
+        <ThreadReplies thread={thread} faces={faces} said={asked} onOpen={open} />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
     </MessageRow>
@@ -1692,6 +1659,7 @@ interface RowDrawing {
   readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
+  readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
@@ -2607,6 +2575,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
   readonly onDrawn?: (() => void) | undefined;
+  readonly bar?: number | undefined;
   readonly asking?: TranscriptAsking | undefined;
 };
 
@@ -2777,6 +2746,7 @@ export function AgentTranscript({
   reveal,
   onRowsShown,
   onDrawn,
+  bar,
   asking,
   ...drawing
 }: AgentTranscriptProps) {
@@ -3236,8 +3206,9 @@ export function AgentTranscript({
                 styles.content,
                 hasRows ? undefined : styles.emptyContent,
                 { paddingLeft: sides, paddingRight: sides },
+                bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
               ]}
-              contentInsetAdjustmentBehavior="automatic"
+              contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
               initialScrollIndex={
                 !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
               }
@@ -3262,26 +3233,14 @@ export function AgentTranscript({
           </GapReach>
         ) : null}
         {react === undefined ? null : (
-          <IconPickerEmojiSheet
-            title={CHAT_ADD_REACTION_WORDS}
-            presented={picked !== undefined}
-            lead={QUICK_REACTIONS}
-            chosen={
-              new Set(
-                (picked?.reactions ?? [])
-                  .filter((each) => each.reacted)
-                  .map((each) => chatReactionEmoji(each)),
-              )
+          <ChatReactionPickSheet
+            picking={
+              picking === undefined
+                ? undefined
+                : { messageId: picking, reactions: picked?.reactions ?? [] }
             }
-            onPick={(emoji) => {
-              setPicking(undefined);
-              const kept = reactionOfEmoji(emojiIndex(), emoji);
-
-              if (picking === undefined || kept === undefined) return;
-              const given = reactedWith(picked?.reactions ?? [], kept.name);
-              react({ messageId: picking, kind: kept.name, reacted: !given, emoji: kept.emoji });
-            }}
-            onDismiss={() => setPicking(undefined)}
+            react={react}
+            onDone={() => setPicking(undefined)}
           />
         )}
         {react === undefined ? null : (

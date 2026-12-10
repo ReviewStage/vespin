@@ -1867,7 +1867,7 @@ export function AgentChangesTab({
 }
 
 const TURN_CHANGES_WORDS = {
-  READING: "Reading the turn's changes",
+  READING: "Loading the turn's changes",
   FAILED: "The turn's changes could not be read.",
   GONE: "These changes are no longer available.",
   GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",

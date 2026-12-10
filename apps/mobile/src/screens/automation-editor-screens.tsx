@@ -91,7 +91,8 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
-import { ACT_UNREACHED_WORDS, andList, MCP_SERVER_LABEL, readingWords } from "@repo/features/words";
+import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
+import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -188,7 +189,7 @@ const NEXT_RUNS_SHOWN = 3;
 const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
-  NONE: "No MCP servers are connected. Connect one in Settings › Integrations.",
+  NONE: "No MCP servers are connected. Connect one in Settings › Connected accounts.",
 } as const;
 
 function switchedOffName(connection: string): string {
@@ -443,7 +444,7 @@ function copyForSender(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
     .catch((cause: unknown) => {
-      console.error("The webhook's words could not be copied.", cause);
+      console.error("Failed to copy to the clipboard.", cause);
       buzz(BUZZ.ERROR);
     });
 }
@@ -599,13 +600,18 @@ function SentrySections({
         problem={filterAdmitted(filters.project) ? undefined : problem}
         onValues={(project) => filter({ project })}
       />
-      <FilterSection
-        title={SENTRY_WORDS.ENVIRONMENTS}
-        detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters.environment ?? []}
-        problem={filterAdmitted(filters.environment) ? undefined : problem}
-        onValues={(environment) => filter({ environment })}
-      />
+      {triggerEventFilters(
+        draft.integrationTrigger.provider,
+        draft.integrationTrigger.event,
+      ).includes(INTEGRATION_TRIGGER_FILTER.ENVIRONMENT) ? (
+        <FilterSection
+          title={SENTRY_WORDS.ENVIRONMENTS}
+          detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
+          values={filters.environment ?? []}
+          problem={filterAdmitted(filters.environment) ? undefined : problem}
+          onValues={(environment) => filter({ environment })}
+        />
+      ) : null}
       <ListSection title={SENTRY_WORDS.LEVELS} footer={SENTRY_WORDS.LEVELS_DETAIL}>
         {SENTRY_LEVELS.map((choice) => (
           <ToggleRow
@@ -746,7 +752,7 @@ function ServerSections({
       footer={servers?.length === 0 ? SERVER_WORDS.NONE : undefined}
     >
       {servers === undefined ? (
-        <LoadingRow words={readingWords("your MCP servers")} />
+        <LoadingRow words={loadingWords("your MCP servers")} />
       ) : (
         servers.map((server) => (
           <ToggleRow
@@ -1246,7 +1252,7 @@ function EditorForm({
                 onPick={(id) => edit(withRepository(draft, id === NO_REPOSITORY_ID ? null : id))}
               />
             ) : (
-              <LoadingRow words={readingWords("the repositories")} />
+              <LoadingRow words={loadingWords("the repositories")} />
             )}
             <MenuPickRow
               label={AUTOMATION_EDITOR_WORDS.RUNS_LAND_IN}

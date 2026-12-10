@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -29,12 +29,13 @@ import {
   type SlackLineMetadata,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -48,10 +49,11 @@ import {
   joinWorkspace,
   openAccounts,
   openAgentOnOwnTask,
+  openRunningTurn,
   openWorkspace,
   startTask,
 } from "../../testing/index.js";
-import { createAgent } from "../agent-store.js";
+import { createAgent, runningAgentsOnDevices } from "../agent-store.js";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentLine,
@@ -147,6 +149,109 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+        }),
+    );
+
+    it.effect(
+      "a machine's usage is what its own account's last fresh beat carried, and nothing once it goes quiet",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const shared = yield* openWorkspace(owner);
+          yield* joinWorkspace(shared, other);
+          const studio = randomUUID();
+          yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          const heard = new Date(0);
+
+          const usageOf = (since: Date) =>
+            Effect.map(workspaceMachinesOf(owner, shared, since), ([machine]) => machine?.usage);
+
+          yield* markMachineListening(other, studio, { cpu: 42, memory: 67 });
+          yield* markMachineListening(owner, studio, { cpu: 99, memory: 99 });
+
+          assert.deepEqual(
+            yield* usageOf(heard),
+            { cpu: 42, memory: 67 },
+            "another account's beat",
+          );
+          assert.equal(yield* usageOf(new Date(1)), undefined, "a beat gone quiet");
+
+          yield* markMachineListening(other, studio);
+
+          assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
+
+          const db = yield* Database;
+
+          const halfRead = yield* Effect.exit(
+            db
+              .update(machineCommandDeviceListener)
+              .set({ cpuPercent: 42 })
+              .where(eq(machineCommandDeviceListener.deviceId, studio)),
+          );
+
+          assert.equal(Exit.isFailure(halfRead), true, "a reading is both halves or neither");
+        }),
+    );
+
+    it.effect(
+      "a machine's running agents are the reader's workspace's alone, with a turn open",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const shared = yield* openWorkspace(owner);
+          yield* joinWorkspace(shared, other);
+          const theirsAlone = yield* openWorkspace(other);
+          const studio = randomUUID();
+          const laptop = randomUUID();
+          yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          yield* registerDevice(other, { id: laptop, name: "Laptop", ...DEVICE_LAYOUT });
+          const db = yield* Database;
+
+          const onDevice = (deviceId: string, organizationId: string, turnOpen: boolean) =>
+            Effect.gen(function* () {
+              const id = yield* openAgentOnOwnTask(other, organizationId);
+
+              const [row] = yield* db
+                .update(agentTable)
+                .set({ machine: AGENT_MACHINE.DEVICE, deviceId, title: "Fix the login" })
+                .where(eq(agentTable.id, id))
+                .returning({ conversationId: agentTable.conversationId });
+
+              if (row === undefined) return yield* Effect.die("the agent was not moved");
+
+              if (turnOpen) yield* openRunningTurn({ userId: other, ...row }, []);
+
+              return id;
+            });
+
+          const working = yield* onDevice(studio, shared, true);
+          yield* onDevice(studio, shared, false);
+          yield* onDevice(studio, theirsAlone, true);
+          const running = { id: working, name: "Fix the login", taskId: expect.any(String) };
+          const limit = 10;
+
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(owner, shared, [studio], limit)),
+          ).toEqual({ [studio]: { agents: [running], count: 1 } });
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(other, shared, [studio], limit)),
+          ).toEqual({ [studio]: { agents: [running], count: 1 } });
+          expect(
+            (yield* runningAgentsOnDevices(owner, theirsAlone, [studio], limit)).size,
+            "a workspace the reader is not in",
+          ).toBe(0);
+
+          yield* onDevice(studio, shared, true);
+          const onLaptop = yield* onDevice(laptop, shared, true);
+          const laptopRunning = { ...running, id: onLaptop };
+
+          expect(
+            Object.fromEntries(yield* runningAgentsOnDevices(owner, shared, [studio, laptop], 1)),
+            "a busy machine neither crowds out another nor hides how many it runs",
+          ).toEqual({
+            [studio]: { agents: [running], count: 2 },
+            [laptop]: { agents: [laptopRunning], count: 1 },
+          });
         }),
     );
 

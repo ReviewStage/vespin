@@ -38,13 +38,7 @@ import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-f
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
-import {
-  firstAgents,
-  firstPlans,
-  keyedRows,
-  newestAgents,
-  newestPlans,
-} from "./task-list-first.js";
+import { firstPlans, leadingAgent, newestAgents, newestPlans } from "./task-list-first.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
 import { planTallies } from "./task-list-tallies.js";
@@ -104,6 +98,7 @@ export interface TaskListCollections {
   readonly stored: () => StoredTaskList | undefined;
   readonly keptDrawn: Effect.Effect<void>;
   readonly keptRestored: Effect.Effect<void>;
+  readonly unrestored: () => boolean;
   readonly holds: (id: string) => boolean;
   readonly listed: (id: string) => boolean;
   readonly mark: () => ColdMark;
@@ -305,16 +300,6 @@ export function taskListCollections(
         (id) => (agents.row(id)?.pinnedAt ?? null) !== null,
       );
 
-    const plans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
-      redraw: plansRedraw,
-      confirmation,
-      adopts: () => true,
-      kept: KEPT_LIST.TASK_LIST_PLANS,
-      owns: true,
-      ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
-      restores: { first: firstPlans, keyed: keyedRows },
-    });
-
     const agentsDrawn = (keys: readonly string[]) => {
       const rows = new Map(keys.map((key) => [key, agents.row(key) ?? coldAgentDrawn(key)]));
 
@@ -368,14 +353,17 @@ export function taskListCollections(
       kept: KEPT_LIST.TASK_LIST_AGENTS,
       owns: true,
       ranks: (row) => (row.taskId === null ? Number.NEGATIVE_INFINITY : -row.createdAt),
-      restores: {
-        first: (held) =>
-          firstAgents(
-            plans.rows().map((row) => row.id),
-            held,
-          ),
-        keyed: keyedRows,
-      },
+      restores: { leads: leadingAgent },
+    });
+
+    const plans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
+      redraw: plansRedraw,
+      confirmation,
+      adopts: () => true,
+      kept: KEPT_LIST.TASK_LIST_PLANS,
+      owns: true,
+      ranks: (row) => (pinnedTask(row) ? Number.NEGATIVE_INFINITY : -row.updatedAt),
+      restores: { with: (held) => firstPlans(held, agents.rows()) },
     });
 
     let keptCold: ReadonlySet<string> = new Set();
@@ -384,7 +372,7 @@ export function taskListCollections(
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation: () => undefined,
-      restores: { keyed: keyedRows },
+      restores: {},
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -394,7 +382,7 @@ export function taskListCollections(
       },
       redraw: agentsRedraw,
       confirmation: () => undefined,
-      restores: { keyed: keyedRows },
+      restores: {},
     });
 
     const answering = (yield* Semaphore.make(1)).withPermits(1);
@@ -611,6 +599,7 @@ export function taskListCollections(
             agentIds().filter((id) => !except.has(id)),
             agentsDrawn,
           );
+          yield* inChunks(planIds(), tasks.apartSummarized);
           yield* ticks.drawn;
         });
 
@@ -991,6 +980,7 @@ export function taskListCollections(
         }),
       keptDrawn: Deferred.await(keptDrawn),
       keptRestored: Deferred.await(keptRestored),
+      unrestored: () => plans.unrestored() || agents.unrestored(),
       stored: () => {
         if (!plans.loaded && !agents.loaded) return undefined;
         const plansAt = Option.getOrUndefined(decodeKept(plans.stored));

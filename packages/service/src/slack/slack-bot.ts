@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
   type KeyRing,
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
@@ -13,6 +14,8 @@ import {
   slackUnresolvedConnections,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
+import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WireRecord } from "@repo/wire";
 import {
@@ -27,6 +30,7 @@ import {
   Option,
   Redacted,
   Result,
+  Schedule,
   Schema,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -34,6 +38,7 @@ import { readAccountPerson } from "../accounts/account-person.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { SlackApp } from "./slack-app.js";
+import { managerFaceUrl, type SlackSender, slackSenderOf } from "./slack-sender.js";
 
 const SLACK_MEMBER_MISS_LIFETIME = Duration.days(1);
 
@@ -57,6 +62,7 @@ const SLACK_METHOD = {
   REACTIONS_REMOVE: "reactions.remove",
   FILES_GET_UPLOAD_URL_EXTERNAL: "files.getUploadURLExternal",
   FILES_COMPLETE_UPLOAD_EXTERNAL: "files.completeUploadExternal",
+  FILES_INFO: "files.info",
 } as const;
 
 type SlackMethod = (typeof SLACK_METHOD)[keyof typeof SLACK_METHOD];
@@ -67,15 +73,14 @@ const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 
 export type SlackBlock = WireRecord;
 
-export interface SlackSender {
-  readonly name: string;
-  readonly iconUrl?: string;
-}
-
 export interface SlackMessageContent {
   readonly text: string;
   readonly blocks: readonly SlackBlock[];
   readonly sender?: SlackSender;
+  readonly files?: readonly SlackUpload[];
+  readonly withUnsent?: (
+    unsent: readonly SlackUpload[],
+  ) => Pick<SlackMessageContent, "text" | "blocks">;
 }
 
 export interface SlackMessage {
@@ -158,7 +163,7 @@ export interface SlackWorkspaceBot {
     channel: string,
     ts: string,
     content: SlackMessageContent,
-  ) => Effect.Effect<void>;
+  ) => Effect.Effect<boolean>;
   readonly post: (
     channel: string,
     content: SlackMessageContent,
@@ -185,24 +190,33 @@ export interface SlackWorkspaceBot {
     userId: string,
   ) => Effect.Effect<Option.Option<string>, never, DatabaseServices>;
   readonly userName: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly userCard: (slackUserId: string) => Effect.Effect<Option.Option<SlackTeammate>>;
   readonly message: (
     channel: string,
     ts: string,
   ) => Effect.Effect<Option.Option<SlackThreadedMessage>>;
   readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   readonly userEmail: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly teammate: (
+    slackUserId: string,
+    teamId: string,
+  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   readonly join: (channel: string) => Effect.Effect<boolean>;
   readonly leave: (channel: string) => Effect.Effect<boolean>;
   readonly react: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly unreact: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
-  readonly upload: (
-    channel: string,
-    threadTs: string,
-    files: readonly SlackUpload[],
-  ) => Effect.Effect<void>;
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
+}
+
+export interface SlackTeammate {
+  readonly name: string;
+  readonly avatar?: string;
+}
+
+export interface SlackAgentBot extends SlackWorkspaceBot {
+  readonly managerApp: boolean;
 }
 
 export interface SlackBotService {
@@ -210,6 +224,7 @@ export interface SlackBotService {
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
+  readonly forAgent: (agent: Agent) => Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices>;
 }
 
 export class SlackBot extends Context.Service<SlackBot, SlackBotService>()("SlackBot") {}
@@ -249,15 +264,53 @@ const UserInfoSchema = Schema.Struct({
   user: Schema.Struct({
     name: Schema.optional(Schema.String),
     real_name: Schema.optional(Schema.String),
+    team_id: Schema.optional(Schema.String),
+    deleted: Schema.optional(Schema.Boolean),
+    is_bot: Schema.optional(Schema.Boolean),
+    is_app_user: Schema.optional(Schema.Boolean),
+    is_restricted: Schema.optional(Schema.Boolean),
+    is_ultra_restricted: Schema.optional(Schema.Boolean),
+    is_stranger: Schema.optional(Schema.Boolean),
     profile: Schema.optional(
       Schema.Struct({
         email: Schema.optional(Schema.String),
         display_name: Schema.optional(Schema.String),
         real_name: Schema.optional(Schema.String),
+        image_192: Schema.optional(Schema.String),
+        image_72: Schema.optional(Schema.String),
       }),
     ),
   }),
 });
+
+type SlackUserInfo = (typeof UserInfoSchema.Type)["user"];
+
+function fullMemberOf(user: SlackUserInfo, teamId: string): boolean {
+  return (
+    user.team_id === teamId &&
+    user.deleted !== true &&
+    user.is_bot !== true &&
+    user.is_app_user !== true &&
+    user.is_restricted !== true &&
+    user.is_ultra_restricted !== true &&
+    user.is_stranger !== true
+  );
+}
+
+function cardOf(user: SlackUserInfo): Option.Option<SlackTeammate> {
+  return Option.map(
+    firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
+    (name): SlackTeammate => {
+      const avatar = user.profile?.image_192 ?? user.profile?.image_72;
+
+      return avatar === undefined ? { name } : { name, avatar };
+    },
+  );
+}
+
+function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
+  return fullMemberOf(user, teamId) ? cardOf(user) : Option.none();
+}
 
 const ChannelsSchema = Schema.Struct({
   channels: Schema.Array(
@@ -275,11 +328,30 @@ const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.
 
 const UploadUrlSchema = Schema.Struct({ upload_url: Schema.String, file_id: Schema.String });
 
+const FileSharesSchema = Schema.Record(
+  Schema.String,
+  Schema.Array(Schema.Struct({ ts: Schema.String })),
+);
+
+const FileInfoSchema = Schema.Struct({
+  file: Schema.Struct({
+    shares: Schema.optional(
+      Schema.Struct({
+        public: Schema.optional(FileSharesSchema),
+        private: Schema.optional(FileSharesSchema),
+      }),
+    ),
+  }),
+});
+
+const SHARE_READ = {
+  SPACED: Duration.millis(500),
+  TIMES: 10,
+} as const;
+
 const CHANNELS_READ = "1000";
 
 const CHANNEL_TYPES = "public_channel,private_channel";
-
-const THREAD_MESSAGES_READ = "200";
 
 const THREAD_PAGE_READ = "1000";
 
@@ -309,15 +381,31 @@ function contentArgs(content: SlackMessageContent) {
   >;
 }
 
-function postArgs(content: SlackMessageContent, customizes: boolean) {
-  const sender = customizes ? content.sender : undefined;
+function voiceArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+  const sender = customizes && ownFace === undefined ? content.sender : undefined;
 
+  return {
+    ...(sender === undefined ? undefined : { username: sender.name }),
+    ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+    ...(ownFace === undefined ? undefined : { icon_url: ownFace }),
+  } satisfies Record<string, string>;
+}
+
+function postArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
   return {
     ...contentArgs(content),
     unfurl_links: "false",
     unfurl_media: "false",
-    ...(sender === undefined ? undefined : { username: sender.name }),
-    ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+    ...voiceArgs(content, customizes, ownFace),
+  } satisfies Record<string, string>;
+}
+
+function shareArgs(content: SlackMessageContent, customizes: boolean, ownFace?: string) {
+  return {
+    ...(content.blocks.length === 0
+      ? { initial_comment: content.text }
+      : { blocks: JSON.stringify(content.blocks) }),
+    ...voiceArgs(content, customizes, ownFace),
   } satisfies Record<string, string>;
 }
 
@@ -352,6 +440,7 @@ const latestInThread = Effect.fnUntraced(function* (
   threadTs: string,
   limit: number,
 ) {
+  let root: readonly SlackThreadMessage[] = [];
   let kept: readonly SlackThreadMessage[] = [];
   let cursor: string | undefined;
 
@@ -363,13 +452,17 @@ const latestInThread = Effect.fnUntraced(function* (
       ...(cursor === undefined ? undefined : { cursor }),
     }).pipe(Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)));
 
-    kept = [...kept, ...threadMessagesOf(answer)].slice(-limit);
+    const messages = threadMessagesOf(answer);
+
+    if (page === 0) root = messages.filter((message) => message.ts === threadTs);
+
+    kept = [...kept, ...messages].slice(-limit);
     cursor = answer.response_metadata?.next_cursor;
 
     if (cursor === undefined || cursor === "") break;
   }
 
-  return kept;
+  return { root, latest: kept };
 });
 
 function swallowed<A>(what: string) {
@@ -521,25 +614,129 @@ function sentFile(
   );
 }
 
-function uploadFiles(
+interface SlackPlace {
+  readonly channel: string;
+  readonly threadTs: string | undefined;
+}
+
+interface SlackVoice {
+  readonly customizes: boolean;
+  readonly ownFace: string | undefined;
+}
+
+class SlackShareUnread extends Data.TaggedError("SlackShareUnread") {
+  override get message(): string {
+    return "Slack has not shown where a file was shared yet";
+  }
+}
+
+function threadArgs(place: SlackPlace) {
+  return place.threadTs === undefined ? undefined : { thread_ts: place.threadTs };
+}
+
+function postedMessage(
+  api: SlackWebApi,
+  place: SlackPlace,
+  content: SlackMessageContent,
+  voice: SlackVoice,
+): Effect.Effect<SlackMessage, SlackBotFailure> {
+  return api(SLACK_METHOD.CHAT_POST_MESSAGE, {
+    channel: place.channel,
+    ...threadArgs(place),
+    ...postArgs(content, voice.customizes, voice.ownFace),
+  }).pipe(
+    Effect.flatMap(readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)),
+    Effect.map((message): SlackMessage => ({ channel: message.channel, ts: message.ts })),
+  );
+}
+
+function sharedTs(
+  api: SlackWebApi,
+  fileId: string,
+  channel: string,
+): Effect.Effect<string, SlackBotFailure | SlackShareUnread> {
+  return api(SLACK_METHOD.FILES_INFO, { file: fileId }).pipe(
+    Effect.flatMap(readAnswer(SLACK_METHOD.FILES_INFO, FileInfoSchema)),
+    Effect.flatMap(({ file }) => {
+      const shares = file.shares?.public?.[channel] ?? file.shares?.private?.[channel] ?? [];
+      const ts = shares.at(-1)?.ts;
+
+      return ts === undefined ? Effect.fail(new SlackShareUnread()) : Effect.succeed(ts);
+    }),
+    Effect.retry({ schedule: Schedule.spaced(SHARE_READ.SPACED), times: SHARE_READ.TIMES }),
+  );
+}
+
+function withUnsentSaid(
+  content: SlackMessageContent,
+  unsent: readonly SlackUpload[],
+): SlackMessageContent {
+  return unsent.length === 0 || content.withUnsent === undefined
+    ? content
+    : { ...content, ...content.withUnsent(unsent) };
+}
+
+const messageWithFiles = Effect.fnUntraced(function* (
   api: SlackWebApi,
   transfer: SlackFileTransfer,
-  channel: string,
-  threadTs: string,
-  files: readonly SlackUpload[],
-): Effect.Effect<void> {
-  return Effect.gen(function* () {
-    const sent = (yield* Effect.forEach(files, (file) => sentFile(api, transfer, file))).flatMap(
-      (one) => (Option.isSome(one) ? [one.value] : []),
-    );
+  place: SlackPlace,
+  wanted: SlackMessageContent,
+  voice: SlackVoice,
+) {
+  const uploads = wanted.files ?? [];
+  const outcomes = yield* Effect.forEach(uploads, (file) => sentFile(api, transfer, file));
+  const sent = outcomes.flatMap((one) => (Option.isSome(one) ? [one.value] : []));
 
-    if (sent.length === 0) return;
-    yield* api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
-      files: JSON.stringify(sent),
-      channel_id: channel,
-      thread_ts: threadTs,
-    }).pipe(Effect.catch(swallowed<unknown>("share uploaded files")));
-  });
+  const content = withUnsentSaid(
+    wanted,
+    uploads.filter((_, index) => Option.isNone(outcomes[index] ?? Option.none())),
+  );
+
+  const [first] = sent;
+
+  if (first === undefined) return yield* postedMessage(api, place, content, voice);
+  const files = JSON.stringify(sent);
+
+  const shared = yield* Effect.result(
+    api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
+      files,
+      channel_id: place.channel,
+      ...threadArgs(place),
+      ...shareArgs(content, voice.customizes, voice.ownFace),
+    }),
+  );
+
+  if (Result.isSuccess(shared) || shared.failure.code === undefined) {
+    const ts = yield* sharedTs(api, first.id, place.channel);
+
+    return { channel: place.channel, ts } satisfies SlackMessage;
+  }
+
+  yield* Effect.logWarning("The Slack bot could not share files in one message", shared.failure);
+  const message = yield* postedMessage(api, place, withUnsentSaid(wanted, uploads), voice);
+  yield* api(SLACK_METHOD.FILES_COMPLETE_UPLOAD_EXTERNAL, {
+    files,
+    channel_id: message.channel,
+    thread_ts: place.threadTs ?? message.ts,
+  }).pipe(Effect.catch(swallowed<unknown>("share uploaded files")));
+
+  return message;
+});
+
+function sentMessage(
+  api: SlackWebApi,
+  transfer: SlackFileTransfer | undefined,
+  place: SlackPlace,
+  content: SlackMessageContent,
+  voice: SlackVoice,
+): Effect.Effect<SlackMessage, SlackBotFailure | SlackShareUnread> {
+  const files = content.files ?? [];
+
+  if (files.length === 0) return postedMessage(api, place, content, voice);
+
+  return transfer === undefined
+    ? postedMessage(api, place, withUnsentSaid(content, files), voice)
+    : messageWithFiles(api, transfer, place, content, voice);
 }
 
 function slackWorkspaceBotOver(
@@ -547,6 +744,7 @@ function slackWorkspaceBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
   customizes = true,
+  ownFace?: string,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -554,7 +752,7 @@ function slackWorkspaceBotOver(
       team: Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.AUTH_TEST })),
       dm: () => Effect.succeedNone,
       memberOf: (teamId, slackUserId) => slackMemberOf(organizationId, teamId, slackUserId),
-      update: () => Effect.void,
+      update: () => Effect.succeed(false),
       post: () => Effect.succeedNone,
       reply: () => Effect.succeedNone,
       threadMessages: () => Effect.succeed([]),
@@ -564,19 +762,22 @@ function slackWorkspaceBotOver(
         Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.CONVERSATIONS_HISTORY })),
       memberSlackId: () => Effect.succeedNone,
       userName: () => Effect.succeedNone,
+      userCard: () => Effect.succeedNone,
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      teammate: () => Effect.succeedNone,
       channelName: () => Effect.succeedNone,
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
       leave: () => Effect.succeed(false),
       react: () => Effect.succeed(false),
       unreact: () => Effect.succeed(false),
-      upload: () => Effect.void,
       download: () => Effect.succeedNone,
     };
   }
+
+  const voice: SlackVoice = { customizes, ownFace };
 
   return {
     connected: true,
@@ -609,62 +810,43 @@ function slackWorkspaceBotOver(
           Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_OPEN, OpenedSchema)),
         );
 
-        const posted = yield* api(SLACK_METHOD.CHAT_POST_MESSAGE, {
-          channel: opened.channel.id,
-          ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
-          ...postArgs(content, customizes),
-        });
+        const place = { channel: opened.channel.id, threadTs };
 
-        const message = yield* readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(posted);
-
-        return Option.some<SlackMessage>({ channel: message.channel, ts: message.ts });
+        return Option.some(yield* sentMessage(api, transfer, place, content, voice));
       }).pipe(Effect.catch(swallowed<SlackMessage>("write to a member"))),
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
       api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }).pipe(
-        Effect.asVoid,
-        Effect.catch(swallowed<void>("update a message")),
-        Effect.asVoid,
+        Effect.as(true),
+        Effect.catch((cause) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not update a message", cause.message),
+            false,
+          ),
+        ),
       ),
     post: (channel, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content, customizes) }).pipe(
-        Effect.flatMap((answer) =>
-          readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
-        ),
-        Effect.map((message) =>
-          Option.some<SlackMessage>({ channel: message.channel, ts: message.ts }),
-        ),
+      sentMessage(api, transfer, { channel, threadTs: undefined }, content, voice).pipe(
+        Effect.map(Option.some),
         Effect.catch(swallowed<SlackMessage>("post a message")),
       ),
     reply: (channel, threadTs, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, {
-        channel,
-        thread_ts: threadTs,
-        ...postArgs(content, customizes),
-      }).pipe(
-        Effect.flatMap((answer) =>
-          readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
-        ),
-        Effect.map((message) =>
-          Option.some<SlackMessage>({ channel: message.channel, ts: message.ts }),
-        ),
+      sentMessage(api, transfer, { channel, threadTs }, content, voice).pipe(
+        Effect.map(Option.some),
         Effect.catch(swallowed<SlackMessage>("reply in a thread")),
       ),
     threadMessages: (channel, threadTs) =>
-      api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
-        channel,
-        ts: threadTs,
-        limit: THREAD_MESSAGES_READ,
-      }).pipe(
-        Effect.flatMap((answer) =>
-          readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)(answer),
-        ),
-        Effect.map(threadMessagesOf),
+      latestInThread(api, channel, threadTs, Number(THREAD_PAGE_READ)).pipe(
+        Effect.map(({ root, latest }) => [
+          ...root,
+          ...latest.filter((message) => message.ts !== threadTs),
+        ]),
         Effect.catch((cause) =>
           Effect.as(Effect.logWarning("The Slack bot could not read a thread", cause.message), []),
         ),
       ),
-    readThread: (channel, threadTs, limit) => latestInThread(api, channel, threadTs, limit),
+    readThread: (channel, threadTs, limit) =>
+      Effect.map(latestInThread(api, channel, threadTs, limit), ({ latest }) => latest),
     history: (channel, limit) =>
       api(SLACK_METHOD.CONVERSATIONS_HISTORY, { channel, limit: String(limit) }).pipe(
         Effect.flatMap((answer) =>
@@ -687,6 +869,12 @@ function slackWorkspaceBotOver(
           firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
         ),
         Effect.catch(swallowed<string>("read a member's name")),
+      ),
+    userCard: (slackUserId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map(({ user }) => cardOf(user)),
+        Effect.catch(swallowed<SlackTeammate>("read a member's name")),
       ),
     message: (channel, ts) =>
       api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
@@ -728,6 +916,11 @@ function slackWorkspaceBotOver(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
         Effect.catch(swallowed<string>("read a member's email")),
+      ),
+    teammate: (slackUserId, teamId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map((answer) => teammateOf(answer.user, teamId)),
       ),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
@@ -788,10 +981,6 @@ function slackWorkspaceBotOver(
       succeeded("take a reaction off a message")(
         api(SLACK_METHOD.REACTIONS_REMOVE, { channel, timestamp: ts, name: emoji }),
       ),
-    upload: (channel, threadTs, files) =>
-      transfer === undefined || files.length === 0
-        ? Effect.void
-        : uploadFiles(api, transfer, channel, threadTs, files),
     download: (url, maxBytes) =>
       transfer === undefined
         ? Effect.succeedNone
@@ -802,6 +991,34 @@ function slackWorkspaceBotOver(
               Effect.catch(swallowed<Uint8Array>("read a shared file")),
             ),
   };
+}
+
+function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): SlackAgentBot {
+  if (sender === undefined) return { ...bot, managerApp: false };
+
+  const voiced = (content: SlackMessageContent) => ({
+    ...content,
+    sender: content.sender ?? sender,
+  });
+
+  return {
+    ...bot,
+    managerApp: false,
+    dm: (userId, content, threadTs) => bot.dm(userId, voiced(content), threadTs),
+    post: (channel, content) => bot.post(channel, voiced(content)),
+    reply: (channel, threadTs, content) => bot.reply(channel, threadTs, voiced(content)),
+  };
+}
+
+function sharedBotFor(
+  forWorkspace: SlackBotService["forWorkspace"],
+  agent: Agent,
+): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const bot = yield* forWorkspace(agent.organizationId);
+
+    return voicedBy(bot, yield* slackSenderOf(agent));
+  });
 }
 
 export const slackBotConfigured: Effect.Effect<boolean, never, SlackBot | SlackApp> = Effect.gen(
@@ -816,10 +1033,13 @@ export function slackBotOver(
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
 ): SlackBotService {
+  const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
+    Effect.succeed(slackWorkspaceBotOver(organizationId, api, transfer));
+
   return {
     configured: api !== undefined,
-    forWorkspace: (organizationId) =>
-      Effect.succeed(slackWorkspaceBotOver(organizationId, api, transfer)),
+    forWorkspace,
+    forAgent: (agent) => sharedBotFor(forWorkspace, agent),
   };
 }
 
@@ -958,29 +1178,63 @@ export const slackBotFromEnvironment: Layer.Layer<
     const members = (yield* IntegrationConnect)[INTEGRATION_PROVIDER.SLACK];
     const client = yield* HttpClient.HttpClient;
 
-    return {
-      configured: true,
-      forWorkspace: (organizationId) =>
-        openSlackBot(ring.value, organizationId).pipe(
+    const botOver = (
+      organizationId: string,
+      token: Redacted.Redacted<string>,
+      customizes: boolean,
+      ownFace?: string,
+    ) =>
+      slackWorkspaceBotOver(
+        organizationId,
+        slackWebApi(token, members, client),
+        slackFileTransfer(token, client),
+        customizes,
+        ownFace,
+      );
+
+    const forWorkspace: SlackBotService["forWorkspace"] = (organizationId) =>
+      openSlackBot(ring.value, organizationId).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning("The Slack bot could not read a workspace's token", failure._tag),
+            Option.none(),
+          ),
+        ),
+        Effect.map((opened) =>
+          Option.match(opened, {
+            onNone: () => slackWorkspaceBotOver(organizationId, undefined),
+            onSome: ({ token, scopes }) =>
+              botOver(organizationId, token, scopes.includes(CUSTOMIZE_SCOPE)),
+          }),
+        ),
+      );
+
+    const forAgent: SlackBotService["forAgent"] = (agent) =>
+      Effect.gen(function* () {
+        const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(
-              Effect.logWarning("The Slack bot could not read a workspace's token", failure._tag),
+              Effect.logWarning("The Slack bot could not read a Manager's app", failure._tag),
               Option.none(),
             ),
           ),
-          Effect.map((opened) =>
-            Option.match(opened, {
-              onNone: () => slackWorkspaceBotOver(organizationId, undefined),
-              onSome: ({ token, scopes }) =>
-                slackWorkspaceBotOver(
-                  organizationId,
-                  slackWebApi(token, members, client),
-                  slackFileTransfer(token, client),
-                  scopes.includes(CUSTOMIZE_SCOPE),
-                ),
-            }),
-          ),
-        ),
-    };
+        );
+
+        const installed = Option.flatMap(
+          Option.filter(app, ({ state }) => state === SLACK_MANAGER_APP_STATE.INSTALLED),
+          ({ bot }) => bot,
+        );
+
+        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent);
+
+        const token = installed.value.token;
+
+        return {
+          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent)),
+          managerApp: true,
+        };
+      });
+
+    return { configured: true, forWorkspace, forAgent };
   }),
 );

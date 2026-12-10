@@ -64,9 +64,9 @@ export interface FirstWindow extends HeldWindow {
   readonly toArray: readonly VirtualRowProps[];
 }
 
-export interface RestoredBehind {
-  readonly first?: (held: readonly string[]) => LoadSubsetOptions;
-  readonly keyed?: (keys: readonly string[]) => LoadSubsetOptions;
+export interface RestoredBehind<Row> {
+  readonly leads?: (row: Row) => boolean;
+  readonly with?: (held: readonly string[]) => readonly string[];
 }
 
 export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
@@ -149,7 +149,7 @@ export interface KeptRow {
 
 export type KeptHeld =
   | { readonly every: readonly string[] }
-  | { readonly appended: readonly string[] };
+  | { readonly appended: readonly string[]; readonly ahead?: readonly string[] };
 
 export interface KeptAnswer {
   readonly read: string;
@@ -172,9 +172,19 @@ export interface KeptLoad {
   readonly cursor: unknown;
 }
 
+export interface KeptHeldKeys {
+  readonly keys: readonly string[];
+  readonly cursor: unknown;
+}
+
 export interface RowsStore {
   readonly answered: (answer: KeptAnswer) => Effect.Effect<void>;
   readonly loaded: (read: KeptName) => Effect.Effect<KeptLoad | undefined>;
+  readonly held?: (read: KeptName) => Effect.Effect<KeptHeldKeys | undefined>;
+  readonly keyed?: (
+    read: KeptName,
+    keys: readonly string[],
+  ) => Effect.Effect<readonly unknown[] | undefined>;
 }
 
 export interface PoolRead<Row, Change = unknown> {
@@ -188,7 +198,7 @@ export interface PoolRead<Row, Change = unknown> {
   };
   readonly kept: KeptRead<Row> | Ephemeral;
   readonly owns?: true;
-  readonly restores?: true | RestoredBehind;
+  readonly restores?: true | RestoredBehind<Row>;
 }
 
 export interface HeldRows<Row extends object, Change = unknown> {
@@ -203,6 +213,7 @@ export interface HeldRows<Row extends object, Change = unknown> {
   readonly loaded: boolean;
   readonly onDisk: boolean;
   readonly restored: Effect.Effect<void>;
+  readonly unrestored: () => boolean;
 }
 
 export type Answered = {
@@ -370,6 +381,7 @@ interface Holding<Row, Change = unknown> {
   adopted: ReadonlySet<string>;
   reported: Map<string, Row>;
   reportsWhole: boolean;
+  unrestored: boolean;
   readonly unreported: Set<string>;
   readonly showsAll: boolean;
 }
@@ -613,6 +625,7 @@ function standInFor<Row extends object, Change>(keys: readonly string[]): Holdin
     adopted: new Set(keys),
     reported: new Map(),
     reportsWhole: true,
+    unrestored: false,
     unreported: new Set(),
     showsAll: false,
     read: {
@@ -713,7 +726,9 @@ function unreported<Row extends object, Change>(
   if (keys.some((key) => standingOver(rows, key))) rows.heard();
 
   for (const holding of rows.reads) {
-    if (keptOf(holding.read.kept) === undefined || holding.reportsWhole) continue;
+    if (keptOf(holding.read.kept) === undefined) continue;
+
+    if (holding.reportsWhole && !holding.unrestored) continue;
 
     for (const key of keys) holding.unreported.add(key);
   }
@@ -1030,10 +1045,28 @@ function heldKeys<Row extends object>(
   return heldReads(synced)[kept.name]?.[kept.workspace ?? NO_WORKSPACE];
 }
 
+function behindOf<Row, Change>(read: PoolRead<Row, Change>): RestoredBehind<Row> | undefined {
+  return read.restores === true ? undefined : read.restores;
+}
+
+function inHeldOrder<Row, Change>(
+  read: PoolRead<Row, Change>,
+  rows: readonly Row[],
+): readonly Row[] {
+  const { ranks } = read;
+  const leads = behindOf(read)?.leads;
+
+  if (ranks === undefined && leads === undefined) return rows;
+  const after = (row: Row) => (leads === undefined || leads(row) ? 0 : 1);
+  const rank = (row: Row) => ranks?.(row) ?? 0;
+
+  return rows.toSorted((one, other) => after(one) - after(other) || rank(one) - rank(other));
+}
+
 function heldMark<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   kept: KeptRead<Row>,
-  ranks: ((row: Row) => number) | undefined,
+  read: PoolRead<Row, Change>,
   next: ReadonlySet<string>,
   taken: ReadonlyMap<string, Row>,
   at: bigint | undefined,
@@ -1046,8 +1079,7 @@ function heldMark<Row extends object, Change>(
   };
 
   const held = [...next].flatMap((key) => current(key) ?? []);
-  const all = ranks === undefined ? held : held.toSorted((a, b) => ranks(a) - ranks(b));
-  const keys = cut(kept, all).map((row) => rows.kind.key(row));
+  const keys = cut(kept, inHeldOrder(read, held)).map((row) => rows.kind.key(row));
   const was = heldKeys(rows.synced, kept);
 
   if (was?.length === keys.length && keys.every((key, place) => was[place] === key)) return [];
@@ -1114,9 +1146,13 @@ function reported<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
   kept: KeptRead<Row>,
-  { cursor }: Answered,
+  { cursor, gone }: Answered,
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
+
+  if (holding.unrestored && gone !== undefined) {
+    return { ...named, cursor: undefined, ...unreportedOf(rows, holding) };
+  }
 
   if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };
@@ -1124,11 +1160,12 @@ function reported<Row extends object, Change>(
 
   const synced = rows.synced.held();
   const all = [...holding.held].flatMap((key) => synced.get(key) ?? []);
-  const keptRows = cut(kept, all);
+  const keptRows = cut(kept, inHeldOrder(holding.read, all));
   const next = new Map(keptRows.map((row) => [rows.kind.key(row), row]));
   const changes = rowChanges(holding.reported, next);
   holding.reported = next;
   holding.reportsWhole = false;
+  holding.unrestored = false;
   holding.unreported.clear();
 
   return {
@@ -1149,6 +1186,23 @@ function unreportedOf<Row extends object, Change>(
   const upserted: KeptRow[] = [];
   const deleted: string[] = [];
   const appended: string[] = [];
+  const ahead: string[] = [];
+  const leads = behindOf(holding.read)?.leads;
+
+  const placed = (key: string, row: Row, was: Row | undefined): void => {
+    if (leads === undefined) {
+      if (was === undefined) appended.push(key);
+
+      return;
+    }
+
+    const leading = leads(row);
+
+    if (was !== undefined && leads(was) === leading) return;
+
+    if (leading) ahead.push(key);
+    else appended.push(key);
+  };
 
   for (const key of holding.unreported) {
     const row = holding.held.has(key) ? synced.get(key) : undefined;
@@ -1162,14 +1216,14 @@ function unreportedOf<Row extends object, Change>(
 
     if (was !== undefined && Equal.equals(was, row)) continue;
 
-    if (was === undefined) appended.push(key);
+    placed(key, row, was);
     upserted.push({ key, row });
     holding.reported.set(key, row);
   }
 
   holding.unreported.clear();
 
-  return { upserted, deleted, held: { appended } };
+  return { upserted, deleted, held: ahead.length === 0 ? { appended } : { appended, ahead } };
 }
 
 function keptRowsIn<Row extends object, Change>(
@@ -1263,62 +1317,70 @@ function adoptedIn<Row extends object, Change>(
   ]);
 }
 
-function restoredInParts<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  holding: Holding<Row, Change>,
+interface RestoreSource<Row> {
+  readonly keys: readonly string[];
+  readonly read: (part: readonly string[]) => Effect.Effect<ReadonlyMap<string, Row> | undefined>;
+  readonly placed: (
+    loaded: ReadonlyMap<string, Row>,
+    part: readonly string[],
+  ) => Effect.Effect<void>;
+  readonly whole: Effect.Effect<void>;
+  readonly inParts: boolean;
+}
+
+type PartTaken<Row> = (
+  part: readonly string[],
+) => Effect.Effect<ReadonlyMap<string, Row> | undefined>;
+
+function leadingTaken<Row>(
   keys: readonly string[],
-  keyed: (keys: readonly string[]) => LoadSubsetOptions,
-  restoredWhole: Effect.Effect<void>,
+  took: PartTaken<Row>,
+  leads: (row: Row) => boolean,
+): Effect.Effect<boolean> {
+  return Effect.gen(function* () {
+    for (let at = 0; at < keys.length; at += RESTORED_PART) {
+      if (at > 0) yield* Effect.yieldNow;
+      const part = keys.slice(at, at + RESTORED_PART);
+      const loaded = yield* took(part);
+
+      if (loaded === undefined) return false;
+
+      const trails = part.some((key) => {
+        const row = loaded.get(key);
+
+        return row !== undefined && !leads(row);
+      });
+
+      if (trails) return true;
+    }
+
+    return true;
+  });
+}
+
+function takenInParts<Row>(
+  left: () => readonly string[],
+  took: PartTaken<Row>,
+  whole: Effect.Effect<void>,
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
-    const left = keys.filter((key) => !holding.held.has(key));
+    const keys = left();
 
-    for (let at = 0; at < left.length; at += RESTORED_PART) {
+    for (let at = 0; at < keys.length; at += RESTORED_PART) {
       if (at > 0) yield* Effect.yieldNow;
-      const part = left.slice(at, at + RESTORED_PART);
-      const loaded = yield* rows.synced.read(keyed(part));
 
-      if (loaded === undefined) return yield* restoredWhole;
-      adoptedIn(rows, holding, keys, loaded, part);
+      if ((yield* took(keys.slice(at, at + RESTORED_PART))) === undefined) return yield* whole;
     }
   });
 }
 
-function keptRestored<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  holding: Holding<Row, Change>,
-  kept: KeptRead<Row>,
-  behind: RestoredBehind | undefined,
+function startedOnce(
+  rest: Effect.Effect<void>,
 ): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
-  const keys = heldKeys(rows.synced, kept) ?? [];
-
-  if (keys.length === 0) return Effect.succeed(Effect.void);
-
-  const restoredWhole = Effect.map(placedWhole(rows, keys), (loaded) =>
-    adoptedIn(rows, holding, keys, loaded),
-  );
-
-  if (behind === undefined) return Effect.as(restoredWhole, Effect.void);
-
   return Effect.gen(function* () {
-    const { first } = behind;
-
-    if (first !== undefined) {
-      const loaded = yield* rows.synced.read(first(keys));
-
-      if (loaded === undefined) return yield* Effect.as(restoredWhole, Effect.void);
-      adoptedIn(rows, holding, keys, loaded);
-    }
-
     const scope = yield* Effect.scope;
     const done = yield* Deferred.make<void>();
     let started = false;
-    const whole = Effect.asVoid(restoredWhole);
-
-    const rest =
-      behind.keyed === undefined
-        ? whole
-        : restoredInParts(rows, holding, keys, behind.keyed, whole);
 
     const start = Effect.suspend(() => {
       if (started) return Effect.void;
@@ -1331,6 +1393,174 @@ function keptRestored<Row extends object, Change>(
     });
 
     return Effect.andThen(start, Deferred.await(done));
+  });
+}
+
+function restoredBehind<Row extends object, Change>(
+  holding: Holding<Row, Change>,
+  source: RestoreSource<Row>,
+  behind: RestoredBehind<Row>,
+): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const { keys, read, placed, whole } = source;
+    const known = new Set(keys);
+    const taken = new Set<string>();
+
+    const took: PartTaken<Row> = (part) =>
+      Effect.flatMap(read(part), (loaded) => {
+        if (loaded === undefined) return Effect.undefined;
+
+        for (const key of part) taken.add(key);
+
+        return Effect.as(placed(loaded, part), loaded);
+      });
+
+    if (behind.leads !== undefined && !(yield* leadingTaken(keys, took, behind.leads))) {
+      return yield* Effect.as(whole, Effect.void);
+    }
+
+    const named = [...new Set(behind.with?.(keys) ?? [])].filter(
+      (key) => known.has(key) && !taken.has(key),
+    );
+
+    if (named.length > 0 && (yield* took(named)) === undefined) {
+      return yield* Effect.as(whole, Effect.void);
+    }
+
+    const left = () => keys.filter((key) => !taken.has(key) && !holding.held.has(key));
+
+    return yield* startedOnce(source.inParts ? takenInParts(left, took, whole) : whole);
+  });
+}
+
+function pickedOf<Row>(
+  loaded: ReadonlyMap<string, Row>,
+  part: readonly string[],
+): ReadonlyMap<string, Row> {
+  return new Map(
+    part.flatMap((key) => {
+      const row = loaded.get(key);
+
+      return row === undefined ? [] : [[key, row] as const];
+    }),
+  );
+}
+
+function keptRestored<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  kept: KeptRead<Row>,
+  behind: RestoredBehind<Row> | undefined,
+): Effect.Effect<Effect.Effect<void>, never, Scope.Scope> {
+  const keys = heldKeys(rows.synced, kept) ?? [];
+
+  if (keys.length === 0) return Effect.succeed(Effect.void);
+
+  const restoredWhole = Effect.map(placedWhole(rows, keys), (loaded) =>
+    adoptedIn(rows, holding, keys, loaded),
+  );
+
+  if (behind === undefined) return Effect.as(restoredWhole, Effect.void);
+  const { byKeys } = rows.kind;
+
+  return restoredBehind(
+    holding,
+    {
+      keys,
+      read: (part) =>
+        byKeys === undefined
+          ? Effect.map(placedWhole(rows, keys), (loaded) => pickedOf(loaded, part))
+          : rows.synced.read(byKeys(part)),
+      placed: (loaded, part) => Effect.sync(() => adoptedIn(rows, holding, keys, loaded, part)),
+      whole: Effect.asVoid(restoredWhole),
+      inParts: byKeys !== undefined,
+    },
+    behind,
+  );
+}
+
+function placedFromStore<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  loaded: ReadonlyMap<string, Row>,
+): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const synced = rows.synced.held();
+    const standing = [...loaded].filter(([key]) => !rows.synced.deleted(key));
+    const taken = new Map(standing.filter(([key]) => !synced.has(key)));
+
+    for (const [key, row] of standing) {
+      holding.reported.set(key, row);
+      holding.held.add(key);
+    }
+
+    const written = rows.synced.patch(taken, []);
+    unreported(rows, written);
+
+    return redrawn(holdersOf(rows.reads, written, holding), written);
+  });
+}
+
+function storedRestored<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  store: RowsStore,
+  behind: RestoredBehind<Row> | undefined,
+): Effect.Effect<
+  { readonly load: KeptLoad | undefined; readonly restored: Effect.Effect<void> },
+  never,
+  Scope.Scope
+> {
+  const kept = keptOf(holding.read.kept);
+  const { held, keyed } = store;
+
+  const loadedWhole = Effect.map(loadedFrom(rows, holding, store), (load) => ({
+    load,
+    restored: Effect.void,
+  }));
+
+  if (kept === undefined || behind === undefined || held === undefined || keyed === undefined) {
+    return loadedWhole;
+  }
+
+  const name = { read: kept.name, kind: kept.kind, workspace: kept.workspace };
+  const fits = kept.row === undefined ? () => true : Schema.is(kept.row);
+
+  const keyedOf = (found: readonly unknown[]) =>
+    // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
+    new Map(found.map((row) => [rows.kind.key(row as Row), row as Row]));
+
+  const read = (part: readonly string[]) =>
+    Effect.map(keyed(name, part), (found) =>
+      found === undefined || !found.every(fits) ? undefined : keyedOf(found),
+    );
+
+  return Effect.flatMap(held(name), (stored) => {
+    if (stored === undefined) return loadedWhole;
+    const { keys, cursor } = stored;
+
+    return Effect.map(
+      restoredBehind(
+        holding,
+        {
+          keys,
+          read,
+          placed: (loaded) => placedFromStore(rows, holding, loaded),
+          whole: Effect.flatMap(store.loaded(name), (load) => {
+            const loaded = load?.rows.every(fits) === true ? load.rows : undefined;
+
+            if (loaded !== undefined) return placedFromStore(rows, holding, keyedOf(loaded));
+
+            return Effect.sync(() => {
+              holding.unrestored = true;
+            });
+          }),
+          inParts: true,
+        },
+        behind,
+      ),
+      (restored) => ({ load: { rows: [], cursor }, restored }),
+    );
   });
 }
 
@@ -1364,6 +1594,7 @@ function stood<Row extends object, Change>(
         adopted: new Set(),
         reported: new Map(),
         reportsWhole: true,
+        unrestored: false,
         unreported: new Set(),
         showsAll: rows.synced.kept && read.owns === true && read.restores === undefined,
       };
@@ -1399,10 +1630,9 @@ function stood<Row extends object, Change>(
                 : keptRestored(rows, holding, restoring, behind),
               (restored) => ({ load: undefined, restored }),
             )
-          : Effect.map(
-              rowsStore === undefined ? Effect.undefined : loadedFrom(rows, holding, rowsStore),
-              (load) => ({ load, restored: Effect.void }),
-            ),
+          : rowsStore === undefined
+            ? Effect.succeed({ load: undefined, restored: Effect.void })
+            : storedRestored(rows, holding, rowsStore, behind),
         ({ load, restored }) => ({ holding, load, restored }),
       ),
     ),
@@ -1442,7 +1672,7 @@ function stood<Row extends object, Change>(
             const marks = [
               ...cursorMark(rows.synced, keptRead, how),
               ...(rows.synced.kept && restoring !== undefined
-                ? heldMark(rows, restoring, read.ranks, heldNext(), taken, at)
+                ? heldMark(rows, restoring, read, heldNext(), taken, at)
                 : []),
             ];
 
@@ -1490,6 +1720,7 @@ function stood<Row extends object, Change>(
         loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
         restored,
+        unrestored: () => holding.unrestored,
       };
     },
   );

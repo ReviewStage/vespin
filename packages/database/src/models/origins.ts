@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -75,6 +75,8 @@ export interface SubjectOrigin {
 export class OriginSourceGone extends Data.TaggedError("OriginSourceGone") {}
 
 const sourceAgent = alias(agentTable, "origin_source_agent");
+
+const trailCandidate = alias(agentTable, "trail_candidate");
 
 const SourceColumnsSchema = Schema.Union([
   Schema.Struct({
@@ -260,6 +262,55 @@ function sourceReachedBy(userId: string): SQL {
   return sql`${workspaceReachableBy(userId, origin.organizationId)} and ${or(isNull(origin.agentId), agentReached)}`;
 }
 
+function trailNamesRequester(agent: typeof trailCandidate): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: originLink.id })
+      .from(originLink)
+      .innerJoin(origin, eq(origin.id, originLink.originId))
+      .where(and(eq(originLink.agentId, agent.id), isNotNull(origin.requesterUserId))),
+  );
+}
+
+function agentsWorkingFor(userId: string) {
+  const ownedUnasked = queryBuilder
+    .select({ id: trailCandidate.id })
+    .from(trailCandidate)
+    .where(
+      and(
+        eq(trailCandidate.userId, userId),
+        isNull(trailCandidate.archivedAt),
+        not(trailNamesRequester(trailCandidate)),
+      ),
+    );
+
+  const asked = queryBuilder
+    .select({ id: originLink.agentId })
+    .from(origin)
+    .innerJoin(originLink, eq(originLink.originId, origin.id))
+    .where(and(eq(origin.requesterUserId, userId), isNotNull(originLink.agentId)));
+
+  return sql`(${ownedUnasked} union ${asked})`;
+}
+
+const RequesterRowSchema = Schema.Struct({ userId: Schema.String });
+
+const findAgentRequesters = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: RequesterRowSchema,
+  execute: (conversationId) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ userId: sql<string>`${origin.requesterUserId}` })
+        .from(agentTable)
+        .innerJoin(originLink, eq(originLink.agentId, agentTable.id))
+        .innerJoin(origin, eq(origin.id, originLink.originId))
+        .where(
+          and(eq(agentTable.conversationId, conversationId), isNotNull(origin.requesterUserId)),
+        ),
+    ),
+});
+
 const WorkspaceRowSchema = Schema.Struct({ workspaceId: Schema.String });
 
 const findAgentWorkspace = SqlSchema.findOneOption({
@@ -281,6 +332,21 @@ const findRunWorkspace = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({ workspaceId: automation.organizationId })
+        .from(automationRun)
+        .innerJoin(automation, eq(automation.id, automationRun.automationId))
+        .where(eq(automationRun.id, runId)),
+    ),
+});
+
+const RunAutomationSchema = Schema.Struct({ automationId: Schema.String, name: Schema.String });
+
+const findRunAutomation = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: RunAutomationSchema,
+  execute: (runId) =>
+    Database.use((db) =>
+      db
+        .select({ automationId: automation.id, name: automation.name })
         .from(automationRun)
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .where(eq(automationRun.id, runId)),
@@ -342,7 +408,7 @@ const insertLinks = (subject: OriginSubject, named: readonly OriginNamed[]) =>
       .onConflictDoNothing(linkedOnce(subject)),
   );
 
-const findSubjectOrigins = (subject: ReadableSubject, seen: SQL | undefined) =>
+const findSubjectOrigins = (subject: OriginSubject, seen: SQL | undefined) =>
   SqlSchema.findAll({
     Request: Schema.Void,
     Result: SubjectOriginRowSchema,
@@ -396,7 +462,7 @@ export function linkOrigins(
 }
 
 function subjectOriginsWhere(
-  subject: ReadableSubject,
+  subject: OriginSubject,
   seen: SQL | undefined,
 ): OriginsEffect<readonly SubjectOrigin[]> {
   return Effect.map(findSubjectOrigins(subject, seen), (rows) =>
@@ -413,4 +479,22 @@ export function readSubjectOrigins(
 
 export function readAgentOriginsUngated(agentId: string): OriginsEffect<readonly SubjectOrigin[]> {
   return subjectOriginsWhere({ kind: ORIGIN_SUBJECT.AGENT, agentId }, undefined);
+}
+
+export function readRunOriginsUngated(runId: string): OriginsEffect<readonly SubjectOrigin[]> {
+  return subjectOriginsWhere({ kind: ORIGIN_SUBJECT.RUN, runId }, undefined);
+}
+
+export function readOriginRunAutomation(
+  runId: string,
+): OriginsEffect<Option.Option<typeof RunAutomationSchema.Type>> {
+  return findRunAutomation(runId);
+}
+
+export function agentWorksFor(userId: string): SQL {
+  return sql`${agentTable.id} in ${agentsWorkingFor(userId)}`;
+}
+
+export function listAgentRequesters(conversationId: string): OriginsEffect<readonly string[]> {
+  return Effect.map(findAgentRequesters(conversationId), (rows) => rows.map((row) => row.userId));
 }

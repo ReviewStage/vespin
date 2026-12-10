@@ -140,6 +140,17 @@ const LIVE_POLL_HOLD = {
 
 const LIVE_PART_CONCURRENCY = 3;
 
+const PARTS_READ = {
+  SIDE_BY_SIDE: "side-by-side",
+  ONE_CONNECTION: "one-connection",
+} as const;
+
+type PartsRead = (typeof PARTS_READ)[keyof typeof PARTS_READ];
+
+function partsReadOf(first: boolean): PartsRead {
+  return first ? PARTS_READ.SIDE_BY_SIDE : PARTS_READ.ONE_CONNECTION;
+}
+
 function wokenBy<Part extends string>(
   queries: Record<Part, SealedLiveQueryWire>,
   txids: readonly string[],
@@ -173,26 +184,36 @@ function movingFolded<Part extends string>(
   return { ...read, queries: { ...read.queries, [on]: { ...part, digest } } };
 }
 
+function onOneConnection<A, E, R>(sql: SqlClient.SqlClient, effect: Effect.Effect<A, E, R>) {
+  return Effect.scoped(
+    Effect.flatMap(sql.reserve, (connection) =>
+      Effect.provideService(effect, sql.transactionService, [connection, 0]),
+    ),
+  );
+}
+
 function readParts<Part extends string>(
   statements: Readonly<Record<Part, LiveStatement>>,
   how: PartRead,
+  reading: PartsRead,
 ): Effect.Effect<ReadParts<Part>, HostedRefusal, SqlClient.SqlClient> {
   return Effect.flatMap(SqlClient.SqlClient, (sql) => {
     const sealer = pollSealer(sql);
     const read = how(sealer);
+    const entries = Object.entries<LiveStatement>(statements);
+    const oneConnection = reading === PARTS_READ.ONE_CONNECTION && entries.length > 1;
 
-    return Effect.map(
-      Effect.forEach(
-        Object.entries<LiveStatement>(statements),
-        ([part, statement]) => Effect.map(read(statement), (sealed) => [part, sealed] as const),
-        { concurrency: LIVE_PART_CONCURRENCY },
-      ),
-      (sealed) => ({
-        url: sealer.url,
-        // SAFETY: every part of `statements` is read above, and no other.
-        queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
-      }),
+    const parts = Effect.forEach(
+      entries,
+      ([part, statement]) => Effect.map(read(statement), (sealed) => [part, sealed] as const),
+      { concurrency: oneConnection ? 1 : LIVE_PART_CONCURRENCY },
     );
+
+    return Effect.map(oneConnection ? onOneConnection(sql, parts) : parts, (sealed) => ({
+      url: sealer.url,
+      // SAFETY: every part of `statements` is read above, and no other.
+      queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
+    }));
   }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
 }
 
@@ -247,15 +268,17 @@ const sealedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends st
   heldOn?: readonly Part[],
   olderParts?: readonly Part[],
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, SqlClient.SqlClient> {
-  const read = readParts(statements, (sealer) => sealer.seal);
   const after = asked[LIVE_POLL.AFTER];
+  const read = readParts(statements, (sealer) => sealer.seal, partsReadOf(after === undefined));
+
+  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
 
   if (after === undefined) return yield* read;
 
   return yield* heldParts(
     ownLook(
       held,
-      readParts(statements, (sealer) => sealer.digest),
+      readParts(statements, (sealer) => sealer.digest, PARTS_READ.ONE_CONNECTION),
     ),
     read,
     (standing) =>
@@ -337,7 +360,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
   const followed: ReadonlySet<string> = new Set(following.parts);
 
-  const polled = (how: PartRead) =>
+  const polled = (how: PartRead, reading: PartsRead) =>
     Effect.gen(function* () {
       const standing = yield* following
         .standing(params)
@@ -351,12 +374,12 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
       const [parts, moved] = yield* Effect.all(
         [
-          readParts(statements.value, how),
+          readParts(statements.value, how, reading),
           moving === undefined
             ? Effect.succeed(undefined)
             : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
         ],
-        { concurrency: 2 },
+        { concurrency: reading === PARTS_READ.ONE_CONNECTION ? 1 : 2 },
       );
 
       const read =
@@ -376,8 +399,10 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
       };
     });
 
-  const read = polled((sealer) => sealer.seal);
   const after = asked[LIVE_POLL.AFTER];
+  const read = polled((sealer) => sealer.seal, partsReadOf(after === undefined));
+
+  yield* Effect.annotateCurrentSpan(LIVE_ANSWER_ATTRIBUTE.HELD, after !== undefined);
 
   if (after === undefined) return yield* read;
   const topics = yield* topicsOf(query, params);
@@ -386,7 +411,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
   return yield* heldParts(
     ownLook(
       held,
-      polled((sealer) => sealer.digest),
+      polled((sealer) => sealer.digest, PARTS_READ.ONE_CONNECTION),
     ),
     read,
     (standing) => cursorMoved(standing, after, followedParts),
@@ -547,7 +572,13 @@ const narrowedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends 
   const statements = delta.statements(params, syncMovedOf(rows));
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const read = yield* readParts(statements.value, (sealer) => sealer.rows);
+
+  const read = yield* readParts(
+    statements.value,
+    (sealer) => sealer.rows,
+    PARTS_READ.ONE_CONNECTION,
+  );
+
   const withheld = delta.withheld?.(params, syncMovedOf(rows));
   const gone = new Map<PartOf<Read>, readonly string[]>();
 
@@ -713,14 +744,25 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const heldBack = standing.heldBack ? ({ heldBack: true } as const) : undefined;
 
   if (standing.whole && paged && delta.page !== undefined) {
-    return yield* pagedParts(delta.page, params, standing.settled, undefined);
+    return yield* pagedParts(
+      delta.page,
+      params,
+      standing.settled,
+      undefined,
+      partsReadOf(past === undefined),
+    );
   }
 
   if (standing.whole) {
     const statements = query.statements(params);
 
     if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-    const read = yield* readParts(statements.value, (sealer) => sealer.rows);
+
+    const read = yield* readParts(
+      statements.value,
+      (sealer) => sealer.rows,
+      partsReadOf(past === undefined),
+    );
 
     return { ...read, queries: syncedParts(read.queries, { next, ...heldBack }, new Map()) };
   }
@@ -751,12 +793,14 @@ const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   params: LiveReadParams<Read>,
   at: number,
   after: readonly string[] | undefined,
+  reading: PartsRead,
 ) {
   const parents = yield* pageParents(page, params, at, after);
   const statements = page.statements(params, { keys: parents.keys, first: after === undefined });
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const read = yield* readParts(statements.value, (sealer) => sealer.rows);
+
+  const read = yield* readParts(statements.value, (sealer) => sealer.rows, reading);
 
   const sync = {
     next: String(at),
@@ -795,7 +839,7 @@ const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
     if (page === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const token = yield* pageTokenOf(asked.page);
 
-    return yield* pagedParts(page, params, token.at, token.after);
+    return yield* pagedParts(page, params, token.at, token.after, PARTS_READ.SIDE_BY_SIDE);
   },
   (effect, query) => Effect.withSpan(effect, `web/live/${query.name}`),
 );
@@ -848,6 +892,30 @@ function boundParts<Read extends AnyLiveRead>(
   );
 }
 
+function namesTopics<Read extends AnyLiveRead>(
+  read: BoundLiveRead<Read>,
+  asked: Readonly<Record<string, string | undefined>>,
+) {
+  const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
+
+  if (read.delta !== undefined && (asked[LIVE_POLL.SYNC] !== undefined || page !== undefined)) {
+    return page === undefined || page === LIVE_FIRST_PAGE;
+  }
+
+  return asked[LIVE_POLL.AFTER] !== undefined;
+}
+
+function admittedBeside<Read extends AnyLiveRead>(
+  read: BoundLiveRead<Read>,
+  bound: LiveReadParams<Read>,
+  asked: Readonly<Record<string, string | undefined>>,
+  admittedFirst: boolean,
+) {
+  if (read.admitTopics === undefined || admittedFirst) return Effect.void;
+
+  return Effect.asVoid(read.admitTopics(bound, asked));
+}
+
 function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
   const answered = Effect.fnUntraced(function* (
     input: LiveReadInput<Read>,
@@ -881,11 +949,20 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
-    const parts = Effect.result(boundParts(read, bound, asked, context.request));
+
+    const admitted =
+      read.admitTopics !== undefined && namesTopics(read, asked)
+        ? yield* read.admitTopics(bound, asked)
+        : undefined;
+
+    const looked = admitted === undefined ? read : { ...read, topics: () => admitted };
+    const parts = Effect.result(boundParts(looked, bound, asked, context.request));
 
     const [, partsRead] = yield* Effect.all(
-      [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
-      { concurrency: 2 },
+      [admittedBeside(read, bound, asked, admitted !== undefined), parts],
+      {
+        concurrency: 2,
+      },
     );
 
     const sealed = yield* Effect.fromResult(partsRead);

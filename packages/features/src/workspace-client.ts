@@ -89,6 +89,7 @@ import {
   workspaceMemberRoleSchema,
   workspacePhotoSetRequestSchema,
   workspacePhotoTypeSchema,
+  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoryRequestSchema,
@@ -212,6 +213,22 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.workspaces.setExperiment, admitted),
+      (answer) => answer.workspace,
+    );
+  }
+
+  setPullRequestFooter(
+    workspaceId: string,
+    on: boolean,
+  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspacePullRequestFooterSetRequestSchema)({ workspaceId, on }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaces.setPullRequestFooter, admitted),
       (answer) => answer.workspace,
     );
   }

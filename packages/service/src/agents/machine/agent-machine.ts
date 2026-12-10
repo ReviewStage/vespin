@@ -55,6 +55,7 @@ export interface MachineLayout {
   readonly claudeExecutable: string | undefined;
   readonly codexExecutable: string | undefined;
   readonly cursorSdk: string | undefined;
+  readonly agyExecutable: string | undefined;
   readonly codexHome: string | undefined;
   readonly linesRead: boolean;
   readonly diskSessions: boolean;

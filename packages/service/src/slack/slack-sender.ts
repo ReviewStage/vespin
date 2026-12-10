@@ -6,9 +6,13 @@ import { Effect } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
 import { deploymentOrigin } from "../deployment-origin.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
-import type { SlackSender } from "./slack-bot.js";
 
-const SLACK_NAME_CHARS = 80;
+const SLACK_SENDER_NAME_CHARS = 80;
+
+export interface SlackSender {
+  readonly name: string;
+  readonly iconUrl?: string;
+}
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");
@@ -22,13 +26,26 @@ function namesOf(fullName: string): readonly string[] {
 
 const PRODUCT_SUFFIX = ` (${PRODUCT_NAME})`;
 
-function shownName(title: string, memberNames: readonly string[]): string {
+export function slackShownName(
+  title: string,
+  memberNames: readonly string[],
+  maxChars: number,
+): string {
   const taken = new Set(memberNames.flatMap(namesOf));
-  const bounded = title.slice(0, SLACK_NAME_CHARS);
+  const bounded = title.slice(0, maxChars).trimEnd();
 
   if (!taken.has(nameKey(bounded))) return bounded;
 
-  return `${title.slice(0, SLACK_NAME_CHARS - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
+  return `${title.slice(0, maxChars - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
+}
+
+export function managerFaceUrl(agent: Agent): string | undefined {
+  const origin = deploymentOrigin();
+  const face = agent.face ?? undefined;
+
+  if (origin === undefined || face === undefined) return undefined;
+
+  return managerFacePictureUrl(origin, face);
 }
 
 export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
@@ -40,11 +57,8 @@ export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
   const members = yield* listMembers(agent.organizationId);
   const memberNames = members.map((member) => member.name);
 
-  const name = shownName(title, memberNames);
-  const origin = deploymentOrigin();
-  const face = agent.face ?? undefined;
+  const name = slackShownName(title, memberNames, SLACK_SENDER_NAME_CHARS);
+  const iconUrl = managerFaceUrl(agent);
 
-  if (origin === undefined || face === undefined) return { name };
-
-  return { name, iconUrl: managerFacePictureUrl(origin, face) };
+  return iconUrl === undefined ? { name } : { name, iconUrl };
 });

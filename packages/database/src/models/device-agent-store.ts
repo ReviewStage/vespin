@@ -86,10 +86,29 @@ const AnswerRowSchema = Schema.Struct({
 
 const decodeAnswer = Schema.decodeUnknownEffect(deviceAgentAnswerSchema);
 
+const ANSWER_LINE_END = 0x0a;
+
+const UPLOADED_MARK = "1";
+
 function answerBytes(answer: DeviceAgentAnswer): Uint8Array | null {
+  const encoder = new TextEncoder();
+
   if (answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE) return answer.bytes;
 
-  return new TextEncoder().encode(`${answer.exit}\n${answer.diff}`);
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
+    return encoder.encode(answer.uploaded ? UPLOADED_MARK : "");
+  }
+
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
+    const size = encoder.encode(`${answer.size ?? ""}\n`);
+    const kept = new Uint8Array(size.byteLength + answer.head.byteLength);
+    kept.set(size);
+    kept.set(answer.head, size.byteLength);
+
+    return kept;
+  }
+
+  return encoder.encode(`${answer.exit}\n${answer.diff}`);
 }
 
 interface DiffAnswerRead {
@@ -98,9 +117,42 @@ interface DiffAnswerRead {
   readonly diff: string;
 }
 
-function answerOf(row: typeof AnswerRowSchema.Type): typeof AnswerRowSchema.Type | DiffAnswerRead {
+interface ProbeAnswerRead {
+  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.PROBE_FILE;
+  readonly size: number | null;
+  readonly head: Uint8Array;
+}
+
+interface UploadAnswerRead {
+  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE;
+  readonly uploaded: boolean;
+}
+
+function probeOf(kept: Uint8Array): ProbeAnswerRead {
+  const line = kept.indexOf(ANSWER_LINE_END);
+  const head = new TextDecoder().decode(line === -1 ? kept : kept.subarray(0, line));
+  const size = head === "" ? Number.NaN : Number(head);
+
+  return {
+    kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE,
+    size: Number.isSafeInteger(size) && size >= 0 ? size : null,
+    head: line === -1 ? new Uint8Array() : kept.slice(line + 1),
+  };
+}
+
+function answerOf(
+  row: typeof AnswerRowSchema.Type,
+): typeof AnswerRowSchema.Type | DiffAnswerRead | ProbeAnswerRead | UploadAnswerRead {
+  const bytes = row.bytes ?? new Uint8Array();
+
+  if (row.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) return probeOf(bytes);
+
+  if (row.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
+    return { kind: row.kind, uploaded: new TextDecoder().decode(bytes) === UPLOADED_MARK };
+  }
+
   if (row.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return row;
-  const kept = new TextDecoder().decode(row.bytes ?? new Uint8Array());
+  const kept = new TextDecoder().decode(bytes);
   const line = kept.indexOf("\n");
   const head = line === -1 ? kept : kept.slice(0, line);
   const exit = head === "" ? Number.NaN : Number(head);

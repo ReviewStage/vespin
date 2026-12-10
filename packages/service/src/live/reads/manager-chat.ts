@@ -1,5 +1,5 @@
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgentKind, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
+import { readVisibleAgentHome } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
@@ -36,7 +36,7 @@ import {
   managerChatMessageColumns,
   managerChatThreadColumns,
   noteHidden,
-  SLACK_MIRRORED,
+  SLACK_THREAD_COLUMNS,
   settlesAsk,
   wordlessShownTo,
 } from "../manager-chat-rows.js";
@@ -112,7 +112,7 @@ function messagesStatement(userId: string, agentId: string, span: PageSpan) {
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: { ...message.columns, ...thread.columns, slackMirrored: SLACK_MIRRORED },
+      columns: { ...message.columns, ...thread.columns, ...SLACK_THREAD_COLUMNS },
       instants: { ...message.instants, ...thread.instants },
     },
     (selection) =>
@@ -182,33 +182,48 @@ const CHAT_READS = [
   ...SCOPE_INBOX_READS,
 ];
 
-export function managerChatTopics({
-  userId,
-  id,
-}: {
+interface ManagerKey {
   readonly userId: string;
   readonly id: string;
-}): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
-  return Effect.map(
-    readVisibleAgentWorkspace(userId, id),
-    Option.match({
-      onNone: (): readonly SyncTopic[] => [
-        [TOPIC.AGENT, id],
-        [TOPIC.ACCOUNT, userId],
-      ],
-      onSome: (workspaceId): readonly SyncTopic[] => [
-        [TOPIC.AGENT, id],
-        [TOPIC.WORKSPACE_PEOPLE, workspaceId],
-        [TOPIC.ACCOUNT, userId],
-      ],
-    }),
+}
+
+function managerTopicsIn({ userId, id }: ManagerKey, workspaceId: Option.Option<string>) {
+  return Option.match(workspaceId, {
+    onNone: (): readonly SyncTopic[] => [
+      [TOPIC.AGENT, id],
+      [TOPIC.ACCOUNT, userId],
+    ],
+    onSome: (workspace): readonly SyncTopic[] => [
+      [TOPIC.AGENT, id],
+      [TOPIC.WORKSPACE_PEOPLE, workspace],
+      [TOPIC.ACCOUNT, userId],
+    ],
+  });
+}
+
+export function managerChatTopics(
+  key: ManagerKey,
+): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
+  return Effect.map(readVisibleAgentHome(key.userId, key.id), (home) =>
+    managerTopicsIn(
+      key,
+      Option.map(home, ({ workspaceId }) => workspaceId),
+    ),
   );
 }
 
-export function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
-  return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
-    Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+export function admitManagerTopics(key: ManagerKey) {
+  return Effect.flatMap(
+    hostedStoreOrUnavailable(readVisibleAgentHome(key.userId, key.id)),
+    (home) =>
+      Option.isSome(home) && home.value.kind === AGENT_KIND.MANAGER
+        ? Effect.succeed(managerTopicsIn(key, Option.some(home.value.workspaceId)))
+        : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );
+}
+
+export function admitManager(key: ManagerKey) {
+  return Effect.asVoid(admitManagerTopics(key));
 }
 
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
@@ -223,7 +238,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admitBeside: admitManager,
+  admitTopics: admitManagerTopics,
 });
 
 export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
@@ -252,5 +267,5 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admitBeside: admitManager,
+  admitTopics: admitManagerTopics,
 });

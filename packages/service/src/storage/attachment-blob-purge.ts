@@ -4,6 +4,7 @@ import {
   oldestPurgeableTombstoneAt,
   readAttachmentBlobTombstones,
 } from "@repo/database/models/attachment-blob-tombstones";
+import { releaseUnnamedSessionBlobs } from "@repo/database/models/claude-session-entries";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import {
   DUE_CHECK_ACTED,
@@ -22,6 +23,9 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
   function* (late?: LateCatches) {
     const store = yield* BlobStore;
     const now = yield* Clock.currentTimeMillis;
+    yield* releaseUnnamedSessionBlobs(
+      new Date(now - ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
+    );
 
     const tombstones = yield* readAttachmentBlobTombstones(
       ATTACHMENT_BLOB_PURGE.TOMBSTONES_PER_SWEEP,

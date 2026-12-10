@@ -13,7 +13,6 @@ import {
   recordPendingSwitch,
   updateAgentChoice,
 } from "@repo/database/models/agent-store";
-import { latestCompactSummary } from "@repo/database/models/claude-session-entries";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -33,7 +32,6 @@ import { SqlClient } from "effect/sql";
 import {
   recordServerEvent,
   SERVER_EVENT,
-  SERVER_SWITCH_HISTORY,
   SERVER_SWITCH_REFUSAL,
 } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -51,10 +49,8 @@ import {
   agentRuntimeChoice,
   deviceHarnessRefusal,
 } from "./agent-runtime-choice.js";
-import { contextWindowOf } from "./context.js";
 import { harnessOf } from "./native-runtime.js";
 import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
-import { type SwitchHistory, switchHistoryOf } from "./replay.js";
 import { HALT_BEARER, runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
@@ -111,36 +107,9 @@ const turnUnderWay = (agent: Agent) =>
     (latest) => latest.get(agent.conversationId)?.settledAt === null,
   );
 
-function historyCounted(history: SwitchHistory) {
-  if (history.olderSteps === 0) return SERVER_SWITCH_HISTORY.VERBATIM;
-
-  return history.summary === undefined
-    ? SERVER_SWITCH_HISTORY.FILE
-    : SERVER_SWITCH_HISTORY.SUMMARIZED;
-}
-
 function targetOf(agent: Agent) {
   return { userId: agent.userId, conversationId: agent.conversationId };
 }
-
-const historyOf = (agent: Agent, choice: ModelChoice) =>
-  Effect.gen(function* () {
-    const windowTokens = contextWindowOf(
-      [],
-      choice.model,
-      choice.contextWindow ?? agent.contextWindow,
-    );
-
-    const routing = yield* readAgentRouting(agent.userId, agent.id);
-    const session = Option.getOrUndefined(routing)?.nativeSession ?? null;
-
-    const compacted =
-      session === null
-        ? undefined
-        : yield* latestCompactSummary(agent.userId, agent.conversationId, session);
-
-    return yield* switchHistoryOf(agent, windowTokens, compacted);
-  });
 
 function stillWaiting(held: WireValue | null | undefined, pending: PendingSwitch): boolean {
   const waiting = Option.getOrUndefined(pendingSwitchOf(held));
@@ -169,14 +138,11 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       if (!stillWaiting(Option.getOrUndefined(standing)?.pendingSwitch, pending)) return undefined;
 
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-      const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice));
 
       const switched: AgentSwitched = {
         from,
         to: pending.to,
         fromModel: agent.model,
-        olderSteps: history.olderSteps,
-        ...(history.summary === undefined ? undefined : { summary: history.summary }),
       };
 
       const written = Effect.gen(function* () {
@@ -201,7 +167,7 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return { history, sessionId };
+      return { sessionId };
     });
 
     const applied = yield* underDispatchClaim(agent.conversationId, moved).pipe(
@@ -227,15 +193,10 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       );
     }
 
-    return applied.history;
+    return true;
   });
 
-const switchCounted = (
-  agent: Agent,
-  from: Harness,
-  pending: PendingSwitch,
-  history: SwitchHistory,
-) =>
+const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
   Effect.gen(function* () {
     yield* Effect.logInfo(`an agent switched from ${from} to ${pending.to}`).pipe(
       Effect.annotateLogs({ agentId: agent.id }),
@@ -249,8 +210,6 @@ const switchCounted = (
         to: pending.to,
         agent_kind: agent.kind,
         machine: agent.machine ?? AGENT_MACHINE.VERCEL,
-        history: historyCounted(history),
-        older_steps: history.olderSteps,
       },
     );
   });
@@ -365,9 +324,9 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
 
   if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) return;
 
-  const history = yield* switchApplied(agent, from, pending.value);
+  const applied = yield* switchApplied(agent, from, pending.value);
 
-  if (history !== undefined) yield* switchCounted(agent, from, pending.value, history);
+  if (applied === true) yield* switchCounted(agent, from, pending.value);
 });
 
 export const switchedBeforeSend = (agent: Agent, runtime: ConversationRuntime) =>

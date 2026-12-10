@@ -18,9 +18,13 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { MCP_STARTUP, type McpServer } from "./mcp-servers.js";
-import { mcpToolName } from "./protocol.js";
+import { MCP_SERVER, mcpToolName } from "./protocol.js";
 
 const PROTOCOL_VERSION = "2025-06-18";
+
+const INTEGRATION_DESCRIPTION_CHARS = 1_024;
+
+const CLIPPED = "…";
 
 const LIST_TIMEOUT_SECONDS = 20;
 
@@ -155,6 +159,12 @@ const callTool = Effect.fn("agent-runner/cursor/callTool")(function* (
   );
 });
 
+function clippedDescription(description: string): string {
+  return description.length <= INTEGRATION_DESCRIPTION_CHARS
+    ? description
+    : `${description.slice(0, INTEGRATION_DESCRIPTION_CHARS)}${CLIPPED}`;
+}
+
 interface PendingCall {
   readonly server: McpServer;
   readonly name: string;
@@ -216,7 +226,12 @@ export const openCursorTools = Effect.fn("agent-runner/cursor/openCursorTools")(
   );
 
   const toolOf = (server: McpServer, instructions: string | undefined, tool: Tool) => {
-    const description = [instructions, tool.description].filter(Predicate.isString).join("\n\n");
+    const own =
+      server.name === MCP_SERVER || tool.description === undefined
+        ? tool.description
+        : clippedDescription(tool.description);
+
+    const description = [instructions, own].filter(Predicate.isString).join("\n\n");
 
     const custom: SDKCustomTool = {
       ...(description === "" ? undefined : { description }),

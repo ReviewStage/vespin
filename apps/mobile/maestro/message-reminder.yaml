@@ -20,14 +20,14 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
-- assertVisible: "Remind me about this"
-- tapOn: "Remind me about this"
+- tapOn: "Later"
 - assertVisible: "Tomorrow, .*"
 - takeScreenshot: message-reminder-offer
 - tapOn: "Tomorrow, .*"
-- assertNotVisible: "The reminder wasn't set."
+- assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "Later: .+"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -38,13 +38,31 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
-- assertVisible: "Change reminder"
-- tapOn: "Change reminder"
-- assertVisible: "Remove reminder"
+- tapOn: "Later"
+- assertVisible: "Just set aside"
+- assertVisible: "Remove from Later"
 - takeScreenshot: message-reminder-change
+- tapOn: "Just set aside"
+- assertNotVisible: ".*wasn't.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Later · Set aside"
+- assertNotVisible: "Later: .+"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Left before it ships.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Left before it ships.*"
+- tapOn: "Later"
 - tapOn:
-    text: "Remove reminder"
-    below: "Pick a date.*"
+    text: "Remove from Later"
+    below: "Pick a time.*"
+- assertNotVisible: ".*wasn't.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - runFlow:
@@ -57,9 +75,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "Left before it ships.*"
-- assertVisible: "Remind me about this"
-- assertVisible: "Save for later"
-- assertNotVisible: "Remove from Later"
+- tapOn: "Later"
+- assertVisible: "Just set aside"
+- assertNotVisible:
+    text: "Remove from Later"
+    below: "Pick a time.*"
 - runFlow:
     file: subflows/dismiss.yaml
 - launchApp:
@@ -69,20 +89,33 @@ env:
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
 - extendedWaitUntil:
-    visible: "3 replies.*"
+    visible: "And have an agent find out why the rounding test flakes.*"
     timeout: 30000
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 55%"
+    duration: 1200
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "3 replies.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
 - tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
 - runFlow:
     when:
-      notVisible: "Reminder( .*)?"
+      notVisible: "Later · (?!Set aside).+"
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Reminder( .*)?"
+      ELEMENT: "Later · (?!Set aside).+"
       BELOW: "Thread"
-- assertVisible: "Reminder( .*)?"
+- assertVisible: "Later · (?!Set aside).+"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: message-reminder-due-thread
@@ -134,9 +167,9 @@ env:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/slow-search.yaml
+    file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Which pull request is it?"
+      ELEMENT: "Merge #128 now\\?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

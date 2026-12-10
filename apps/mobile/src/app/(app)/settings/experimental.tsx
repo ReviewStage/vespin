@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -190,7 +190,7 @@ export default function ExperimentalScreen() {
           {GROUPS.account.length === 0 ? null : (
             <ListSection title={EXPERIMENTAL_WORDS.ACCOUNT_TITLE}>
               {settings === undefined ? (
-                <LoadingRow words={readingWords("your settings")} />
+                <LoadingRow words={loadingWords("your settings")} />
               ) : (
                 GROUPS.account.map((entry) => (
                   <AccountExperimentRow key={entry.key} entry={entry} />

@@ -433,7 +433,7 @@ function LimitsPage({
         />
       }
       state={state}
-      loadingLabel="Reading limits"
+      loadingLabel="Loading limits"
       empty="No limit matches that search."
     >
       {wrap(
@@ -463,7 +463,7 @@ const unwrapped = (sections: React.JSX.Element) => sections;
 
 export function LimitsScreen({ account, onSignOut, frame }: AdminScreenShell): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
 
   return adminReadView({

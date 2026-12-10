@@ -12,7 +12,7 @@ import {
 import { fencedBlock } from "./markdown-fence.js";
 import { TASK_SKILL_SOURCE, type TaskSkillSource } from "./task-wire.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
-import { noneYetWords, readingWords, TERM } from "./words.js";
+import { loadingWords, noneYetWords, TERM } from "./words.js";
 import type { Workspace, WorkspaceMember } from "./workspace-wire.js";
 
 const SHORT_SHA = 7;
@@ -21,7 +21,7 @@ export const SKILLS_LINE = {
   PERSONAL: "Only you",
   NONE: noneYetWords(TERM.SKILL),
   READ_FAILED: "Your skills could not be read.",
-  READING: readingWords("the skill"),
+  READING: loadingWords("the skill"),
   UNSUPPORTED: "Paste a SKILL.md, a GitHub link, or an npx skills add line.",
   ONLY_YOU: "Only you",
   VIEW: "Open",

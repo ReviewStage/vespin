@@ -10,8 +10,6 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
@@ -23,22 +21,13 @@ import {
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
-  IntegrationMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
 } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  PRESS_SIZE,
-  RADIUS,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const THUMBNAIL = { SIZE: MARK_SIZE.THUMBNAIL, CORNER: RADIUS.M } as const;
@@ -75,7 +64,7 @@ function TextFileChip({
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        SwiftModifiers.padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE_OFF_GRID.S7 }),
+        SwiftModifiers.padding({ leading: SPACE.S3, trailing: SPACE.S8 }),
         frame({
           minHeight: THUMBNAIL.SIZE,
           maxHeight: THUMBNAIL.SIZE,
@@ -254,7 +243,7 @@ function SuggestionRow({
   return (
     <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={GLYPH_GAP.ROW}
         modifiers={[
           frame({
             minHeight: SUGGESTION_HEIGHT,
@@ -498,26 +487,6 @@ export function HeadNote({ words }: { readonly words: string }) {
 
 const EDITING_WORDS = { LINE: "Editing message", CANCEL: "Cancel" } as const;
 
-function SlackThreadNote() {
-  const colors = useColors();
-  const glyph = useScaledSize(MARK_SIZE.GLYPH);
-
-  return (
-    <HStack spacing={GLYPH_GAP.ROW}>
-      <IntegrationMark provider={INTEGRATION_PROVIDER.SLACK} size={glyph} ink={colors.TEXT_MUTED} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE }),
-          foregroundStyle(colors.TEXT_MUTED),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        {CHAT_THREAD_WORDS.SLACK_REPLIES}
-      </Text>
-    </HStack>
-  );
-}
-
 export function EditingLine({ onCancel }: { readonly onCancel: () => void }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
@@ -562,19 +531,17 @@ export type ComposerHeadParts = {
   readonly skills?: SkillOffered | undefined;
   readonly onCancelEdit?: (() => void) | undefined;
   readonly note?: string | undefined;
-  readonly slack?: boolean | undefined;
 };
 
 export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
-  const { lead, controls, skills, onCancelEdit, note, slack = false } = parts;
+  const { lead, controls, skills, onCancelEdit, note } = parts;
 
   const empty =
     lead === undefined &&
     controls === undefined &&
     skills === undefined &&
     onCancelEdit === undefined &&
-    note === undefined &&
-    !slack;
+    note === undefined;
 
   if (empty) return undefined;
 
@@ -585,7 +552,6 @@ export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
       {skills === undefined ? null : (
         <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
       )}
-      {slack ? <SlackThreadNote /> : null}
       {onCancelEdit === undefined ? null : <EditingLine onCancel={onCancelEdit} />}
       {note === undefined ? null : <AskNote words={note} />}
     </>

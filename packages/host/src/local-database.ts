@@ -397,6 +397,7 @@ function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): 
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
+  connection.exec("PRAGMA temp_store = MEMORY;");
   connection.exec("BEGIN IMMEDIATE;");
 
   try {

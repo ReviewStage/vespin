@@ -12,9 +12,10 @@ import {
   type RecordedRequest,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { Effect, Layer, Queue, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { TestClock } from "effect/testing";
 import type { AccountSourceHost } from "./account-source.js";
 import { type CookieSessionDoor, cookieAccountSourceLayer } from "./cookie-account-source.js";
 import { AccountSource } from "./effect/seams.js";
@@ -279,6 +280,58 @@ describe("the cookie account source", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "a boot reads the session once: its launch read stands for the launch reread and the first confirmation",
+    () =>
+      Effect.gen(function* () {
+        const { open, sent } = scene();
+        const session = yield* open;
+        yield* session.initialize;
+
+        yield* session.refreshOnce();
+        yield* session.confirmAccount?.() ?? Effect.void;
+
+        assert.equal(session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+        assert.equal(sent("/api/auth/get-session").length, 1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("a launch read the service failed is read again until it answers", () =>
+    Effect.gen(function* () {
+      const { open, sent } = scene({ outages: 2 });
+      const session = yield* open;
+      yield* session.initialize;
+
+      assert.deepEqual(session.snapshot(), { status: ACCOUNT_STATUS.SIGNED_OUT });
+
+      const reread = yield* Effect.forkChild(session.refreshOnce());
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* Fiber.join(reread);
+
+      assert.equal(session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+      assert.equal(sent("/api/auth/get-session").length, 3);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a confirmation after the account changed asks the service again, never the launch read",
+    () =>
+      Effect.gen(function* () {
+        const { open, state, gate, sent } = scene();
+        const session = yield* open;
+        yield* session.initialize;
+
+        state.user = { ...USER, id: "user-2", email: "other@example.com" };
+        yield* session.token.refreshAccount();
+        yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => gate.length === 5 }));
+        const readsBefore = sent("/api/auth/get-session").length;
+
+        yield* session.confirmAccount?.() ?? Effect.void;
+
+        assert.equal(sent("/api/auth/get-session").length, readsBefore + 1);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("closes the gate for one person before opening it for another", () =>
     Effect.gen(function* () {
       const { open, state, gate } = scene();
@@ -286,7 +339,8 @@ describe("the cookie account source", () => {
       yield* session.initialize;
 
       state.user = { ...USER, id: "user-2", email: "other@example.com" };
-      yield* session.refreshOnce();
+      yield* session.token.refreshAccount();
+      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => gate.length === 5 }));
 
       const account = session.snapshot();
       assert.equal(account.status === ACCOUNT_STATUS.SIGNED_IN && account.id, "user-2");

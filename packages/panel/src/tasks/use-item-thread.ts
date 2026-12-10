@@ -5,7 +5,12 @@ import { chatMessageOfRow } from "@repo/features/messages-live";
 import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { useCallback, useMemo } from "react";
 import type { ChatMarks } from "./chat-message-actions.js";
-import { type ItemThreadDrawn, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
+import {
+  type ItemThreadDrawn,
+  type ItemThreadOverlay,
+  itemThreadDrawn,
+  useItemThreadRows,
+} from "./item-thread-rows.js";
 import { useChatPin } from "./manager-chat-pins.js";
 import { useChatReact } from "./manager-chat-reactions.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -51,6 +56,18 @@ function answeredOnPool(
     thread,
     answering,
     pending: drawn.pending.filter((reply) => !held.has(reply.key)),
+  };
+}
+
+function withOlderPages(
+  item: InboxItem | undefined,
+  thread: readonly InboxMessage[],
+  overlays: ItemThreadOverlay,
+): ItemThreadOverlay & Pick<ItemThread, "thread" | "answering"> {
+  return {
+    ...overlays,
+    thread,
+    answering: item === undefined ? undefined : { ...item, thread },
   };
 }
 
@@ -126,12 +143,10 @@ export function useItemThread(
   const drawn = useMemo(
     () =>
       pooled.rows === undefined || item === undefined
-        ? {
-            thread: inboxThreadWithOlder(carried, older.messages),
+        ? withOlderPages(item, inboxThreadWithOlder(carried, older.messages), {
             pending: overlayPending,
             undelivered: overlayUndelivered,
-            answering: item,
-          }
+          })
         : answeredOnPool(
             itemThreadDrawn(pooled.rows, item, {
               pending: overlayPending,

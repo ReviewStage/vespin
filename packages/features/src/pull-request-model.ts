@@ -31,7 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { andList, countWords, IRREVERSIBLE_WORDS, readingWords, TERM } from "./words.js";
+import { andList, countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "./words.js";
 
 export const PULL_REQUEST_STATE_LABEL = {
   [PULL_REQUEST_STATE.OPEN]: "Open",
@@ -74,7 +74,7 @@ export const REVIEW_PICKER_WORDS = {
   REVIEWERS_MENU: "Request a review",
   LABELS_MENU: "Labels",
   TEAM: "Team",
-  READING: readingWords("the repository"),
+  READING: loadingWords("the repository"),
   FAILED: "The repository could not be read.",
   NO_REVIEWERS: "Nobody else may be asked.",
   NO_LABELS: "This repository has no labels.",
@@ -564,9 +564,9 @@ export function pullRequestWriteWords(
 }
 
 export const PULL_REQUEST_READ_WORDS = {
-  READING: "Reading pull request",
-  READING_CHECKS: "Reading checks",
-  READING_CONVERSATION: "Reading conversation",
+  READING: "Loading pull request",
+  READING_CHECKS: "Loading checks",
+  READING_CONVERSATION: "Loading conversation",
   FAILED: "The pull request could not be read.",
   CHECKS_FAILED: "The checks could not be read.",
   CONVERSATION_FAILED: "The conversation could not be read.",
@@ -578,7 +578,7 @@ export const PULL_REQUEST_READ_WORDS = {
     `${countWords(count, { one: "earlier comment", many: "earlier comments" })} on GitHub`,
   earlierToRead: (count: number) =>
     countWords(count, { one: "earlier comment", many: "earlier comments" }),
-  READING_EARLIER: "Reading earlier comments",
+  READING_EARLIER: "Loading earlier comments",
   EARLIER_FAILED: "The earlier comments could not be read.",
 } as const;
 

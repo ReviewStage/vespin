@@ -66,7 +66,7 @@ env:
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "The Resend button lands today.*"
+      ELEMENT: "Ship invites without the audit log line\\?"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -104,7 +104,7 @@ env:
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Invites and the digest are merged.*"
+      ELEMENT: "Cut the release\\?"
 - runFlow:
     when:
       true: ${SIDE_RAIL != 'true'}
@@ -123,73 +123,31 @@ env:
     when:
       true: ${SIDE_RAIL == 'true'}
     commands:
-      - assertVisible: "Pick one . Cut it now.*"
-      - takeScreenshot: inbox-feed-chips-summary
-- repeat:
-    times: 30
-    while:
-      notVisible: "#128, Invite a teammate by email.*"
-    commands:
-      - swipe:
-          start: "50%, 80%"
-          end: "50%, 25%"
-          duration: 2000
-- runFlow:
-    when:
-      notVisible: "#128, Invite a teammate by email.*"
-    commands:
-      - scrollUntilVisible:
-          element: "#128, Invite a teammate by email.*"
-          direction: UP
-          timeout: 120000
+      - assertVisible: "Cut it now"
+      - assertVisible: "Answer…"
+      - takeScreenshot: inbox-feed-chips-rail
 - scrollUntilVisible:
-    element: "On it. The invitations agent has its pull request open.*"
-    direction: UP
-    timeout: 20000
-- assertVisible: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "New"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "The invite dialog"
-- takeScreenshot: inbox-feed-manager-thread
-- runFlow:
-    file: subflows/slow-search.yaml
-    env:
-      ELEMENT: "Merge it, the dialog looks right."
-- repeat:
-    times: 6
-    while:
-      visible: "Merge it, the dialog looks right."
-    commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 35%"
-          duration: 2000
+    element: "Merge #128 now\\?"
+    direction: DOWN
+    timeout: 120000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Merge it, the dialog looks right."
-      BELOW: "Inbox"
-- tapOn:
-    id: "feed-card-composer-field"
-    below: "Merge it, the dialog looks right."
-    index: 0
-- inputText: "@gra"
+      ELEMENT: "Merge #128 now\\?"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-manager-thread
 - extendedWaitUntil:
-    visible: "Grace Hopper"
+    visible: "Never on screen"
+    timeout: 3000
+    optional: true
+- tapOn: "Merge #128 now\\?"
+- extendedWaitUntil:
+    visible: "Merge it, the dialog looks right\\."
     timeout: 10000
-- assertVisible: "People"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: inbox-feed-mention-offered
-- tapOn:
-    text: "Grace Hopper"
-    below: "People"
-    index: 0
-- assertNotVisible: "People"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: inbox-feed-mention-picked
+- takeScreenshot: inbox-feed-read-thread
 - launchApp:
     clearState: true
     arguments:
@@ -224,7 +182,7 @@ env:
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "The Resend button lands today.*"
+      ELEMENT: "Ship invites without the audit log line\\?"
 - swipe:
     start: "50%, 60%"
     end: "50%, 35%"
@@ -234,13 +192,13 @@ env:
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 30000
-- assertVisible: "The Resend button lands today.*"
+- assertVisible: "Ship invites without the audit log line\\?"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-new-above
 - tapOn: "\\d+ new"
 - extendedWaitUntil:
-    visible: "The digest is ready to send. Should it go out.*"
+    visible: "Thread posted just now \\d+"
     timeout: 10000
 - assertNotVisible: "\\d+ new"
 - waitForAnimationToEnd:

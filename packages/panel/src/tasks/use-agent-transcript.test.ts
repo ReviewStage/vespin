@@ -10,6 +10,14 @@ import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
+import {
+  installPanelSpanRecorder,
+  PANEL_SPAN,
+  PANEL_SPAN_ATTRIBUTE,
+  type PanelSpan,
+  TRANSCRIPT_PATH,
+  TRANSCRIPT_PATH_ATTRIBUTE,
+} from "../panel-spans.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -63,6 +71,7 @@ function mountTranscript(
   keptTurns: KeptTurns | null = KEPT_ROWS,
   keptHead: PoolKindRows[typeof POOL_KIND.TRANSCRIPT_HEAD] | null = KEPT_HEAD,
   callId?: string,
+  followed: readonly AgentTranscriptMessage[] = [said(FOLLOWED)],
 ) {
   const call = callId ?? OWN_TRANSCRIPT;
 
@@ -74,7 +83,7 @@ function mountTranscript(
         [AGENT_ID]: {
           [call]: {
             rows: {
-              messages: [said(FOLLOWED)],
+              messages: followed,
               pages: 1,
               word: { status: AGENT_STATUS.RUNNING, title: FOLLOWED_TITLE, caughtUp: true },
             },
@@ -107,10 +116,10 @@ function mountTranscript(
 
   let control: AgentTranscriptControl | undefined;
 
-  function Transcript() {
+  function Transcript({ shown }: { readonly shown: boolean }) {
     control = useAgentTranscript({
       transcript: callId === undefined ? TRANSCRIPT : { ...TRANSCRIPT, callId },
-      shown: true,
+      shown,
     });
 
     return createElement(
@@ -122,9 +131,13 @@ function mountTranscript(
 
   const list = window.document.createElement("div");
   root = createRoot(list);
-  act(() => root?.render(withQueryClient(createElement(Transcript))));
 
-  return { list, retried, control: () => control };
+  const show = (shown: boolean) =>
+    act(() => root?.render(withQueryClient(createElement(Transcript, { shown }))));
+
+  show(true);
+
+  return { list, retried, control: () => control, show };
 }
 
 function textsIn(list: HTMLElement): readonly string[] {
@@ -142,6 +155,31 @@ test.each([
     const { list } = mountTranscript(applied, KEPT_ROWS, KEPT_HEAD, callId);
 
     await vi.waitFor(() => assert.deepEqual(textsIn(list), [drawn]));
+  },
+);
+
+test.each([
+  { applied: false, path: TRANSCRIPT_PATH.HELD },
+  { applied: true, path: TRANSCRIPT_PATH.SYNC },
+])(
+  "a shown transcript says once how long it took to catch up, and which path drew it, whether its turns are kept on the device or read (path: $path)",
+  async ({ applied, path }) => {
+    const spans: PanelSpan[] = [];
+    const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+
+    try {
+      mountTranscript(applied);
+      await vi.waitFor(() =>
+        assert.ok(spans.some((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP)),
+      );
+    } finally {
+      uninstall();
+    }
+
+    const caughtUp = spans.filter((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP);
+    assert.equal(caughtUp.length, 1);
+    assert.equal(caughtUp[0]?.attributes()[TRANSCRIPT_PATH_ATTRIBUTE], path);
+    assert.equal(caughtUp[0]?.attributes()[PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT], 1);
   },
 );
 
@@ -175,4 +213,13 @@ test("Retry on a transcript whose kept turns failed to read reads them again", a
   act(() => control()?.onRetry());
 
   await vi.waitFor(() => assert.deepEqual(retried, [{ agentId: AGENT_ID }]));
+});
+
+test("a running agent whose transcript read answered with no messages yet never draws as starting, shown or not", async () => {
+  const { control, show } = mountTranscript(false, null, null, undefined, []);
+
+  await vi.waitFor(() => assert.equal(control()?.pageStatus, AGENT_STATUS.RUNNING));
+  assert.equal(control()?.reading, true);
+  show(false);
+  assert.equal(control()?.reading, true);
 });

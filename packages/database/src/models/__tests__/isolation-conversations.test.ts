@@ -49,6 +49,7 @@ import {
   listSessionEntrySessions,
   loadSessionEntries,
   loadSessionEntryPage,
+  type SessionEntry,
   type SessionEntryPage,
 } from "../claude-session-entries.js";
 import {
@@ -63,6 +64,7 @@ import {
   listMessagesPast,
   messageCursorNow,
   readMessageById,
+  turnSendersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -328,9 +330,13 @@ it.layer(getTestDB())(
         message: { role: "user", content: uuid },
       });
 
+      const written = (entries: readonly SessionEntry[]) =>
+        entries.map((entry) => ({ entry, blobKeys: [], blobBytes: 0 }));
+
       const loaded = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         loadSessionEntries(userId, conversationId, key).pipe(
           Effect.map(Option.getOrElse(() => [])),
+          Effect.map((stored) => stored.map((row) => row.entry)),
         );
 
       const paged = (
@@ -352,7 +358,7 @@ it.layer(getTestDB())(
               options,
             );
 
-            pages.push(page.entries);
+            pages.push(page.entries.map((row) => row.entry));
             after = page.next;
           } while (after !== null);
 
@@ -380,13 +386,53 @@ it.layer(getTestDB())(
         return { userId, conversationId: Option.getOrThrow(started).agent.conversationId };
       });
 
+      it.effect("an account reads who wrote on its own turn, and never on another's", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAgent;
+          const other = yield* openAgent;
+          const turnId = randomUUID();
+
+          yield* (yield* Database).insert(messages).values({
+            userId: owner.userId,
+            conversationId: owner.conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [],
+            placedAt: new Date(0),
+            sender: MESSAGE_SENDER.SLACK,
+            senderName: "Hunter",
+            awaitsTurnId: turnId,
+          });
+
+          assert.deepEqual(
+            [...(yield* turnSendersOf(other.userId, owner.conversationId, turnId))],
+            [],
+          );
+          assert.deepEqual(
+            [...(yield* turnSendersOf(owner.userId, owner.conversationId, turnId))],
+            [MESSAGE_SENDER.SLACK],
+          );
+        }),
+      );
+
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>
         Effect.gen(function* () {
           const owner = yield* openAgent;
           const other = yield* openAgent;
-          yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, [entry("a")]);
+          yield* appendSessionEntries(
+            owner.userId,
+            owner.conversationId,
+            MAIN,
+            written([entry("a")]),
+          );
 
-          yield* appendSessionEntries(other.userId, owner.conversationId, MAIN, [entry("x")]);
+          yield* appendSessionEntries(
+            other.userId,
+            owner.conversationId,
+            MAIN,
+            written([entry("x")]),
+          );
           yield* deleteSessionEntries(other.userId, owner.conversationId, MAIN);
           assert.deepEqual(yield* loaded(other.userId, owner.conversationId, MAIN), []);
           assert.deepEqual(
@@ -409,7 +455,7 @@ it.layer(getTestDB())(
               toolOutput: uuid.repeat(3 * 1024 * 1024),
             }));
 
-            yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, large);
+            yield* appendSessionEntries(owner.userId, owner.conversationId, MAIN, written(large));
 
             const pages = yield* paged(owner.userId, owner.conversationId, MAIN);
             assert.ok(pages.length > 1);

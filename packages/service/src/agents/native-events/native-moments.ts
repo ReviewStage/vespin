@@ -37,10 +37,19 @@ export const NATIVE_MOMENT = {
   CONNECTION_LOST: "connection_lost",
   CONNECTION_RESTORED: "connection_restored",
   PLAN_USAGE: "plan_usage",
+  PLAN_USAGE_READ: "plan_usage_read",
+  QUOTA_RESET: "quota_reset",
   PLAN: "plan",
   WAITING: "waiting",
   ENDED: "ended",
 } as const;
+
+export interface NativeUsageWindow {
+  readonly usedPercent: number;
+  readonly windowMins: number;
+  readonly model?: string;
+  readonly resetsAt?: number;
+}
 
 export const NATIVE_ENDING = {
   DONE: "done",
@@ -155,6 +164,11 @@ export type NativeMoment =
       readonly model?: string;
       readonly resetsAt?: number;
     }
+  | {
+      readonly kind: typeof NATIVE_MOMENT.PLAN_USAGE_READ;
+      readonly windows: readonly NativeUsageWindow[];
+    }
+  | { readonly kind: typeof NATIVE_MOMENT.QUOTA_RESET; readonly resetsAt: number }
   | {
       readonly kind: typeof NATIVE_MOMENT.PLAN;
       readonly status: PlanStatus;

@@ -31,7 +31,7 @@ import {
   TRANSCRIPT_COPY,
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -1481,7 +1481,7 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet
-        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
+        mark={TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -2025,7 +2025,7 @@ function UnlistedPageTab({
 
   return (
     <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
-      <SpinnerRegion delay label={readingWords("the page")} />
+      <SpinnerRegion delay label={loadingWords("the page")} />
     </PlaceholderScope>
   );
 }
@@ -2112,7 +2112,7 @@ function TabContent({
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
-      if (drawn === undefined) return <SpinnerRegion delay label={readingWords("the browser")} />;
+      if (drawn === undefined) return <SpinnerRegion delay label={loadingWords("the browser")} />;
 
       if ("draft" in drawn) {
         return (
@@ -2170,7 +2170,7 @@ function TabContent({
       return (
         <LazyBoundary
           key={tabKey(tab)}
-          fallback={<SpinnerRegion delay label={readingWords("the turn's changes")} />}
+          fallback={<SpinnerRegion delay label={loadingWords("the turn's changes")} />}
           loaded={pullRequestTabLoaded}
         >
           <TURN_CHANGES_TAB
@@ -2183,7 +2183,7 @@ function TabContent({
       );
     case STRIP_TAB_KIND.CHANGES: {
       if (workspaceId === undefined) {
-        return <SpinnerRegion delay label={readingWords("the pull request")} />;
+        return <SpinnerRegion delay label={loadingWords("the pull request")} />;
       }
 
       return (
@@ -2193,7 +2193,7 @@ function TabContent({
               value={codeFilesRead ? (path) => onBrowseFile(undefined, path, true) : undefined}
             >
               <LazyBoundary
-                fallback={<SpinnerRegion delay label={readingWords("the pull request")} />}
+                fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
                 loaded={pullRequestTabLoaded}
               >
                 <PULL_REQUEST_TAB
@@ -2219,7 +2219,7 @@ function TabContent({
     case STRIP_TAB_KIND.FILE: {
       const file = files.find((each) => each.path === tab.file);
 
-      if (file === undefined) return <SpinnerRegion delay label={readingWords("the file")} />;
+      if (file === undefined) return <SpinnerRegion delay label={loadingWords("the file")} />;
       const reads = fileReadsOf(file, { place: { taskId }, repository });
       const { place } = reads;
 
@@ -2282,7 +2282,7 @@ function TabContent({
         );
       }
 
-      return <SpinnerRegion delay label={readingWords("the worker")} />;
+      return <SpinnerRegion delay label={loadingWords("the worker")} />;
     }
 
     default:

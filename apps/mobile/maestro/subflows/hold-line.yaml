@@ -1,0 +1,13 @@
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: scroll-in.yaml
+    env:
+      ELEMENT: "${LINE}"
+      DIRECTION: UP
+      PARTIAL: "true"
+      CLEAR: "true"
+- longPressOn: "${LINE}"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "${MENU_ITEM}"

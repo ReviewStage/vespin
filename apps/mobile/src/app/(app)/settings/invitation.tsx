@@ -1,5 +1,5 @@
 import { dayAndTimeText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import { INVITATION_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -88,7 +88,7 @@ function InvitationPage({
               readFailed
             />
           ) : (
-            <EmptyState title={readingWords("the invitations")} symbol={GLYPH.PERSON} loading />
+            <EmptyState title={loadingWords("the invitations")} symbol={GLYPH.PERSON} loading />
           )}
         </Screen>
       </>

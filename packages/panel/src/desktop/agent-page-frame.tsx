@@ -4,7 +4,7 @@ import {
   type ManagerView,
 } from "@repo/features/manager-overview-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -21,6 +21,7 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -114,7 +115,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
       )}
       <Fill className="desktop-task-column">
         <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
-          <AgentTabSkeleton label={readingWords("the agent")} chat />
+          <AgentTabSkeleton label={loadingWords("the agent")} chat />
         </Fill>
       </Fill>
     </PlaceholderScope>
@@ -133,6 +134,10 @@ export function ChiefOfStaffHome({
   const navigate = useNavigate();
   const step = workspace?.slug ?? workspace?.id;
   const chiefId = chief.agent?.id;
+
+  useEffect(() => {
+    void loadMarkdown();
+  }, []);
 
   useEffect(() => {
     if (chiefId === undefined || step === undefined) return;

@@ -16,8 +16,8 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   ACT_UNREACHED_WORDS,
+  loadingWords,
   readFailedWords,
-  readingWords,
   SIGNED_OUT_WORDS,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -833,7 +833,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
           onRetry={() => retry.mutate()}
         />
       ) : (
-        <SettingsRowsSkeleton label={readingWords("your machines")} rows={HOSTS_SKELETON} />
+        <SettingsRowsSkeleton label={loadingWords("your machines")} rows={HOSTS_SKELETON} />
       )}
     </SettingsSection>
   );

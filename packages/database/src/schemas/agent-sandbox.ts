@@ -49,6 +49,7 @@ export const AGENT_SANDBOX_BEAT_KIND = {
   FORWARD: "forward",
   VIEW: "view",
   CHAT: "chat",
+  COPY: "copy",
 } as const;
 
 export type AgentSandboxBeatKind =

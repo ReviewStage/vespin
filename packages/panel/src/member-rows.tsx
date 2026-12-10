@@ -26,7 +26,7 @@ export function memberReadNote(
     );
   }
 
-  return reader.reading ? <Spinner delay label="Reading members" /> : undefined;
+  return reader.reading ? <Spinner delay label="Loading members" /> : undefined;
 }
 
 export interface MemberRow {

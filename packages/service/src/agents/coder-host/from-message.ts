@@ -29,7 +29,7 @@ export interface CauseOrigin {
 
 export interface WorkCause {
   readonly origins: readonly CauseOrigin[];
-  readonly initiativeOf?: string;
+  readonly initiativeOf?: Agent;
 }
 
 const NO_CAUSE: WorkCause = { origins: [] };
@@ -70,8 +70,12 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
     })),
   );
 
-const initiativeOf = (managerId: string) =>
-  recordedOrigins({ kind: ORIGIN_KIND.INITIATIVE, agentId: managerId }, null, ORIGIN_LINK_HOW.ONLY);
+const initiativeOf = (manager: Agent) =>
+  recordedOrigins(
+    { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
+    null,
+    ORIGIN_LINK_HOW.ONLY,
+  );
 
 const turnCauseOf = (manager: Agent, named: string | undefined) =>
   Effect.flatMap(runningTurnOf(manager), (turnId) =>
@@ -83,7 +87,7 @@ const turnCauseOf = (manager: Agent, named: string | undefined) =>
 
 const ownOrInitiative = (manager: Agent): CauseEffect<WorkCause> =>
   Effect.map(inheritedOf(manager), (own) =>
-    own.length > 0 ? { origins: own } : { origins: [], initiativeOf: manager.id },
+    own.length > 0 ? { origins: own } : { origins: [], initiativeOf: manager },
   );
 
 const saidOrigins = (
@@ -114,12 +118,17 @@ const severalOrigins = (
     ],
   );
 
+const ownOrInitiativeOrigins = (manager: Agent): CauseEffect<readonly CauseOrigin[]> =>
+  Effect.flatMap(inheritedOf(manager), (own) =>
+    own.length > 0 ? Effect.succeed(own) : initiativeOf(manager),
+  );
+
 const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly CauseOrigin[]> => {
   switch (cause.kind) {
     case TURN_CAUSE.SEVERAL:
       return severalOrigins(manager, cause);
     case TURN_CAUSE.NONE:
-      return inheritedOf(manager);
+      return ownOrInitiativeOrigins(manager);
     case TURN_CAUSE.LINE:
     case TURN_CAUSE.CARRIED:
       return saidOrigins(manager, cause);
