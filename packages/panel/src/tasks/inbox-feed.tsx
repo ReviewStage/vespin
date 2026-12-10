@@ -349,7 +349,7 @@ const FEED_SKELETON_CARDS = [
 const SKELETON_NAME = "112px";
 const SKELETON_TIME = "40px";
 
-interface FeedActs {
+export interface FeedActs {
   readonly marks: InboxReadMarks;
   readonly markAgent: (input: {
     readonly agentId: string;
@@ -433,7 +433,7 @@ function threadWriteRefused(words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks): FeedActs {
+export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
@@ -533,6 +533,13 @@ function readEntry(
   drafted?: ItemDrafted,
 ): void {
   readSeen(entry, READ_BY.HAND, acts, drafted);
+}
+
+export function readViewedEntry(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  if (entry.unread) readSeen(entry, READ_BY.VIEW, acts, undefined);
 }
 
 function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): ReactNode {
@@ -792,7 +799,7 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
-interface CardDoors {
+export interface CardDoors {
   readonly tasks: TasksControl;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
@@ -2302,7 +2309,7 @@ function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-function FeedEntryCard({
+export function FeedEntryCard({
   entry,
   whole,
   doors,
