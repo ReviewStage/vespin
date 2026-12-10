@@ -3,13 +3,29 @@ title: "Introduction"
 description: "What Vespin is and where to start"
 ---
 
-Vespin runs Claude Code and Codex agents in parallel in the cloud, each on its own branch, and gives you one inbox to answer them all.
+Vespin is one workspace for your team and its coding agents. You ask for a change, agents work on it in the cloud and open pull requests, and you answer them from one Inbox and merge.
 
-You describe a task, and Claude Code or Codex agents work on it in cloud sandboxes and open pull requests. When an agent needs a decision, a to-do, or your review, it posts a thread to your Inbox, and you answer it there.
+## How work moves
+
+1. **You ask your Chief of Staff.** Every member has one: a single chat for all of their work. It turns what you ask for into tasks, starts a coding agent on each, or hands the work to the Manager that owns that area.
+2. **A Manager owns an area.** A Manager, such as a Backend Engineer, remembers its area, so you don't explain it twice. It starts the agents that work in that area and follows them.
+3. **Agents do the work.** Claude Code, Codex, Cursor, and Gemini agents each work on their own branch, in a cloud sandbox or on one of your [machines](/machines), and open pull requests as you.
+4. **You answer in the Inbox.** An agent posts there only when it needs a decision, a to-do, or your review.
 
 <Frame>
-  <img src="/images/inbox.png" alt="The Inbox with three threads from acme's agents, one open on the Invite emails agent's question about how long an invite link should last, with three options and the recommended one marked" />
+  <img src="/images/inbox.png" alt="The Inbox feed: the Invite emails agent's question about how long an invite link should last open as a card with three options, and other threads waiting on you" />
 </Frame>
+
+## Start work from anywhere
+
+- **The Mac app or the web app.** Both open the same workspace, and the web app at [vespin.dev/app](https://vespin.dev/app) works on your phone.
+- **Slack.** Mention @Vespin in a thread, or DM it. See [Slack](/slack).
+- **A terminal.** Run the `vespin` [CLI](/cli), or drive Vespin from another harness through [Vespin MCP](/vespin-mcp).
+- **A trigger.** An [automation](/automations) starts an agent on a schedule, on a GitHub or Sentry event, or from a webhook.
+
+## Your plans and keys
+
+Agents run on your Claude, Codex, or Google AI plan, or on your own Anthropic, OpenAI, Cursor, or Gemini API key. Vespin doesn't bill for model usage. See [Install](/install#connect-an-agent).
 
 ## Get started
 
@@ -24,12 +40,11 @@ You describe a task, and Claude Code or Codex agents work on it in cloud sandbox
 
 ## Learn more
 
-Start with how a task works, then use the guides and reference for exact behavior:
-
-- [Tasks](/tasks)
-- [Inbox](/inbox)
-- [Pull requests](/pull-requests)
-- [Permissions](/permissions)
+- [Managers](/managers): the Chief of Staff and the Managers that own each area.
+- [Tasks](/tasks): what a piece of work holds, from its description to its agents.
+- [Inbox](/inbox): every kind of ask, and how to answer it.
+- [Pull requests](/pull-requests): review, checks, and what agents fix on their own.
+- [Memory](/memory): what agents remember about how your team works.
 
 ## Talk to us
 
