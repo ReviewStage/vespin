@@ -345,13 +345,18 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(
           String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
           [
-            "Send exactly these as separate messages in your chat, filling in the braces:",
+            "Before you write anything, read what this workspace did over the last 30 days with the tools you already have: `list_agents` and `list_tasks` for the work its members ran, `gh` in its repositories for pull requests and CI runs, and the tools of each integration it connected.",
+            "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
+            "Keep each job within what your instructions have you own.",
+            "Where the workspace has no history to read, choose the jobs your instructions describe.",
+            "Then send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
-            "I'll be in charge of {one line on what your instructions have you own}.",
-            "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.",
+            "{one line on what you read, with its numbers}",
+            "What should I own first?",
+            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.",
+            "Send nothing else: no welcome, and no list of what you can do.",
           ].join("\n"),
-          "the kickoff is the script for a Manager with instructions, its name filled in",
+          "the kickoff reads the workspace and asks which of three jobs within its instructions to own first, its name filled in",
         );
 
         const delegated = yield* startManager(

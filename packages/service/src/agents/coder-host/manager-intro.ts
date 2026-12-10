@@ -33,18 +33,55 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
   return title === "" ? INTRO_NAME.UNTITLED : title;
 }
 
-function kickoffScript(name: string, instructed: boolean, maker: ManagerMaker): string[] {
+const KICKOFF_DAYS = 30;
+
+const KICKOFF_SCRIPT = {
+  ASK: "What should I own first?",
+  READ: "{one line on what you read, with its numbers}",
+  CHARGE: "I'll be in charge of {one line on what your instructions have you own}.",
+} as const;
+
+function introductionScript(name: string, instructed: boolean): string[] {
   const greeting = `Hi, I'm ${name}.`;
-  const charge = "I'll be in charge of {one line on what your instructions have you own}.";
-
-  if (maker === MANAGER_MAKER.MANAGER) return instructed ? [greeting, charge] : [greeting];
-
-  if (!instructed) return [greeting, "What do you want me to be in charge of?"];
 
   return [
-    greeting,
-    charge,
-    "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+    "Send exactly these as separate messages in your chat, filling in the braces:",
+    ...(instructed ? [greeting, KICKOFF_SCRIPT.CHARGE] : [greeting]),
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`,
+  ];
+}
+
+function jobScope(agent: Pick<Agent, "managerRole">, instructed: boolean): string[] {
+  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+    return [
+      "Keep each job within what your instructions have you own, and make the first one to look through the user's repositories and set up a team of Managers.",
+      "Where the workspace has no history to read, choose the jobs your instructions describe.",
+    ];
+  }
+
+  if (instructed) {
+    return [
+      "Keep each job within what your instructions have you own.",
+      "Where the workspace has no history to read, choose the jobs your instructions describe.",
+    ];
+  }
+
+  return [
+    "Where the workspace has no history to read, choose jobs most teams hand a Manager first, such as keeping the default branch green, landing stale pull requests, and triaging new issues.",
+  ];
+}
+
+function kickoffScript(agent: Pick<Agent, "managerRole">, name: string, instructed: boolean) {
+  return [
+    `Before you write anything, read what this workspace did over the last ${KICKOFF_DAYS} days with the tools you already have: \`${AGENT_TOOL.LIST_AGENTS}\` and \`${AGENT_TOOL.LIST_TASKS}\` for the work its members ran, \`gh\` in its repositories for pull requests and CI runs, and the tools of each integration it connected.`,
+    "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
+    ...jobScope(agent, instructed),
+    "Then send exactly these as separate messages in your chat, filling in the braces:",
+    `Hi, I'm ${name}.`,
+    KICKOFF_SCRIPT.READ,
+    KICKOFF_SCRIPT.ASK,
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.`,
+    "Send nothing else: no welcome, and no list of what you can do.",
   ];
 }
 
@@ -53,26 +90,14 @@ function managerKickoff(
   maker: ManagerMaker,
 ): string {
   const instructed = (agent.instructions?.trim() ?? "") !== "";
-  const asksToStart = instructed && maker === MANAGER_MAKER.MEMBER;
-  const script = kickoffScript(introName(agent), instructed, maker);
+  const name = introName(agent);
 
-  const closing = asksToStart
-    ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
-    : `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`;
+  const script =
+    maker === MANAGER_MAKER.MANAGER
+      ? introductionScript(name, instructed)
+      : kickoffScript(agent, name, instructed);
 
-  const firstSuggestion =
-    asksToStart && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
-      ? [
-          "For your first suggestion, offer to look through the user's repositories and set up a team of Managers.",
-        ]
-      : [];
-
-  return [
-    "Send exactly these as separate messages in your chat, filling in the braces:",
-    ...script,
-    closing,
-    ...firstSuggestion,
-  ].join("\n");
+  return script.join("\n");
 }
 
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (

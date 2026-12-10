@@ -61,6 +61,7 @@ import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
+import { awaitKickoff } from "../tasks/kickoff-landing.js";
 import {
   NewTaskRunsOnChip,
   newTaskRunsOn,
@@ -431,6 +432,7 @@ export function useNewManagerDialog({
       .then((answer) => {
         if ("agent" in answer) {
           managerMade(idempotencyKey, answer.agent.id);
+          awaitKickoff(answer.agent.id);
           onOpen(answer.agent.id, homeOf(request.workspaceId));
 
           return;
