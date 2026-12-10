@@ -270,6 +270,8 @@ export {
 
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
+export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
+
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
 export { InlineHost } from "./inline-host.js";

@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useMemo } from "react";
 import { useOnOwnTab } from "../tab-route.js";
 
-const LATER_ROUTE = "/inbox/later";
+export const LATER_ROUTE = "/inbox/later";
 
 export function useLaterBarAct(): BarAction {
   const router = useRouter();

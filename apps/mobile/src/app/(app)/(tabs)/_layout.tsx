@@ -136,11 +136,11 @@ function AppTabs() {
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(tasks)"
-          accessibilityLabel={IOS_PLACE_WORDS.TASKS}
+          accessibilityLabel={IOS_PLACE_WORDS.HOME}
           testID="tasks-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(automations)"

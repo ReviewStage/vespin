@@ -17,6 +17,39 @@ env:
 - assertVisible: "Weekly digest email"
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - assertVisible:
+          id: "home-tile-later"
+      - assertVisible:
+          id: "home-tile-automations"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-tiles
+      - tapOn:
+          id: "home-tile-automations"
+      - extendedWaitUntil:
+          visible: "Weekly digest"
+          timeout: 30000
+      - assertNotVisible:
+          id: "home-tile-automations"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-automations
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "home-tile-later"
+      - assertNotVisible:
+          id: "home-tile-later"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-later
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - assertVisible:
+          id: "home-tile-later"
+- runFlow:
+    when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:

@@ -441,7 +441,8 @@
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
-        "packages/ui-native/src/task-row"
+        "packages/ui-native/src/task-row",
+        "packages/ui-native/src/home-tiles.tsx"
       ],
       "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
