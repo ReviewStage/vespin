@@ -139,9 +139,6 @@ catalogs:
     '@vercel/functions':
       specifier: 3.11.3
       version: 3.11.3
-    '@vercel/oidc':
-      specifier: 4.0.9
-      version: 4.0.9
     '@vercel/sandbox':
       specifier: 4.1.0
       version: 4.1.0
@@ -1623,9 +1620,6 @@ importers:
       '@sailresearch/sdk':
         specifier: 'catalog:'
         version: 0.18.3
-      '@vercel/oidc':
-        specifier: 'catalog:'
-        version: 4.0.9
       '@vercel/sandbox':
         specifier: 'catalog:'
         version: 4.1.0
