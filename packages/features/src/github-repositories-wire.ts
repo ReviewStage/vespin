@@ -30,11 +30,26 @@ export const githubRepositorySchema = EffectSchema.Struct({
   defaultBranch: EffectSchema.String,
   private: EffectSchema.Boolean,
   updatedAt: countedNumber,
+  pushedAt: EffectSchema.optionalKey(countedNumber),
   access: optionalReadingUnknown(EffectSchema.Literals(Object.values(GITHUB_ACCESS))),
   checked: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type GitHubRepository = typeof githubRepositorySchema.Type;
+
+export function lastPushedAt(repository: Pick<GitHubRepository, "updatedAt" | "pushedAt">): number {
+  return repository.pushedAt ?? repository.updatedAt;
+}
+
+export function byLastPushed(
+  one: Pick<GitHubRepository, "fullName" | "updatedAt" | "pushedAt">,
+  other: Pick<GitHubRepository, "fullName" | "updatedAt" | "pushedAt">,
+): number {
+  return (
+    lastPushedAt(other) - lastPushedAt(one) ||
+    one.fullName.localeCompare(other.fullName, undefined, { sensitivity: "base" })
+  );
+}
 
 export const GITHUB_REPOSITORIES_QUERY = {
   WORKSPACE_ID: "workspaceId",

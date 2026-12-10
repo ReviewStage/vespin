@@ -6,6 +6,7 @@ import {
   githubHeldVerb,
 } from "@repo/features/github-held-elsewhere";
 import {
+  byLastPushed,
   GITHUB_ACCESS,
   type GitHubAccess,
   type GitHubRepositoriesAnswer,
@@ -29,6 +30,7 @@ import {
   type ChoiceOption,
   ErrorLine,
   GAP,
+  Inline,
   MARK_PROVIDER,
   NoticeCard,
   ProviderButton,
@@ -37,6 +39,7 @@ import {
   SCROLL_SIZE,
   ScrollArea,
   SearchField,
+  SelectionPicker,
   SettingsLine,
   SettingsSection,
   Stack,
@@ -55,7 +58,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -115,11 +118,7 @@ function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checkl
 
   for (const one of [...reached, ...unchecked]) byName.set(one.fullName.toLowerCase(), one);
 
-  const repositories = [...byName.values()].sort(
-    (one, other) =>
-      other.updatedAt - one.updatedAt ||
-      one.fullName.localeCompare(other.fullName, undefined, { sensitivity: "base" }),
-  );
+  const repositories = [...byName.values()].sort(byLastPushed);
 
   return {
     rows: repositories.map((one) => ({ fullName: one.fullName, private: one.private })),
@@ -154,7 +153,7 @@ function tokenChecklist(
     if (!onApp.has(key)) byName.set(key, one);
   }
 
-  const offered = [...byName.values()].sort((one, other) => other.updatedAt - one.updatedAt);
+  const offered = [...byName.values()].sort(byLastPushed);
   const unnamed = listed.filter((one) => !byName.has(one.fullName.toLowerCase()));
 
   const rows = [...offered, ...unnamed].map((one): ListedRepository => {
@@ -273,9 +272,20 @@ function RepositoryChecklist({
   onToggle: (fullName: string, checked: boolean) => void;
 }): React.JSX.Element {
   const pictures = useRepositoryPictures();
+  const listId = useId();
   const [query, setQuery] = useState("");
   const sought = query.trim().toLowerCase();
   const shown = list.rows.filter((one) => one.fullName.toLowerCase().includes(sought));
+  const choosable = shown.flatMap((one) => (one.disabled === undefined ? [one.fullName] : []));
+  const chosen = choosable.filter((one) => list.checked.includes(one));
+
+  const chooseAll = () => {
+    for (const one of choosable) if (!list.checked.includes(one)) onToggle(one, true);
+  };
+
+  const chooseNone = () => {
+    for (const one of chosen) onToggle(one, false);
+  };
 
   const options: readonly ChoiceOption<string>[] = shown.map((one) => {
     const { owner, name } = namesOf(one.fullName);
@@ -304,17 +314,28 @@ function RepositoryChecklist({
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <SearchField
-        label={WORDS.SEARCH}
-        placeholder={WORDS.SEARCH}
-        value={query}
-        onChange={setQuery}
-      />
+      <Inline wrap={false} growFirst>
+        <SearchField
+          label={WORDS.SEARCH}
+          placeholder={WORDS.SEARCH}
+          value={query}
+          onChange={setQuery}
+        />
+        {readOnly || choosable.length === 0 ? null : (
+          <SelectionPicker
+            count={chosen.length}
+            total={choosable.length}
+            onAll={chooseAll}
+            onNone={chooseNone}
+            controls={listId}
+          />
+        )}
+      </Inline>
       <SettingsSection>
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
-          <ScrollArea size={SCROLL_SIZE.ROWS}>
+          <ScrollArea id={listId} size={SCROLL_SIZE.ROWS}>
             <ChoiceList
               legend={WORDS.LIST}
               options={options}
