@@ -14,7 +14,14 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { andList, loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
+import {
+  andList,
+  loadingWords,
+  noMatchWords,
+  readFailedWords,
+  SELECTION_WORDS,
+  TERM,
+} from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -25,6 +32,7 @@ import {
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
+  Checkbox,
   ChoiceBar,
   ChoiceList,
   type ChoiceOption,
@@ -39,7 +47,6 @@ import {
   SCROLL_SIZE,
   ScrollArea,
   SearchField,
-  SelectionPicker,
   SettingsLine,
   SettingsSection,
   Stack,
@@ -58,7 +65,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -276,19 +283,17 @@ function RepositoryChecklist({
   onToggle: (fullName: string, checked: boolean) => void;
 }): React.JSX.Element {
   const pictures = useRepositoryPictures();
-  const listId = useId();
   const [query, setQuery] = useState("");
   const sought = query.trim().toLowerCase();
   const shown = list.rows.filter((one) => one.fullName.toLowerCase().includes(sought));
   const choosable = shown.flatMap((one) => (one.disabled === undefined ? [one.fullName] : []));
   const chosen = choosable.filter((one) => list.checked.includes(one));
 
-  const chooseAll = () => {
-    for (const one of choosable) if (!list.checked.includes(one)) onToggle(one, true);
-  };
+  const every = chosen.length === choosable.length;
 
-  const chooseNone = () => {
-    for (const one of chosen) onToggle(one, false);
+  const chooseEvery = (all: boolean) => {
+    if (!all) for (const one of chosen) onToggle(one, false);
+    else for (const one of choosable) if (!chosen.includes(one)) onToggle(one, true);
   };
 
   const options: readonly ChoiceOption<string>[] = shown.map((one) => {
@@ -326,12 +331,11 @@ function RepositoryChecklist({
           onChange={setQuery}
         />
         {readOnly || choosable.length === 0 ? null : (
-          <SelectionPicker
-            count={chosen.length}
-            total={choosable.length}
-            onAll={chooseAll}
-            onNone={chooseNone}
-            controls={listId}
+          <Checkbox
+            label={every ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL}
+            checked={chosen.length > 0 && every}
+            mixed={chosen.length > 0 && !every}
+            onChange={chooseEvery}
           />
         )}
       </Inline>
@@ -339,7 +343,7 @@ function RepositoryChecklist({
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
         ) : (
-          <ScrollArea id={listId} size={SCROLL_SIZE.ROWS}>
+          <ScrollArea size={SCROLL_SIZE.ROWS}>
             <ChoiceList
               legend={WORDS.LIST}
               options={options}
