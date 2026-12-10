@@ -29,7 +29,7 @@ import {
 import { standsInView } from "@repo/features/feed-view-dwell";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { plainWords } from "@repo/features/plain-words";
+import { cardTitle, plainWords } from "@repo/features/plain-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
 import { countWords } from "@repo/features/words";
@@ -655,8 +655,11 @@ function latestPreview(latest: FeedLatest | undefined, title: string): string | 
   if (latest === undefined) return undefined;
   const said = plainWords(latest.words);
 
-  const after =
-    said === title ? "" : said.startsWith(`${title} `) ? said.slice(title.length).trim() : said;
+  const head = [title, cardTitle(title)].find(
+    (each) => said === each || said.startsWith(`${each} `),
+  );
+
+  const after = head === undefined ? said : said.slice(head.length).trim();
 
   if (after.length > 0 || latest.files === 0) return after;
 

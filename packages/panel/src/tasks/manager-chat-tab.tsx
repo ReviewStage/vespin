@@ -174,6 +174,7 @@ import {
   PooledAskResolved,
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
+import { kickoffLandingOf, useKickoffLanding } from "./kickoff-landing.js";
 import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
@@ -1574,6 +1575,10 @@ function ManagerChatTabBody({
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
+
+  const chatAsks = useChatAsks();
+  const kickoff = useMemo(() => kickoffLandingOf(view.top, chatAsks), [view.top, chatAsks]);
+  useKickoffLanding(agent.id, shown, kickoff, opener === undefined ? undefined : openAsked);
 
   const toast = useToast();
   const rowKeys = useMemo(() => rowKeysById(rows), [rows]);

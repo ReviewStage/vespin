@@ -19,7 +19,7 @@ import {
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   cn,
@@ -38,7 +38,6 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { CheckIcon, GLYPH, PenLineIcon, SquareCheckIcon } from "@repo/ui/icons";
-
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInboxItemDrafted } from "../composer-drafts.js";
@@ -147,11 +146,13 @@ function standingWords(item: InboxRow, needsYou: boolean, starter: Actor | undef
 
 export function InboxItemCard({
   listed,
+  title,
   now,
   models,
   readerId,
 }: {
   listed: InboxListed<InboxAnyHolder>;
+  title?: ReactNode;
   now?: number | undefined;
   models: readonly CatalogModel[] | undefined;
   readerId: string | undefined;
@@ -165,7 +166,7 @@ export function InboxItemCard({
   return (
     <HoverCard data-inbox-item-card="">
       <HoverCardHead
-        name={cardTitle(item.title)}
+        name={title ?? storedTitle(item.title)}
         sub={<span>{standingWords(item, needsYou, starter)}</span>}
         corner={<Time at={item.updatedAt} now={now} hint={false} />}
       />

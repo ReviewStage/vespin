@@ -279,6 +279,7 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -1475,6 +1476,7 @@ function TaskThreadCard({
   const { holder } = entry;
   const { standing, fold } = useCardStanding(entry, doors);
   const current = useCurrentCard(entry.key);
+  const title = useFeedTitle(entry);
   const removeDue = removeDueOf(entry, useDueLaterClear());
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
@@ -1512,7 +1514,8 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
-      title={feedEntryTitle(entry)}
+      title={title?.drawn}
+      titleWords={title?.words}
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1829,6 +1832,7 @@ function ManagerThreadCard({
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const current = useCurrentCard(entry.key);
+  const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
 
   const { chat, threadPage } = useManagerChatReads(
@@ -2085,7 +2089,8 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
-      title={feedEntryTitle(entry)}
+      title={title?.drawn}
+      titleWords={title?.words}
       glyph={
         <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }

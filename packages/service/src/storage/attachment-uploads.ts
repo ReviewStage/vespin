@@ -191,7 +191,7 @@ export function readLandedUpload(
 
 export interface StreamedBody {
   readonly stream: ReadableStream<Uint8Array>;
-  readonly size: number;
+  readonly byteCount: number;
 }
 
 export function landStream(
@@ -200,7 +200,7 @@ export function landStream(
   terms: { readonly contentType: string; readonly maxBytes: number },
 ): Effect.Effect<Option.Option<LandedUpload>, BlobStoreFailure> {
   return Effect.gen(function* () {
-    if (body.size > terms.maxBytes) {
+    if (body.byteCount > terms.maxBytes) {
       yield* Effect.promise(() => body.stream.cancel().catch(() => undefined));
 
       return Option.none();
@@ -215,7 +215,7 @@ export function landStream(
         transform: (chunk, controller) => {
           byteCount += chunk.byteLength;
 
-          if (byteCount > body.size) {
+          if (byteCount > body.byteCount) {
             controller.error(new Error("landStream: the body ran past its stated size."));
 
             return;
@@ -231,7 +231,7 @@ export function landStream(
     const store = yield* BlobStore;
     yield* store.putStream(pathname, counted, terms.contentType);
 
-    if (byteCount !== body.size) {
+    if (byteCount !== body.byteCount) {
       yield* store.delete([pathname]);
 
       return Option.none();

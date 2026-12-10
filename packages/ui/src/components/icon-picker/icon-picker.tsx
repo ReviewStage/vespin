@@ -35,6 +35,11 @@ const SCROLL_HEIGHT = {
   [ICON_PICKER_HEIGHT.HUG]: "max-h-section-icon-hug",
 } as const satisfies Record<IconPickerHeight, string>;
 
+const PICKER_WIDTH = {
+  [ICON_PICKER_HEIGHT.FIXED]: "w-section-icon-picker",
+  [ICON_PICKER_HEIGHT.HUG]: "w-full max-w-section-icon-picker",
+} as const satisfies Record<IconPickerHeight, string>;
+
 const SCROLL_SIZE_OF = {
   [ICON_PICKER_HEIGHT.FIXED]: SCROLL_SIZE.FILL,
   [ICON_PICKER_HEIGHT.HUG]: SCROLL_SIZE.CONTENT,
@@ -359,7 +364,7 @@ export function IconPicker({
 
   return (
     <IconPickerFrameContext value={frame}>
-      <div className="ui-icon-picker flex w-section-icon-picker flex-col">
+      <div className={`ui-icon-picker flex flex-col ${PICKER_WIDTH[height]}`}>
         <div className="ui-icon-picker-head flex flex-col gap-control-gap p-card-inset-snug pb-0">
           <search onKeyDown={toGrid}>
             <SearchField

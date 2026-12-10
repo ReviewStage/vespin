@@ -14,7 +14,7 @@ export function slackFileTransferFake(
       Effect.sync(() => {
         const bytes = bytesAt(url);
 
-        return { stream: new Blob([bytes.slice()]).stream(), size: bytes.byteLength };
+        return { stream: new Blob([bytes.slice()]).stream(), byteCount: bytes.byteLength };
       }),
   };
 }
