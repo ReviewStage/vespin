@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 
 export const BUILD_OUTPUT_DIRECTORY = join(".vercel", "output");
@@ -7,7 +7,6 @@ const BUILD_OUTPUT_VERSION = 3;
 const FUNCTION_RUNTIME = "nodejs24.x";
 const FUNCTION_ENTRY = "index.mjs";
 const FUNCTIONS_DIRECTORY = "functions";
-const STATIC_DIRECTORY = "static";
 const FUNCTION_DIRECTORY_SUFFIX = ".func";
 const FUNCTION_CONFIG_FILE = ".vc-config.json";
 
@@ -107,7 +106,6 @@ function functionConfig(fn: EmittedFunction): FunctionConfig {
 interface BuildOutputInput {
   readonly outputDirectory: string;
   readonly functions: readonly EmittedFunction[];
-  readonly staticDirectory?: string;
 }
 
 export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly string[]> {
@@ -117,12 +115,6 @@ export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly
     join(input.outputDirectory, "config.json"),
     `${JSON.stringify({ version: BUILD_OUTPUT_VERSION }, null, 2)}\n`,
   );
-
-  if (input.staticDirectory !== undefined) {
-    await cp(input.staticDirectory, join(input.outputDirectory, STATIC_DIRECTORY), {
-      recursive: true,
-    });
-  }
 
   for (const fn of input.functions) {
     const directory = functionDirectory(input.outputDirectory, fn.path);
