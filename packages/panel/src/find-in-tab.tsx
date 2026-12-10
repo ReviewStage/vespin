@@ -173,7 +173,10 @@ function useFindMatches(
       painting.current = next;
       const current = next.ranges[next.at];
       live.current ??= document.createRange();
-      anchor.current = current === undefined ? undefined : placed(live.current, current);
+
+      if (current === undefined) anchor.current = undefined;
+      else if (current.startContainer.isConnected) anchor.current = placed(live.current, current);
+
       setTally({ count: next.ranges.length, at: next.at });
       onAt(next.at);
     },

@@ -4,8 +4,8 @@ import { type FindSource, type FindStep, type FindTally, useFindSource } from ".
 import {
   FIND_DETAILS_LEFT_OUT,
   findRanges,
-  measured,
   NO_PAINTING,
+  rectOf,
   releaseFolds,
   repaint,
   reveal,
@@ -232,9 +232,7 @@ export function useVirtualFind(input: {
       ];
 
       for (const [row, outside, ranges] of places) {
-        const nth = ranges.findIndex(
-          (range) => measured(range).getBoundingClientRect().bottom >= top,
-        );
+        const nth = ranges.findIndex((range) => rectOf(range).bottom >= top);
 
         if (nth === -1) continue;
         const at = state.matches.findIndex((match) => sameMatch(match, { row, outside, nth }));

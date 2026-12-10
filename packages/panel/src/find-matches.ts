@@ -195,18 +195,28 @@ export function placed(live: Range, range: StaticRange): Range {
   return live;
 }
 
-export function measured(range: StaticRange): Range {
+function measuredOver<T>(range: StaticRange, read: (live: Range) => T): T {
   measuring ??= document.createRange();
 
-  return placed(measuring, range);
+  try {
+    return read(placed(measuring, range));
+  } finally {
+    measuring.setStart(document, 0);
+    measuring.collapse(true);
+  }
+}
+
+export function rectOf(range: StaticRange): DOMRect {
+  return measuredOver(range, (live) => live.getBoundingClientRect());
 }
 
 function startsBefore(a: StaticRange, b: Range): boolean {
   if (a.startContainer.getRootNode() === b.startContainer.getRootNode()) {
-    const at = measured(a);
-    at.collapse(true);
+    return measuredOver(a, (at) => {
+      at.collapse(true);
 
-    return at.comparePoint(b.startContainer, b.startOffset) > 0;
+      return at.comparePoint(b.startContainer, b.startOffset) > 0;
+    });
   }
 
   const drawnOne = inFlatTree(a.startContainer);
@@ -282,7 +292,7 @@ function scrollToRange(range: StaticRange, root: Element): void {
 
   while (element !== null) {
     const box = element.getBoundingClientRect();
-    const target = measured(range).getBoundingClientRect();
+    const target = rectOf(range);
 
     if (scrollsAlong(element, "y") && (target.top < box.top || target.bottom > box.bottom)) {
       element.scrollTop += target.top - box.top - (box.height - target.height) / 2;
@@ -370,8 +380,7 @@ export function matchFrom(
 
   const after = ranges.findIndex((range) =>
     anchor === undefined
-      ? measured(range).getBoundingClientRect().bottom >=
-        viewOf(range, root, seen).getBoundingClientRect().top
+      ? rectOf(range).bottom >= viewOf(range, root, seen).getBoundingClientRect().top
       : !startsBefore(range, anchor),
   );
 
