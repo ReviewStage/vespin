@@ -56,7 +56,6 @@ const DECLARED_TABLES = [
   "automation_run",
   "claude_broken_sessions",
   "claude_session_blob",
-  "claude_session_blob_backfill",
   "claude_session_entries",
   "conversation_usage",
   "conversation_usage_models",
