@@ -119,10 +119,12 @@ function takenInMemory(provider: Provider, expiry: SandboxSnapshotExpiry): Sandb
       const snapshots = provider.snapshot;
 
       if (snapshots === undefined) throw new Error("this memory provider keeps no snapshots");
+
       const made = await snapshots.create(
         memoryInstanceName(instance),
         name === undefined ? {} : { name },
       );
+
       const asked = await expiry.take(instance, after, name);
 
       return { id: made.id, metadata: made.metadata, expiresAt: asked.expiresAt };

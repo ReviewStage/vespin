@@ -54,7 +54,7 @@ const SAIL_CAPABILITIES: SandboxCapabilities = {
   sizes: true,
   pause: true,
   stdin: true,
-  volumes: false,
+  volumes: true,
 };
 
 const INSTABOX_CAPABILITIES: SandboxCapabilities = {

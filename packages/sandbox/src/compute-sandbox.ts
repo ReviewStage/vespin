@@ -420,6 +420,7 @@ export interface SnapshotProgressRead {
 }
 
 export type SnapshotProgressReader = (read: SnapshotProgressRead) => Promise<SnapshotProgress>;
+
 export type SandboxVolumeReader = (name: string) => Promise<boolean>;
 
 export interface SandboxCreateOptions {
@@ -649,6 +650,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
     const restoring = "snapshotId" in source;
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
+
     const capped =
       ask.lifetime ?? (capabilities.extendTimeout ? config.lifetimeCap : config.lifetime);
 

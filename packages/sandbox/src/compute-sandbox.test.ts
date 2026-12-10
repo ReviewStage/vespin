@@ -949,8 +949,8 @@ it.effect.each([
     assert.equal(counted.mostInFlight, 2);
     assert.ok(waitedOut);
     assert.deepEqual(
-      [...heldStarts, retried].map((id) => typeof id),
-      ["string", "string", "string", "string"],
+      [...heldStarts, retried].map((id) => id !== undefined && id.length > 0),
+      [true, true, true, true],
     );
   }),
 );
@@ -987,7 +987,7 @@ it.effect("a caller that gives up keeps its slot until the provider answers", ()
 
     assert.deepEqual(reachedWhileHeld, ["slow"]);
     assert.deepEqual(reached, ["slow", "next"]);
-    assert.equal(typeof started, "string");
+    assert.ok(started.length > 0);
   }),
 );
 

@@ -47,6 +47,7 @@ it.layer(getTestDB())("pruning a Preview's sandbox records", (it) => {
           snapshotExpiry: memorySnapshotExpiry(RETENTION),
         },
       );
+
       const { preview, swept } = previewOver(sandbox);
       const scoped = yield* preview;
       const made = yield* scoped.create({ ...BLANK_CREATE, label: "kept" });
@@ -107,6 +108,7 @@ it.layer(getTestDB())("pruning a Preview's sandbox records", (it) => {
           snapshotExpiry: memorySnapshotExpiry(RETENTION),
         },
       );
+
       const scoped = yield* previewOver(sandbox).preview;
       const made = yield* scoped.create({ ...BLANK_CREATE, label: "recorded" });
       const { id: expired } = yield* scoped.snapshot(made.name);

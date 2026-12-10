@@ -10,7 +10,7 @@ const PRESERVE_ENV = "--preserve-env=";
 
 export type CommandEnv = Readonly<Record<string, string>>;
 
-export function shellWord(word: string): string {
+function shellWord(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 

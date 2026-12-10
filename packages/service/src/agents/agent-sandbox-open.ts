@@ -1132,6 +1132,7 @@ const savedAndDeleted = (
       const started = yield* Effect.result(
         Effect.andThen(credentialsCleared(api, place), api.snapshotStarted(place, source)),
       );
+
       const startedAs = Result.isSuccess(started) ? started.success : undefined;
       const snapshotId = startedAs?.id;
 
