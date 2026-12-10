@@ -25,10 +25,10 @@ import {
 } from "@repo/features/automation-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
-  AGENT_DEFAULT_CHOICE,
-  AGENT_FALLBACK_CHOICE,
+  connectedDefaultChoice,
   MODEL_PROVIDER,
   type ModelChoice,
+  type ModelProvider,
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
@@ -57,11 +57,6 @@ const CHECK_IN = {
   ].join("\n"),
 } as const;
 
-const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-]);
-
 function madeOn(
   stored: ModelChoice | undefined,
   connected: ReadonlySet<string>,
@@ -70,14 +65,9 @@ function madeOn(
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =
-    stored !== undefined &&
-    provider !== undefined &&
-    MADE_ON_PROVIDERS.has(provider) &&
-    connected.has(provider)
+    stored !== undefined && provider !== undefined && connected.has(provider)
       ? stored
-      : connected.has(MODEL_PROVIDER.OPENAI) && !connected.has(MODEL_PROVIDER.ANTHROPIC)
-        ? AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.OPENAI]
-        : AGENT_DEFAULT_CHOICE;
+      : connectedDefaultChoice((each: ModelProvider) => connected.has(each));
 
   const runtimeProvider = providerModelOf(choice.model)?.provider ?? MODEL_PROVIDER.ANTHROPIC;
 
