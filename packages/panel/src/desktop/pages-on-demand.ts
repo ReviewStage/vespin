@@ -1,6 +1,13 @@
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
+import {
+  type ComponentProps,
+  type ComponentType,
+  createElement,
+  lazy,
+  useEffect,
+  useState,
+} from "react";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
 import type {
@@ -77,11 +84,47 @@ function drawnOnDemand<Loaded, Props extends object>(
   };
 }
 
+interface LoadFailure {
+  readonly cause: unknown;
+}
+
+function quietOnDemand<Loaded, Props extends object>(
+  place: OnDemand<Loaded>,
+  pick: (loaded: Loaded) => ComponentType<Props>,
+): ComponentType<Props> {
+  return function QuietOnDemand(props: Props) {
+    const [landed, setLanded] = useState(place.landed);
+    const [failed, setFailed] = useState<LoadFailure>();
+
+    useEffect(() => {
+      if (landed !== undefined) return;
+      let mounted = true;
+
+      place.load().then(
+        (loaded) => {
+          if (mounted) setLanded(() => loaded);
+        },
+        (cause: unknown) => {
+          if (mounted) setFailed({ cause });
+        },
+      );
+
+      return () => {
+        mounted = false;
+      };
+    }, [landed]);
+
+    if (failed !== undefined) throw failed.cause;
+
+    return landed === undefined ? null : createElement(pick(landed), props);
+  };
+}
+
 function boundedOnDemand<Loaded, Props extends object>(
   place: OnDemand<Loaded>,
   pick: (loaded: Loaded) => ComponentType<Props>,
 ): ComponentType<Props> {
-  const Drawn = drawnOnDemand(place, pick);
+  const Drawn = quietOnDemand(place, pick);
 
   return function BoundedOnDemand(props: Props) {
     return createElement(LazyBoundary, {
@@ -172,7 +215,7 @@ export const HELD_COMMENTS: ComponentType<ComponentProps<typeof HeldComments>> =
   (loaded) => loaded.HeldComments,
 );
 
-export const HELD_PIN: ComponentType<ComponentProps<typeof HeldPin>> = drawnOnDemand(
+export const HELD_PIN: ComponentType<ComponentProps<typeof HeldPin>> = quietOnDemand(
   descriptionComments,
   (loaded) => loaded.HeldPin,
 );
