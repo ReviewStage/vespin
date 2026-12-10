@@ -13,6 +13,8 @@ import {
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
@@ -293,28 +295,30 @@ function chatAttachmentsOf(
   });
 }
 
-const SLACK_PICTURE = { NAME: "picture", JPEG: "jpeg", JPG: "jpg" } as const;
+const SLACK_PICTURE_NAME = "picture";
+
+const SLACK_EXTENSION: ReadonlyMap<string, string> = new Map(Object.entries(MEDIA_EXTENSION));
 
 function slackPictureOf(
   conversationId: string,
   attachment: ManagerChatAttachment,
-  index: number,
+  number: number,
 ): Effect.Effect<readonly SlackUpload[], StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    if (!("id" in attachment)) return [];
+    const extension = SLACK_EXTENSION.get(attachment.mediaType);
+
+    if (!("id" in attachment) || extension === undefined) return [];
     const stored = yield* readConversationPicture(conversationId, attachment.id);
 
     if (Option.isNone(stored)) return [];
     const bytes = yield* attachmentBytes(stored.value.body);
 
     if (Option.isNone(bytes) || bytes.value.byteLength > SANDBOX_DOOR_MAX_BYTES) return [];
-    const subtype = attachment.mediaType.slice(attachment.mediaType.indexOf("/") + 1);
-    const extension = subtype === SLACK_PICTURE.JPEG ? SLACK_PICTURE.JPG : subtype;
     const title = attachment.caption ?? attachment.name;
 
     return [
       {
-        name: `${SLACK_PICTURE.NAME}-${index + 1}.${extension}`,
+        name: `${SLACK_PICTURE_NAME}-${number}.${extension}`,
         ...(title === undefined || title === "" ? undefined : { title }),
         bytes: bytes.value,
       },
@@ -322,13 +326,26 @@ function slackPictureOf(
   });
 }
 
-function slackPicturesOf(conversationId: string, attachments: readonly ManagerChatAttachment[]) {
-  return Effect.forEach(attachments, (attachment, index) =>
-    slackPictureOf(conversationId, attachment, index),
-  ).pipe(
-    Effect.map((each) => each.flat()),
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed((): readonly SlackUpload[] => []),
+function sharedInSlack(text: string, pictures: readonly ChatPicture[]): readonly ChatPicture[] {
+  return pictures
+    .flatMap((each) =>
+      descriptionAttachmentOf(each.path) === undefined
+        ? [{ each, at: text.indexOf(each.path) }]
+        : [],
+    )
+    .sort((one, other) => one.at - other.at)
+    .map(({ each }) => each);
+}
+
+function slackPicturesOf(conversationId: string, pictures: readonly ChatPicture[]) {
+  return Effect.map(
+    Effect.forEach(pictures, (picture, index) =>
+      slackPictureOf(conversationId, picture.attachment, index + 1).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed((): readonly SlackUpload[] => []),
+      ),
+    ),
+    (each) => each.flat(),
   );
 }
 
@@ -477,7 +494,7 @@ export function runSendToUser(
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
         messageId: written.id,
-        pictures: yield* slackPicturesOf(manager.conversationId, attachments),
+        pictures: slackPicturesOf(manager.conversationId, sharedInSlack(text, pictures)),
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
