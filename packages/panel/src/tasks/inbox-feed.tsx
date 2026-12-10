@@ -331,6 +331,15 @@ const FEED_CARD_GAP_PX = 12;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
+const ALL_SECTIONS_OPEN: FeedSectionsOpen = {
+  [FEED_SECTION.NEEDS_YOU]: true,
+  [FEED_SECTION.NEW]: true,
+  [FEED_SECTION.EARLIER]: true,
+  [FEED_SECTION.HANDLED]: true,
+};
+
+const NO_FIND_ROWS: readonly FindRow[] = [];
+
 const NO_ASK_EVENTS: Pick<ChatThreadAsk<InboxItem>, "resolves" | "quiet"> = {
   resolves: [],
   quiet: [],
@@ -2903,6 +2912,7 @@ export interface InboxFeedProps {
   onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   keysAside?: boolean | undefined;
   onFeedKeys?: (() => void) | undefined;
+  findable?: boolean | undefined;
 }
 
 function placeAfresh(
@@ -2928,17 +2938,10 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
-const ALL_SECTIONS_OPEN: FeedSectionsOpen = {
-  [FEED_SECTION.NEEDS_YOU]: true,
-  [FEED_SECTION.NEW]: true,
-  [FEED_SECTION.EARLIER]: true,
-  [FEED_SECTION.HANDLED]: true,
-};
-
-const NO_FIND_ROWS: readonly FindRow[] = [];
-
-function messageWords(messages: readonly { readonly text: string }[]): string[] {
-  return messages.map((message) => message.text);
+function messageWords(
+  messages: readonly { readonly id: string; readonly text: string }[],
+): string[] {
+  return [...new Map(messages.map((message) => [message.id, message.text])).values()];
 }
 
 function feedHeadWords(
@@ -2970,7 +2973,7 @@ function feedEntryWords(
     }
 
     case FEED_ENTRY.MANAGER_THREAD: {
-      const { root, replies, askedEarlier, managerTitle, agentId } = entry.thread;
+      const { root, replies, managerTitle, agentId } = entry.thread;
       const manager = agents.agents?.find((agent) => agent.id === agentId);
 
       const place =
@@ -2978,7 +2981,7 @@ function feedEntryWords(
 
       return [
         ...feedHeadWords(entry, place),
-        ...messageWords([...askedEarlier, root, ...replies]),
+        ...messageWords([root, ...replies]),
         ...entry.asks.flatMap(({ item }) => [item.title, ...messageWords(item.digest.tail)]),
       ];
     }
@@ -3154,6 +3157,7 @@ function OpenedFeed({
   shown,
   keysAside = false,
   onFeedKeys,
+  findable = true,
   session,
   layings,
   onLayAfresh,
@@ -3303,13 +3307,13 @@ function OpenedFeed({
 
   const findRows = useMemo(
     () =>
-      finding
+      finding && findable
         ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) => feedFindRow(entry, whole, agents))
         : NO_FIND_ROWS,
-    [finding, laidOut, whole, agents],
+    [finding, findable, laidOut, whole, agents],
   );
 
-  useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable: true });
+  useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable });
 
   useLayoutEffect(() => {
     const key = bringing.current;
