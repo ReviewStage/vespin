@@ -21,7 +21,13 @@ import {
 } from "../custom-mcp/custom-mcp-door.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { CONNECTION_CONFIRM, type ConfirmedCall, memberChoice } from "./connection-confirm.js";
+import {
+  CONNECTION_CONFIRM,
+  type ConfirmedCall,
+  memberChoice,
+  UNCONFIRMED,
+  type Unconfirmed,
+} from "./connection-confirm.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
@@ -423,21 +429,36 @@ function confirmingOf(read: RoundRead): McpConfirmation | undefined {
   return call.called && "confirming" in call ? call.confirming : undefined;
 }
 
-function unconfirmedWords(provider: IntegrationProvider): string {
-  const minutes = Duration.toMinutes(CONNECTION_CONFIRM.WITHIN);
+const UNCONFIRMED_WORDS = {
+  [UNCONFIRMED.NOT_ASKED]: (name: string) =>
+    `Not run: ${name} asks the member to confirm this call, and it could not be put to them just now. Nothing was done; try again in a moment.`,
+  [UNCONFIRMED.UNANSWERED]: (name: string) =>
+    `Not run: ${name} asked the member to confirm this call and no one answered within ${Duration.toMinutes(CONNECTION_CONFIRM.WITHIN)} minutes. Nothing was done; ask the member, then call it again.`,
+  [UNCONFIRMED.TURN_ENDED]: (name: string) =>
+    `Not run: the turn that made this call ended before ${name} could carry it out. Nothing was done.`,
+  [UNCONFIRMED.TOO_MANY]: (name: string) =>
+    `Not run: ${name} asked for more than ${CONNECTION_CONFIRM.MAX_ROUNDS} confirmations of this call. Nothing was done.`,
+} as const satisfies Record<Unconfirmed, (name: string) => string>;
 
-  return `Not run: ${INTEGRATION_NAME[provider]} asked the member to confirm this call and no one answered within ${minutes} minutes. Nothing was done; ask the member, then call it again.`;
+interface ConfirmedRead {
+  readonly read: RoundRead;
+  readonly why: Unconfirmed;
 }
 
 function confirmedRounds<R>(
   admitted: AdmittedConversation,
   asked: ConfirmedCall,
   first: RoundRead,
-  round: (answers: McpCallRound) => Effect.Effect<RoundRead, never, R>,
-): Effect.Effect<RoundRead, StoreFailure, R | DatabaseServices> {
+  until: number,
+  round: (answers: McpCallRound, within: Duration.Duration) => Effect.Effect<RoundRead, never, R>,
+): Effect.Effect<ConfirmedRead, StoreFailure, R | DatabaseServices> {
   return Effect.gen(function* () {
-    const deadline =
-      (yield* Clock.currentTimeMillis) + Duration.toMillis(CONNECTION_CONFIRM.WITHIN);
+    const now = yield* Clock.currentTimeMillis;
+
+    const deadline = Math.min(
+      now + Duration.toMillis(CONNECTION_CONFIRM.WITHIN),
+      until - Duration.toMillis(CONNECTION_CONFIRM.REPLAY_RESERVE),
+    );
 
     let read = first;
     const answered: { [request: string]: WireValue } = {};
@@ -445,16 +466,17 @@ function confirmedRounds<R>(
     for (let rounds = 0; rounds < CONNECTION_CONFIRM.MAX_ROUNDS; rounds += 1) {
       const confirming = confirmingOf(read);
 
-      if (confirming === undefined) return read;
+      if (confirming === undefined) return { read, why: UNCONFIRMED.UNANSWERED };
       const chose = yield* memberChoice(admitted, asked, confirming, deadline);
 
-      if (!chose.answered) return read;
+      if (!chose.answered) return { read, why: chose.why };
       const answers = confirmationAnswered(confirming, chose.choice);
       Object.assign(answered, answers.inputResponses);
-      read = yield* round({ ...answers, inputResponses: { ...answered } });
+      const left = until - (yield* Clock.currentTimeMillis);
+      read = yield* round({ ...answers, inputResponses: { ...answered } }, Duration.millis(left));
     }
 
-    return read;
+    return { read, why: UNCONFIRMED.TOO_MANY };
   });
 }
 
@@ -492,11 +514,27 @@ export function callConnectionTool(
 
     const { provider } = connection.value;
 
-    const round = (answers: McpCallRound) =>
+    const until =
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(CONNECTION_CONFIRM.WHOLE_CALL);
+
+    const round = (answers: McpCallRound, within?: Duration.Duration) =>
       onGrantToken(connection.value, grant.success, (token) =>
-        Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input, answers), (call) =>
-          refusedInAnswer(provider, call),
+        Effect.flatMap(
+          callMcpTool(url, bearerCredential(token), tool, input, answers, within),
+          (call) => refusedInAnswer(provider, call),
         ),
+      );
+
+    const replay = (answers: McpCallRound, within: Duration.Duration) =>
+      Effect.flatMap(handedServers(admitted), (still) =>
+        still.connections.some(
+          (each) =>
+            each.connectionName === name && each.instanceKey === connection.value.instanceKey,
+        )
+          ? round(answers, within)
+          : Effect.succeed(
+              Result.fail(refused(`Connection "${name}" is not available to this agent.`)),
+            ),
       );
 
     const asked: ConfirmedCall = {
@@ -507,11 +545,12 @@ export function callConnectionTool(
       toolUseId,
     };
 
-    const read = yield* confirmedRounds(
+    const { read, why } = yield* confirmedRounds(
       admitted,
       asked,
       yield* round({ dialect: integrationDialect(provider) }),
-      round,
+      until,
+      replay,
     );
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
@@ -529,7 +568,9 @@ export function callConnectionTool(
     }
 
     if ("confirming" in call.success) {
-      return Result.fail(refused(unconfirmedWords(provider), { connection: name }));
+      return Result.fail(
+        refused(UNCONFIRMED_WORDS[why](INTEGRATION_NAME[provider]), { connection: name }),
+      );
     }
 
     const { result } = call.success;

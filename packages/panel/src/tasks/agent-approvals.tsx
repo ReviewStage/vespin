@@ -463,39 +463,58 @@ export function ApprovalsProvider({
   return <ApprovalsContext value={value}>{children}</ApprovalsContext>;
 }
 
-export function useCallHeld(callId: string): HeldCall | undefined {
-  const asks = useContext(ApprovalsContext)?.asks;
+const TOOL_PART_LEAD = "tool-";
 
-  const ask = asks?.find(
-    (each) => each.approval.toolUseId === callId && each.approval.subagentId === undefined,
-  );
+function heldAt(ask: ApprovalView, callId: string, tool: string): boolean {
+  const { approval } = ask;
+
+  if (approval.toolUseId !== callId || approval.subagentId !== undefined) return false;
+
+  return approval.connection === undefined || approval.toolName === tool;
+}
+
+export function useCallHeld(callId: string, tool: string): HeldCall | undefined {
+  const asks = useContext(ApprovalsContext)?.asks;
+  const held = asks?.filter((each) => heldAt(each, callId, tool)) ?? [];
+  const ask = held.find((each) => each.settled === undefined) ?? held.at(-1);
 
   return ask === undefined ? undefined : heldCallOf(ask);
 }
 
-export function transcriptCallIds(
+export function transcriptCalls(
   messages: readonly { readonly parts: readonly unknown[] }[],
-): ReadonlySet<string> {
-  const ids = new Set<string>();
+): ReadonlyMap<string, string> {
+  const calls = new Map<string, string>();
 
   for (const message of messages) {
     for (const part of message.parts) {
-      if (!Predicate.isObjectOrArray(part) || !("toolCallId" in part)) continue;
+      if (!Predicate.isObjectOrArray(part) || !("toolCallId" in part) || !("type" in part)) {
+        continue;
+      }
 
-      if (Predicate.isString(part.toolCallId)) ids.add(part.toolCallId);
+      const { toolCallId, type } = part;
+
+      if (!Predicate.isString(toolCallId) || !Predicate.isString(type)) continue;
+
+      calls.set(
+        toolCallId,
+        type.startsWith(TOOL_PART_LEAD) ? type.slice(TOOL_PART_LEAD.length) : type,
+      );
     }
   }
 
-  return ids;
+  return calls;
 }
 
 export function looseApprovals(
   asks: readonly ApprovalView[],
-  callIds: ReadonlySet<string>,
+  calls: ReadonlyMap<string, string>,
 ): readonly ApprovalView[] {
-  return asks.filter(
-    (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
-  );
+  return asks.filter((ask) => {
+    const tool = calls.get(ask.approval.toolUseId);
+
+    return tool === undefined || !heldAt(ask, ask.approval.toolUseId, tool);
+  });
 }
 
 export function heldCallPart(

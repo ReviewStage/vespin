@@ -264,7 +264,7 @@ import {
   ApprovalsProvider,
   heldCallPart,
   looseApprovals,
-  transcriptCallIds,
+  transcriptCalls,
   useAgentApprovals,
   useApprovingSend,
   useCallHeld,
@@ -612,7 +612,7 @@ export function ToolCallView({
   const appIcon = useComputerIcon(part.callId, view.appIcon);
   const inBody = part.tool === AGENT_TOOL.COMPUTER;
   const askHeld = useMachineAskHeld(part);
-  const held = useCallHeld(part.callId) ?? askHeld;
+  const held = useCallHeld(part.callId, part.tool) ?? askHeld;
   const limit = callUsageLimit(part);
   const server = useServerName(view);
   const known = useKnownNames();
@@ -1539,7 +1539,7 @@ const NO_ARRIVED: readonly ArrivedLine[] = [];
 
 const NO_STANDING_CALLS: readonly AgentStandingCall[] = [];
 
-const NO_CALL_IDS: ReadonlySet<string> = new Set();
+const NO_CALLS: ReadonlyMap<string, string> = new Map();
 
 function TurnFoot({
   workedFor,
@@ -2494,8 +2494,8 @@ function AgentTranscriptView({
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const asksHeld = approvals !== undefined && approvals.asks.length > 0;
 
-  const callIds = useMemo(
-    () => (asksHeld ? transcriptCallIds(messages) : NO_CALL_IDS),
+  const heldCalls = useMemo(
+    () => (asksHeld ? transcriptCalls(messages) : NO_CALLS),
     [asksHeld, messages],
   );
 
@@ -2610,7 +2610,7 @@ function AgentTranscriptView({
     const callerOf = (caller: AgentSender) => lineSender(caller, readerId, members, former);
 
     const { description, task } = openingLinesOf(brief, drawnOrigin, first);
-    const loose = approvals === undefined ? [] : looseApprovals(approvals.asks, callIds);
+    const loose = approvals === undefined ? [] : looseApprovals(approvals.asks, heldCalls);
 
     const workingWords =
       approvals !== undefined && approvals.waiting > 0
