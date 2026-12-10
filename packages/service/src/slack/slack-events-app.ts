@@ -25,6 +25,7 @@ import {
   Context,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Result,
@@ -364,27 +365,26 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  yield* redrawChatAskInSlack(choice.item, answeredAhead(choice.ask, answers));
-
-  const answered = yield* answerAsMember(
-    storeWriter({ tools: CODER_TOOL_SET }),
-    member.value,
-    choice.item,
-    {
-      text: "",
-      clientKey: actionId,
-      attachments: [],
-      answers,
-    },
-  ).pipe(
+  const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, choice.item, {
+    text: "",
+    clientKey: actionId,
+    attachments: [],
+    answers,
+  }).pipe(
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.NOT_FOUND.error,
       () => Effect.void,
     ),
   );
 
-  if (answered?.outcome === INBOX_ASK_ANSWER.TAKEN) return;
+  const [, saved] = yield* Effect.all(
+    [redrawChatAskInSlack(choice.item, answeredAhead(choice.ask, answers)), Effect.exit(saving)],
+    { concurrency: "unbounded" },
+  );
+
+  if (Exit.isSuccess(saved) && saved.value?.outcome === INBOX_ASK_ANSWER.TAKEN) return;
   yield* redrawChatAskInSlack(choice.item);
+  const answered = yield* saved;
 
   if (answered?.outcome !== INBOX_ASK_ANSWER.NOT_OPEN) return;
   const after = yield* hostedStoreOrUnavailable(chatAskStanding(choice.item, choice.ask));

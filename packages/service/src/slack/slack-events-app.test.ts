@@ -1613,7 +1613,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           return JSON.stringify([
             channel,
             ts,
-            blocks.includes("✓ **Team**\u2003~~Enterprise~~") && blocks.includes("Answered by "),
+            blocks.includes("✓ *Team*\u2003~Enterprise~") && blocks.includes("Answered by "),
             drawn.some((block) => block.type === "actions"),
             blocks.includes("(edited)"),
           ]);

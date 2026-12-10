@@ -43,6 +43,12 @@ const SLACK_CHECKBOXES_PER_GROUP = 10;
 
 const MARKDOWN_SYNTAX = /[*_`~[\]<>]|https?:\/\//;
 
+const MRKDWN_MARKUP = /[*_`~]/g;
+
+const ZERO_WIDTH = "\u200B";
+
+const UNPICKED_PAD = "\u2002\u2002";
+
 type TickOption = {
   readonly text: { readonly type: "plain_text"; readonly text: string };
   readonly value: string;
@@ -174,7 +180,7 @@ function askControls(
   if (ask.multiple !== true) {
     const blocks = ask.options.map(({ label, detail }) => {
       const words = detailOf(detail);
-      const head = `*${slackLiteral(label)}*${noteOf(label)}`;
+      const head = `*${slackMrkdwnLiteral(label)}*${noteOf(label)}`;
 
       return {
         type: "section",
@@ -317,6 +323,40 @@ function slackLiteral(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+function slackMrkdwnLiteral(text: string): string {
+  return slackLiteral(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
+}
+
+function mrkdwnSection(text: string): SlackBlock {
+  return { type: "section", text: { type: "mrkdwn", text } };
+}
+
+function boundedSections(lines: readonly string[]): readonly SlackBlock[] {
+  const chunks: string[][] = [];
+
+  for (const line of lines) {
+    const last = chunks.at(-1);
+
+    if (last !== undefined && [...last, line].join("\n").length <= DETAIL_CHARS) last.push(line);
+    else chunks.push([line]);
+  }
+
+  return chunks.map((chunk) => mrkdwnSection(slackClipped(chunk.join("\n"), DETAIL_CHARS)));
+}
+
+function markedHead(label: string, picked: boolean): string {
+  const words = slackMrkdwnLiteral(label);
+
+  return picked ? `${PICKED_MARK} *${words}*` : `${UNPICKED_PAD}~${words}~`;
+}
+
+function markedRow(label: string, detail: string | undefined, picked: boolean): string {
+  const words = detailOf(detail);
+  const head = markedHead(label, picked);
+
+  return words === undefined ? head : `${head}\n${UNPICKED_PAD}${slackMrkdwnLiteral(words)}`;
+}
+
 function detailOf(detail: string | undefined): string | undefined {
   return detail === undefined || detail.trim() === "" ? undefined : detail.trim();
 }
@@ -374,13 +414,10 @@ function answeredLine(item: InboxItem, answers: InboxAnswers | undefined, drawn:
     : `${by}: ${answerWords(threadAnswered(item.thread ?? [], answers))}`;
 }
 
-function pickedLines(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
-  const drawn = pickedMarks(ask, answers);
-
-  return drawn === undefined || drawn.length > DETAIL_CHARS ? undefined : drawn;
-}
-
-function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+function pickedBlocks(
+  ask: InboxReadAsk,
+  answers: InboxAnswers | undefined,
+): readonly SlackBlock[] | undefined {
   const known = knownAsk(ask);
 
   if (answers === undefined) return undefined;
@@ -389,10 +426,25 @@ function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): stri
     const chosen = new Set(answers.choices ?? []);
 
     if (chosen.size === 0) return undefined;
+    const detailed = known.options.some(({ detail }) => detailOf(detail) !== undefined);
 
-    return known.options
-      .map(({ label }) => (chosen.has(label) ? `${PICKED_MARK} **${label}**` : `~~${label}~~`))
-      .join(OPTION_GAP);
+    if (known.multiple === true) {
+      return boundedSections(
+        known.options.map(({ label, detail }) => markedRow(label, detail, chosen.has(label))),
+      );
+    }
+
+    if (detailed) {
+      return known.options.map(({ label, detail }) =>
+        mrkdwnSection(slackClipped(markedRow(label, detail, chosen.has(label)), DETAIL_CHARS)),
+      );
+    }
+
+    return boundedSections([
+      known.options
+        .map(({ label }) => markedHead(label, chosen.has(label)).trimStart())
+        .join(OPTION_GAP),
+    ]);
   }
 
   if (known?.type !== INBOX_ASK.DO || known.steps.length === 0) return undefined;
@@ -401,9 +453,7 @@ function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): stri
     return undefined;
   const ticked = new Set(answers.steps ?? []);
 
-  return known.steps
-    .map((step, at) => (ticked.has(at) ? `${PICKED_MARK} **${step}**` : `~~${step}~~`))
-    .join("\n");
+  return boundedSections(known.steps.map((step, at) => markedHead(step, ticked.has(at))));
 }
 
 export function slackAnswerer(
@@ -480,7 +530,7 @@ export function answeredAhead(
     const thread = item.thread ?? [];
     const asked = thread.find((message) => message.id === askId);
 
-    if (asked?.ask === undefined || answerer === undefined) return item;
+    if (asked?.ask?.status !== INBOX_ASK_STATUS.OPEN || answerer === undefined) return item;
     const settled = { ...asked, ask: { ...asked.ask, status: INBOX_ASK_STATUS.ANSWERED } };
 
     const answer: InboxMessage = {
@@ -510,10 +560,12 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
 
   if (status === INBOX_ASK_STATUS.ANSWERED) {
     const answers = answerOf(item, asked);
-    const picked = pickedLines(asked.ask, answers);
-    const shown = picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS)];
+    const picked = pickedBlocks(asked.ask, answers);
 
-    return [...shown, ...contextBlock(answeredLine(item, answers, picked !== undefined), link)];
+    return [
+      ...(picked ?? details),
+      ...contextBlock(answeredLine(item, answers, picked !== undefined), link),
+    ];
   }
 
   if (status !== INBOX_ASK_STATUS.OPEN) {
