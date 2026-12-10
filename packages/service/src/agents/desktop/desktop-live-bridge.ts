@@ -40,11 +40,14 @@ const NAMED = {
 const BUTTONS = { left: "1", middle: "2", right: "3" };
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
+const SAME_FRAME_EVERY_MS = 1000;
 const keysHeld = new Set();
 const buttonsHeld = new Set();
 let chain = Promise.resolve();
 const xdo = (args) => {
-  chain = chain.then(() => new Promise((done) => execFile("xdotool", args, { env }, () => done())));
+  chain = chain.then(() => new Promise((done) => {
+    try { execFile("xdotool", args, { env }, () => done()); } catch { done(); }
+  }));
 };
 const keysymOf = (key) => {
   if (NAMED[key] !== undefined) return NAMED[key];
@@ -89,17 +92,19 @@ let grab;
 let waiting = false;
 let next;
 let last;
+let sentAt = 0;
 let frame = 0;
 const send = (data) => {
   waiting = true;
   last = data;
+  sentAt = Date.now();
   frame += 1;
   const metadata = { deviceWidth: Number(width), deviceHeight: Number(height) };
   say({ method: "Page.screencastFrame", sessionId: target, params: { data, sessionId: frame, metadata } });
 };
 const offer = (jpeg) => {
   const data = jpeg.toString("base64");
-  if (data === last) return;
+  if (data === last && Date.now() - sentAt < SAME_FRAME_EVERY_MS) return;
   if (waiting) next = data;
   else send(data);
 };
@@ -119,9 +124,11 @@ const start = () => {
       held = held.subarray(end + 2);
     }
   });
-  own.on("exit", () => {
-    if (grab === own) grab = undefined;
-  });
+  const lost = () => {
+    if (grab === own) process.exit(1);
+  };
+  own.on("error", lost);
+  own.on("exit", lost);
 };
 const stop = () => {
   grab?.kill("SIGTERM");
@@ -147,7 +154,7 @@ const answers = {
   "Page.screencastFrameAck": () => (acked(), {}),
   "Input.dispatchMouseEvent": (params) => (mouse(params), {}),
   "Input.dispatchKeyEvent": (params) => (key(params), {}),
-  "Input.insertText": (params) => (xdo(["type", "--delay", typeDelay, "--", String(params.text)]), {}),
+  "Input.insertText": (params) => (xdo(["type", "--delay", typeDelay, "--", String(params.text).replaceAll("\\0", "")]), {}),
 };
 const heard = (line) => {
   let command;

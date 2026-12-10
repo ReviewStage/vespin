@@ -20,6 +20,7 @@ import { useRef } from "react";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { usePageVisible } from "../use-page-visible.js";
+import { desktopOf } from "./browser-name.js";
 import { CLOUD_BROWSER_PHASE, type CloudBrowserView } from "./cloud-browser-live.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
@@ -125,7 +126,7 @@ export function CloudDesktopPane({
       <PaneBar
         middle={
           <Text variant={TEXT_VARIANT.BODY} truncate>
-            {`${agentName}'s desktop`}
+            {desktopOf(agentName)}
           </Text>
         }
         actions={
