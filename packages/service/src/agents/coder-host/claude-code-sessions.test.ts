@@ -67,7 +67,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
-import { BlobStore } from "../../storage/blob-store.js";
+import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -87,6 +87,7 @@ import {
   stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -874,7 +875,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a waiting line's file kept in the blob store reaches the sandbox, one no longer kept is passed over, and both are tombstoned when the row goes",
+    "a waiting line's file kept in the blob store is fetched onto the sandbox from its presigned address, and every kept file is tombstoned when the row goes",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -933,13 +934,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.notEqual(handed, TURN_HANDOVER.FAILED);
 
-        const landed = api.uploads.flatMap((files) =>
-          [...files].flatMap(([path, text]) =>
-            path.endsWith("report.pdf") || path.endsWith("gone.txt") ? [text] : [],
-          ),
-        );
+        const fetched = api.runs.flatMap((run) => {
+          const url = run.env["VESPIN_FETCH_URL"];
 
-        assert.deepEqual(landed, [report]);
+          return url === undefined || !run.args.includes(carried.path)
+            ? []
+            : [new URL(url).pathname];
+        });
+
+        assert.deepEqual(fetched, [`/${blobKey}`]);
 
         const tombstones = yield* Effect.flatMap(Database, (db) =>
           Effect.andThen(
@@ -949,6 +952,68 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.deepEqual(tombstones.map((each) => each.key).sort(), [goneKey, blobKey]);
+      }),
+  );
+
+  it.effect(
+    "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const blobs = memoryBlobStore();
+        const { userId, agent } = yield* openAgent;
+        const blobKey = "attachments/recording";
+        const recording = new Uint8Array(5_000_000);
+
+        yield* Effect.flatMap(BlobStore, (store) =>
+          store.put(blobKey, recording, "video/mp4"),
+        ).pipe(Effect.provide(blobs.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), blobs.layer)),
+        );
+
+        const written = yield* writtenLine(agent, "Watch the recording.");
+
+        const opened = yield* sessions.open({
+          ...written,
+          message: [
+            { type: "text", text: "Watch the recording." },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "recording.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: { blobKey, byteCount: recording.byteLength },
+              },
+            },
+          ],
+        });
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.notEqual(handed, TURN_HANDOVER.FAILED);
+
+        const fetched = api.runs.flatMap((run) =>
+          run.args.some((arg) => arg.endsWith("recording.mp4")) ? [run] : [],
+        );
+
+        assert.equal(fetched.length, 1);
+        const url = new URL(fetched[0]?.env["VESPIN_FETCH_URL"] ?? "");
+
+        assert.deepEqual(
+          [url.pathname, url.searchParams.get("operation")],
+          [`/${blobKey}`, BLOB_STORE_OPERATION.PRESIGN_GET],
+        );
+        assert.ok(api.runs.every((run) => run.args.every((arg) => !arg.includes(url.host))));
+        assert.ok(
+          api.uploads.every((files) =>
+            [...files.keys()].every((path) => !path.endsWith("recording.mp4")),
+          ),
+        );
       }),
   );
 
