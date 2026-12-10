@@ -593,6 +593,7 @@
       "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
       "flows": [
         "agent",
+        "chat-edit-history",
         "agent-description",
         "transcript-open",
         "transcript-switch",

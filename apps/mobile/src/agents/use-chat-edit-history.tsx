@@ -32,7 +32,9 @@ export function useChatEditHistory(agentId: string): ChatEditHistory {
   });
 
   const read: EditHistoryRead =
-    versions.isError || (versions.data !== undefined && !("versions" in versions.data))
+    versions.isError ||
+    (versions.isPaused && versions.data === undefined) ||
+    (versions.data !== undefined && !("versions" in versions.data))
       ? { state: EDIT_HISTORY_READ.FAILED }
       : versions.data === undefined
         ? { state: EDIT_HISTORY_READ.READING }

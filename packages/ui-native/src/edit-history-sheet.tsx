@@ -57,8 +57,8 @@ function Versions({ look }: { readonly look: EditHistoryLook }) {
         </Text>
       ) : (
         <VStack alignment="leading" spacing={SPACE.S5}>
-          {read.versions.map((version) => (
-            <VStack key={version.writtenAt} alignment="leading" spacing={SPACE.S1}>
+          {read.versions.map((version, at) => (
+            <VStack key={at} alignment="leading" spacing={SPACE.S1}>
               <Text
                 modifiers={[
                   font({ textStyle: TYPE_ROLE.WRITER, weight: "semibold" }),
