@@ -170,7 +170,7 @@ const REPOSITORY_MOST: CSSProperties = { maxWidth: "22ch" };
 const MORE = "ui-task-row-more z-1 flex items-center";
 
 const ROW_BOX =
-  "ui-task-row relative col-span-full grid min-h-tasks-list-row items-center rounded-control py-ui-2 text-foreground [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-task-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)] data-[menu-open=true]:shadow-menu-open-edge data-[current=true]:bg-fill-current";
+  "ui-task-row relative col-span-full grid min-h-tasks-list-row items-center rounded-control py-ui-2 text-foreground [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-task-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)] data-[menu-open=true]:shadow-menu-open-edge data-[current=true]:bg-fill-current data-[current=true]:data-[menu-open=true]:bg-muted";
 
 const ROW_FRAME = `${ROW_BOX} grid-cols-subgrid`;
 

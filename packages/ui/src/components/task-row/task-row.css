@@ -21,7 +21,7 @@
     background-image: linear-gradient(var(--ui-task-row-hover), var(--ui-task-row-hover));
   }
 
-  .ui-task-row[data-menu-open="true"] {
+  .ui-task-row[data-menu-open="true"]:not([data-current="true"]) {
     --ui-task-row-hover: var(--ui-color-fill-hover);
   }
 
