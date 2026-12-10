@@ -1,5 +1,5 @@
 import { INBOX_STATUS, INBOX_TAKE_BACK, type InboxItem, type InboxStatus } from "./inbox-wire.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { countWords, TERM } from "./words.js";
 
 export function markedNote(unread: boolean, landed: number, refused: number): string {
@@ -36,7 +36,7 @@ export function acknowledgedWords(items: readonly InboxItem[]): string {
   const [only] = items;
 
   return items.length === 1 && only !== undefined
-    ? `${ACKNOWLEDGED_ONE}: “${cardTitle(only.title)}”`
+    ? `${ACKNOWLEDGED_ONE}: “${storedTitle(only.title)}”`
     : `Got it: ${countWords(items.length, TERM.INBOX_ITEM)}`;
 }
 
@@ -44,7 +44,7 @@ export function resolvedWords(items: readonly InboxItem[]): string {
   const [only] = items;
 
   return items.length === 1 && only !== undefined
-    ? `${RESOLVED_ONE} “${cardTitle(only.title)}”`
+    ? `${RESOLVED_ONE} “${storedTitle(only.title)}”`
     : `${countWords(items.length, TERM.INBOX_ITEM)} resolved`;
 }
 

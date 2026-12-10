@@ -281,6 +281,7 @@ import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useItemThread } from "./use-item-thread.js";
 import { useKnownNames } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
@@ -1434,6 +1435,7 @@ function TaskThreadCard({
   const { holder } = entry;
   const { standing, fold } = useCardStanding(entry, doors);
   const current = useCurrentCard(entry.key);
+  const links = usePlainLinkNames();
   const removeDue = removeDueOf(entry, useDueLaterClear());
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
@@ -1471,7 +1473,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
-      title={feedEntryTitle(entry)}
+      title={feedEntryTitle(entry, links)}
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1802,6 +1804,7 @@ function ManagerThreadCard({
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const current = useCurrentCard(entry.key);
+  const links = usePlainLinkNames();
   const handling = useCardStanding(entry, doors);
 
   const { chat, threadPage } = useManagerChatReads(
@@ -2042,7 +2045,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
-      title={feedEntryTitle(entry)}
+      title={feedEntryTitle(entry, links)}
       glyph={
         <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }

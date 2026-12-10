@@ -15,7 +15,7 @@ import {
   type ShareManagerDestination,
 } from "./ios-share-wire.js";
 import { agentName, providerOf } from "./model-label.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { TASK_SETTLED, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 import { isManager } from "./workspace-managers-model.js";
@@ -130,7 +130,7 @@ function threads(source: ShareDestinationSource, bound: number): readonly ShareD
       return {
         kind: SHARE_DESTINATION_KIND.THREAD,
         id: item.id,
-        title: clipped(cardTitle(item.title)),
+        title: clipped(storedTitle(item.title)),
         agentId: item.agentId,
         holder: clipped(holderName(holder)),
         ...(task === undefined ? undefined : { holderStatus: statusOf(task) }),

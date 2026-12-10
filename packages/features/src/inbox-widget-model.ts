@@ -3,7 +3,7 @@ import type { InboxRow } from "./inbox-digest.js";
 import { FEED_ENTRY, type FeedEntry, feedNeedsYouCount } from "./inbox-feed-model.js";
 import { holderName, INBOX_LINE, type InboxAnyHolder, inboxLineKind } from "./inbox-list-model.js";
 import { INBOX_STATUS } from "./inbox-wire.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 
 const INBOX_WIDGET_BOUNDS = {
   MAX_ROWS: 3,
@@ -105,7 +105,7 @@ export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnaps
 
   const rows = waiting.slice(0, INBOX_WIDGET_BOUNDS.MAX_ROWS).map(({ holder, item }) => ({
     id: item.id,
-    title: clipped(cardTitle(item.title)),
+    title: clipped(storedTitle(item.title)),
     task: clipped(holderName(holder)),
     ...rowAsk(inboxLineKind(item)),
   }));

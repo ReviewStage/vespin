@@ -13,7 +13,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { inboxAddressedTo } from "@repo/features/inbox-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { countWords, TERM } from "@repo/features/words";
 import {
   EmptyState,
@@ -141,7 +141,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   const { holder, item } = listed;
   const unread = isUnread(item);
   const links = usePlainLinkNames();
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
   const directory = useMemberDirectory();
   const reader = directory.readerId ?? readerId;
   const { nameOf } = useInboxStanding(listed, readerId);

@@ -19,7 +19,7 @@ import {
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   cn,
@@ -165,7 +165,7 @@ export function InboxItemCard({
   return (
     <HoverCard data-inbox-item-card="">
       <HoverCardHead
-        name={cardTitle(item.title)}
+        name={storedTitle(item.title)}
         sub={<span>{standingWords(item, needsYou, starter)}</span>}
         corner={<Time at={item.updatedAt} now={now} hint={false} />}
       />

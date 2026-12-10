@@ -346,6 +346,24 @@ test("a Manager's card is titled by its first ask, else by its first message's f
   );
 });
 
+test.each([
+  [
+    "names a mention its stored title opens with",
+    "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the screenshots?",
+    "Grace Hopper approve the screenshots?",
+  ],
+  ["keeps the number its stored title opens with", "1. Overview", "1. Overview"],
+  ["draws no title where its stored title says nothing", " ", undefined],
+])("a card %s", (_, title, shown) => {
+  const asked = taskThread([message("1", 10, false)]);
+  const titled = { ...asked, item: { ...asked.item, title } };
+
+  assert.deepEqual(
+    [feedEntryTitle(titled), feedEntryTitle(managerThread([titled]))],
+    [shown, shown],
+  );
+});
+
 test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {
   const unasked = taskThread([message("1", 10, false)]);
   const asked = taskThread([ASK_MESSAGE, message("1", 10, false)]);

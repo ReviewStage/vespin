@@ -5,6 +5,8 @@ import { namedPlainLinks, type PlainLinkNames } from "./place-chip-model.js";
 
 const LINE_MARKS = /^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/u;
 
+const STORED_TITLE_MARKS = /^(?:#{1,6}|>|[-*+])\s+/u;
+
 const STRAY_MARKS = /\*\*|`/gu;
 
 const CUT_MARK = "…";
@@ -13,15 +15,23 @@ const PLAIN_WORDS_KEPT = 1000;
 
 const plainWordsKept = new Map<string, string>();
 
-export function cardTitle(text: string, links?: PlainLinkNames): string {
+function firstLineTitle(text: string, marks: RegExp, links: PlainLinkNames | undefined): string {
   const first = text
     .split("\n")
     .find((line) => line.trim().length > 0 && fenceOpened(line.trimStart()) === undefined);
 
   if (first === undefined) return "";
-  const said = plainLine(first);
+  const said = plainLine(first, marks);
 
   return links === undefined ? said : namedPlainLinks(said, links);
+}
+
+export function cardTitle(text: string, links?: PlainLinkNames): string {
+  return firstLineTitle(text, LINE_MARKS, links);
+}
+
+export function storedTitle(title: string, links?: PlainLinkNames): string {
+  return firstLineTitle(title, STORED_TITLE_MARKS, links);
 }
 
 const LINK_READ = {
@@ -70,8 +80,8 @@ function cutLinkNamed(line: string): string {
   return link === undefined ? line : `${cut.slice(0, link.at)}${link.label}${CUT_MARK}`;
 }
 
-function plainLine(line: string): string {
-  const words = linkLabels(cutLinkNamed(line.trim().replace(LINE_MARKS, "")));
+function plainLine(line: string, marks: RegExp): string {
+  const words = linkLabels(cutLinkNamed(line.trim().replace(marks, "")));
 
   return readInline(words, [])
     .map((span) => {
@@ -92,7 +102,7 @@ export function plainWords(text: string): string {
   const said = text
     .split("\n")
     .filter((line) => fenceOpened(line.trimStart()) === undefined)
-    .map(plainLine)
+    .map((line) => plainLine(line, LINE_MARKS))
     .filter((line) => line.length > 0)
     .join(" ");
 
