@@ -47,7 +47,7 @@ test("A page shown on another task stands open once the window lands there, past
   act(() => root.unmount());
 });
 
-test("A page shown alone from the Inbox fills the window once the window lands on its task", () => {
+test("A page shown alone from the Inbox fills the window once its task lists it, past a first draw of the task before its pages load", () => {
   let panel: SidePanelControl | undefined;
 
   function Probe({ task, pages }: { task: OpenTask; pages: readonly string[] }): null {
@@ -63,6 +63,7 @@ test("A page shown alone from the Inbox fills the window once the window lands o
 
   stand({ id: undefined, holds: {}, bare: true, threads: true });
   act(() => panel?.onShowAlone(LINKED, pageTab(PAGE)));
+  stand({ id: LINKED, holds: {} });
   stand({ id: LINKED, holds: {} }, [PAGE]);
 
   assert.deepEqual(panel?.tab, pageTab(PAGE));

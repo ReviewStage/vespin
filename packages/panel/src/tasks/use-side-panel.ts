@@ -1713,6 +1713,7 @@ interface PanelAsk {
   tab: SidePanelTab;
   carry: boolean;
   from: string | undefined;
+  alone: boolean;
 }
 
 interface PanelStand {
@@ -1861,16 +1862,19 @@ function arrive(stand: PanelStand, stage: HeldState | undefined, at: PanelArriva
 }
 
 function withAsksSettled(stand: PanelStand, shown: boolean, place: string | undefined): PanelStand {
-  const { fullScreen, newTabAsked, toggleAskedOn } = stand;
-  const hidden = !shown && (fullScreen || newTabAsked);
+  const { fullScreen, newTabAsked, toggleAskedOn, asked } = stand;
+  const awaitingAlone = asked?.alone === true;
+  const hidden = !shown && !awaitingAlone && (fullScreen || newTabAsked);
   const toggleLapsed = toggleAskedOn !== undefined && (shown || toggleAskedOn !== place);
+  const aloneLanded = shown && awaitingAlone && asked.task === place ? asked : undefined;
 
-  if (!hidden && !toggleLapsed) return stand;
+  if (!hidden && !toggleLapsed && aloneLanded === undefined) return stand;
 
   return {
     ...stand,
     ...(hidden ? { fullScreen: false, newTabAsked: false } : undefined),
     ...(toggleLapsed ? { toggleAskedOn: undefined } : undefined),
+    ...(aloneLanded === undefined ? undefined : { asked: { ...aloneLanded, alone: false } }),
   };
 }
 
@@ -2153,7 +2157,7 @@ export function useSidePanel(
 
       const ask = (was: PanelStand) => ({
         ...was,
-        asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop },
+        asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop, alone },
         opened: was.opened + 1,
         fullScreen: alone || was.fullScreen,
       });

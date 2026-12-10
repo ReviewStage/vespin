@@ -967,12 +967,12 @@ function DescriptionDocument({
         waiting={waitingOf}
         shown={tasks.shown}
         onOpenAgent={(agentId) => openAgentTab(agentTab(agentId))}
+        onOpenArchived={openAgent}
         onOpenPullRequest={openPullRequestDoor}
         newAgent={newAgentStarts(mainTabs, agents)[0]}
         phone={
           room === SHELL_ROOM.NARROW
             ? {
-                onOpenArchived: openAgent,
                 onOpenInbox: () => {
                   if (openedId !== undefined) tasks.onShowInbox({ taskId: openedId });
                 },
@@ -1142,7 +1142,10 @@ function DescriptionDocument({
 
   const task = opened;
   const listed = listedOpen ?? task;
-  const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  const detailsWide = detailsOver && !sidePanel.fullScreen;
+
+  const sideFocused =
+    sidePanel.open && !detailsWide && (focus === COLUMN.SIDE || sidePanel.fullScreen);
 
   const threadsShown =
     threadsAgent === undefined || taskId === undefined
@@ -1177,7 +1180,6 @@ function DescriptionDocument({
   );
 
   const overviewShown = isOverviewTab(tab);
-  const detailsWide = detailsOver && !sidePanel.fullScreen;
 
   const pageAlone =
     sidePanel.fullScreen &&
