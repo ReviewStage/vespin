@@ -354,7 +354,14 @@ function markedRow(label: string, detail: string | undefined, picked: boolean): 
   const words = detailOf(detail);
   const head = markedHead(label, picked);
 
-  return words === undefined ? head : `${head}\n${UNPICKED_PAD}${slackMrkdwnLiteral(words)}`;
+  if (words === undefined) return head;
+
+  const lines = slackMrkdwnLiteral(words)
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => `${UNPICKED_PAD}${picked ? line : `~${line.trim()}~`}`);
+
+  return [head, ...lines].join("\n");
 }
 
 function detailOf(detail: string | undefined): string | undefined {
