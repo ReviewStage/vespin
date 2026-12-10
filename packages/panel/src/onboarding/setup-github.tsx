@@ -177,7 +177,7 @@ function countOf(checked: number): string | undefined {
   return checked === 0 ? undefined : String(checked);
 }
 
-function useHeldToken(): boolean {
+export function useHeldToken(): boolean {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
@@ -375,7 +375,7 @@ function HeldElsewhereNotices({
   );
 }
 
-function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
+export function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
   const held = useHeldElsewhere(workspaceId);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   const [opened, setOpened] = useState(false);
