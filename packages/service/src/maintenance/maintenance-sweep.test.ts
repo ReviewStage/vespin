@@ -19,7 +19,6 @@ function sweepRequest(
 }
 
 interface Recorded {
-  syncLog: number[];
   turns: number[];
   republished: number[];
   keptUp: number[];
@@ -36,7 +35,6 @@ interface Recorded {
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
-    syncLog: [],
     turns: [],
     republished: [],
     keptUp: [],
@@ -55,12 +53,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     request: sweepRequest(),
     cronSecret: CRON_SECRET,
     monitor: { run: (sweep) => sweep },
-    pruneSyncLog: (now) =>
-      Effect.sync(() => {
-        recorded.syncLog.push(now);
-
-        return 5;
-      }),
     reconcileAgents: (now) =>
       Effect.sync(() => {
         recorded.turns.push(now);
@@ -155,7 +147,6 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.equal(answer.status, 503);
     assert.equal(answer.body.error, HOSTED_API_ERROR.UNAVAILABLE);
     assert.deepEqual(recorded, {
-      syncLog: [],
       turns: [],
       republished: [],
       keptUp: [],
@@ -183,7 +174,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.equal(wrongAnswer.body.error, HOSTED_API_ERROR.INVALID_TOKEN);
     assert.equal(missingAnswer.status, 401);
     assert.deepEqual(wrong.recorded, {
-      syncLog: [],
       turns: [],
       republished: [],
       keptUp: [],
@@ -198,7 +188,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       quietTasks: [],
     });
     assert.deepEqual(missing.recorded, {
-      syncLog: [],
       turns: [],
       republished: [],
       keptUp: [],

@@ -15,7 +15,6 @@ import { type LateCatches, lateCatches } from "./late-catch.js";
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
-  pruneSyncLog: (now: number) => SweepRead<number>;
   reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
   republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
@@ -41,7 +40,6 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 }
 
 interface MaintenanceSweepAnswer {
-  syncLog: Swept<number>;
   turns: Swept<number>;
   republished: Swept<number>;
   keptUp: Swept<number>;
@@ -114,7 +112,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    syncLog: yield* counted("pruneSyncLog", DUE_BASIS.NONE, () => sweeps.pruneSyncLog(now)),
     turns: yield* counted("reconcileAgents", DUE_BASIS.ROW, (late) =>
       sweeps.reconcileAgents(now, late),
     ),
