@@ -8,6 +8,7 @@ import { useAdminRoute } from "../admin/admin-route.js";
 import type { AdminView } from "../admin/routing.js";
 import { useAutomationsOpen } from "../automations-route.js";
 import { useInboxRoute } from "../inbox-route.js";
+import { useSettingsPreload } from "../settings-link.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -139,6 +140,7 @@ export function useAdminDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
 export interface AutomationsDoor {
   readonly open: (place?: AutomationsPlace) => void;
   readonly back: () => void;
+  readonly preload: () => void;
 }
 
 export function useAutomationsDoor(
@@ -162,7 +164,21 @@ export function useAutomationsDoor(
     back: useSteadyDoor(() =>
       backOr(() => open({ kind: AUTOMATIONS_PAGE.LIST }, listed ?? route.standingInNow(), true)),
     ),
+    preload: () => {
+      if (listed !== undefined) route.onPreload({ kind: AUTOMATIONS_PAGE.LIST }, listed);
+    },
   };
+}
+
+export interface SettingsDoor {
+  readonly preload: () => void;
+}
+
+export function useSettingsDoor(tasks: Pick<TasksControl, "workspace">): SettingsDoor {
+  const preload = useSettingsPreload();
+  const { workspace } = tasks;
+
+  return { preload: () => preload(workspace === undefined ? undefined : stepOf(workspace)) };
 }
 
 export interface InboxDoor {
