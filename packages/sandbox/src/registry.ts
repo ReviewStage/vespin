@@ -63,6 +63,7 @@ export interface SandboxProviderEntry {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly callBound?: number;
 }
 
 export interface SandboxRegistryService {
@@ -113,6 +114,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
+    callBound: entry.callBound,
   });
 }
 

@@ -1,0 +1,100 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..3de1510d808208d768f604ae838e06b4035df573 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -64,6 +64,7 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -72,6 +73,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -123,7 +125,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 64e0d22385c25776d4916edd27987a82ec370c2e..9fcd5230d704955388ed27b871cd8986a5d231e3 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -5,6 +5,7 @@ interface InstaboxErrorInit {
+     requestId?: string;
+     retryable?: boolean;
+     operationId?: string | null;
++    retryAfterSeconds?: number;
+     cause?: unknown;
+ }
+ /** Base class for every error this SDK throws. */
+@@ -17,6 +18,7 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 64e0d22385c25776d4916edd27987a82ec370c2e..9fcd5230d704955388ed27b871cd8986a5d231e3 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -5,6 +5,7 @@ interface InstaboxErrorInit {
+     requestId?: string;
+     retryable?: boolean;
+     operationId?: string | null;
++    retryAfterSeconds?: number;
+     cause?: unknown;
+ }
+ /** Base class for every error this SDK throws. */
+@@ -17,6 +18,7 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+diff --git a/dist/index.js b/dist/index.js
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..2e9f1d4af62ee6e6c3565c2707539776fe870b1f 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -8,6 +8,7 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -16,6 +17,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -67,7 +69,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);

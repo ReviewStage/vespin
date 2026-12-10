@@ -12,8 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { InstaboxQuotaError } from "@insforge/instabox-sdk";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import { instaboxRefusal } from "./provider/refusals.js";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
@@ -620,6 +622,53 @@ it.effect("a skill tree of many files is written whole in a few writes", () =>
     assert.deepEqual(
       memory.state.files.map(({ file }) => file),
       files,
+    );
+  }),
+);
+
+it.effect("past the call bound a call waits rather than fails, and a busy 429 is taken again", () =>
+  Effect.gen(function* () {
+    const held = Promise.withResolvers<void>();
+    const counted = { busyLeft: 1, inFlight: 0 };
+
+    const memory = memorySandbox(
+      {
+        run: async (command) => {
+          if (command.ask.command !== "work") return undefined;
+
+          if (counted.busyLeft > 0) {
+            counted.busyLeft -= 1;
+            throw new InstaboxQuotaError("too many requests at once", {
+              status: 429,
+              code: "quota_exceeded",
+              retryable: true,
+            });
+          }
+
+          counted.inFlight += 1;
+          await held.promise;
+
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      { callBound: 2, classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const runs = yield* Effect.forEach([1, 2, 3], () =>
+      Effect.forkChild(memory.service.run(NAME, { command: "work", args: [] })),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(5));
+    const inFlightAtBound = counted.inFlight;
+    held.resolve();
+    const exits = yield* Effect.forEach(runs, (run) => Fiber.join(run));
+
+    assert.equal(inFlightAtBound, 2);
+    assert.deepEqual(
+      exits.map((ran) => ran.exitCode),
+      [0, 0, 0],
     );
   }),
 );

@@ -11,7 +11,17 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Schema,
+  Semaphore,
+} from "effect";
 import {
   type CommandEnv,
   detachedCommandLine,
@@ -22,13 +32,20 @@ import {
   plainCommandLine,
   shellWord,
 } from "./command-line.js";
-import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
+import {
+  type ProviderRefusal,
+  REFUSAL,
+  type RefusalClassifier,
+  type RefusalWait,
+  refused,
+} from "./refusal.js";
 import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import { scrubbedOutput } from "./scrubbed-output.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
   type CommandExit,
+  type CommandRun,
   type ListedSandbox,
   type OpenedSandbox,
   PUT_AWAY,
@@ -85,6 +102,14 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_EXIT = 124;
 
+const WAIT_SLICE = Duration.seconds(30);
+
+const WAITED_OUT = {
+  FIRST: Duration.millis(250),
+  RETRIES: 4,
+  LONGEST: Duration.seconds(60),
+} as const;
+
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
 const STALE_SECRETS = {
@@ -134,6 +159,29 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly refusal: ProviderRefusal;
   readonly detail?: string;
 }> {}
+
+function waitOf({ refusal }: Refused): RefusalWait | undefined {
+  return refusal.code === REFUSAL.UNSUPPORTED ? undefined : refusal.wait;
+}
+
+function waitedOutWithin(refusal: Refused): boolean {
+  const wait = waitOf(refusal);
+
+  return (
+    wait !== undefined &&
+    (wait.after === undefined || Duration.isLessThanOrEqualTo(wait.after, WAITED_OUT.LONGEST))
+  );
+}
+
+const WAITED_OUT_RETRY = Schedule.max([
+  Schedule.jittered(Schedule.exponential(WAITED_OUT.FIRST)),
+  Schedule.recurs(WAITED_OUT.RETRIES),
+  Schedule.during(WAITED_OUT.LONGEST),
+]).pipe(
+  Schedule.setInputType<Refused>(),
+  Schedule.while(({ input }) => waitedOutWithin(input)),
+  Schedule.modifyDelay(({ input, duration }) => Effect.succeed(waitOf(input)?.after ?? duration)),
+);
 
 function said(text: string): string {
   return cutText(
@@ -337,6 +385,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly callBound?: number | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -356,16 +405,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const capabilities = capabilitiesOf(provider);
   const putAway = putAwayOf(capabilities, config.putAway);
 
+  const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
+
+  const heldToBound = <A>(effect: Effect.Effect<A, Refused>) =>
+    bound === undefined ? effect : bound.withPermit(effect);
+
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) =>
-        cause instanceof Refused
-          ? cause
-          : isSizeUnsupported(cause)
-            ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-            : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
-    }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
+    heldToBound(
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) =>
+          cause instanceof Refused
+            ? cause
+            : isSizeUnsupported(cause)
+              ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
+              : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
+      }),
+    ).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]), Effect.retry(WAITED_OUT_RETRY));
 
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
@@ -550,7 +606,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
-  const endedWithin = (handle: ProcessHandle, within: Duration.Duration) =>
+  const endedInSlice = (handle: ProcessHandle, within: Duration.Duration) =>
     called(SANDBOX_CALL.CMD, () => handle.wait({ timeout: Duration.toMillis(within) })).pipe(
       Effect.map(({ exitCode, stdout, stderr }) => Option.some({ exitCode, stdout, stderr })),
       Effect.catch(() =>
@@ -566,6 +622,24 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
               : Option.none(),
         ),
       ),
+    );
+
+  const endedBySlices = (
+    handle: ProcessHandle,
+    within: Duration.Duration,
+  ): Effect.Effect<Option.Option<CommandRun>, Refused> => {
+    const slice = Duration.min(within, WAIT_SLICE);
+    const left = Duration.subtract(within, slice);
+
+    return Effect.flatMap(endedInSlice(handle, slice), (ended) =>
+      Option.isSome(ended) || Duration.isLessThanOrEqualTo(left, Duration.zero)
+        ? Effect.succeed(ended)
+        : endedBySlices(handle, left),
+    );
+  };
+
+  const endedWithin = (handle: ProcessHandle, within: Duration.Duration) =>
+    endedBySlices(handle, within).pipe(
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
     );

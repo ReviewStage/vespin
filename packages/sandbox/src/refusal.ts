@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { type Duration, Option, Schema } from "effect";
 import type { SandboxCapability } from "./vocabulary.js";
 
 export const REFUSAL = {
@@ -16,8 +16,17 @@ type RefusalCode = (typeof REFUSAL)[keyof typeof REFUSAL];
 
 type AnsweredCode = Exclude<RefusalCode, typeof REFUSAL.UNSUPPORTED>;
 
+export interface RefusalWait {
+  readonly after: Duration.Duration | undefined;
+}
+
 export type ProviderRefusal =
-  | { readonly code: AnsweredCode; readonly retryable: boolean; readonly limit?: string }
+  | {
+      readonly code: AnsweredCode;
+      readonly retryable: boolean;
+      readonly limit?: string;
+      readonly wait?: RefusalWait;
+    }
   | {
       readonly code: typeof REFUSAL.UNSUPPORTED;
       readonly retryable: false;

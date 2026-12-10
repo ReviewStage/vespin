@@ -7,7 +7,7 @@ import {
   type SandboxProviderKey,
   sandboxProviderOf,
 } from "@repo/wire";
-import { Duration, Effect } from "effect";
+import { Config, Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
@@ -16,6 +16,28 @@ import { instaboxStateOf, sailStateOf } from "./states.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
+
+const INSTABOX_PLAN_ENVIRONMENT = "INSTABOX_PLAN";
+
+export const INSTABOX_PLAN = {
+  FREE: "free",
+  PRO: "pro",
+  BUILDER: "builder",
+  TEAM: "team",
+} as const;
+
+type InstaboxPlan = (typeof INSTABOX_PLAN)[keyof typeof INSTABOX_PLAN];
+
+const INSTABOX_CALLS_AT_ONCE = {
+  [INSTABOX_PLAN.FREE]: 32,
+  [INSTABOX_PLAN.PRO]: 64,
+  [INSTABOX_PLAN.BUILDER]: 256,
+  [INSTABOX_PLAN.TEAM]: 256,
+} as const satisfies Record<InstaboxPlan, number>;
+
+const instaboxPlan = Config.Literals(Object.values(INSTABOX_PLAN), INSTABOX_PLAN_ENVIRONMENT).pipe(
+  Config.withDefault(INSTABOX_PLAN.FREE),
+);
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
@@ -66,10 +88,13 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   cloudPlaceable: true,
 };
 
-export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([
+export const cloudSandboxEntries: Effect.Effect<
+  readonly SandboxProviderEntry[],
+  Config.ConfigError
+> = Effect.map(instaboxPlan, (plan) => [
   VERCEL_SANDBOX_ENTRY,
   SAIL_SANDBOX_ENTRY,
-  INSTABOX_SANDBOX_ENTRY,
+  { ...INSTABOX_SANDBOX_ENTRY, callBound: INSTABOX_CALLS_AT_ONCE[plan] },
 ]);
 
 export function deploymentSandboxProvider(
