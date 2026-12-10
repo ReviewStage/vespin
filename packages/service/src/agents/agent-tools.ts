@@ -1288,7 +1288,7 @@ const LIST_TASKS_INPUT = Schema.Struct({
     ),
   ),
   status: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the tasks that stand here; leave it out for all."),
+    describeWire(taskStatusSchema, "Filter by status; omit for all."),
   ),
   assignee: Schema.optionalKey(
     describeWire(
