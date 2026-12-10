@@ -120,12 +120,54 @@ function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
+export interface ListRest {
+  readonly resting: () => boolean;
+  readonly onRest: (heard: () => void) => () => void;
+}
+
+export const ALWAYS_RESTING: ListRest = {
+  resting: () => true,
+  onRest: () => () => undefined,
+};
+
+interface HeldRest {
+  readonly rest: ListRest;
+  readonly heard: (resting: boolean) => void;
+}
+
+function heldRest(): HeldRest {
+  const waiting = new Set<() => void>();
+  let resting = true;
+
+  return {
+    rest: {
+      resting: () => resting,
+      onRest: (heard) => {
+        waiting.add(heard);
+
+        return () => {
+          waiting.delete(heard);
+        };
+      },
+    },
+    heard: (now) => {
+      const settled = now && !resting;
+      resting = now;
+
+      if (!settled) return;
+      [...waiting].forEach((heard) => {
+        heard();
+      });
+    },
+  };
+}
+
 export interface ListNewAbove {
   readonly scroll: ModifierConfig;
   readonly count: number;
   readonly onShow: () => void;
   readonly drawn: number;
-  readonly resting: boolean;
+  readonly rest: ListRest;
 }
 
 export function useListNewAbove(
@@ -142,13 +184,13 @@ export function useListNewAbove(
   const { away } = place;
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
-  const [resting, setResting] = useState(true);
+  const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
 
   const scroll = useMemo(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
-        setResting(phase === RESTING.IDLE);
+        held.heard(phase === RESTING.IDLE);
 
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
@@ -163,7 +205,7 @@ export function useListNewAbove(
           return was.away === far && was.drags === drags ? was : { away: far, drags };
         });
       }),
-    [],
+    [held],
   );
 
   const [seen, setSeen] = useState<HeldRows | undefined>(undefined);
@@ -213,5 +255,5 @@ export function useListNewAbove(
     setDrawn((was) => was + 1);
   }, []);
 
-  return { scroll, count: count.counted.size, onShow, drawn, resting };
+  return { scroll, count: count.counted.size, onShow, drawn, rest: held.rest };
 }

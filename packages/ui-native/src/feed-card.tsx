@@ -59,7 +59,13 @@ import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
-import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
+import {
+  ALWAYS_RESTING,
+  type ListNarrowing,
+  type ListRest,
+  NewAbovePill,
+  useListNewAbove,
+} from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
@@ -219,7 +225,7 @@ interface HeldField {
 
 const NOT_AT_END = () => undefined;
 
-const FeedResting = createContext(true);
+const FeedRest = createContext<ListRest>(ALWAYS_RESTING);
 
 function heldAfter(
   was: HeldField | undefined,
@@ -366,7 +372,7 @@ export function FeedList<Entry>({
 
   return (
     <PictureSetProvider>
-      <FeedResting value={landed.resting}>
+      <FeedRest value={landed.rest}>
         <Overlay alignment="top">
           <List
             key={landed.drawn}
@@ -414,7 +420,7 @@ export function FeedList<Entry>({
             <NewAbovePill count={landed.count} onShow={landed.onShow} />
           </Overlay.Content>
         </Overlay>
-      </FeedResting>
+      </FeedRest>
     </PictureSetProvider>
   );
 }
@@ -784,18 +790,27 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
 }
 
 function CardFoot({ foot }: { readonly foot: (seen: boolean) => ReactNode }) {
-  const resting = useContext(FeedResting);
-  const [appeared, appear] = useState(false);
+  const rest = useContext(FeedRest);
+  const [shown, show] = useState(false);
   const [seen, see] = useState(false);
 
   useEffect(() => {
-    if (appeared && resting) see(true);
-  }, [appeared, resting]);
+    if (seen || !shown) return;
+
+    if (rest.resting()) {
+      see(true);
+
+      return;
+    }
+
+    return rest.onRest(() => see(true));
+  }, [seen, shown, rest]);
 
   const modifiers = useMemo(
     () => [
       frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      onAppear(() => appear(true)),
+      onAppear(() => show(true)),
+      onDisappear(() => show(false)),
     ],
     [],
   );
