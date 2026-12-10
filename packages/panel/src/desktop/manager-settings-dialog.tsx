@@ -1,11 +1,15 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { useKeptShown, whileKeptShown } from "@repo/ui";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { loadingWords } from "@repo/features/words";
+import { SettingsDialog, SpinnerRegion, useKeptShown, whileKeptShown } from "@repo/ui";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { useEffect, useState } from "react";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MenuAction } from "./action-menu.js";
+import { type ManagerSettingsPage, useManagerSettingsPage } from "./manager-settings-page.js";
 import {
   MANAGER_SETTINGS_SECTION,
+  MANAGER_SETTINGS_SECTIONS,
+  MANAGER_SETTINGS_UNNAMED,
   type ManagerSettingsSection,
 } from "./manager-settings-section.js";
 import { MANAGER_SETTINGS_BODY, managerSettingsLoaded } from "./pages-on-demand.js";
@@ -36,6 +40,7 @@ export interface ManagerSettingsBodyProps {
   readonly section: ManagerSettingsSection;
   readonly onChoose: (section: ManagerSettingsSection) => void;
   readonly onClose: () => void;
+  readonly page: ManagerSettingsPage;
 }
 
 export function useManagerSettingsDialog(
@@ -50,9 +55,28 @@ export function useManagerSettingsDialog(
   const close = () => setOpen(false);
   const pane = useKeptShown();
   useEffect(() => whileKeptShown(pane, () => () => setOpen(false)), [pane]);
+  const page = useManagerSettingsPage(agent.id, open && shown);
+
+  const landing = (
+    <SettingsDialog
+      open={open && shown}
+      title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+      titleReplayMasked={agent.title !== undefined}
+      sections={MANAGER_SETTINGS_SECTIONS}
+      current={section}
+      onChoose={setSection}
+      onDismiss={close}
+    >
+      <SpinnerRegion label={loadingWords("the settings")} />
+    </SettingsDialog>
+  );
 
   const dialog = asked ? (
-    <LazyBoundary fallback={null} loaded={managerSettingsLoaded}>
+    <LazyBoundary
+      fallback={landing}
+      loaded={managerSettingsLoaded}
+      landedFailure={LANDED_FAILURE.PASSED_UP}
+    >
       <MANAGER_SETTINGS_BODY
         agent={agent}
         agents={agents}
@@ -61,6 +85,7 @@ export function useManagerSettingsDialog(
         section={section}
         onChoose={setSection}
         onClose={close}
+        page={page}
       />
     </LazyBoundary>
   ) : null;

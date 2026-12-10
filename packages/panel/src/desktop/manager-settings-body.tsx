@@ -1,6 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { teammateStarter } from "@repo/features/agent-starter";
-import { AGENT_BOUNDS, type AgentPage } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -9,7 +9,6 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -22,21 +21,19 @@ import {
   SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsDialog,
-  type SettingsDialogSection,
   SettingsRow,
   SettingsSection,
   Spinner,
   TextArea,
 } from "@repo/ui";
-import { GLYPH, PlusIcon } from "@repo/ui/icons";
+import { PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
-import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
@@ -45,7 +42,6 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -60,26 +56,10 @@ import type {
 } from "./manager-settings-dialog.js";
 import {
   MANAGER_SETTINGS_SECTION,
-  type ManagerSettingsSection,
+  MANAGER_SETTINGS_SECTIONS,
+  MANAGER_SETTINGS_UNNAMED,
 } from "./manager-settings-section.js";
 import { useAutomations } from "./use-automations.js";
-
-const SECTIONS: readonly SettingsDialogSection<ManagerSettingsSection>[] = [
-  { id: MANAGER_SETTINGS_SECTION.GENERAL, title: "General", icon: <GLYPH.SETTINGS /> },
-  {
-    id: MANAGER_SETTINGS_SECTION.PEOPLE,
-    title: "People",
-    icon: <EntityGlyph kind={ENTITY_KIND.PERSON} />,
-  },
-  {
-    id: MANAGER_SETTINGS_SECTION.AUTOMATIONS,
-    title: "Automations",
-    icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
-  },
-  { id: MANAGER_SETTINGS_SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
-];
-
-const UNNAMED = "Manager settings";
 
 const WORDS = {
   NAME: "Manager name",
@@ -483,53 +463,6 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
-interface ManagerPage {
-  readonly agent: AgentPage | undefined;
-  readonly kept: boolean;
-  readonly confirmFailed: boolean;
-  readonly failed: boolean;
-  readonly cause: FailureFacts | undefined;
-  readonly retry: () => void;
-}
-
-function useManagerPage(agentId: string, reading: boolean): ManagerPage {
-  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
-  const held = useHeld(shownAgentQuery(reading ? agentId : undefined));
-  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
-  const answer = read.data;
-  const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const readFailed = read.isError || (answer !== undefined && "failure" in answer);
-
-  if (answered === undefined) {
-    const standing = heldValue(held);
-    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
-
-    return {
-      agent: standing,
-      kept: standing !== undefined,
-      confirmFailed: standing !== undefined && readFailed,
-      failed: standing === undefined && (heldFailed || readFailed),
-      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
-      retry: () => {
-        retryHeld({ agentId });
-        void read.refetch();
-      },
-    };
-  }
-
-  return {
-    agent: answered,
-    kept: false,
-    confirmFailed: false,
-    failed: readFailed,
-    cause: agentPageFailure(read),
-    retry: () => {
-      retryHeld({ agentId });
-      void read.refetch();
-    },
-  };
-}
-
 export function ManagerSettingsBody({
   agent,
   agents,
@@ -538,8 +471,8 @@ export function ManagerSettingsBody({
   section,
   onChoose,
   onClose,
+  page,
 }: ManagerSettingsBodyProps): React.JSX.Element {
-  const page = useManagerPage(agent.id, open);
   const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
   const unread = workspaceId === undefined && page.failed;
 
@@ -558,9 +491,9 @@ export function ManagerSettingsBody({
   return (
     <SettingsDialog
       open={open}
-      title={agent.title ?? UNNAMED}
+      title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={SECTIONS}
+      sections={MANAGER_SETTINGS_SECTIONS}
       current={section}
       onChoose={onChoose}
       onDismiss={onClose}

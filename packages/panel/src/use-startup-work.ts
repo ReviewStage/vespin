@@ -60,6 +60,8 @@ export function usePrefetchBundles(): void {
   useWhenIdle(() => {
     prefetchEditorBundle();
     prefetchMarkdownHtmlParser();
-    void prefetchAgentPlaces().then(prefetchManagerSettings, () => undefined);
+    void prefetchAgentPlaces()
+      .then(prefetchManagerSettings)
+      .catch(() => undefined);
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }
