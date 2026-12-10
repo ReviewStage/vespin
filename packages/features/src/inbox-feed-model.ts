@@ -1,5 +1,5 @@
 import type { UsageLimitAgent } from "@repo/wire/ui-messages";
-import { usageLimitAgentOf } from "./agent-runtime-models.js";
+import { noticeHarnessOf, usageLimitAgentOf } from "./agent-runtime-models.js";
 import { AGENT_FAILURE, AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import { RESOLVE } from "./inbox-ask-words.js";
 import {
@@ -27,7 +27,6 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
-import { providerOf } from "./model-label.js";
 import { readsUnread } from "./read-mark.js";
 import { TASK_STATUS, type TaskStatus } from "./task-wire.js";
 import { countWords } from "./words.js";
@@ -734,12 +733,13 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   return [...items, ...managers, ...failed];
 }
 
-type LimitedAgent = FeedAgent & Pick<ListedAgent, "model" | "turn">;
+type LimitedAgent = FeedAgent & Pick<ListedAgent, "model" | "runtime" | "turn">;
 
 function limitOf(agent: LimitedAgent): UsageLimitAgent | undefined {
-  return agent.turn?.failure === AGENT_FAILURE.PLAN_LIMIT
-    ? usageLimitAgentOf(providerOf(agent.model))
-    : undefined;
+  if (agent.turn?.failure !== AGENT_FAILURE.PLAN_LIMIT) return undefined;
+  const harness = noticeHarnessOf(agent.runtime, agent.model);
+
+  return harness === undefined ? undefined : usageLimitAgentOf(harness);
 }
 
 function limitEntry<Agent extends LimitedAgent>(
