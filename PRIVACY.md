@@ -987,10 +987,24 @@ identify your account. What Gmail, Google Calendar, and Google Drive answer an
 agent, where you connect them, is used only for the work you or your
 automations ask that agent to do: it goes to the model that agent runs on and
 into the agent's transcript, which is kept as every transcript is. Agents can
-read and label mail and write drafts but never send mail. None of it is
-transferred or sold, used for advertising, or used to train or improve any AI
-or machine-learning model, ours or anyone's, and no person at Vespin reads it
+read and label mail and write drafts but never send mail. In Google Calendar
+they can list your calendars, read events and availability, and create,
+update, or delete events and answer invitations, only when you or your
+automations ask them to.
+
+We don't transfer this data to anyone except as needed to provide the
+features you use (the AI provider that runs your agent, and the
+infrastructure providers listed in this policy), to comply with the law, or
+as part of a merger, acquisition, or sale of assets with notice to you. We
+don't sell it, use it for advertising, or use it to train or improve any AI or
+machine-learning model, ours or anyone's, and no person at Vespin reads it
 unless you ask us to, for security, or where the law requires it.
+
+You can stop our access at any time: disconnect the integration in Settings ›
+Integrations, which revokes the grant, or remove Vespin at
+https://myaccount.google.com/permissions. Deleting a task deletes its
+transcripts with what Google answered in them, and deleting your account
+deletes all of it.
 
 ## 15\. Changes to this policy
 
