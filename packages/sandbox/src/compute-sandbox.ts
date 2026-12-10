@@ -10,7 +10,7 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Cause, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { shellWord } from "./command-line.js";
 import {
   BOUND_PASSED_EXIT,
@@ -50,6 +50,7 @@ import {
   type SandboxGetOrCreate,
   SandboxGone,
   type SandboxIds,
+  SandboxLeftBehind,
   SandboxNameTaken,
   SandboxPlanLimit,
   type SandboxStatus,
@@ -165,6 +166,11 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly detail?: string;
 }> {}
 
+class LeftBehind extends Data.TaggedError("LeftBehind")<{
+  readonly refused: Refused;
+  readonly instanceId: string;
+}> {}
+
 function said(text: string): string {
   return cutText(
     scrubbedOutput(text).replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
@@ -262,6 +268,17 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     .trim();
 
   return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
+}
+
+function failedOf(failure: Refused | LeftBehind, provider: string): SandboxError {
+  if (failure instanceof Refused) return neutralOf(failure, provider);
+
+  return new SandboxLeftBehind({
+    call: failure.refused.call,
+    provider,
+    instanceId: failure.instanceId,
+    cause: neutralOf(failure.refused, provider),
+  });
 }
 
 function isGone({ refusal }: Refused): boolean {
@@ -466,8 +483,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       Effect.sync(() => process.released()),
     );
 
-  const neutral = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
-    Effect.mapError(effect, (refusal) => neutralOf(refusal, providerName));
+  const neutral = <A>(
+    effect: Effect.Effect<A, Refused | LeftBehind>,
+  ): Effect.Effect<A, SandboxError> =>
+    Effect.mapError(effect, (failure) => failedOf(failure, providerName));
 
   const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
     !isInstanceSizeManager(provider.sizes) ||
@@ -516,7 +535,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           (instance) =>
             restore(called(call, () => instance.getInfo())).pipe(
               Effect.map((info) => openedOf(instance, info)),
-              Effect.onError(() => unmade(instance.instanceId)),
+              Effect.onError((cause) =>
+                Cause.hasFails(cause) ? Effect.void : unmade(instance.instanceId),
+              ),
+              Effect.catch((refused) => unmadeOrLeft(instance.instanceId, refused)),
             ),
         ),
       );
@@ -534,10 +556,19 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const unmade = (name: string) =>
     Effect.interruptible(deleted(name)).pipe(
       Effect.timeout(UNMADE_BOUND),
-      Effect.ignore({
-        log: "Warn",
-        message: `the sandbox ${name} a failed create made was not deleted`,
-      }),
+      Effect.tapError((failure) =>
+        Effect.logWarning(
+          Cause.isTimeoutError(failure)
+            ? `the delete of the sandbox ${name} a failed create made was not confirmed within ${Duration.format(UNMADE_BOUND)}`
+            : `the delete of the sandbox ${name} a failed create made was refused: ${neutralOf(failure, providerName).message}`,
+        ),
+      ),
+      Effect.isSuccess,
+    );
+
+  const unmadeOrLeft = (instanceId: string, refused: Refused) =>
+    Effect.flatMap(unmade(instanceId), (gone) =>
+      Effect.fail(gone ? refused : new LeftBehind({ refused, instanceId })),
     );
 
   const swapRemovalStep = (instance: ProviderInstance, step: CommandAsk) =>

@@ -11,6 +11,7 @@ import {
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type SandboxError,
+  SandboxLeftBehind,
 } from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
@@ -327,6 +328,46 @@ it.effect("a sandbox made whose first read fails is deleted rather than left unr
   }),
 );
 
+it.effect("a sandbox made whose first read cannot be read as one is deleted", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox(
+      {},
+      {
+        stateOf: () => {
+          throw new Error("unreadable state");
+        },
+      },
+    );
+
+    yield* Effect.exit(memory.service.create(CREATE_ASK));
+
+    assert.deepEqual([...memory.state.sandboxes.keys()], []);
+  }),
+);
+
+it.effect("a create whose cleanup delete fails names the sandbox it left behind", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.INFO || call === MEMORY_CALL.DESTROY
+          ? { status: 503, message: "service unavailable" }
+          : undefined,
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.ok(failure instanceof SandboxLeftBehind);
+    assert.deepEqual(
+      {
+        instanceId: failure.instanceId,
+        cause: failure.cause._tag,
+        standing: [...memory.state.sandboxes.keys()],
+      },
+      { instanceId: NAME, cause: "SandboxUnavailable", standing: [NAME] },
+    );
+  }),
+);
+
 it.effect("a create whose cleanup never answers still fails within a bound", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({
@@ -339,7 +380,7 @@ it.effect("a create whose cleanup never answers still fails within a bound", () 
     yield* TestClock.adjust(Duration.minutes(1));
     const failure = yield* Fiber.join(creating);
 
-    assert.equal(failure._tag, "SandboxUnavailable");
+    assert.equal(failure._tag, "SandboxLeftBehind");
   }),
 );
 

@@ -172,8 +172,20 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
   }
 }
 
+export class SandboxLeftBehind extends Data.TaggedError("SandboxLeftBehind")<{
+  readonly call?: SandboxCall;
+  readonly provider: string;
+  readonly instanceId: string;
+  readonly cause: SandboxError;
+}> {
+  override get message(): string {
+    return `${asked(this.call)} failed and left the sandbox ${this.instanceId} standing: ${this.cause.message}`;
+  }
+}
+
 export type SandboxError =
   | SandboxUnavailable
+  | SandboxLeftBehind
   | SandboxGone
   | SnapshotGone
   | SandboxEnding
@@ -185,6 +197,7 @@ export type SandboxError =
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
+  "SandboxLeftBehind",
   "SandboxGone",
   "SnapshotGone",
   "SandboxEnding",
