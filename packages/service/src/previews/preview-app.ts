@@ -84,6 +84,16 @@ const NEVER_KEPT = { "Vercel-CDN-Cache-Control": "no-store" } as const;
 const NOT_SIGNED_IN = "Sign in to view this preview.";
 const NO_PREVIEW = `${AGENT_PORTS_WORDS.STOPPED}.`;
 const WAKING = "Waking up the preview. This page reloads when it's ready.";
+const DEV_SERVER_DOWN = "The preview's dev server isn't answering. This page reloads when it does.";
+
+const PREVIEW_PAGE_CAUSE = {
+  NO_SESSION: "the agent has no sandbox session",
+  NOTHING_SHARED: "the sandbox shares no dev server",
+  DEV_SERVER_DOWN: "the sandbox runs but its dev server isn't answering",
+  REFUSED: "the preview was refused",
+} as const;
+
+type PreviewPageCause = (typeof PREVIEW_PAGE_CAUSE)[keyof typeof PREVIEW_PAGE_CAUSE];
 
 const WAKING_POLL_SECONDS = 2;
 
@@ -117,12 +127,21 @@ function notThisAccount(signIn: string) {
   });
 }
 
-const WAKING_PAGE = previewPage({
-  title: "Waking up the preview",
-  description: "This page reloads when it's ready.",
-  head: '<noscript><meta http-equiv="refresh" content="5"></noscript>',
-  end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:false}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
-});
+function pollingPage(title: string, description: string) {
+  return previewPage({
+    title,
+    description,
+    head: '<noscript><meta http-equiv="refresh" content="5"></noscript>',
+    end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:false}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
+  });
+}
+
+const WAKING_PAGE = pollingPage("Waking up the preview", "This page reloads when it's ready.");
+
+const DEV_SERVER_DOWN_PAGE = pollingPage(
+  "The dev server isn't answering",
+  "The preview's sandbox is running, but its dev server isn't answering yet. It may be restarting. This page reloads when it answers.",
+);
 
 const SHARE_CARD = {
   TITLE: `Preview on ${PRODUCT_NAME}`,
@@ -326,33 +345,53 @@ function noPreview(request: Request, status: number = HOSTED_HTTP_STATUS.NOT_FOU
   });
 }
 
+const drawnFor = (request: Request, cause: PreviewPageCause) =>
+  isPageLoad(request)
+    ? Effect.logInfo(`a preview drew its down page: ${cause}`, {
+        path: new URL(request.url).pathname,
+      })
+    : Effect.void;
+
+const noPreviewFor = (request: Request, cause: PreviewPageCause, status?: number) =>
+  Effect.as(drawnFor(request, cause), noPreview(request, status));
+
 const refusedAsPage = <R>(
   endpoint: Effect.Effect<HttpServerResponse.HttpServerResponse, HostedRefusal, R>,
 ) =>
   Effect.catch(endpoint, (refusal) =>
     Effect.flatMap(webRequest, (request) =>
       isPageLoad(request)
-        ? Effect.succeed(noPreview(request, HOSTED_REFUSAL_STATUS[refusal.error]))
+        ? noPreviewFor(request, PREVIEW_PAGE_CAUSE.REFUSED, HOSTED_REFUSAL_STATUS[refusal.error])
         : Effect.fail(refusal),
     ),
   );
 
-function wakingPage(request: Request) {
+function pollingAnswer(request: Request, text: string, page: string) {
   const headers = { ...NEVER_KEPT, "Retry-After": String(WAKING_POLL_SECONDS) };
 
   if (!isPageLoad(request)) {
-    return HttpServerResponse.text(WAKING, {
+    return HttpServerResponse.text(text, {
       status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
       headers,
     });
   }
 
-  return HttpServerResponse.text(WAKING_PAGE, {
+  return HttpServerResponse.text(page, {
     status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
     contentType: "text/html; charset=utf-8",
     headers,
   });
 }
+
+function wakingPage(request: Request) {
+  return pollingAnswer(request, WAKING, WAKING_PAGE);
+}
+
+const devServerDown = (request: Request) =>
+  Effect.as(
+    drawnFor(request, PREVIEW_PAGE_CAUSE.DEV_SERVER_DOWN),
+    pollingAnswer(request, DEV_SERVER_DOWN, DEV_SERVER_DOWN_PAGE),
+  );
 
 function statusAnswer(ready: boolean) {
   return HttpServerResponse.text(JSON.stringify({ ready }), {
@@ -368,8 +407,9 @@ const serverAnswers = (upstream: string) =>
       void answered.body?.cancel();
 
       return (
-        answered.headers.has(NOT_RUNNING_HEADER) ||
-        (!answered.headers.has(STARTING_HEADER) && answered.status < HOSTED_HTTP_STATUS.BAD_GATEWAY)
+        !answered.headers.has(NOT_RUNNING_HEADER) &&
+        !answered.headers.has(STARTING_HEADER) &&
+        answered.status < HOSTED_HTTP_STATUS.BAD_GATEWAY
       );
     }),
     Effect.orElseSucceed(() => false),
@@ -410,7 +450,7 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
 
     if (answered.headers.has(STARTING_HEADER)) return wakingPage(request);
 
-    if (answered.headers.has(NOT_RUNNING_HEADER)) return noPreview(request);
+    if (answered.headers.has(NOT_RUNNING_HEADER)) return yield* devServerDown(request);
     const back = new Headers();
 
     for (const [name, value] of answered.headers) {
@@ -463,7 +503,7 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
 
     const { sessionId } = yield* reachedAgentSession(member.userId, member.agentId);
 
-    if (sessionId === undefined) return noPreview(request);
+    if (sessionId === undefined) return yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NO_SESSION);
 
     const onSandbox = <A>(call: (agent: AgentSandboxService) => Effect.Effect<A, SandboxError>) =>
       Effect.provide(
@@ -477,7 +517,9 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
     const preview = yield* onSandbox((agent) => agent.preview(sessionId));
 
     if (preview.kind === PREVIEW_STANDING.NONE)
-      return status ? statusAnswer(true) : noPreview(request);
+      return status
+        ? statusAnswer(true)
+        : yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NOTHING_SHARED);
 
     if (preview.kind === PREVIEW_STANDING.WAKING) {
       if (preview.state === SANDBOX_STATE.STOPPED) {
