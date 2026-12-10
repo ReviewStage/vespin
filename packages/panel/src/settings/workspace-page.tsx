@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { IRREVERSIBLE_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -104,6 +104,7 @@ import { MenuRow } from "./menu-row.js";
 import { PullRequestFooterSection } from "./pull-request-footer-section.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
+import { DELETE_WORDS } from "./workspace-delete-words.js";
 import {
   WORKSPACE_SERVICE_COUNT,
   WorkspaceConnectionRows,
@@ -111,18 +112,6 @@ import {
 } from "./workspace-integrations.js";
 
 const INVITE_LINK_COPIED = "Invite link copied";
-
-export const DELETE_WORDS = {
-  PRESS: "Delete",
-  VERB: "Delete workspace",
-  RUNNING: "Deleting",
-  DELETED: (name: string) => `${name} was deleted`,
-  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
-  GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
-  AGENTS: "Agents still working in it stop.",
-  INSTALLED:
-    "The GitHub App, the Slack bot, and the Sentry integration stay installed on GitHub, Slack, and Sentry. Remove them there if you no longer need them.",
-} as const;
 
 type TransferAskResult = { gate: string; question: DialogQuestion };
 

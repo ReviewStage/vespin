@@ -45,7 +45,7 @@ import { confirmFailure } from "../failure-report.js";
 import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
-import { DELETE_WORDS } from "../settings/workspace-page.js";
+import { DELETE_WORDS } from "../settings/workspace-delete-words.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
 import { useKept } from "../use-kept.js";
