@@ -117,6 +117,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
         attempt: countedNumber,
         phase: EffectSchema.String,
         failure: EffectSchema.NullOr(EffectSchema.String),
+        step: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
       }),
       key: "attempt",
       order: [["attempt", ORDER.ASC]],
