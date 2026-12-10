@@ -1,0 +1,108 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..fc82ebb7f45f258c282a27575db16f9d23deba5c 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -2787,6 +2787,32 @@ var Sandbox = class _Sandbox {
+     } while (cursor);
+     return out;
+   }
++  /**
++   * Keeps the sandbox from an idle pause while `taskId`'s work runs, for `ttlSeconds` (30 to 3600); a
++   * second call with the same `taskId` renews it. Taking a lease wakes a sandbox that paused itself.
++   * Requires machines:write.
++   */
++  static async holdActivity(sandboxId, taskId, opts) {
++    const { ttlSeconds, ...conn } = opts;
++    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 30 || ttlSeconds > 3600) {
++      throw new InstaboxError(`ttlSeconds must be a whole number from 30 to 3600; got ${ttlSeconds}`, {
++        code: "bad_request"
++      });
++    }
++    await new HttpClient(conn).request("PUT", `/v1/machines/${enc4(sandboxId)}/activity-leases/${enc4(taskId)}`, {
++      body: { ttlSeconds }
++    });
++  }
++  /** Releases `taskId`'s activity lease; it never wakes the sandbox. Returns false if it was already gone. */
++  static async releaseActivity(sandboxId, taskId, opts = {}) {
++    try {
++      await new HttpClient(opts).request("DELETE", `/v1/machines/${enc4(sandboxId)}/activity-leases/${enc4(taskId)}`);
++      return true;
++    } catch (err) {
++      if (err instanceof InstaboxError && err.status === 404 && err.code === "not_found") return false;
++      throw err;
++    }
++  }
+   /** Deletes a sandbox and its disks. Returns false if it did not exist. */
+   static async kill(sandboxId, opts = {}) {
+     return killMachine(new HttpClient(opts), sandboxId);
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 64e0d22385c25776d4916edd27987a82ec370c2e..4ad072253fdf1ca99061d96d5035bb5b207ff12e 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -1274,6 +1274,12 @@ declare class Sandbox {
+     static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
+     /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
+     static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
++    /** Keeps the sandbox from an idle pause while `taskId`'s work runs, for `ttlSeconds` (30 to 3600); the same `taskId` renews it. Requires machines:write. */
++    static holdActivity(sandboxId: string, taskId: string, opts: {
++        ttlSeconds: number;
++    } & ConnectionOptions): Promise<void>;
++    /** Releases `taskId`'s activity lease without waking the sandbox. Returns false if it was already gone. */
++    static releaseActivity(sandboxId: string, taskId: string, opts?: ConnectionOptions): Promise<boolean>;
+     /** Deletes a sandbox and its disks. Returns false if it did not exist. */
+     static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
+     /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 64e0d22385c25776d4916edd27987a82ec370c2e..4ad072253fdf1ca99061d96d5035bb5b207ff12e 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1274,6 +1274,12 @@ declare class Sandbox {
+     static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
+     /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
+     static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
++    /** Keeps the sandbox from an idle pause while `taskId`'s work runs, for `ttlSeconds` (30 to 3600); the same `taskId` renews it. Requires machines:write. */
++    static holdActivity(sandboxId: string, taskId: string, opts: {
++        ttlSeconds: number;
++    } & ConnectionOptions): Promise<void>;
++    /** Releases `taskId`'s activity lease without waking the sandbox. Returns false if it was already gone. */
++    static releaseActivity(sandboxId: string, taskId: string, opts?: ConnectionOptions): Promise<boolean>;
+     /** Deletes a sandbox and its disks. Returns false if it did not exist. */
+     static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
+     /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
+diff --git a/dist/index.js b/dist/index.js
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..478998bbbdb3a6b6bb2b28297f06eb5ba44de372 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2731,6 +2731,32 @@ var Sandbox = class _Sandbox {
+     } while (cursor);
+     return out;
+   }
++  /**
++   * Keeps the sandbox from an idle pause while `taskId`'s work runs, for `ttlSeconds` (30 to 3600); a
++   * second call with the same `taskId` renews it. Taking a lease wakes a sandbox that paused itself.
++   * Requires machines:write.
++   */
++  static async holdActivity(sandboxId, taskId, opts) {
++    const { ttlSeconds, ...conn } = opts;
++    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 30 || ttlSeconds > 3600) {
++      throw new InstaboxError(`ttlSeconds must be a whole number from 30 to 3600; got ${ttlSeconds}`, {
++        code: "bad_request"
++      });
++    }
++    await new HttpClient(conn).request("PUT", `/v1/machines/${enc4(sandboxId)}/activity-leases/${enc4(taskId)}`, {
++      body: { ttlSeconds }
++    });
++  }
++  /** Releases `taskId`'s activity lease; it never wakes the sandbox. Returns false if it was already gone. */
++  static async releaseActivity(sandboxId, taskId, opts = {}) {
++    try {
++      await new HttpClient(opts).request("DELETE", `/v1/machines/${enc4(sandboxId)}/activity-leases/${enc4(taskId)}`);
++      return true;
++    } catch (err) {
++      if (err instanceof InstaboxError && err.status === 404 && err.code === "not_found") return false;
++      throw err;
++    }
++  }
+   /** Deletes a sandbox and its disks. Returns false if it did not exist. */
+   static async kill(sandboxId, opts = {}) {
+     return killMachine(new HttpClient(opts), sandboxId);

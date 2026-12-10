@@ -1,4 +1,4 @@
-import { Data, type Duration } from "effect";
+import { Data, type Duration, type Effect } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -41,6 +41,20 @@ export interface SandboxCapabilities {
   readonly pause: boolean;
 }
 
+export interface ProviderActivity {
+  readonly hold: (instanceId: string, leaseId: string, ttlSeconds: number) => Promise<void>;
+  readonly release: (instanceId: string, leaseId: string) => Promise<boolean>;
+}
+
+export interface SandboxActivity {
+  readonly hold: (
+    name: string,
+    leaseId: string,
+    ttl: Duration.Duration,
+  ) => Effect.Effect<void, SandboxError>;
+  readonly release: (name: string, leaseId: string) => Effect.Effect<void, SandboxError>;
+}
+
 export const COMMAND_GONE = "gone";
 
 export type CommandExit = number | null | typeof COMMAND_GONE;
@@ -59,6 +73,7 @@ export const SANDBOX_CALL = {
   ROUTE: "route",
   PAUSE: "pause",
   RESUME: "resume",
+  ACTIVITY: "activity",
 } as const;
 
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];

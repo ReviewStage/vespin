@@ -3,6 +3,7 @@ import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
   SANDBOX_IDS,
+  type SandboxActivity,
   type SandboxCall,
   type SandboxError,
   type SandboxTarget,
@@ -40,6 +41,16 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
   };
 
+  const activityWithin = (activity: SandboxActivity | undefined): SandboxActivity | undefined =>
+    activity === undefined
+      ? undefined
+      : {
+          hold: (name, leaseId, ttl) =>
+            within(SANDBOX_CALL.ACTIVITY, name, () => activity.hold(name, leaseId, ttl)),
+          release: (name, leaseId) =>
+            within(SANDBOX_CALL.ACTIVITY, name, () => activity.release(name, leaseId)),
+        };
+
   return {
     ...sandbox,
     namespace: scope.namespace,
@@ -67,5 +78,6 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     writeFiles: (target, files) =>
       within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
     snapshot: (target) => within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshot(target)),
+    activity: activityWithin(sandbox.activity),
   };
 }

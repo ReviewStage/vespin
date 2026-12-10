@@ -1,6 +1,7 @@
 import { instabox } from "@computesdk/instabox";
 import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
+import { Sandbox } from "@insforge/instabox-sdk";
 import {
   DEVICE_ARCH,
   SANDBOX_PROVIDER,
@@ -65,6 +66,11 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
   swapRemovedForSnapshot: true,
+  activity: {
+    hold: (instanceId, leaseId, ttlSeconds) =>
+      Sandbox.holdActivity(instanceId, leaseId, { ttlSeconds }),
+    release: (instanceId, leaseId) => Sandbox.releaseActivity(instanceId, leaseId),
+  },
 };
 
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([

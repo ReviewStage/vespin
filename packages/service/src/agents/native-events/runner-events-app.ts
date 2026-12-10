@@ -98,7 +98,7 @@ import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
-import { withRecordedSandbox } from "../agent-sandbox-open.js";
+import { recordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
   machineRoomAfterLimit,
@@ -114,6 +114,7 @@ import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
 import { recordedSandboxUse, SANDBOX_USE_EVERY } from "../sandbox-use.js";
+import { turnActivityKept } from "../turn-activity.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   limitResetAt,
@@ -235,6 +236,8 @@ interface Applied {
 export interface RunnerAlive {
   readonly target: ConversationTarget;
   readonly sessionId: string | undefined;
+  readonly holding: string | undefined;
+  readonly released: readonly string[];
 }
 
 export interface RunnerEnded {
@@ -272,8 +275,26 @@ export function sandboxUseRecorded(
 
   if (sessionId === undefined) return Effect.void;
 
-  return Effect.asVoid(
-    withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxUse(sandboxName)),
+  return recordedSandbox(sessionId).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a sandbox's use went unrecorded: ${failure.message}`),
+        undefined,
+      ),
+    ),
+    Effect.flatMap((recorded) =>
+      recorded === undefined
+        ? Effect.void
+        : Effect.andThen(
+            recordedSandboxUse(recorded.name),
+            turnActivityKept(recorded, {
+              sessionId,
+              conversationId: alive.target.conversationId,
+              holding: alive.holding,
+              released: alive.released,
+            }),
+          ),
+    ),
   );
 }
 
@@ -838,6 +859,8 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     if (keepsAlive) state = { ...state, keptAliveAt: now };
 
+    const holding = ends.length === 0 && state.turn?.retrying !== true ? state.turn?.id : undefined;
+
     const result = {
       applied: { applied: events.length, sequence: last ?? held.sequence } satisfies Applied,
       ends,
@@ -851,6 +874,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
           : [],
       ),
       keepsAlive,
+      holding,
     };
 
     return sequence === null || (last === undefined && !keepsAlive)
@@ -887,6 +911,7 @@ function landedNothing(sequence: number | null): BatchResult {
     retried: [],
     carriedOn: [],
     keepsAlive: false,
+    holding: undefined,
   };
 }
 
@@ -942,6 +967,7 @@ function joined(before: Landed, after: Landed): Landed {
       retried: [...before.result.retried, ...after.result.retried],
       carriedOn: [...before.result.carriedOn, ...after.result.carriedOn],
       keepsAlive: before.result.keepsAlive || after.result.keepsAlive,
+      holding: ends.length === 0 ? (after.result.holding ?? before.result.holding) : undefined,
     },
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
@@ -1237,8 +1263,18 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     yield* afterResponse("a coding agent's title", title(target, agent.value));
   }
 
-  if (alive !== undefined && applied.keepsAlive) {
-    yield* alive({ target, sessionId: runner.runtimeSessionId });
+  const released = settled.map((turn) => turn.turnId);
+
+  if (alive !== undefined && (applied.keepsAlive || started.length > 0 || released.length > 0)) {
+    yield* alive({
+      target,
+      sessionId: runner.runtimeSessionId,
+      holding:
+        applied.holding === undefined || released.includes(applied.holding)
+          ? undefined
+          : applied.holding,
+      released,
+    });
   }
 
   if (ended !== undefined) {

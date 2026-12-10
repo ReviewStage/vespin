@@ -31,12 +31,14 @@ import {
   type CommandExit,
   type ListedSandbox,
   type OpenedSandbox,
+  type ProviderActivity,
   PUT_AWAY,
   type PutAway,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
+  type SandboxActivity,
   type SandboxCall,
   type SandboxCapabilities,
   type SandboxCapability,
@@ -136,6 +138,7 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
   [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
   [SANDBOX_CALL.RESUME]: "web/sandboxResume",
+  [SANDBOX_CALL.ACTIVITY]: "web/sandboxActivity",
 } as const satisfies Record<SandboxCall, string>;
 
 class Refused extends Data.TaggedError("Refused")<{
@@ -347,6 +350,7 @@ export interface ComputeSandboxConfig {
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly swapRemovedForSnapshot?: boolean | undefined;
+  readonly activity?: ProviderActivity | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -706,6 +710,19 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { exitCode: BOUND_PASSED_EXIT, stdout: "", stderr: "the command outlasted its bound" };
     });
 
+  const activityOver = (activity: ProviderActivity): SandboxActivity => ({
+    hold: (name, leaseId, ttl) =>
+      neutral(
+        Effect.asVoid(
+          called(SANDBOX_CALL.ACTIVITY, () =>
+            activity.hold(name, leaseId, Math.round(Duration.toSeconds(ttl))),
+          ),
+        ),
+      ),
+    release: (name, leaseId) =>
+      neutral(Effect.asVoid(called(SANDBOX_CALL.ACTIVITY, () => activity.release(name, leaseId)))),
+  });
+
   return {
     provider: providerName,
     namespace: "",
@@ -721,6 +738,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             }),
           )
         : Effect.succeed(putAway),
+    activity: config.activity === undefined ? undefined : activityOver(config.activity),
     lifetime: config.lifetime,
     get: (name) =>
       neutral(

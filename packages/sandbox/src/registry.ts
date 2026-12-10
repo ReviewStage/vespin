@@ -15,6 +15,7 @@ import {
 import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
 import {
+  type ProviderActivity,
   PUT_AWAY,
   type PutAway,
   SANDBOX_CAPABILITY,
@@ -64,6 +65,7 @@ export interface SandboxProviderEntry {
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
   readonly swapRemovedForSnapshot?: boolean;
+  readonly activity?: ProviderActivity;
 }
 
 export interface SandboxRegistryService {
@@ -115,6 +117,7 @@ function openedOver(
     createOptions: entry.createOptions,
     putAway: entry.putAway,
     swapRemovedForSnapshot: entry.swapRemovedForSnapshot,
+    activity: entry.activity,
   });
 }
 
