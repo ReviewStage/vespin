@@ -181,10 +181,7 @@ function useLineWriter(
   const { sentBy } = view;
   const userId = sentBy?.userId;
 
-  const ref =
-    userId === undefined ? (view.own ? place.startedBy : undefined) : { userId, name: view.sender };
-
-  const person = usePerson(ref);
+  const person = usePerson(userId === undefined ? undefined : { userId, name: view.sender });
 
   const actor =
     view.own || sentBy === undefined
@@ -195,7 +192,7 @@ function useLineWriter(
 
   const received = !view.own && (place.readerId === undefined || userId !== place.readerId);
 
-  if (ref !== undefined) return { writer: person, received };
+  if (userId !== undefined) return { writer: person, received };
 
   return {
     writer: { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: view.sender },
@@ -276,10 +273,12 @@ function CallStep({
 function BriefStep({
   message,
   sender,
+  writer,
   at,
 }: {
   message: AgentTranscriptMessage;
   sender: Actor | undefined;
+  writer: Actor | undefined;
   at: number | undefined;
 }): React.JSX.Element {
   const words = messageWords(message);
@@ -289,7 +288,7 @@ function BriefStep({
     <SentMessage files={messageFileChips(message)} words={words}>
       {(body) => (
         <TranscriptLine
-          writer={sender ?? own}
+          writer={writer ?? sender ?? own}
           received={sender !== undefined}
           at={at}
           replayStep={REPLAY_STEP_KIND.LINE}
@@ -627,6 +626,15 @@ export function ReplayCard({
             former,
           );
 
+  const originStarter = usePerson(origin?.startedBy);
+
+  const briefWriter: Actor | undefined =
+    origin === undefined
+      ? undefined
+      : origin.startedBy === undefined
+        ? { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED }
+        : originStarter;
+
   const left = leftOutLine(replay);
   const summary = summaryLine(replay);
   const carried = useCarried(replay, place);
@@ -673,7 +681,12 @@ export function ReplayCard({
         </PlanHeader>
         <PlanContent layout={PLAN_BODY_LAYOUT.STACK}>
           {brief === undefined ? null : (
-            <BriefStep message={brief.message} sender={briefSender} at={origin?.createdAt} />
+            <BriefStep
+              message={brief.message}
+              sender={briefSender}
+              writer={briefWriter}
+              at={origin?.createdAt}
+            />
           )}
           {summary === undefined || replay.summary === undefined ? null : (
             <SummaryRow line={summary} text={replay.summary.text} />

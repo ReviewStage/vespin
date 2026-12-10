@@ -14,7 +14,9 @@ export function useOwnLineWriter(sentBy: AgentSender | undefined): Actor {
   const name = sentBy?.name ?? members?.find((member) => member.userId === userId)?.name ?? "";
   const person = usePerson(userId === undefined ? undefined : { userId, name });
 
-  if (userId !== undefined || account?.status !== ACCOUNT_STATUS.SIGNED_IN) return person;
+  const named = sentBy?.userId !== undefined || name !== "";
+
+  if (named || account?.status !== ACCOUNT_STATUS.SIGNED_IN) return person;
 
   return accountActor(account);
 }
