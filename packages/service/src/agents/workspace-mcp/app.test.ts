@@ -13,6 +13,7 @@ import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -439,7 +440,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const clicked = yield* Effect.promise(() =>
           client.callTool({
             name: AGENT_TOOL.COMPUTER,
-            arguments: { action: "click", app: "hello", target: { x: 10, y: 20 } },
+            arguments: { action: COMPUTER_ACTION.CLICK, app: "hello", target: { x: 10, y: 20 } },
           }),
         );
 
@@ -447,7 +448,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         assert.equal(clicked.isError, false);
         assert.deepEqual(desktop.clicks, [{ session: SANDBOX_SESSION, at: { x: 110, y: 70 } }]);
-        assert.equal(firstJson(clicked).done, "click");
+        assert.equal(firstJson(clicked).done, COMPUTER_ACTION.CLICK);
       }),
   );
 
@@ -459,7 +460,11 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       const refused = yield* Effect.promise(() =>
         client.callTool({
           name: AGENT_TOOL.COMPUTER,
-          arguments: { action: "click", app: "hello", target: { element_index: 3 } },
+          arguments: {
+            action: COMPUTER_ACTION.CLICK,
+            app: "hello",
+            target: { element_index: 3 },
+          },
         }),
       );
 

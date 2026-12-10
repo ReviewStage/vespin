@@ -30,7 +30,7 @@ import {
 import { mp4Dimensions } from "@repo/features/video-signature";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type KeptPictureNote, keepPictureNote } from "../storage/attachment-keeps.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
@@ -597,7 +597,19 @@ const DESKTOP_COMPUTER = {
   SCROLL_TICKS_PER_PAGE: 5,
 } as const;
 
-type DesktopFailure = DesktopUnreachable | DesktopRefused;
+class DesktopPointOutside extends Data.TaggedError("DesktopPointOutside")<{
+  readonly box: DesktopBox;
+}> {
+  override get message(): string {
+    return (
+      `the point lies outside the app's window, which is now ${this.box.width} by ` +
+      `${this.box.height} pixels: read the app again with get_app_state and act on a point in ` +
+      "its new screenshot"
+    );
+  }
+}
+
+type DesktopFailure = DesktopUnreachable | DesktopRefused | DesktopPointOutside;
 
 interface DesktopScene {
   readonly desktop: SandboxDesktopService;
@@ -675,6 +687,15 @@ function onScreen(box: DesktopBox, x: number, y: number): DesktopPoint {
   return { x: box.x + x, y: box.y + y };
 }
 
+function inWindow(
+  box: DesktopBox,
+  points: readonly (readonly [number, number])[],
+): Effect.Effect<void, DesktopPointOutside> {
+  const inside = points.every(([x, y]) => x >= 0 && y >= 0 && x < box.width && y < box.height);
+
+  return inside ? Effect.void : Effect.fail(new DesktopPointOutside({ box }));
+}
+
 function share(part: number, whole: number): number {
   return whole <= 0 ? 0 : Math.min(1, Math.max(0, part / whole));
 }
@@ -697,11 +718,9 @@ function desktopClick(
   if (x === undefined || y === undefined) return Effect.succeed(undefined);
   const button = action.mouse_button ?? COMPUTER_MOUSE_BUTTON.LEFT;
   const at = onScreen(box, x, y);
+  const clicked = scene.desktop.click(scene.sessionId, at, button, action.click_count ?? 1);
 
-  return Effect.as(
-    scene.desktop.click(scene.sessionId, at, button, action.click_count ?? 1),
-    cursorIn(box, x, y),
-  );
+  return inWindow(box, [[x, y]]).pipe(Effect.andThen(clicked), Effect.as(cursorIn(box, x, y)));
 }
 
 function desktopScroll(
@@ -710,14 +729,12 @@ function desktopScroll(
   action: Extract<MacComputerAction, { readonly op: typeof COMPUTER_ACTION.SCROLL }>,
 ): Effect.Effect<ComputerCursor, DesktopFailure> {
   const middle = { x: box.width / 2, y: box.height / 2 };
-  const ticks = (action.pages ?? 1) * DESKTOP_COMPUTER.SCROLL_TICKS_PER_PAGE;
+  const ticks = Math.round((action.pages ?? 1) * DESKTOP_COMPUTER.SCROLL_TICKS_PER_PAGE);
   const direction = action.direction ?? COMPUTER_SCROLL_DIRECTION.DOWN;
   const at = onScreen(box, middle.x, middle.y);
+  const scrolled = scene.desktop.scroll(scene.sessionId, at, direction, ticks);
 
-  return Effect.as(
-    scene.desktop.scroll(scene.sessionId, at, direction, ticks),
-    cursorIn(box, middle.x, middle.y),
-  );
+  return Effect.as(ticks === 0 ? Effect.void : scrolled, cursorIn(box, middle.x, middle.y));
 }
 
 function desktopDrag(
@@ -731,11 +748,23 @@ function desktopDrag(
   const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
   const left = COMPUTER_MOUSE_BUTTON.LEFT;
 
-  return Effect.gen(function* () {
-    yield* desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.DOWN);
+  const moved = Effect.gen(function* () {
     yield* desktop.moveMouse(sessionId, middle);
     yield* desktop.moveMouse(sessionId, to);
     yield* desktop.mouseButton(sessionId, to, left, DESKTOP_BUTTON_EDGE.UP);
+  }).pipe(
+    Effect.onError(() =>
+      Effect.ignore(desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.UP)),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    yield* inWindow(box, [
+      [action.from_x, action.from_y],
+      [action.to_x, action.to_y],
+    ]);
+    yield* desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.DOWN);
+    yield* moved;
 
     return cursorIn(box, action.to_x, action.to_y);
   });
@@ -824,6 +853,17 @@ function desktopState(
   });
 }
 
+function desktopWatched(
+  transcript: ConversationTarget,
+  scene: DesktopScene,
+): Effect.Effect<object | undefined, never, DatabaseServices> {
+  return scene.desktop.screenshot(scene.sessionId, scene.window.id).pipe(
+    Effect.flatMap((shot) => keptBytes(transcript, shot.png)),
+    Effect.map((note) => ("picture" in note ? { watched: { kept: note } } : undefined)),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
 function desktopDone(
   transcript: ConversationTarget,
   scene: DesktopScene,
@@ -831,15 +871,14 @@ function desktopDone(
 ): Effect.Effect<ComputerRan, DesktopFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const cursor = yield* desktopActed(scene, action);
-    const shot = yield* scene.desktop.screenshot(scene.sessionId, scene.window.id);
-    const note = yield* keptBytes(transcript, shot.png);
+    const watched = yield* desktopWatched(transcript, scene);
 
     return {
       status: MACHINE_COMMAND_STATUS.RAN,
       done: action.op,
       app: desktopApp(scene.window),
       ...(cursor === undefined ? undefined : { cursor }),
-      ...("picture" in note ? { watched: { kept: note } } : undefined),
+      ...watched,
     };
   });
 }
@@ -849,10 +888,12 @@ function desktopNotRun(failure: DesktopFailure): MachineCommandAnswer {
     return machineCommandNotRun(`Not run: ${failure.message}. ${COMPUTER_TOOL_REFUSAL.AGAIN}`);
   }
 
-  const next =
-    failure.reason === DESKTOP_REFUSAL.NO_WINDOW ? ` ${COMPUTER_TOOL_REFUSAL.NO_WINDOW}` : "";
+  const unseen =
+    Predicate.isTagged(failure, "DesktopRefused") && failure.reason === DESKTOP_REFUSAL.NO_WINDOW;
 
-  return machineCommandNotRun(`Not run: ${failure.message}.${next}`);
+  return machineCommandNotRun(
+    `Not run: ${failure.message}.${unseen ? ` ${COMPUTER_TOOL_REFUSAL.NO_WINDOW}` : ""}`,
+  );
 }
 
 function runDesktopComputer(
