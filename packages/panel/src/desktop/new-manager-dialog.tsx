@@ -144,6 +144,12 @@ const START_OPTIONS: readonly ChoiceOption<StartFrom>[] = [
   }),
 ];
 
+interface ManagerSent {
+  readonly request: ManagerCreateRequest;
+  readonly choice: ModelChoice;
+  readonly from: StartFrom;
+}
+
 interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
@@ -203,8 +209,10 @@ function ManagerAdvanced({
   machine: ManagerCardMachine;
   model: ManagerCardModel;
 }): React.JSX.Element {
+  const modelUnread = model.choice === undefined && model.defaultRead?.failed === true;
+
   return (
-    <Disclosure>
+    <Disclosure key={String(modelUnread)} defaultOpen={modelUnread}>
       <DisclosureSummary>{ADVANCED}</DisclosureSummary>
       <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
         <Stack>
@@ -374,20 +382,24 @@ export function useNewManagerDialog({
 
   const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
 
-  const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
-    key.current = sent.idempotencyKey;
-    sentOn.current = sent.runsOn;
-    setSentIn(sent.workspaceId);
-    setName(sent.name);
-    setFace(sent.face);
-    setInstructions(sent.instructions ?? "");
-    setPicked(sentChoice);
+  const editAgain = (sent: ManagerSent) => {
+    const { request } = sent;
+
+    key.current = request.idempotencyKey;
+    sentOn.current = request.runsOn;
+    setSentIn(request.workspaceId);
+    setName(request.name);
+    setFace(request.face);
+    setInstructions(request.instructions ?? "");
+    setPicked(sent.choice);
+    setFrom(sent.from);
     confirm.ask();
   };
 
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
-  const createAtOnce = (request: ManagerCreateRequest, sentChoice: ModelChoice) => {
+  const createAtOnce = (sent: ManagerSent) => {
+    const { request } = sent;
     const { idempotencyKey } = request;
 
     managerAsked({
@@ -416,7 +428,7 @@ export function useNewManagerDialog({
           failure: { surface: FAILURE_SURFACE.MANAGER_CREATE, cause: answer },
           action: {
             label: EDIT_AGAIN,
-            onPress: () => editAgain(request, sentChoice),
+            onPress: () => editAgain(sent),
             replayUnmasked: true,
           },
           persists: true,
@@ -454,7 +466,7 @@ export function useNewManagerDialog({
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       };
 
-      createAtOnce(request, choice);
+      createAtOnce({ request, choice, from });
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
     },
@@ -509,6 +521,7 @@ export function useNewManagerDialog({
       face={{
         value: face,
         onChange: (next) => {
+          if (form.settling) return;
           setFace(next);
           changed();
         },
