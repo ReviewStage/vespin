@@ -181,6 +181,7 @@
         "apps/mobile/release/",
         "apps/mobile/vitest.config.ts",
         "apps/mobile/src/rig-",
+        "apps/mobile/src/dev/busy-render.ts",
         "apps/mobile/src/inbox-widget/"
       ],
       "flows": []
