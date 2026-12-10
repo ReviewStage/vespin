@@ -14,7 +14,6 @@ import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { user } from "@repo/database/schemas/auth";
-import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -28,9 +27,7 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -583,41 +580,6 @@ it.layer(SUITE)("the integrations' door", (it) => {
         );
         assert.equal(calls.length, 2);
       }),
-  );
-
-  it.effect("a Gmail call the member allows after its turn ended runs nothing and says so", () =>
-    Effect.gen(function* () {
-      const member = yield* memberWith(GMAIL);
-      yield* openRunningTurn(member.admitted.target, []);
-      const calls: unknown[] = [];
-
-      const called = yield* Effect.forkChild(
-        callConnectionTool(member.admitted, GMAIL, "send_message", sendInput).pipe(
-          Effect.provide(googleServices(calls)),
-        ),
-      );
-
-      const [ask] = yield* askedOf(member);
-      const db = yield* Database;
-
-      yield* answerApproval({
-        userId: member.userId,
-        agentId: member.agentId,
-        approvalId: ask?.id ?? "",
-        status: APPROVAL_STATUS.ALLOWED,
-        at: yield* DateTime.nowAsDate,
-      });
-      yield* db
-        .update(turns)
-        .set({ status: TURN_STATUS.CANCELED })
-        .where(eq(turns.conversationId, member.admitted.target.conversationId));
-      yield* TestClock.adjust(Duration.seconds(1));
-      const answered = yield* Fiber.join(called);
-
-      assert.ok(Result.isFailure(answered));
-      assert.match(answered.failure.error, /^Not run: the turn that made this call ended/);
-      assert.equal(calls.length, 1);
-    }),
   );
 
   it.effect(

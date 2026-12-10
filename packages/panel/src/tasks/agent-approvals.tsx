@@ -463,63 +463,45 @@ export function ApprovalsProvider({
   return <ApprovalsContext value={value}>{children}</ApprovalsContext>;
 }
 
-const TOOL_PART_LEAD = "tool-";
-
-function heldAt(ask: ApprovalView, callId: string, tool: string): boolean {
-  const { approval } = ask;
-
-  if (approval.toolUseId !== callId || approval.subagentId !== undefined) return false;
-
-  return approval.connection === undefined || approval.toolName === tool;
-}
-
-export function useCallHeld(callId: string, tool: string): HeldCall | undefined {
+export function useCallHeld(callId: string): HeldCall | undefined {
   const asks = useContext(ApprovalsContext)?.asks;
-  const held = asks?.filter((each) => heldAt(each, callId, tool)) ?? [];
-  const ask = held.find((each) => each.settled === undefined) ?? held.at(-1);
+
+  const ask = asks?.find(
+    (each) => each.approval.toolUseId === callId && each.approval.subagentId === undefined,
+  );
 
   return ask === undefined ? undefined : heldCallOf(ask);
 }
 
-export function transcriptCalls(
+export function transcriptCallIds(
   messages: readonly { readonly parts: readonly unknown[] }[],
-): ReadonlyMap<string, string> {
-  const calls = new Map<string, string>();
+): ReadonlySet<string> {
+  const ids = new Set<string>();
 
   for (const message of messages) {
     for (const part of message.parts) {
-      if (!Predicate.isObjectOrArray(part) || !("toolCallId" in part) || !("type" in part)) {
-        continue;
-      }
+      if (!Predicate.isObjectOrArray(part) || !("toolCallId" in part)) continue;
 
-      const { toolCallId, type } = part;
-
-      if (!Predicate.isString(toolCallId) || !Predicate.isString(type)) continue;
-
-      calls.set(
-        toolCallId,
-        type.startsWith(TOOL_PART_LEAD) ? type.slice(TOOL_PART_LEAD.length) : type,
-      );
+      if (Predicate.isString(part.toolCallId)) ids.add(part.toolCallId);
     }
   }
 
-  return calls;
+  return ids;
 }
 
 export function looseApprovals(
   asks: readonly ApprovalView[],
-  calls: ReadonlyMap<string, string>,
+  callIds: ReadonlySet<string>,
 ): readonly ApprovalView[] {
-  return asks.filter((ask) => {
-    const tool = calls.get(ask.approval.toolUseId);
-
-    return tool === undefined || !heldAt(ask, ask.approval.toolUseId, tool);
-  });
+  return asks.filter(
+    (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
+  );
 }
 
-export function heldCallPart(
-  approval: AgentPendingApproval,
-): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
+export function heldCallPart({
+  approval,
+  settled,
+}: ApprovalView): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
   const { tool, input } = drawnCall({
     tool: approval.toolName,
     input: approval.input,
@@ -530,7 +512,7 @@ export function heldCallPart(
     kind: AGENT_PART.TOOL,
     tool,
     callId: approval.toolUseId,
-    state: TOOL_STATE.INPUT_AVAILABLE,
+    state: settled === undefined ? TOOL_STATE.INPUT_AVAILABLE : TOOL_STATE.OUTPUT_AVAILABLE,
     input,
     output: undefined,
     errorText: undefined,

@@ -18,27 +18,15 @@ import {
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { cutText, type WireRecord } from "@repo/wire";
-import { Clock, DateTime, Duration, Effect, Exit, Option, Schedule } from "effect";
+import { DateTime, Duration, Effect, Option, Schedule } from "effect";
 import { keptApprovalInput } from "../agents/native-events/runner-approvals.js";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import type { McpConfirmation } from "./mcp-tools.js";
 
 export const CONNECTION_CONFIRM = {
   WITHIN: Duration.minutes(5),
-  WHOLE_CALL: Duration.seconds(720),
-  REPLAY_RESERVE: Duration.seconds(90),
   POLL: Duration.seconds(1),
-  MAX_ROUNDS: 3,
 } as const;
-
-export const UNCONFIRMED = {
-  NOT_ASKED: "not-asked",
-  UNANSWERED: "unanswered",
-  TURN_ENDED: "turn-ended",
-  TOO_MANY: "too-many",
-} as const;
-
-export type Unconfirmed = (typeof UNCONFIRMED)[keyof typeof UNCONFIRMED];
 
 const CONFIRMATION_CHOICE = {
   ALLOW_ONCE: "ALLOW_ONCE",
@@ -69,14 +57,6 @@ export interface ConfirmedCall {
   readonly toolUseId: string | undefined;
 }
 
-export type MemberChoice =
-  | { readonly answered: true; readonly choice: string }
-  | { readonly answered: false; readonly why: Unconfirmed };
-
-const NOT_ASKED: MemberChoice = { answered: false, why: UNCONFIRMED.NOT_ASKED };
-const UNANSWERED: MemberChoice = { answered: false, why: UNCONFIRMED.UNANSWERED };
-const TURN_ENDED: MemberChoice = { answered: false, why: UNCONFIRMED.TURN_ENDED };
-
 function titleOf(call: ConfirmedCall, confirming: McpConfirmation): string {
   const asked =
     confirming.question ?? `${INTEGRATION_NAME[call.provider]} asks you to confirm this`;
@@ -91,52 +71,36 @@ function settledOf(read: Option.Option<AskedApprovalAnswer>): boolean {
 function answerOf(
   conversationId: string,
   requestId: string,
-  within: Duration.Duration,
 ): Effect.Effect<ApprovalStatus, StoreFailure, DatabaseServices> {
   const read = readAskedApproval(conversationId, requestId);
 
-  const settled = read.pipe(
-    Effect.repeat({ schedule: Schedule.spaced(CONNECTION_CONFIRM.POLL), until: settledOf }),
-    Effect.timeoutOption(within),
-  );
-
-  const leftAsked = Effect.flatMap(DateTime.nowAsDate, (at) =>
-    expireAskedApproval(conversationId, requestId, at),
-  ).pipe(
-    Effect.catchCause(() =>
-      Effect.logWarning("a connection's confirmation could not be expired after its wait ended"),
-    ),
-  );
-
   return Effect.gen(function* () {
-    const heard = Option.flatten(yield* settled);
+    yield* read.pipe(
+      Effect.repeat({ schedule: Schedule.spaced(CONNECTION_CONFIRM.POLL), until: settledOf }),
+      Effect.timeoutOption(CONNECTION_CONFIRM.WITHIN),
+    );
+    yield* expireAskedApproval(conversationId, requestId, yield* DateTime.nowAsDate);
+    const answer = yield* read;
 
-    if (Option.isSome(heard)) return heard.value.status;
-    const at = yield* DateTime.nowAsDate;
-
-    if (yield* expireAskedApproval(conversationId, requestId, at)) return APPROVAL_STATUS.EXPIRED;
-    const late = yield* read;
-
-    return Option.match(late, {
+    return Option.match(answer, {
       onNone: () => APPROVAL_STATUS.EXPIRED,
-      onSome: (answer) => answer.status,
+      onSome: ({ status }) => status,
     });
-  }).pipe(Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : leftAsked)));
+  });
 }
 
 export function memberChoice(
   admitted: AdmittedConversation,
   call: ConfirmedCall,
   confirming: McpConfirmation,
-  deadline: number,
-): Effect.Effect<MemberChoice, StoreFailure, DatabaseServices> {
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const { conversationId } = admitted.target;
     const [turnId] = yield* runningTurnIds(conversationId);
-    const now = yield* Clock.currentTimeMillis;
 
-    if (turnId === undefined || now >= deadline) return NOT_ASKED;
+    if (turnId === undefined) return undefined;
     const requestId = randomUUID();
+    const at = yield* DateTime.nowAsDate;
 
     const asked = yield* recordApprovalAsked({
       conversationId,
@@ -150,12 +114,11 @@ export function memberChoice(
       input: keptApprovalInput(call.input),
       commandPrefix: null,
       connection: call.connectionName,
-      at: new Date(now),
+      at,
     });
 
-    if (!asked) return NOT_ASKED;
-    const status = yield* answerOf(conversationId, requestId, Duration.millis(deadline - now));
-    const at = yield* DateTime.nowAsDate;
+    if (!asked) return undefined;
+    const status = yield* answerOf(conversationId, requestId);
 
     yield* settleApprovalByRunner({
       conversationId,
@@ -163,14 +126,9 @@ export function memberChoice(
       status: KEPT_STATUS[status],
       settledBy:
         status === APPROVAL_STATUS.EXPIRED ? APPROVAL_SETTLED_BY.ENDED : APPROVAL_SETTLED_BY.MEMBER,
-      at,
+      at: yield* DateTime.nowAsDate,
     });
 
-    const choice = CHOICE_OF_STATUS[status];
-
-    if (choice === undefined) return UNANSWERED;
-    const running = yield* runningTurnIds(conversationId);
-
-    return running.includes(turnId) ? { answered: true, choice } : TURN_ENDED;
+    return CHOICE_OF_STATUS[status];
   });
 }

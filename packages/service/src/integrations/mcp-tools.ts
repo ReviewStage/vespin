@@ -189,10 +189,6 @@ const InputRequiredSchema = Schema.Struct({
 
 const decodeInputRequired = Schema.decodeUnknownOption(InputRequiredSchema);
 
-const decodeResultType = Schema.decodeUnknownOption(
-  Schema.Struct({ resultType: Schema.Literal(RESULT_TYPE.INPUT_REQUIRED) }),
-);
-
 export interface McpConfirmation {
   readonly requestState: string;
   readonly request: string;
@@ -544,11 +540,10 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
   name: string,
   input: WireRecord,
   round: McpCallRound = FIRST_SESSION_ROUND,
-  timeout: Duration.Input = CALL_TIMEOUT,
 ): Effect.fn.Return<McpToolCall, McpToolsFailure, HttpClient.HttpClient> {
   const { dialect, ...answers } = round;
 
-  return yield* inMcpSession(url, credential, timeout, dialect, (send) =>
+  return yield* inMcpSession(url, credential, CALL_TIMEOUT, dialect, (send) =>
     Effect.gen(function* () {
       const tools = (yield* listedTools(send)).map(toolSchema);
       const tool = tools.find((each) => each.name === name);
@@ -570,13 +565,6 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
           if (confirming === undefined) return yield* unreadable;
 
           return { called: true, tools, tool, confirming } as const;
-        }
-
-        if (
-          dialect === MCP_DIALECT.STATELESS_ELICITING &&
-          Option.isSome(decodeResultType(result))
-        ) {
-          return yield* unreadable;
         }
 
         const answered = Option.getOrUndefined(decodeWireValue(result));
