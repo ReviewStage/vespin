@@ -56,7 +56,7 @@ import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
 
-const THREAD_PANE_COLUMN = "[data-thread-pane]";
+const THREAD_PANE_COLUMN = ".ui-side-split-pane";
 
 type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
 
