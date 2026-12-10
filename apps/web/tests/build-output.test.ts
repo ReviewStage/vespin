@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build } from "esbuild";
-import { test } from "vitest";
+import { beforeAll, test } from "vitest";
 import {
   type EmittedFunction,
   emitBuildOutput,
@@ -88,10 +88,16 @@ async function emitTree(): Promise<EmittedTree> {
   return { outputDirectory, paths };
 }
 
+let emitted: Awaited<ReturnType<typeof emitFromTask>>;
+
+beforeAll(async () => {
+  emitted = await emitFromTask();
+}, 180_000);
+
 test("every planned function and every rewrite lands on a .func, and a queue's consumer carries its trigger", {
   timeout: 180_000,
 }, async () => {
-  const { outputDirectory, paths } = await emitFromTask();
+  const { outputDirectory, paths } = emitted;
   const functions = await webFunctions(WEB);
   assert.deepEqual(
     paths,
@@ -126,7 +132,7 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
 });
 
 test("each .func loads with nothing above it available", { timeout: 180_000 }, async () => {
-  const { outputDirectory, paths } = await emitFromTask();
+  const { outputDirectory, paths } = emitted;
 
   const pending = [...paths];
 
@@ -151,7 +157,7 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
 test("the default .func, loaded alone, lands the fallback's requests on the hosted oRPC router", {
   timeout: 180_000,
 }, async () => {
-  const { outputDirectory } = await emitFromTask();
+  const { outputDirectory } = emitted;
   const grouped = (await webFunctions(WEB)).find((definition) => definition.file === "default");
   assert.ok(grouped);
   const path = functionPublicPath(grouped);
