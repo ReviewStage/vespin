@@ -26,6 +26,7 @@ import {
   mentionName,
 } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -67,7 +68,7 @@ const SLACK_FILE_REFUSAL = {
   NO_FILE: "Not sent: no such file in your sandbox:",
   NOT_IMAGE:
     "Not sent: that file is not a PNG, JPEG, or WebP image, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
-  TOO_LARGE: `Not sent: a picture is shared up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000} MB; make it smaller and send it again:`,
+  TOO_LARGE: `Not sent: a picture is shared up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB; make it smaller and send it again:`,
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
 
@@ -113,7 +114,7 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
       ),
       "Pictures, recordings, or sound clips you made, each a path in your sandbox, shared as " +
         `files under the message: a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or ` +
-        `MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000} MB. ` +
+        `MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
         `They also show in ${PRODUCT_NAME}, in your transcript or your chat.`,
     ),
   ),

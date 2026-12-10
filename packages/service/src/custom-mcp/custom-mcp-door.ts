@@ -201,7 +201,7 @@ function answeredCall(
   call: McpToolCall,
 ): Result.Result<WireRecord, string> {
   if (!call.called) return Result.fail(`Connection "${name}" has no tool named "${tool}".`);
-  const { result } = call;
+  const result = "result" in call ? call.result : undefined;
 
   return isRecord(result)
     ? Result.succeed(result)

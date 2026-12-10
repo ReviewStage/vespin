@@ -48,6 +48,7 @@ import {
 } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -104,7 +105,7 @@ import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
-const MAX_VIDEO_MB = (INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000).toFixed(1);
+const MAX_VIDEO_MB = MAX_MEDIA_FILE_BYTES / 1_000_000;
 
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 

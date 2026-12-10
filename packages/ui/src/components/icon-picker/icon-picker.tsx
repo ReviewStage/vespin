@@ -12,11 +12,33 @@ import { joinRefs } from "../../join-refs.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
 import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
-import { SCROLL_GUTTER, ScrollArea } from "../scroll-area/scroll-area.js";
+import {
+  SCROLL_GUTTER,
+  SCROLL_SIZE,
+  ScrollArea,
+  type ScrollSize,
+} from "../scroll-area/scroll-area.js";
 import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { IconPickerFrameContext, standGridStop } from "./icon-picker-frame.js";
+
+export const ICON_PICKER_HEIGHT = {
+  FIXED: "fixed",
+  HUG: "hug",
+} as const;
+
+export type IconPickerHeight = (typeof ICON_PICKER_HEIGHT)[keyof typeof ICON_PICKER_HEIGHT];
+
+const SCROLL_HEIGHT = {
+  [ICON_PICKER_HEIGHT.FIXED]: "h-section-icon-scroll",
+  [ICON_PICKER_HEIGHT.HUG]: "max-h-section-icon-hug",
+} as const satisfies Record<IconPickerHeight, string>;
+
+const SCROLL_SIZE_OF = {
+  [ICON_PICKER_HEIGHT.FIXED]: SCROLL_SIZE.FILL,
+  [ICON_PICKER_HEIGHT.HUG]: SCROLL_SIZE.CONTENT,
+} as const satisfies Record<IconPickerHeight, ScrollSize>;
 
 const GRID_COLUMNS = 10;
 
@@ -305,6 +327,7 @@ export function IconPicker({
   bar,
   legend,
   panel,
+  height = ICON_PICKER_HEIGHT.FIXED,
   children,
 }: {
   searchLabel: string;
@@ -314,6 +337,7 @@ export function IconPicker({
   bar?: ReactNode;
   legend: string;
   panel?: { readonly id: string; readonly labelledBy: string } | undefined;
+  height?: IconPickerHeight | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const grid = useRef<HTMLDivElement | null>(null);
@@ -361,8 +385,12 @@ export function IconPicker({
           onFocus={(event) => focusChoice(event, grid.current)}
         >
           <VisuallyHidden as="legend">{legend}</VisuallyHidden>
-          <div className="ui-icon-picker-scroll flex h-section-icon-scroll flex-col">
-            <ScrollArea ref={holdScroller} gutter={SCROLL_GUTTER.STABLE}>
+          <div className={`ui-icon-picker-scroll flex flex-col ${SCROLL_HEIGHT[height]}`}>
+            <ScrollArea
+              ref={holdScroller}
+              size={SCROLL_SIZE_OF[height]}
+              gutter={SCROLL_GUTTER.STABLE}
+            >
               {children}
             </ScrollArea>
           </div>

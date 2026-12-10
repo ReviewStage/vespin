@@ -38,7 +38,7 @@ const TAB = '[role="tab"]';
 const ANCHORED = '[data-anchored="true"]';
 
 const STRIP =
-  "ui-tabs relative flex min-w-0 items-center gap-section-gap overscroll-x-contain [scrollbar-width:none]";
+  "ui-tabs relative flex min-w-0 items-center gap-list-gap overscroll-x-contain [scrollbar-width:none]";
 
 const TAB_BOX = "ui-tab flex items-center rounded-control text-label font-label";
 
@@ -439,7 +439,6 @@ export function Tab({
       data-anchored={String(anchored)}
       data-unread={String(unread)}
       data-marked={String(endMark !== undefined)}
-      data-glyph={String(icon !== undefined)}
     >
       {editor === undefined ? (
         hung

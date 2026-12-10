@@ -37,14 +37,21 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   type AgentAttachment,
+  type AgentAttachmentType,
+  agentAttachmentTypeOf,
   spellsText,
 } from "@repo/features/agent-wire";
+import {
+  ATTACHMENT_VIEW,
+  type AttachmentView,
+  attachmentView,
+} from "@repo/features/attachment-model";
 import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { startsLikePdf } from "@repo/features/media-signature";
+import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
@@ -79,6 +86,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
 import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
@@ -99,12 +107,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import {
-  isAskDmThread,
-  openChatAskInSlackThread,
-  type SlackPresser,
-  slackAnswerer,
-} from "./slack-chat-asks.js";
+import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
 import { actOnSlackEdit, type SlackEdited, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
@@ -165,7 +168,6 @@ const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Connected accounts, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
-  ASK_DM: `Replies here no longer reach this ask, so I didn't act on that. Answer it in ${PRODUCT_NAME}.`,
 } as const;
 
 const SLACK_REPLY_GUIDE = [
@@ -466,6 +468,21 @@ const readSharedPdf = Effect.fnUntraced(function* (
   return Option.some({ bytes: read.value, mediaType: AGENT_ATTACHMENT_TYPE.PDF });
 });
 
+const PLAYED_VIEWS: ReadonlySet<AttachmentView> = new Set([
+  ATTACHMENT_VIEW.VIDEO,
+  ATTACHMENT_VIEW.AUDIO,
+]);
+
+function playedMediaType(bytes: Uint8Array): AgentAttachmentType | undefined {
+  const sniffed = sniffMediaType(bytes);
+  const measured = sniffed === undefined ? undefined : measuredMedia(bytes, sniffed);
+
+  if (measured === undefined) return undefined;
+  const view = attachmentView({ name: "", mediaType: measured.contentType, url: "" });
+
+  return PLAYED_VIEWS.has(view) ? agentAttachmentTypeOf(measured.contentType) : undefined;
+}
+
 const readSharedFile = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   url: string,
@@ -477,10 +494,11 @@ const readSharedFile = Effect.fnUntraced(function* (
   const bytes = read.value;
 
   const text = bytes.byteLength <= AGENT_BOUNDS.MAX_TEXT_BYTES && spellsText(bytes);
+  const played = text ? undefined : playedMediaType(bytes);
 
   return Option.some({
     bytes,
-    mediaType: text ? AGENT_ATTACHMENT_TYPE.TEXT : AGENT_ATTACHMENT_TYPE.OTHER,
+    mediaType: text ? AGENT_ATTACHMENT_TYPE.TEXT : (played ?? AGENT_ATTACHMENT_TYPE.OTHER),
   });
 });
 
@@ -1215,12 +1233,6 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     return;
   }
 
-  if (addressed.threadTs !== undefined && (yield* isAskDmThread(addressed.channel, thread))) {
-    yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.ASK_DM));
-
-    return;
-  }
-
   const email = yield* Effect.cached(answering.userEmail(addressed.slackUserId));
 
   if (addressed.threadTs !== undefined) {
@@ -1487,7 +1499,7 @@ const shownUploads = Effect.fnUntraced(function* (
   const uploads: SlackUpload[] = [];
 
   for (const { picture, name, caption } of shown.slice(0, TURN_UPLOADS)) {
-    if (picture === undefined) continue;
+    if (picture === undefined || picture.byteCount > SANDBOX_DOOR_MAX_BYTES) continue;
 
     const kept = yield* readConversationPictureBytes(conversationId, picture.id).pipe(
       Effect.tapError(logStoreFailure),

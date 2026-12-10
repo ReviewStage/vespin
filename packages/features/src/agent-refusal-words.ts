@@ -126,7 +126,7 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.PERMISSION_MODES:
       return `${name} runs an older version of ${PRODUCT_NAME}, which would run this agent without asking. Update ${PRODUCT_NAME} on this machine to use Ask for approval, or switch this agent to Full access.`;
     case LOCAL_AGENT_REFUSAL.PAUSED:
-      return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Machines, ${RUN_IN_CLOUD}.`;
+      return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Your machines, ${RUN_IN_CLOUD}.`;
     case undefined:
       return `${name} couldn't take this agent. Try again, ${RUN_IN_CLOUD}.`;
   }

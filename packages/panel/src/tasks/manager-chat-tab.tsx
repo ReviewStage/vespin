@@ -78,6 +78,7 @@ import {
   NewMessagesRule,
   newMessagesStandingOf,
   PlaceholderScope,
+  SlackThreadMark,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
@@ -206,9 +207,9 @@ import {
 } from "./manager-chat-threads.js";
 import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMessagesMade } from "./message-made.js";
+import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
-import type { MessagesMade } from "./message-made-model.js";
+import type { MadeThing } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
@@ -254,7 +255,8 @@ interface ChatDoors {
   readonly deleteThread: ChatThreadDelete;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
-  readonly made: MessagesMade;
+  readonly made: ChatMade;
+  readonly rollsUp: boolean;
 }
 
 interface ChatThreadDoors {
@@ -271,7 +273,9 @@ interface RowThread {
 }
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
-  return message.slackMirrored === true ? <ChatSlackMark message={message} /> : null;
+  if (message.slackMirrored === true) return <ChatSlackMark message={message} />;
+
+  return message.slackWritten === true ? <SlackThreadMark /> : null;
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
@@ -297,6 +301,15 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
+}
+
+function madeUnder(
+  message: ManagerChatLiveMessage,
+  doors: ChatDoors,
+): readonly MadeThing[] | undefined {
+  const rolled = doors.rollsUp && message.threadRoot === null;
+
+  return (rolled ? doors.made.rolled : doors.made.own).get(message.id);
 }
 
 function chatMessagePlace(doors: ChatDoors, messageId: string): LinkDestination {
@@ -397,6 +410,7 @@ function ManagerMessage({
               <>
                 <ChatMessageAsk messageId={message.id} />
                 <ChatReactions message={message} react={doors.react} agent={doors.manager} />
+                <MessageMadeChips made={madeUnder(message, doors)} />
                 {workDrawn ? (
                   <div ref={workRest} data-turn-work="">
                     {work}
@@ -574,7 +588,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
-            <MessageMadeChips made={doors.made.get(message.id)} />
+            <MessageMadeChips made={madeUnder(message, doors)} />
             {thread.summary}
           </>
         }
@@ -1265,13 +1279,31 @@ function useManagerChatBox({
       deleteThread,
       later,
       made,
+      rollsUp: thread === undefined,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, deleteThread, later, made],
+    [
+      agent.id,
+      manager,
+      control.me,
+      delegation,
+      react,
+      pin,
+      edit,
+      deleteThread,
+      later,
+      made,
+      thread,
+    ],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows parts={view.work.get(line.work) ?? []} moving={false} delegation={delegation} />
+      <TurnWorkRows
+        parts={view.work.get(line.work) ?? []}
+        moving={false}
+        delegation={delegation}
+        reactions={transcript.reactions}
+      />
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1618,7 +1650,7 @@ function ManagerChatTabBody({
           <ApprovalsProvider asks={asks}>
             <div className="agent-loose-approvals flex flex-col">
               {asks.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           </ApprovalsProvider>
@@ -1636,7 +1668,14 @@ function ManagerChatTabBody({
             line={workingLine}
             face={agent.face}
             toggle={liveWork}
-            work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
+            work={() => (
+              <TurnWorkRows
+                parts={view.live}
+                moving
+                delegation={delegation}
+                reactions={transcript.reactions}
+              />
+            )}
           />
         )}
         {ended === undefined && endTrail === undefined ? null : (
@@ -1757,12 +1796,7 @@ function ManagerChatTabBody({
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
             <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock
-                agentId={agent.id}
-                inUse={appsDocked}
-                working={standing.working}
-                onRoom={setAppsRoom}
-              />
+              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             <div className="manager-chat-box contents" ref={boxRef}>

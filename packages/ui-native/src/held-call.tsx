@@ -30,6 +30,13 @@ export const HELD_ANSWER = {
 
 export type HeldAnswer = (typeof HELD_ANSWER)[keyof typeof HELD_ANSWER];
 
+export const HELD_OFFER = {
+  ONCE_OR_ALWAYS: "once-or-always",
+  ONCE: "once",
+} as const;
+
+export type HeldOffer = (typeof HELD_OFFER)[keyof typeof HELD_OFFER];
+
 export type HeldCall = {
   readonly words: string;
   readonly waiting: boolean;
@@ -37,6 +44,7 @@ export type HeldCall = {
   readonly answering: HeldAnswer | undefined;
   readonly note: string | undefined;
   readonly command: string | undefined;
+  readonly offer: HeldOffer;
   readonly onAnswer: (answer: HeldAnswer, why?: string) => void;
 };
 
@@ -58,8 +66,9 @@ function askWhyDenied(onAnswer: HeldCall["onAnswer"]) {
 function ApprovalPresses({
   answering,
   command,
+  offer,
   onAnswer,
-}: Pick<HeldCall, "answering" | "command" | "onAnswer">) {
+}: Pick<HeldCall, "answering" | "command" | "offer" | "onAnswer">) {
   const large = useAccessibilitySize();
   const colors = useColors();
   const out = answering !== undefined;
@@ -84,13 +93,15 @@ function ApprovalPresses({
         disabled={out}
         onPress={() => askWhyDenied(onAnswer)}
       />
-      <Button
-        key={always}
-        label={always}
-        look={BUTTON_LOOK.OUTLINED}
-        disabled={out}
-        onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT)}
-      />
+      {offer === HELD_OFFER.ONCE ? null : (
+        <Button
+          key={always}
+          label={always}
+          look={BUTTON_LOOK.OUTLINED}
+          disabled={out}
+          onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT)}
+        />
+      )}
       <Button
         key={allow}
         label={allow}
@@ -151,6 +162,7 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
         <ApprovalPresses
           answering={held.answering}
           command={held.command}
+          offer={held.offer}
           onAnswer={held.onAnswer}
         />
       ) : null}
@@ -158,7 +170,10 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
   );
 }
 
-type HeldCallBannerProps = Pick<HeldCall, "answering" | "note" | "command" | "onAnswer"> & {
+type HeldCallBannerProps = Pick<
+  HeldCall,
+  "answering" | "note" | "command" | "offer" | "onAnswer"
+> & {
   readonly waiting: string;
   readonly asks: string;
 };
@@ -169,6 +184,7 @@ export function HeldCallBanner({
   answering,
   note,
   command,
+  offer,
   onAnswer,
 }: HeldCallBannerProps) {
   const colors = useColors();
@@ -204,7 +220,7 @@ export function HeldCallBanner({
         {asks}
       </Text>
       {note === undefined ? null : <AskNote words={note} />}
-      <ApprovalPresses answering={answering} command={command} onAnswer={onAnswer} />
+      <ApprovalPresses answering={answering} command={command} offer={offer} onAnswer={onAnswer} />
     </VStack>
   );
 }

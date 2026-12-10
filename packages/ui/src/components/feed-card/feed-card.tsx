@@ -173,6 +173,7 @@ export function FeedCard({
   onOpenPlace,
   unread = false,
   need,
+  mark,
   reminder,
   actions,
   current,
@@ -186,6 +187,7 @@ export function FeedCard({
   onOpenPlace?: (() => void) | undefined;
   unread?: boolean | undefined;
   need?: string | undefined;
+  mark?: ReactNode;
   reminder?: FeedCardReminder | undefined;
   actions?: ReactNode;
   current?: boolean | undefined;
@@ -230,6 +232,9 @@ export function FeedCard({
               />
             </span>
             {title === undefined ? null : <FeedCardTitle title={title} />}
+            {mark === undefined || mark === null ? null : (
+              <span className="ui-feed-card-mark flex flex-none items-center">{mark}</span>
+            )}
             {reminder === undefined ? null : (
               <>
                 <span className="text-muted-foreground" aria-hidden="true">

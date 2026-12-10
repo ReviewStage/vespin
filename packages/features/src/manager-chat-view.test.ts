@@ -43,6 +43,20 @@ describe("chatRunOpens", () => {
     ).toEqual([true, false, true, false, true, true, true, true, true]);
   });
 
+  it("opens a run at every message written in Slack, and at the one written here after it", () => {
+    const fromSlack = (at: number) => ({ ...inboxRunMark(said(at, ADA)), slackWritten: true });
+
+    expect(
+      chatRunOpens([
+        inboxRunMark(said(0, ADA)),
+        fromSlack(MINUTE),
+        fromSlack(2 * MINUTE),
+        inboxRunMark(said(3 * MINUTE, ADA)),
+        inboxRunMark(said(4 * MINUTE, ADA)),
+      ]),
+    ).toEqual([true, true, true, true, false]);
+  });
+
   it("never groups two messages whose sender is unknown", () => {
     const gone = (at: number): InboxMessage => ({
       id: String(at),

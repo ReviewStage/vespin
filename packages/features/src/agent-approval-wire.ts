@@ -102,6 +102,7 @@ export const agentPendingApprovalSchema = EffectSchema.Struct({
   input: EffectSchema.Record(EffectSchema.String, WireValueSchema),
   askedAt: countedNumber,
   commandPrefix: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  connection: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type AgentPendingApproval = typeof agentPendingApprovalSchema.Type;

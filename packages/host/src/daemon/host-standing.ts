@@ -48,7 +48,7 @@ function refusalReport(
 
   return refusal === HOST_STANDING.UPGRADE_NEEDED
     ? `${PRODUCT_NAME} host: upgrade needed: ${PRODUCT_NAME} no longer accepts this version. Rerun the install command to upgrade in place: ${hostUpgradeCommand(script)}`
-    : `${PRODUCT_NAME} host: ${PRODUCT_NAME} refused this box's secret, so it was removed in Settings › Machines. Stopping its agents. Add it again with Add a machine, and rerun the install command it shows.`;
+    : `${PRODUCT_NAME} host: ${PRODUCT_NAME} refused this box's secret, so it was removed in Settings › Your machines. Stopping its agents. Add it again with Add a machine, and rerun the install command it shows.`;
 }
 
 interface HostServiceStanding {

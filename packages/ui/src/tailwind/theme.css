@@ -302,6 +302,9 @@
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
+  --container-dialog-split: min(var(--ui-dialog-split-width), 100%);
+  --spacing-dialog-split-height: var(--ui-dialog-split-height);
+  --grid-template-columns-dialog-split: var(--ui-dialog-split-start) minmax(0, 1fr);
   --container-dialog-media-min: min(var(--ui-dialog-media-min-width), 100%);
   --container-dialog-media-max: min(var(--ui-dialog-media-max-width), 100%);
   --container-dialog-command: min(560px, 100%);
@@ -599,6 +602,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
+  --spacing-section-icon-hug: 136px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /

@@ -11,6 +11,7 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
@@ -65,6 +66,7 @@ export interface SandboxImageRefusals {
 
 export interface SandboxImageTerms<Type extends string = InboxImageType> {
   readonly maxBytes: number;
+  readonly maxBytesOf?: (type: Type) => number;
   readonly refusals: SandboxImageRefusals;
   readonly sniff: (head: Uint8Array) => Type | undefined;
 }
@@ -182,7 +184,7 @@ function phoneCopyOfSandbox(
 function postedBytesOf(type: PostedFileType): number {
   if (type === INBOX_FILE_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
 
-  return isPlayedType(type) ? INBOX_BOUNDS.MAX_VIDEO_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
+  return isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
 }
 
 export interface SandboxPostedFile<Type extends PostedFileType> {
@@ -226,7 +228,7 @@ function storeSandboxPosted<Type extends PostedFileType>(
   BlobStoreFailure,
   AttachmentUploads
 > {
-  const terms = { maxBytes: INBOX_BOUNDS.MAX_VIDEO_BYTES, refusals, sniff };
+  const terms = { maxBytes: MAX_MEDIA_FILE_BYTES, maxBytesOf: postedBytesOf, refusals, sniff };
 
   return Effect.gen(function* () {
     const read = yield* storeSandboxImage(door, path, terms);
@@ -297,6 +299,7 @@ function readAndPut<Type extends string>(
   door: InboxSandboxDoor,
   path: string,
   terms: SandboxImageTerms<Type>,
+  wholeBytes?: number,
 ): Effect.Effect<
   Result.Result<StoredSandboxImage<Type>, string>,
   BlobStoreFailure,
@@ -306,6 +309,11 @@ function readAndPut<Type extends string>(
     const read = yield* readSandboxImage(door, path, terms);
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
+
+    if (wholeBytes !== undefined && read.success.bytes.byteLength !== wholeBytes) {
+      return refused(terms.refusals.UNREADABLE, path);
+    }
+
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
     yield* store.put(reserved.blobKey, read.success.bytes, read.success.contentType);
@@ -341,12 +349,15 @@ function uploadedBySandbox<Type extends string>(
     const contentType = terms.sniff(probe.value.head);
 
     if (contentType === undefined) return refused(terms.refusals.NOT_IMAGE, path);
+    const maxBytes = terms.maxBytesOf?.(contentType) ?? terms.maxBytes;
+
+    if (probe.value.size > maxBytes) return refused(terms.refusals.TOO_LARGE, path);
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
 
     const presigned = yield* store.presignPut(reserved.blobKey, {
       contentType,
-      maxBytes: terms.maxBytes,
+      maxBytes,
       validForSeconds: SANDBOX_UPLOAD_SECONDS,
     });
 
@@ -354,17 +365,14 @@ function uploadedBySandbox<Type extends string>(
       Effect.ignore,
     );
 
-    const landed = yield* readLandedUpload(reserved.blobKey, {
-      contentType,
-      maxBytes: terms.maxBytes,
-    });
+    const landed = yield* readLandedUpload(reserved.blobKey, { contentType, maxBytes });
 
     if (Option.isNone(landed)) {
       yield* Effect.logWarning(
         "A sandbox's upload did not land in the Blob store; the service put it.",
       );
 
-      return yield* readAndPut(door, path, terms);
+      return yield* readAndPut(door, path, terms, probe.value.size);
     }
 
     if (terms.sniff(landed.value.sample.subarray(0, SIGNATURE_BYTES)) !== contentType) {

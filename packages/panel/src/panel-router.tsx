@@ -164,13 +164,17 @@ const machinesRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "machines",
   beforeLoad: ({ context, params }) => {
-    if (workspaceRouteStands(params.workspace, context.access)) return;
-    throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+    if (!workspaceRouteStands(params.workspace, context.access)) {
+      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+    }
+
+    throw redirect({
+      to: "/$workspace/settings/$page",
+      params: { workspace: params.workspace, page: SETTINGS_VIEW.MACHINES },
+      replace: true,
+    });
   },
-  ...LAZY_ROUTE,
-}).lazy(() =>
-  import("./desktop/machines-route.lazy.js").then((loaded) => loaded.machinesLazyRoute),
-);
+});
 
 const taskRoute = createRoute({
   getParentRoute: () => workspaceRoute,
