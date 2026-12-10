@@ -28,7 +28,11 @@ import {
 import { type DescriptionCommentPlace, DRAFT_PLACE } from "../composer-drafts.js";
 import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
 
-export interface CommentFocus {
+export const COMMENTS_FILTER = { OPEN: "open", RESOLVED: "resolved" } as const;
+
+export type CommentsFilter = (typeof COMMENTS_FILTER)[keyof typeof COMMENTS_FILTER];
+
+interface CommentFocus {
   readonly active: string | undefined;
   readonly onActive: (thread: string | undefined) => void;
   readonly pending: PendingThread | undefined;
@@ -47,12 +51,6 @@ type Focused =
 
 const UNFOCUSED: Focused = { kind: FOCUS_KIND.NONE };
 
-function activeOf(focused: Focused): string | undefined {
-  if (focused.kind === FOCUS_KIND.THREAD) return focused.id;
-
-  return focused.kind === FOCUS_KIND.STARTING ? PENDING_THREAD : undefined;
-}
-
 const CommentFocusContext = createContext<CommentFocus>({
   active: undefined,
   onActive: () => undefined,
@@ -63,6 +61,51 @@ const CommentFocusContext = createContext<CommentFocus>({
   onListing: () => undefined,
 });
 
+export const PendingSetter = createContext<(pending: PendingThread | undefined) => void>(
+  () => undefined,
+);
+
+export const COMMENTS_TOGGLE_CLASS = "comments-toggle";
+
+const TOGGLE_WORDS = {
+  LIST: "List all comments",
+  MARGIN: "Show comments beside the description",
+} as const;
+
+export interface PageCommentOn {
+  readonly element:
+    | {
+        readonly path: string;
+        readonly quote: string;
+        readonly section: string;
+        readonly words?: true;
+      }
+    | undefined;
+  readonly box: FrameBox | undefined;
+  readonly crop?: string;
+}
+
+export const PAGE_COMMENT_WORDS = {
+  COMMENT: "Comment on the page",
+  PICKING: "Press an element of the page to comment on it",
+  WHOLE_PAGE: "Whole page",
+  DRAFT: "Draft comment",
+} as const;
+
+const PIN_ROOM = 48;
+
+export const COMMENT_CARD_LEAST = 240;
+
+function activeOf(focused: Focused): string | undefined {
+  if (focused.kind === FOCUS_KIND.THREAD) return focused.id;
+
+  return focused.kind === FOCUS_KIND.STARTING ? PENDING_THREAD : undefined;
+}
+
+function commentCount(threads: number): string {
+  return countWords(threads, TERM.COMMENT);
+}
+
 export function useCommentFocus(): CommentFocus {
   return useContext(CommentFocusContext);
 }
@@ -70,10 +113,6 @@ export function useCommentFocus(): CommentFocus {
 export function editorPending(span: EditorSpan, scope: PendingThread["scope"]): PendingThread {
   return { ...span, scope, quote: span.quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
 }
-
-export const PendingSetter = createContext<(pending: PendingThread | undefined) => void>(
-  () => undefined,
-);
 
 export function useEditorComment(
   editor: RefObject<DescriptionEditorHandle | undefined>,
@@ -157,21 +196,6 @@ export function CommentFocusScope({
   );
 }
 
-export const COMMENTS_FILTER = { OPEN: "open", RESOLVED: "resolved" } as const;
-
-export type CommentsFilter = (typeof COMMENTS_FILTER)[keyof typeof COMMENTS_FILTER];
-
-export const COMMENTS_TOGGLE_CLASS = "comments-toggle";
-
-const TOGGLE_WORDS = {
-  LIST: "List all comments",
-  MARGIN: "Show comments beside the description",
-} as const;
-
-function commentCount(threads: number): string {
-  return countWords(threads, TERM.COMMENT);
-}
-
 export function CommentsToggle(): React.JSX.Element | null {
   const control = useDescriptionCommentsControlOrUndefined();
   const { listing, onListing } = useCommentFocus();
@@ -191,19 +215,6 @@ export function CommentsToggle(): React.JSX.Element | null {
       </Tooltip>
     </span>
   );
-}
-
-export interface PageCommentOn {
-  readonly element:
-    | {
-        readonly path: string;
-        readonly quote: string;
-        readonly section: string;
-        readonly words?: true;
-      }
-    | undefined;
-  readonly box: FrameBox | undefined;
-  readonly crop?: string;
 }
 
 export function holdsFiles(starting: RefObject<HTMLElement | null>): boolean {
@@ -230,20 +241,11 @@ export function withQuote(text: string, words: string): string {
   ]);
 }
 
-export const PAGE_COMMENT_WORDS = {
-  COMMENT: "Comment on the page",
-  PICKING: "Press an element of the page to comment on it",
-  WHOLE_PAGE: "Whole page",
-  DRAFT: "Draft comment",
-} as const;
-
 export function ownWordsIn(text: string): boolean {
   return messageBlocks(text).some(
     (block) => block.kind === MESSAGE_BLOCK.WORDS && block.lines.some((line) => line.trim() !== ""),
   );
 }
-
-const PIN_ROOM = 48;
 
 export function pinStands(box: FrameBox): CommentPinStands {
   return box.left < PIN_ROOM ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE;
@@ -263,5 +265,3 @@ export function threadsByElement(
 
   return by;
 }
-
-export const COMMENT_CARD_LEAST = 240;
