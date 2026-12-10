@@ -32,6 +32,7 @@ import {
   useMessageActions,
 } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import type { ChatRowActions } from "./chat-row-actions.js";
 import { filesByName } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
@@ -345,12 +346,23 @@ function AskedPictures({
 export function ChatRowAnswered({
   line,
   body,
+  editor,
 }: {
   line: ChatLineAnswer & { readonly message: ManagerChatLiveMessage };
   body: SentMessageBody;
+  editor: ReactNode | undefined;
 }): React.JSX.Element {
   const asks = useChatAsks();
   const answers = line.message.answers ?? undefined;
+
+  if (editor !== undefined) {
+    return (
+      <>
+        {body.files}
+        {editor}
+      </>
+    );
+  }
 
   if (answers === undefined) {
     return (
@@ -521,7 +533,7 @@ export function ChatThreadMessage({
   writer: FeedWriter;
   continues?: boolean | undefined;
   later?: LaterMark | undefined;
-  actions: ChatMessageActions;
+  actions: ChatRowActions;
   under: ReactNode;
 }): React.JSX.Element {
   const history = useChatEditHistory(agentId, message);
@@ -543,7 +555,7 @@ export function ChatThreadMessage({
           actions={actions}
           under={under}
         >
-          <ChatRowAnswered line={{ ...answer, message }} body={body} />
+          <ChatRowAnswered line={{ ...answer, message }} body={body} editor={actions.editor} />
         </FeedMessage>
       )}
     </ChatMessageBody>

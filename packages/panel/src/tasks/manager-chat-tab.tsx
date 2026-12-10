@@ -15,7 +15,6 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
-import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import {
   answerCopyWords,
   type InboxItem,
@@ -156,8 +155,8 @@ import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
-import { useChatMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
@@ -185,7 +184,7 @@ import {
   useChatAsks,
   useMessageResolve,
 } from "./manager-chat-ask.js";
-import { AnswerEditField, type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
+import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -375,8 +374,11 @@ function ManagerMessage({
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
   const history = useChatEditHistory(doors.agentId, message);
 
-  const actions = useChatMessageActions({
+  const actions = useChatRowActions({
     message,
+    answer: line,
+    readerId: doors.readerId,
+    edit: doors.edit,
     react: doors.react,
     pin: doors.pin,
     onThread: thread.onOpen,
@@ -430,6 +432,7 @@ function ManagerMessage({
           >
             <ChatRowAnswered
               line={line}
+              editor={actions.editor}
               body={{
                 files: body.files,
                 words:
@@ -461,7 +464,7 @@ function slackTeammateActor(message: ManagerChatLiveMessage): Actor | undefined 
 }
 
 function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoors }): ReactNode {
-  const { message, place } = line;
+  const { message } = line;
   const own = message.authorUserId !== null && message.authorUserId === doors.readerId;
 
   const person = usePerson(
@@ -471,53 +474,8 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   );
 
   const sender = slackTeammateActor(message) ?? person;
-  const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
-
-  if (own && edit.editing === message.id) {
-    const answerEdit = answerEditOf(line.askThread ?? [], message.answers ?? undefined);
-
-    return (
-      <ChatMessageBody message={message}>
-        {(body) => (
-          <ChannelMessage
-            messageId={message.id}
-            pinned={chatPinnedWords(message)}
-            pinnedBy={chatPinnedBy(message)}
-            avatar={avatar}
-            name={name}
-            at={sentTime(message.createdAt)}
-            sentAt={message.createdAt}
-            mark={slackMarkOf(message)}
-            continues={!place.opens}
-          >
-            {body.files}
-            {answerEdit === undefined ? (
-              <ChatEditField
-                messageId={message.id}
-                words={message.text}
-                box={edit.box}
-                onSave={(text) => edit.onSave(message.id, text, message.text)}
-                onCancel={edit.onClose}
-              />
-            ) : (
-              <AnswerEditField
-                messageId={message.id}
-                itemId={line.askItem?.id}
-                words={message.text}
-                box={edit.box}
-                edit={answerEdit}
-                title={line.askItem?.title}
-                onSave={(text, answers) => edit.onSave(message.id, text, message.text, answers)}
-                onCancel={edit.onClose}
-              />
-            )}
-          </ChannelMessage>
-        )}
-      </ChatMessageBody>
-    );
-  }
 
   return (
     <ChatMessageBody message={message}>
@@ -552,17 +510,19 @@ function PersonMessageRow({
 }): ReactNode {
   const { message, place } = line;
   const thread = threadOf(message, doors);
-  const { markUnread, edit } = doors;
+  const { markUnread } = doors;
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
   const history = useChatEditHistory(doors.agentId, message);
 
-  const actions = useChatMessageActions({
+  const actions = useChatRowActions({
     message,
+    answer: line,
+    readerId: doors.readerId,
+    edit: doors.edit,
     react: doors.react,
     pin: doors.pin,
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
-    onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
     later,
     deleteThread: own
@@ -603,7 +563,7 @@ function PersonMessageRow({
           </>
         }
       >
-        <ChatRowAnswered line={line} body={body} />
+        <ChatRowAnswered line={line} body={body} editor={actions.editor} />
       </ChannelMessage>
       {actions.menu}
     </>
