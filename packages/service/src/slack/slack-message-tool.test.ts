@@ -136,18 +136,31 @@ const keptIn = (agent: Agent) =>
     );
 
     const chat = yield* readManagerChatPage(agent.userId, agent.id, { limit: 10 });
+    const lines = chat.map((line) => line.id);
 
     const onChat = chat.flatMap((line) =>
       line.attachments.flatMap((each) => ("id" in each ? [each.id] : [])),
     );
 
-    return { blobKeys: kept.map((each) => each.blobKey), onChat, ids: kept.map((each) => each.id) };
+    return {
+      blobKeys: kept.map((each) => each.blobKey),
+      onChat,
+      ids: kept.map((each) => each.id),
+      lines,
+    };
   });
 
 const sentToSlack = (agent: Agent, recording: Uint8Array) =>
   Effect.gen(function* () {
     const store = memoryBlobStore();
     const sent: Uint8Array[] = [];
+    const blocks: unknown[] = [];
+
+    const slack: SlackWebApi = (method, args) => {
+      if (args.blocks !== undefined) blocks.push(args.blocks);
+
+      return slackWithChannel(method, args);
+    };
 
     const transfer: SlackFileTransfer = {
       ...slackFileTransferFake(),
@@ -163,7 +176,7 @@ const sentToSlack = (agent: Agent, recording: Uint8Array) =>
       unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
       recordingSandbox(store, recording),
     ).pipe(
-      Effect.provideService(SlackBot, slackBotOver(slackWithChannel, transfer)),
+      Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
       Effect.provide(store.layer),
     );
 
@@ -171,19 +184,25 @@ const sentToSlack = (agent: Agent, recording: Uint8Array) =>
     const drawn = calledPicturesOf(AGENT_TOOL.SEND_SLACK_MESSAGE, null, unparsedWire(answer));
     const shown = drawn.flatMap((each) => (each.kept ? [each.picture.id] : []));
 
-    return { sent, objects: store.objects, shown, kept: yield* keptIn(agent) };
+    return { sent, blocks, objects: store.objects, shown, kept: yield* keptIn(agent) };
   });
 
 it.layer(getTestDB())("send_slack_message's files", (it) => {
   it.effect.each([AGENT_KIND.MANAGER, AGENT_KIND.CODER])(
-    "a %s's file is stored once, kept in Vespin, and streamed to Slack from storage",
+    "a %s's file is stored once, kept in Vespin, and streamed to Slack from storage under an Open in Vespin link",
     (kind) =>
       Effect.gen(function* () {
         const agent = yield* openAgent(kind);
         const recording = mp4Bytes(4, 3);
-        const { sent, objects, shown, kept } = yield* sentToSlack(agent, recording);
+        const { sent, blocks, objects, shown, kept } = yield* sentToSlack(agent, recording);
 
         assert.deepEqual(sent, [recording]);
+        const [line] = kept.lines;
+
+        const opened =
+          kind === AGENT_KIND.MANAGER ? `/agent/${agent.id}/message/${line}` : `/agent/${agent.id}`;
+
+        assert.match(JSON.stringify(blocks), new RegExp(`${opened}\\|Open in Vespin`));
         const [blobKey, ...others] = objects.keys();
         assert.deepEqual(others, []);
         assert.deepEqual(objects.get(blobKey ?? "")?.bytes, recording);
