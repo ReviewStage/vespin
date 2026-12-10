@@ -264,7 +264,7 @@ import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reac
 import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { ThreadOpening } from "./manager-chat-tab.js";
 import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
-import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
+import { ChatSlackMark, THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   chatLaterSubject,
@@ -2058,6 +2058,7 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      mark={<ChatSlackMark message={thread.root} />}
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
       fold={handling.fold}
