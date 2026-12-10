@@ -1,14 +1,17 @@
 import { launchBusyRender } from "./host/launch-arguments.js";
 
-const BUSY_MS = launchBusyRender();
+type BusyRender = (writing: boolean) => void;
 
-let busyRender: ((writing: boolean) => void) | undefined;
+function loadBusyRender(): BusyRender | undefined {
+  const busyMs = launchBusyRender();
 
-if (BUSY_MS !== undefined) {
-  void import("./dev/busy-render.js").then((dev) => {
-    busyRender = dev.busyRenderFor(BUSY_MS);
-  });
+  if (busyMs === undefined) return undefined;
+  const dev: typeof import("./dev/busy-render.js") = require("./dev/busy-render.js");
+
+  return dev.busyRenderFor(busyMs);
 }
+
+const busyRender = loadBusyRender();
 
 export function rigBusyRender(writing: boolean): void {
   busyRender?.(writing);
