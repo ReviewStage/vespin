@@ -641,6 +641,7 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   if (landing !== undefined) void prefetchAgentPlaces(landing);
 
   if (matchedRoutes.includes(taskRoute)) void prefetchDescriptionComments().catch(() => undefined);
+
   const drawsMarkdown = matchedRoutes.some((route) => route.options.loader === markdownFirst);
 
   return Promise.all([

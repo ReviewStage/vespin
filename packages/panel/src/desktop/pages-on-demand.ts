@@ -115,8 +115,9 @@ function quietOnDemand<Loaded, Props extends object>(
     }, [landed]);
 
     if (failed !== undefined) throw failed.cause;
+    const drawn = landed ?? place.landed();
 
-    return landed === undefined ? null : createElement(pick(landed), props);
+    return drawn === undefined ? null : createElement(pick(drawn), props);
   };
 }
 
