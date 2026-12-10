@@ -33,11 +33,30 @@ function afterTasks(tasks: TasksRead, answered: InboxFeed): InboxFeed {
   return tasks === TASKS_READ.FAILED ? INBOX_FEED.FAILED : INBOX_FEED.READING;
 }
 
+function foundHome(home: HomeRead | undefined): home is InboxItemHome {
+  return home !== undefined && home !== HOME_READ.MISSING && home !== HOME_READ.FAILED;
+}
+
 export function threadLookedFor(reads: ThreadFeedReads): boolean {
   return !reads.inFeed && !reads.held && feedOf(reads) === INBOX_FEED.ANSWERED;
 }
 
-export function threadStanding(reads: ThreadFeedReads, lookup: ThreadLookup): InboxFeed {
+export function threadAwaited(reads: ThreadFeedReads, lookup: ThreadLookup): boolean {
+  const { drawn, home, homeInbox } = lookup;
+
+  return (
+    !drawn &&
+    threadLookedFor(reads) &&
+    foundHome(home) &&
+    (home.taskId === null || homeInbox === INBOX_FEED.ANSWERED)
+  );
+}
+
+export function threadStanding(
+  reads: ThreadFeedReads,
+  lookup: ThreadLookup,
+  overdue: boolean,
+): InboxFeed {
   const answered = feedOf(reads);
   const { drawn, home, homeInbox } = lookup;
 
@@ -51,8 +70,8 @@ export function threadStanding(reads: ThreadFeedReads, lookup: ThreadLookup): In
 
   if (home === HOME_READ.FAILED) return INBOX_FEED.FAILED;
 
-  if (home.taskId === null || homeInbox === INBOX_FEED.ANSWERED) {
-    return afterTasks(reads.tasks, INBOX_FEED.READING);
+  if (threadAwaited(reads, lookup)) {
+    return overdue ? INBOX_FEED.FAILED : afterTasks(reads.tasks, INBOX_FEED.READING);
   }
 
   return homeInbox;
