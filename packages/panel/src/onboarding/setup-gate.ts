@@ -30,19 +30,27 @@ const SETUP_NOT_OWED = keptKey(
 function useSetupLoadedAhead(
   gate: SetupGate,
   accountId: string | undefined,
-  settledNone: boolean,
+  allRead: boolean,
 ): void {
   const [notOwedOnDevice, , keepNotOwed] = useKept(SETUP_NOT_OWED, []);
   const knownNotOwed = accountId !== undefined && notOwedOnDevice.includes(accountId);
+  const settledNone = gate === SETUP_GATE.NONE && allRead;
 
   useEffect(() => {
     if (gate === SETUP_GATE.WAIT && accountId !== undefined && !knownNotOwed) prefetchSetupSteps();
   }, [gate, accountId, knownNotOwed]);
 
   useEffect(() => {
-    if (!settledNone || accountId === undefined || knownNotOwed) return;
-    keepNotOwed((kept) => [...kept, accountId]);
-  }, [settledNone, accountId, knownNotOwed, keepNotOwed]);
+    if (accountId === undefined) return;
+
+    if (settledNone && !knownNotOwed) {
+      keepNotOwed((kept) => (kept.includes(accountId) ? kept : [...kept, accountId]));
+    }
+
+    if (gate === SETUP_GATE.OWED && knownNotOwed) {
+      keepNotOwed((kept) => kept.filter((one) => one !== accountId));
+    }
+  }, [gate, settledNone, accountId, knownNotOwed, keepNotOwed]);
 }
 
 export function useSetupGate(
@@ -101,10 +109,7 @@ export function useSetupGate(
   useSetupLoadedAhead(
     gate,
     accountId,
-    gate === SETUP_GATE.NONE &&
-      settings?.accountRead === true &&
-      fresh !== undefined &&
-      agent !== undefined,
+    settings?.accountRead === true && models !== undefined && tasks.listRead,
   );
 
   return gate;
