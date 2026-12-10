@@ -873,6 +873,8 @@ private final class HoldsPlaceView: UIView {
   private var kept: KeptRow?
   private var moving = false
   private var focusWatches: [NSObjectProtocol] = []
+  private var traced: [String: CGFloat] = [:]
+  private var tracedSize: CGFloat = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -921,7 +923,10 @@ private final class HoldsPlaceView: UIView {
         MainActor.assumeIsolated { self?.mark() }
       },
       found.observe(\.contentSize) { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.hold() }
+        MainActor.assumeIsolated {
+          self?.trace()
+          self?.hold()
+        }
       },
     ]
     mark()
@@ -990,6 +995,36 @@ private final class HoldsPlaceView: UIView {
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
     if let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
     return anchor.flatMap { list.indexPath(for: $0) }
+  }
+
+  private func trace() {
+    guard let list, list.numberOfSections > 0 else { return }
+    let count = list.numberOfItems(inSection: 0)
+    let keyed = keyedRows(of: list)?.rows
+    let visibleTop = list.contentOffset.y + list.adjustedContentInset.top
+    var heights: [String: CGFloat] = [:]
+    var changed: [String] = []
+    var firstShown = -1
+    for item in 0..<count {
+      guard let placed = list.collectionViewLayout.layoutAttributesForItem(at: IndexPath(item: item, section: 0)) else { continue }
+      if firstShown < 0, placed.frame.maxY > visibleTop { firstShown = item }
+      let at = item - (keyed?.lead ?? 0)
+      let name = keyed.flatMap { at >= 0 && at < $0.count ? String($0.keys[at].suffix(6)) : nil } ?? "#\(item)"
+      let height = placed.frame.height
+      heights[name] = height
+      if let was = traced[name], abs(was - height) > 0.5, changed.count < 14 {
+        changed.append("\(item):\(name) \(Int(was))>\(Int(height))\(placed.frame.maxY <= visibleTop ? "^" : "")")
+      }
+    }
+    traced = heights
+    let size = list.contentSize.height
+    defer { tracedSize = size }
+    guard !changed.isEmpty || abs(size - tracedSize) > 0.5 else { return }
+    NSLog(
+      "[Vespin] trace size %.0f>%.0f offset %.0f first %ld drag %ld decel %ld: %@",
+      tracedSize, size, list.contentOffset.y, firstShown, list.isDragging ? 1 : 0, list.isDecelerating ? 1 : 0,
+      changed.joined(separator: ", ") as NSString
+    )
   }
 
   private func hold() {
