@@ -86,6 +86,13 @@ const INSTABOX_CALLS_AT_ONCE = {
   [INSTABOX_PLAN.TEAM]: 256,
 } as const satisfies Record<InstaboxPlan, number>;
 
+const INSTABOX_IDLE_PAUSE = {
+  [INSTABOX_PLAN.FREE]: undefined,
+  [INSTABOX_PLAN.PRO]: SANDBOX_STOP_AFTER,
+  [INSTABOX_PLAN.BUILDER]: SANDBOX_STOP_AFTER,
+  [INSTABOX_PLAN.TEAM]: SANDBOX_STOP_AFTER,
+} as const satisfies Record<InstaboxPlan, Duration.Duration | undefined>;
+
 const instaboxPlan = Config.Literals(Object.values(INSTABOX_PLAN), INSTABOX_PLAN_ENVIRONMENT).pipe(
   Config.withDefault(INSTABOX_PLAN.FREE),
 );
@@ -170,9 +177,16 @@ function instaboxHostId(machineId: string): string {
     : machineId;
 }
 
-const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
+function instaboxForPlan(plan: InstaboxPlan) {
+  const idlePause = INSTABOX_IDLE_PAUSE[plan];
+
+  if (idlePause === undefined) return instabox({ vault: false });
+
+  return instabox({ vault: false, autoSuspendMs: Duration.toMillis(idlePause) });
+}
+
+const INSTABOX_SANDBOX_ENTRY: Omit<SandboxProviderEntry, "open" | "callBound"> = {
   key: SANDBOX_PROVIDER.INSTABOX,
-  open: () => instabox({ vault: false, autoSuspendMs: Duration.toMillis(SANDBOX_STOP_AFTER) }),
   commands: onInstance(instaboxCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
@@ -212,5 +226,9 @@ export const cloudSandboxEntries: Effect.Effect<
 > = Effect.map(instaboxPlan, (plan) => [
   VERCEL_SANDBOX_ENTRY,
   SAIL_SANDBOX_ENTRY,
-  { ...INSTABOX_SANDBOX_ENTRY, callBound: INSTABOX_CALLS_AT_ONCE[plan] },
+  {
+    ...INSTABOX_SANDBOX_ENTRY,
+    open: () => instaboxForPlan(plan),
+    callBound: INSTABOX_CALLS_AT_ONCE[plan],
+  },
 ]);

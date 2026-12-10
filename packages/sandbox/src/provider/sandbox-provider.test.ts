@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Sandbox as InstaboxSandbox } from "@insforge/instabox-sdk";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Duration, Effect, Schema } from "effect";
+import { ConfigProvider, Duration, Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { capabilitiesOf } from "../compute-sandbox.js";
 import { SANDBOX_PLACEMENT, sandboxRegistry } from "../registry.js";
@@ -18,9 +18,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.effect(
-  "an Instabox box is created without the Vault, archived at its lifetime and paused when idle",
-  () =>
+it.effect.each([
+  { plan: "free", autoSuspendMs: undefined },
+  { plan: "pro", autoSuspendMs: 600_000 },
+])(
+  "an Instabox box on the $plan plan is created without the Vault, archived at its lifetime and paused when idle where the plan allows it",
+  ({ plan, autoSuspendMs: expectedAutoSuspendMs }) =>
     Effect.gen(function* () {
       const asked: unknown[] = [];
 
@@ -30,7 +33,11 @@ it.effect(
         throw new Error("the fixture creates no machine");
       });
 
-      const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      const entries = yield* cloudSandboxEntries.pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ INSTABOX_PLAN: plan }))),
+      );
+
+      const registry = yield* sandboxRegistry(entries, {
         deploymentDefault: SANDBOX_PROVIDER.INSTABOX,
         unextendedCap: Duration.hours(1),
       });
@@ -52,7 +59,7 @@ it.effect(
 
       assert.deepStrictEqual(
         { vault, archiveMs, autoSuspendMs },
-        { vault: false, archiveMs: 3_600_000, autoSuspendMs: 600_000 },
+        { vault: false, archiveMs: 3_600_000, autoSuspendMs: expectedAutoSuspendMs },
       );
     }),
 );
