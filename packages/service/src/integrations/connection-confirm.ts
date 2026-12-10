@@ -16,6 +16,7 @@ import {
   type ApprovalStatus,
 } from "@repo/features/agent-approval-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
+import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { cutText, type WireRecord } from "@repo/wire";
 import { Clock, DateTime, Duration, Effect, Exit, Option, Schedule } from "effect";
 import { keptApprovalInput } from "../agents/native-events/runner-approvals.js";
@@ -80,7 +81,7 @@ function titleOf(call: ConfirmedCall, confirming: McpConfirmation): string {
   const asked =
     confirming.question ?? `${INTEGRATION_NAME[call.provider]} asks you to confirm this`;
 
-  return cutText(asked, APPROVAL_BOUNDS.MAX_TEXT_CHARS);
+  return cutText(markdownPlainText(asked), APPROVAL_BOUNDS.MAX_TEXT_CHARS);
 }
 
 function settledOf(read: Option.Option<AskedApprovalAnswer>): boolean {
@@ -145,7 +146,7 @@ export function memberChoice(
       subagentId: null,
       toolName: mcpToolName(call.connectionName, call.tool),
       title: titleOf(call, confirming),
-      description: cutText(confirming.message, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+      description: cutText(markdownPlainText(confirming.message), APPROVAL_BOUNDS.MAX_TEXT_CHARS),
       input: keptApprovalInput(call.input),
       commandPrefix: null,
       connection: call.connectionName,

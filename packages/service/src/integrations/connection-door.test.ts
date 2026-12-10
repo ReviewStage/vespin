@@ -563,6 +563,10 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.equal(ask?.ask.toolUseId, "toolu_send");
         assert.equal(ask?.ask.connection, GMAIL);
         assert.equal(ask?.ask.title, "Allow Vespin to send this email?");
+        assert.equal(
+          ask?.ask.description,
+          "Send an email to sam@example.com, outside your organization?",
+        );
 
         yield* answerApproval({
           userId: member.userId,
