@@ -64,7 +64,7 @@ env:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
-        id: "${TAB == 'Home' ? 'Tasks' : TAB}"
+        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
     commands:
       - runFlow:
           file: show-sidebar.yaml
@@ -73,7 +73,7 @@ env:
           while:
             notVisible:
               id: "place-row"
-              text: "${TAB == 'Home' ? 'Tasks' : TAB}"
+              text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
           commands:
             - swipe:
                 start: "15%, 35%"
@@ -83,23 +83,23 @@ env:
       - extendedWaitUntil:
           visible:
             id: "place-row"
-            text: "${TAB == 'Home' ? 'Tasks' : TAB}"
+            text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
           timeout: 30000
       - tapOn:
           id: "place-row"
-          text: "${TAB == 'Home' ? 'Tasks' : TAB}"
+          text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
-        id: "${TAB == 'Home' ? 'Tasks' : TAB}"
+        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
       visible:
         id: "place-row"
-        text: "${TAB == 'Home' ? 'Tasks' : TAB}"
+        text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
     commands:
       - tapOn:
           id: "place-row"
-          text: "${TAB == 'Home' ? 'Tasks' : TAB}"
+          text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB == 'Agents'}

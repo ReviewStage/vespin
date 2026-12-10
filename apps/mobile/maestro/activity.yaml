@@ -15,6 +15,13 @@ env:
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
+- tapOn:
+    text: "Needs you.*"
+    index: 0
+- waitForAnimationToEnd
+- takeScreenshot: activity-needs-you
+- tapOn: "All"
+- waitForAnimationToEnd
 - runFlow:
     file: subflows/open-item.yaml
     env:

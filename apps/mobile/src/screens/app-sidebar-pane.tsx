@@ -180,7 +180,7 @@ export function AppSidebarPane() {
               <PlaceRow
                 id={SIDEBAR_PLACE.INBOX}
                 symbol={GLYPH.ACTIVITY}
-                label={IOS_PLACE_WORDS.INBOX}
+                label={IOS_PLACE_WORDS.ACTIVITY}
                 count={waiting}
               />
             ) : null}

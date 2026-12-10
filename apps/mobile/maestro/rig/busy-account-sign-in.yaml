@@ -31,5 +31,5 @@ env:
     visible: "Know when an agent needs you"
     timeout: 30000
 - tapOn: "Not now"
-- assertVisible: "Inbox"
+- assertVisible: "Activity"
 - stopApp

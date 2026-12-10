@@ -33,7 +33,7 @@ onFlowComplete:
           text: "Search"
       - assertVisible:
           id: "place-row"
-          text: "Inbox"
+          text: "Activity"
       - assertVisible:
           id: "place-row"
           text: "Automations"

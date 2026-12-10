@@ -11,7 +11,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - assertNotVisible:
     id: "new-task-floating"

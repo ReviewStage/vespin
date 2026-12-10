@@ -14,20 +14,17 @@ import {
   type LaterAgentLook,
   LaterRow,
   LIST_LOOK,
+  type ListScopes,
   ListSection,
   RowForEach,
   RowList,
-  Screen,
   useMinute,
 } from "@repo/ui-native";
-import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { type LaterShownRow, laterOpens, useLater } from "../later/use-later.js";
+import { useLaterRowOpen } from "../later/later-route.js";
+import type { Later, LaterShownRow } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
-
-const SCREEN_OPTIONS = { title: LATER_LIST_WORDS.TITLE, headerLargeTitleEnabled: false } as const;
 
 function laterKey(row: LaterShownRow): string {
   return row.id;
@@ -57,20 +54,17 @@ function useLaterAgents(
   };
 }
 
-export function LaterScreen() {
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+export function LaterList({
+  later,
+  scopes,
+}: {
+  readonly later: Later;
+  readonly scopes: ListScopes;
+}) {
+  const open = useLaterRowOpen();
   const pictureOf = useMemberPictures();
   const now = useMinute();
   const [sectionsOpen, setSectionsOpen] = useState(LATER_SECTIONS_OPEN_AT_FIRST);
-
-  const open = (row: LaterShownRow) => {
-    const route = laterOpens(row.subject);
-
-    if (route !== undefined) router.push(onOwnTab(route));
-  };
-
-  const later = useLater(open);
   const agentOf = useLaterAgents(later.rows);
   const reading = later.standing === HELD_STANDING.NEVER;
   const failed = later.standing === HELD_STANDING.NEVER_FAILED;
@@ -99,52 +93,47 @@ export function LaterScreen() {
   const byId = new Map(later.rows.map((row) => [row.id, row]));
 
   return (
-    <>
-      <Stack.Screen options={SCREEN_OPTIONS} />
-      <Screen>
-        <RowList
-          look={LIST_LOOK.PLAIN}
-          empty={empty}
-          onRefresh={later.retry}
-          onSelect={(id) => {
-            const row = byId.get(id);
+    <RowList
+      look={LIST_LOOK.PLAIN}
+      scopes={scopes}
+      empty={empty}
+      onRefresh={later.retry}
+      onSelect={(id) => {
+        const row = byId.get(id);
 
-            if (row !== undefined) open(row);
-          }}
+        if (row !== undefined) open(row);
+      }}
+    >
+      {sections.map(({ section, rows }) => (
+        <ListSection
+          key={section}
+          title={LATER_SECTION_LABEL[section]}
+          count={rows.length}
+          foldable
+          folded={!sectionsOpen[section]}
+          onFold={(folded) => fold(section, folded)}
         >
-          {sections.map(({ section, rows }) => (
-            <ListSection
-              key={section}
-              title={LATER_SECTION_LABEL[section]}
-              count={rows.length}
-              foldable
-              folded={!sectionsOpen[section]}
-              onFold={(folded) => fold(section, folded)}
-            >
-              <RowForEach data={rows} keyOf={laterKey}>
-                {(row) => {
-                  const swipes = later.rowSwipes(row);
+          <RowForEach data={rows} keyOf={laterKey}>
+            {(row) => {
+              const swipes = later.rowSwipes(row);
 
-                  return (
-                    <LaterRow
-                      id={row.id}
-                      subject={row.subject}
-                      savedAt={row.savedAt}
-                      remindAt={row.remindAt}
-                      pictureOf={pictureOf}
-                      agentOf={agentOf}
-                      menu={later.rowMenu(row)}
-                      leadingActions={swipes.leading}
-                      trailingActions={swipes.trailing}
-                    />
-                  );
-                }}
-              </RowForEach>
-            </ListSection>
-          ))}
-        </RowList>
-      </Screen>
-      {later.sheet}
-    </>
+              return (
+                <LaterRow
+                  id={row.id}
+                  subject={row.subject}
+                  savedAt={row.savedAt}
+                  remindAt={row.remindAt}
+                  pictureOf={pictureOf}
+                  agentOf={agentOf}
+                  menu={later.rowMenu(row)}
+                  leadingActions={swipes.leading}
+                  trailingActions={swipes.trailing}
+                />
+              );
+            }}
+          </RowForEach>
+        </ListSection>
+      ))}
+    </RowList>
   );
 }
