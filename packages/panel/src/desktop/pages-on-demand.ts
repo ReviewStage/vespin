@@ -97,7 +97,7 @@ function quietOnDemand<Loaded, Props extends object>(
     const [failed, setFailed] = useState<LoadFailure>();
 
     useEffect(() => {
-      if (landed !== undefined || place.loaded()) return;
+      if (landed !== undefined) return;
       let mounted = true;
 
       place.load().then(
