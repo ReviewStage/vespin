@@ -5,11 +5,12 @@ import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agen
 import { KeptPane } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, beforeAll, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { useManagerSettingsDialog } from "./manager-settings-dialog.js";
+import { prefetchManagerSettings } from "./pages-on-demand.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -32,6 +33,8 @@ const MANAGER: AgentSummary = {
 const ACTS = { renamable: false, archive: undefined, archiving: false, deletion: undefined };
 
 const AGENTS = agentsControl();
+
+beforeAll(prefetchManagerSettings);
 
 let root: Root | undefined;
 
