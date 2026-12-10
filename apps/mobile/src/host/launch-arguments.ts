@@ -33,6 +33,7 @@ const LAUNCH_ARGUMENT = {
   BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
+  SWIPE_CARD: "swipeCard",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
@@ -248,6 +249,10 @@ export function launchUpdateNeeded(): boolean {
 
 export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
+}
+
+export function launchSwipeCard(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SWIPE_CARD);
 }
 
 export function launchStreamTurn(): number | undefined {

@@ -709,6 +709,15 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": [
+        "apps/mobile/modules/swipe-card/",
+        "apps/mobile/src/screens/swipe-card-screen.tsx",
+        "apps/mobile/src/app/(app)/swipe-card.tsx",
+        "packages/ui-native/src/swipe-card"
+      ],
+      "flows": ["swipe-card"]
+    },
+    {
       "paths": ["apps/mobile/modules/pill-field/ios/"],
       "flows": ["pill-field", "compose", "mention-list", "description-edit"]
     },

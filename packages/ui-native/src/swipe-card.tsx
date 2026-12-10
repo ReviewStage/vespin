@@ -1,0 +1,121 @@
+import { requireNativeView } from "expo";
+import { type ComponentType, type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
+import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type { Glyph } from "./glyph.js";
+import { useColors } from "./tokens/colors.js";
+import { RADIUS_OFF_GRID } from "./tokens/space.js";
+
+export const SWIPE_SIDE = {
+  RIGHT: "right",
+  LEFT: "left",
+} as const;
+
+export type SwipeSide = (typeof SWIPE_SIDE)[keyof typeof SWIPE_SIDE];
+
+export const SWIPE_WAY = {
+  DRAG: "drag",
+  PRESS: "press",
+} as const;
+
+export type SwipeWay = (typeof SWIPE_WAY)[keyof typeof SWIPE_WAY];
+
+export interface SwipeCardFace {
+  readonly title: string;
+  readonly detail?: string | undefined;
+  readonly glyph?: Glyph | undefined;
+}
+
+export interface SwipeCardHandle {
+  commit(side: SwipeSide): Promise<boolean>;
+  bringBack(): Promise<boolean>;
+}
+
+interface NativeFace extends SwipeCardFace {
+  readonly tint: ColorValue;
+  readonly ink: ColorValue;
+}
+
+interface NativeSwipeCardDoors {
+  commit(side: SwipeSide): Promise<boolean>;
+  bringBack(): Promise<boolean>;
+}
+
+interface NativeSwipeCardProps {
+  readonly ref?: Ref<NativeSwipeCardDoors> | undefined;
+  readonly right: NativeFace;
+  readonly left: NativeFace;
+  readonly blocked?: NativeFace | undefined;
+  readonly corner: number;
+  readonly onCommit: (
+    event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly by: SwipeWay }>,
+  ) => void;
+  readonly onCancel: (
+    event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly blocked: boolean }>,
+  ) => void;
+  readonly onGone: (event: NativeSyntheticEvent<{ readonly side: SwipeSide }>) => void;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly testID?: string | undefined;
+  readonly children: ReactNode;
+}
+
+const MODULE = "SwipeCard";
+
+const NativeSwipeCard: ComponentType<NativeSwipeCardProps> =
+  requireNativeView<NativeSwipeCardProps>(MODULE);
+
+export function SwipeCard({
+  ref,
+  right,
+  left,
+  rightBlocked,
+  onCommit,
+  onCancel,
+  onGone,
+  style,
+  testID,
+  children,
+}: {
+  readonly ref?: Ref<SwipeCardHandle> | undefined;
+  readonly right: SwipeCardFace;
+  readonly left: SwipeCardFace;
+  readonly rightBlocked?: SwipeCardFace | undefined;
+  readonly onCommit: (side: SwipeSide, by: SwipeWay) => void;
+  readonly onCancel?: ((side: SwipeSide, blocked: boolean) => void) | undefined;
+  readonly onGone?: ((side: SwipeSide) => void) | undefined;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly testID?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+  const native = useRef<NativeSwipeCardDoors>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      commit: async (side) => (await native.current?.commit(side)) ?? false,
+      bringBack: async () => (await native.current?.bringBack()) ?? false,
+    }),
+    [],
+  );
+
+  return (
+    <NativeSwipeCard
+      ref={native}
+      right={{ ...right, tint: colors.ACCENT, ink: colors.ON_ACCENT }}
+      left={{ ...left, tint: colors.TEXT, ink: colors.GROUND }}
+      blocked={
+        rightBlocked === undefined
+          ? undefined
+          : { ...rightBlocked, tint: colors.CHIP_EDGE_STRONG, ink: colors.TEXT_BODY }
+      }
+      corner={RADIUS_OFF_GRID.CARD}
+      onCommit={(event) => onCommit(event.nativeEvent.side, event.nativeEvent.by)}
+      onCancel={(event) => onCancel?.(event.nativeEvent.side, event.nativeEvent.blocked)}
+      onGone={(event) => onGone?.(event.nativeEvent.side)}
+      style={style}
+      testID={testID}
+    >
+      {children}
+    </NativeSwipeCard>
+  );
+}

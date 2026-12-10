@@ -1,0 +1,52 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      swipeCard: "true"
+- extendedWaitUntil:
+    visible: "Swipe the card"
+    timeout: 30000
+- assertVisible:
+    id: "swipe-card"
+- takeScreenshot: swipe-card-resting
+- swipe:
+    start: 50%, 40%
+    end: 50%, 15%
+- assertVisible: "Swipe the card"
+- swipe:
+    start: 30%, 45%
+    end: 45%, 45%
+    duration: 1500
+- assertVisible: "Canceled right short"
+- swipe:
+    start: 20%, 45%
+    end: 95%, 45%
+- assertVisible: "Gone right off"
+- assertNotVisible:
+    id: "swipe-card-thread"
+- tapOn: "Undo"
+- assertVisible: "Back"
+- assertVisible:
+    id: "swipe-card-thread"
+- swipe:
+    start: 80%, 45%
+    end: 5%, 45%
+- assertVisible: "Gone left off"
+- tapOn: "Undo"
+- assertVisible: "Back"
+- tapOn: "Block Send"
+- swipe:
+    start: 20%, 45%
+    end: 95%, 45%
+- assertVisible: "Canceled right blocked"
+- tapOn: "Send"
+- assertVisible: "Canceled right blocked"
+- tapOn: "Allow Send"
+- tapOn: "Send"
+- assertVisible: "Gone right off"
+- takeScreenshot: swipe-card-gone
+- tapOn: "Undo"
+- assertVisible: "Back"
+- takeScreenshot: swipe-card-back
