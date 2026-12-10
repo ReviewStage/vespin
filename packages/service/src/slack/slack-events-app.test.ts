@@ -41,7 +41,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
-import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -242,7 +242,10 @@ const ownerEmail = (owner: string) =>
 function askButton(
   item: string,
   ask: string,
-  picked: { readonly choice?: string; readonly reply?: typeof INBOX_REPLY.DONE },
+  picked: {
+    readonly choice?: string;
+    readonly reply?: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.ANSWERED;
+  },
 ) {
   return {
     action_id: randomUUID(),
@@ -935,6 +938,61 @@ it.layer(SUITE)("our Slack route", (it) => {
               : [],
           ),
           ["Replies here no longer reach this ask, so I didn't act on that. Answer it in Vespin."],
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack, and with none ticked answers nothing",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
+          type: INBOX_ASK.DO,
+          steps: Array.from({ length: 12 }, (_, at) => `Step ${at + 1}`),
+        });
+
+        const send = askButton(item.id, askId, { reply: INBOX_REPLY.ANSWERED });
+
+        const group = (places: readonly number[]) => ({
+          picks: {
+            type: "checkboxes",
+            selected_options: places.map((place) => ({ value: String(place) })),
+          },
+        });
+
+        const ticking = (places: readonly number[]) => ({
+          first: group(places.filter((place) => place < 10)),
+          second: group(places.filter((place) => place >= 10)),
+        });
+
+        const pressed = (places: readonly number[]) => {
+          const kept = keptAfterResponse();
+
+          return answer(
+            bot,
+            press(send, slackUserId, SIGNING_SECRET, ticking(places)),
+            kept.layer,
+          ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
+        };
+
+        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+            m.answers === undefined ? [] : [m.answers],
+          ),
+        );
+
+        yield* pressed([]);
+        const afterNone = yield* answered;
+        yield* pressed([0, 11]);
+
+        assert.deepEqual(afterNone, []);
+        assert.deepEqual(
+          (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
+          [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
       });
     },
