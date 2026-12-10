@@ -31,6 +31,7 @@ export interface SandboxService {
   readonly ids: SandboxIds;
   readonly defaultVcpus: SandboxVcpus;
   readonly lifetime: Duration.Duration | undefined;
+  readonly snapshotRetention: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly portAuth: SandboxPortAuth;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;

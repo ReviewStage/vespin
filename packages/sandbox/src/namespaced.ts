@@ -1,5 +1,5 @@
 import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
-import { Effect, Predicate } from "effect";
+import { type Duration, Effect, Predicate } from "effect";
 import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
@@ -23,7 +23,11 @@ export interface SandboxRecord {
 
 export interface SandboxRecords {
   readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
-  readonly record: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
+  readonly record: (
+    record: SandboxRecord,
+    retention: Duration.Duration | undefined,
+  ) => Effect.Effect<void, SandboxUnavailable>;
+  readonly forget: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
 }
 
 export interface SandboxScope {
@@ -77,11 +81,21 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       if (records === undefined || id === undefined) return Effect.void;
 
       return records
-        .record(recordOf(kind, id))
+        .record(
+          recordOf(kind, id),
+          kind === SANDBOX_RECORD_KIND.SNAPSHOT ? sandbox.snapshotRetention : undefined,
+        )
         .pipe(Effect.tapError(() => Effect.ignore(undo(id))));
     });
 
   const boxOf = (name: string) => (opaque ? name : undefined);
+
+  const snapshotForgotten = (snapshotId: string) =>
+    records === undefined
+      ? Effect.void
+      : records
+          .forget(recordOf(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId))
+          .pipe(Effect.catch((unforgotten) => Effect.logWarning(unforgotten.message)));
 
   const notOurs = (call: SandboxCall, kind: SandboxRecordKind, id: string) =>
     new SandboxUnavailable({ call, retryable: false, detail: `${id} ${NOT_OURS[kind]}` });
@@ -116,8 +130,15 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
 
     if (snapshotId === undefined) return act();
 
-    return ours(call, SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId, act, () =>
-      Effect.fail(new SnapshotGone({ call })),
+    const forgetIfGone = (failure: SandboxError) =>
+      failure instanceof SnapshotGone ? snapshotForgotten(snapshotId) : Effect.void;
+
+    return ours(
+      call,
+      SANDBOX_RECORD_KIND.SNAPSHOT,
+      snapshotId,
+      () => Effect.tapError(act(), forgetIfGone),
+      () => Effect.fail(new SnapshotGone({ call })),
     );
   };
 
@@ -193,7 +214,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         SANDBOX_CALL.SNAPSHOT,
         SANDBOX_RECORD_KIND.SNAPSHOT,
         snapshotId,
-        () => sandbox.deleteSnapshot(snapshotId),
+        () => Effect.andThen(sandbox.deleteSnapshot(snapshotId), snapshotForgotten(snapshotId)),
         () => Effect.void,
       ),
     activity: activityWithin(sandbox.activity),

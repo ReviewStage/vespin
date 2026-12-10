@@ -11,6 +11,7 @@ import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
+import { pruneSandboxNamespaceRecords } from "../agents/sandbox-namespace-prune.js";
 import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -80,6 +81,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
     releaseDeletedSandboxes,
+    pruneSandboxRecords: pruneSandboxNamespaceRecords,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
   });

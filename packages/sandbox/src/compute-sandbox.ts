@@ -451,6 +451,7 @@ export interface ComputeSandboxConfig {
   readonly vcpus: SandboxVcpus;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly snapshotRetention?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly swapRemovedForSnapshot?: boolean | undefined;
   readonly activity?: ProviderActivity | undefined;
@@ -1004,6 +1005,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         : Effect.succeed(putAway),
     activity: config.activity === undefined ? undefined : activityOver(config.activity),
     lifetime: config.lifetime,
+    snapshotRetention: config.snapshotRetention,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(

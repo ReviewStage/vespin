@@ -10,6 +10,7 @@ export const sandboxNamespaceRecordTable = pgTable(
     kind: text("kind").$type<SandboxRecordKind>().notNull(),
     id: text("id").notNull(),
     recordedAt: timestamptz("recorded_at").notNull(),
+    checkedAt: timestamptz("checked_at"),
   },
   (table) => [primaryKey({ columns: [table.provider, table.namespace, table.kind, table.id] })],
 );
