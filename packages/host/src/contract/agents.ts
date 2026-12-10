@@ -80,6 +80,8 @@ import {
   managerChatThreadOlderParamsSchema,
   managerChatThreadParamsSchema,
   managerChatUnsendParamsSchema,
+  managerChatVersionsAnswerViewSchema,
+  managerChatVersionsParamsSchema,
   managerThreadsOlderParamsSchema,
   replyButtonAnswerViewSchema,
   replyButtonParamsSchema,
@@ -354,6 +356,14 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not edit the message on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_VERSIONS: hostAct({
+    input: managerChatVersionsParamsSchema,
+    output: managerChatVersionsAnswerViewSchema,
+    refusal: "Could not read the message's earlier versions on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_CHAT_THREAD_DELETE: hostAct({

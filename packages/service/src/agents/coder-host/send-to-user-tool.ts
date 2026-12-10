@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
@@ -29,7 +28,7 @@ import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
@@ -177,14 +176,6 @@ function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_I
 
   return Result.fail(SEND_TO_USER_REFUSAL.UNREADABLE);
 }
-
-const stampedSaid = (managerId: string, answer: WireRecord) =>
-  Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) => stampAgentSaid(managerId, new Date(now))),
-    Effect.tapError(logStoreFailure),
-    Effect.ignore,
-    Effect.as(answer),
-  );
 
 function titleOf(text: string): string {
   const line = (text.split("\n").find((each) => each.trim() !== "") ?? text).replace(/\s+/gu, " ");
@@ -505,7 +496,7 @@ export function runSendToUser(
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
 
-    if (posted === undefined) return yield* stampedSaid(manager.id, mirrored);
+    if (posted === undefined) return mirrored;
 
     const withAsk: WireRecord =
       posted.status === ACTION_RESULT_STATUS.ACCEPTED
@@ -516,7 +507,7 @@ export function runSendToUser(
           }
         : { ...mirrored, ask_refused: posted.reason };
 
-    return yield* stampedSaid(manager.id, withAsk);
+    return withAsk;
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),

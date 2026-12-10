@@ -17,13 +17,14 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, type EditHistory, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ComponentProps, ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { useChatEditHistory } from "./chat-edit-history.js";
 import {
   type ChatMarks,
   type ChatMessageActions,
@@ -125,6 +126,7 @@ export function FeedMessage({
   at,
   continues = false,
   edited = false,
+  history,
   later,
   pinned,
   pinnedBy,
@@ -139,6 +141,7 @@ export function FeedMessage({
   settled?: SettledSaid | undefined;
   continues?: boolean | undefined;
   edited?: boolean | undefined;
+  history?: EditHistory | undefined;
   later?: LaterMark | undefined;
   pinned?: string | undefined;
   pinnedBy?: ReactNode;
@@ -163,6 +166,7 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
+        history={history}
         later={later}
         pinned={pinned}
         pinnedBy={pinnedBy}
@@ -502,6 +506,7 @@ export function HeldItemMessage({
 }
 
 export function ChatThreadMessage({
+  agentId,
   message,
   answer = NO_ANSWER,
   writer,
@@ -510,6 +515,7 @@ export function ChatThreadMessage({
   actions,
   under,
 }: {
+  agentId: string;
   message: ManagerChatLiveMessage;
   answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
@@ -518,6 +524,8 @@ export function ChatThreadMessage({
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
+  const history = useChatEditHistory(agentId, message);
+
   return (
     <ChatMessageBody message={message}>
       {(body) => (
@@ -528,6 +536,7 @@ export function ChatThreadMessage({
           continues={continues}
           settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
+          history={history}
           later={later}
           pinned={chatPinnedWords(message)}
           pinnedBy={chatPinnedBy(message)}

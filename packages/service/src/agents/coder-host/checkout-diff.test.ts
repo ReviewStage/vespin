@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CHECKOUT_DIFF_BOUNDS } from "@repo/agent-runner/checkout-diff";
 import { CHANGED_FILE_STATUS, PATCH_OMITTED } from "@repo/features/agent-wire";
 import { test } from "vitest";
 import { checkoutDiffFiles } from "./checkout-diff.js";
@@ -132,4 +133,46 @@ test("each file of a diff is read with its paths, a space in one among them, kin
     ],
   });
   assert.deepEqual(checkoutDiffFiles(""), { files: [], truncated: false });
+});
+
+test("a file whose patch runs past the diff's byte bound is still listed, its patch left out as too large", () => {
+  const header = [
+    "diff --git a/data/fixture.json b/data/fixture.json",
+    "new file mode 100644",
+    "index 0000000..1234567",
+    "--- /dev/null",
+    "+++ b/data/fixture.json",
+    "@@ -0,0 +1,5000 @@",
+    "",
+  ].join("\n");
+
+  const output = `${header}${`+${"x".repeat(1023)}\n`.repeat(5000)}`.slice(
+    0,
+    CHECKOUT_DIFF_BOUNDS.MAX_BYTES,
+  );
+
+  const read = checkoutDiffFiles(output);
+
+  assert.deepEqual(
+    {
+      truncated: read.truncated,
+      files: read.files.map(({ path, status, patch, omitted }) => ({
+        path,
+        status,
+        patch,
+        omitted,
+      })),
+    },
+    {
+      truncated: true,
+      files: [
+        {
+          path: "data/fixture.json",
+          status: CHANGED_FILE_STATUS.ADDED,
+          patch: null,
+          omitted: PATCH_OMITTED.TOO_LARGE,
+        },
+      ],
+    },
+  );
 });

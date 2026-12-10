@@ -155,6 +155,7 @@ import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { useChatEditHistory } from "./chat-edit-history.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
@@ -200,6 +201,7 @@ import {
 } from "./manager-chat-thread-delete.js";
 import {
   ChatSlackMark,
+  MessageSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
@@ -275,6 +277,9 @@ interface RowThread {
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
   if (message.slackMirrored === true) return <ChatSlackMark message={message} />;
+
+  if (message.slackMessageUrl !== undefined)
+    return <MessageSlackMark href={message.slackMessageUrl} />;
 
   return message.slackWritten === true ? <SlackThreadMark /> : null;
 }
@@ -368,6 +373,7 @@ function ManagerMessage({
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
+  const history = useChatEditHistory(doors.agentId, message);
 
   const actions = useChatMessageActions({
     message,
@@ -406,6 +412,7 @@ function ManagerMessage({
             contextMenu={actions.contextMenu}
             held={actions.held}
             edited={message.editedAt !== null}
+            history={history}
             actions={actions.bar}
             under={
               <>
@@ -547,6 +554,7 @@ function PersonMessageRow({
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
+  const history = useChatEditHistory(doors.agentId, message);
 
   const actions = useChatMessageActions({
     message,
@@ -585,6 +593,7 @@ function PersonMessageRow({
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
+        history={history}
         actions={actions.bar}
         under={
           <>

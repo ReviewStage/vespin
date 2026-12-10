@@ -1027,8 +1027,10 @@ body,
 .side-panel-bar {
   --ui-button-hover-fill: var(--ui-color-fill-hover);
 
+  container: side-panel / inline-size;
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-control-gap);
@@ -1038,6 +1040,10 @@ body,
 
 :where(:root):not([data-ui-room="narrow"]) .desktop-shell .side-panel-bar {
   padding-left: 0;
+}
+
+.side-panel-bar > .side-panel-tabs {
+  min-width: calc(2 * var(--ui-control-height));
 }
 
 :where(:root):not([data-ui-room="narrow"])

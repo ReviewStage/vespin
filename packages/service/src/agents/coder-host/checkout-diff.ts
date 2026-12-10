@@ -29,7 +29,7 @@ function sideOf(line: string): string | undefined {
   return named === NO_SIDE ? undefined : named.slice(2);
 }
 
-function fileOf(lines: readonly string[]): AgentChangedFile {
+function fileOf(lines: readonly string[], whole: boolean): AgentChangedFile {
   const header = lines[0] ?? "";
   let status: ChangedFileStatus = CHANGED_FILE_STATUS.MODIFIED;
   let path: string | undefined;
@@ -67,7 +67,7 @@ function fileOf(lines: readonly string[]): AgentChangedFile {
     ? PATCH_OMITTED.SECRET
     : binary
       ? PATCH_OMITTED.BINARY
-      : patch.length > CHANGES_BOUNDS.MAX_PATCH_CHARS
+      : !whole || patch.length > CHANGES_BOUNDS.MAX_PATCH_CHARS
         ? PATCH_OMITTED.TOO_LARGE
         : null;
 
@@ -95,10 +95,12 @@ export function checkoutDiffFiles(output: string): CheckoutDiffFiles {
   if (last !== undefined && last.at(-1) === "") last.pop();
   const cut = new TextEncoder().encode(output).length >= CHECKOUT_DIFF_BOUNDS.MAX_BYTES;
   const whole = cut ? sections.slice(0, -1) : sections;
-  const kept = whole.slice(0, CHANGES_BOUNDS.MAX_FILES);
+  const kept = whole.slice(0, CHANGES_BOUNDS.MAX_FILES).map((section) => fileOf(section, true));
+  const room = cut && kept.length < CHANGES_BOUNDS.MAX_FILES ? sections.slice(-1) : [];
+  const partial = room.filter((section) => section.length > 1);
 
   return {
-    files: kept.map(fileOf),
+    files: [...kept, ...partial.map((section) => fileOf(section, false))],
     truncated: cut || whole.length > kept.length,
   };
 }

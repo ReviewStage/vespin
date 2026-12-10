@@ -36,6 +36,7 @@ import {
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -207,7 +208,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         }
       };
 
-      const transfer = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+      const transfer = slackFileTransferFake();
       yield* linkSlackInstallation({
         organizationId: manager.organizationId,
         teamId: "T0001",

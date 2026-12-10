@@ -500,7 +500,7 @@ export type TranscriptItem = {
       readonly slackThreadUrl?: string | undefined;
       readonly inbox?: ChatInboxReply | undefined;
       readonly answer?: ChatAnswerShown | undefined;
-      readonly edited?: boolean | undefined;
+      readonly editedAt?: number | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
       readonly workShown?: boolean | undefined;
       readonly from?: readonly OriginPart[] | undefined;
@@ -2800,7 +2800,7 @@ function chatLineItems(
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
     slackMirrored: message.slackMirrored,
     slackThreadUrl: message.slackThreadUrl,
-    edited: message.editedAt !== null,
+    editedAt: message.editedAt ?? undefined,
     reactions: message.reactions ?? [],
   } as const;
 

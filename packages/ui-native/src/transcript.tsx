@@ -685,9 +685,8 @@ function ChannelSaid({
                         wordPictures={item.wordPictures}
                         wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
                         after={
-                          item.edited === true &&
                           pieces.slice(index + 1).every((each) => each.kind !== CHAT_PIECE.WORDS)
-                            ? CHAT_EDIT_WORDS.EDITED
+                            ? editedAfter(item, sender.name, drawing)
                             : undefined
                         }
                       />
@@ -1674,12 +1673,35 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
   readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
+  readonly onOpenEditHistory?: ((edited: EditedMessage) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
+}
+
+export interface EditedMessage {
+  readonly messageId: string;
+  readonly by: string;
+  readonly text: string;
+  readonly editedAt: number;
+}
+
+function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
+  const open = drawing.onOpenEditHistory;
+  const editedAt = item.kind === TRANSCRIPT_ITEM.SAID ? item.editedAt : undefined;
+
+  if (editedAt === undefined) return undefined;
+
+  const edited = { messageId: item.place.row, by, text: item.words, editedAt };
+
+  return {
+    words: CHAT_EDIT_WORDS.EDITED,
+    heard: CHAT_EDIT_WORDS.HISTORY_SHOW,
+    onPress: open === undefined ? undefined : () => open(edited),
+  };
 }
 
 export type MessageItem = Extract<

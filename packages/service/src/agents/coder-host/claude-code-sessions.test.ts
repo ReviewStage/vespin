@@ -67,7 +67,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
-import { BlobStore } from "../../storage/blob-store.js";
+import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -87,6 +87,7 @@ import {
   stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -655,6 +656,86 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a stored video too large for a request body is named to the agent as too large to reach a Mac whose host cannot fetch files",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "start-key",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        assert.ok(Option.isSome(started));
+        const agent = started.value.agent;
+        const onMac = runnerSandboxApi();
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(onMac.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(machines),
+          Effect.provide(services(onMac)),
+        );
+
+        const written = yield* writtenLine(agent, "Watch the recording.");
+
+        const opened = yield* deliveredOpen(sessions, {
+          ...written,
+          message: [
+            { type: "text", text: "Watch the recording." },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "recording.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: { blobKey: "attachments/recording", byteCount: 50_000_000 },
+              },
+            },
+          ],
+        });
+
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
+
+        const claimed = Option.getOrThrow(
+          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+            Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+          ),
+        );
+
+        assert.ok("secrets" in claimed);
+        const { stdin } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
+
+        assert.ok(
+          stdin.includes(
+            "[recording.mp4 (video/mp4, 50,000,000 bytes) was attached, but it is too large to reach this machine; updating Vespin on it lets such files through]",
+          ),
+        );
+      }),
+  );
+
+  it.effect(
     "a local agent goes on on the account's Claude plan once its machine's own login is at its limit, handed the plan's token for that launch where its machine takes it",
     () =>
       Effect.gen(function* () {
@@ -874,7 +955,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a waiting line's file kept in the blob store reaches the sandbox, one no longer kept is passed over, and both are tombstoned when the row goes",
+    "a waiting line's file kept in the blob store is fetched onto the sandbox from its presigned address, and every kept file is tombstoned when the row goes",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -933,13 +1014,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.notEqual(handed, TURN_HANDOVER.FAILED);
 
-        const landed = api.uploads.flatMap((files) =>
-          [...files].flatMap(([path, text]) =>
-            path.endsWith("report.pdf") || path.endsWith("gone.txt") ? [text] : [],
-          ),
-        );
+        const fetched = api.runs.flatMap((run) => {
+          const url = run.env["VESPIN_FETCH_URL"];
 
-        assert.deepEqual(landed, [report]);
+          return url === undefined || !run.args.includes(carried.path)
+            ? []
+            : [new URL(url).pathname];
+        });
+
+        assert.deepEqual(fetched, [`/${blobKey}`]);
 
         const tombstones = yield* Effect.flatMap(Database, (db) =>
           Effect.andThen(
@@ -949,6 +1032,101 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.deepEqual(tombstones.map((each) => each.key).sort(), [goneKey, blobKey]);
+      }),
+  );
+
+  it.effect(
+    "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words, and one whose fetch fails is named to the agent as not passed",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const blobs = memoryBlobStore();
+        const { userId, agent } = yield* openAgent;
+        const blobKey = "attachments/recording";
+        const recording = new Uint8Array(5_000_000);
+
+        yield* Effect.flatMap(BlobStore, (store) =>
+          Effect.andThen(
+            store.put(blobKey, recording, "video/mp4"),
+            store.put("attachments/broken", recording, "video/mp4"),
+          ),
+        ).pipe(Effect.provide(blobs.layer));
+
+        api.hooks.runExit = (args) => (args.some((arg) => arg.endsWith("broken.mp4")) ? 1 : 0);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), blobs.layer)),
+        );
+
+        const written = yield* writtenLine(agent, "Watch the recording.");
+
+        const opened = yield* sessions.open({
+          ...written,
+          message: [
+            { type: "text", text: "Watch the recording." },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "recording.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: { blobKey, byteCount: recording.byteLength },
+              },
+            },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "broken.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: {
+                  blobKey: "attachments/broken",
+                  byteCount: recording.byteLength,
+                },
+              },
+            },
+          ],
+        });
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.notEqual(handed, TURN_HANDOVER.FAILED);
+
+        const fetched = api.runs.flatMap((run) =>
+          run.args.some((arg) => arg.endsWith("recording.mp4")) ? [run] : [],
+        );
+
+        assert.equal(fetched.length, 1);
+        const url = new URL(fetched[0]?.env["VESPIN_FETCH_URL"] ?? "");
+
+        assert.deepEqual(
+          [url.pathname, url.searchParams.get("operation")],
+          [`/${blobKey}`, BLOB_STORE_OPERATION.PRESIGN_GET],
+        );
+        assert.ok(api.runs.every((run) => run.args.every((arg) => !arg.includes(url.host))));
+        assert.ok(
+          api.uploads.every((files) =>
+            [...files.keys()].every((path) => !path.endsWith("recording.mp4")),
+          ),
+        );
+
+        const read = (yield* Effect.flatMap(Database, (db) =>
+          db.select({ text: runnerLine.text }).from(runnerLine),
+        ))
+          .map((row) => row.text)
+          .join("\n");
+
+        assert.deepEqual(
+          [
+            read.includes("[recording.mp4 (video/mp4, 5,000,000 bytes) was attached: it is at "),
+            read.includes(
+              "[broken.mp4 (video/mp4, 5,000,000 bytes) was attached, but it could not be passed to this machine]",
+            ),
+          ],
+          [true, true],
+        );
       }),
   );
 

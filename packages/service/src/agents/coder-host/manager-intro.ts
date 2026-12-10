@@ -77,6 +77,13 @@ const KICKOFF_SEND = {
   TEXT: "Send each with no ask, the last followed on its own lines by the three jobs, each a few words naming it and one line of the evidence you read for it, then a line inviting the member to pick one or say it in their own words.",
 } as const;
 
+const KICKOFF_ANSWER = [
+  "When the member who made you answers, picking one of the jobs or naming one in their own words, that job is yours: set yourself up for it in that same turn, without asking first and with no line before these calls. Another member's answer is ordinary chat, not this setup.",
+  `Write your own instructions with \`${AGENT_TOOL.UPDATE_AGENT}\` on your own agentId, the whole text, replacing any a template gave you: the job you now own and what stays outside it, how and when you report to the member, and whom you ask when a call is not yours to make.`,
+  `Make one standing check for it with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId, on a schedule that fits the job, such as every weekday at 10 for a daily sweep, after \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your agentId shows none already does; give it your own model and effort, personal scope, and no Slack delivery.`,
+  `Then reply in one \`${AGENT_TOOL.SEND_TO_USER}\` line naming the job and the check in plain words, as the tools accepted them, such as "I'll check every weekday at 10", and that they can change either in your settings or by telling you, and start the job's first pass at once. Where a call was refused, say what stands and what did not instead.`,
+];
+
 function kickoffScript(
   agent: Pick<Agent, "managerRole">,
   name: string,
@@ -94,6 +101,7 @@ function kickoffScript(
     KICKOFF_SCRIPT.ASK,
     `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. ${asks ? KICKOFF_SEND.ASK : KICKOFF_SEND.TEXT}`,
     "Send nothing else: no welcome, and no list of what you can do.",
+    ...KICKOFF_ANSWER,
   ];
 }
 

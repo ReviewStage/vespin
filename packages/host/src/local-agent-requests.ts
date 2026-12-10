@@ -6,11 +6,13 @@ import {
   type DeviceAgentLayout,
   type DeviceAgentRequest,
   deviceAgentDiffArgsSchema,
+  deviceAgentFetchArgsSchema,
   deviceAgentProbeArgsSchema,
   deviceAgentReadArgsSchema,
   deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
-import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { Duration, Effect, Option, Path, Ref, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -22,12 +24,17 @@ const decodeReadArgs = Schema.decodeUnknownOption(deviceAgentReadArgsSchema);
 const decodeDiffArgs = Schema.decodeUnknownOption(deviceAgentDiffArgsSchema);
 const decodeProbeArgs = Schema.decodeUnknownOption(deviceAgentProbeArgsSchema);
 const decodeUploadArgs = Schema.decodeUnknownOption(deviceAgentUploadArgsSchema);
+const decodeFetchArgs = Schema.decodeUnknownOption(deviceAgentFetchArgsSchema);
 
 const DIFF_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS);
 
 const DIFF_KILL_GRACE = Duration.seconds(3);
 
 const UPLOAD_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.UPLOAD_WAIT_MS);
+
+const FETCH_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS);
+
+const HTTP_OK = 200;
 
 export interface LocalAgentRequestBox {
   readonly env: Readonly<Record<string, string>>;
@@ -369,6 +376,89 @@ const answeredUpload = (
     return answer(yield* putFile(file.value.path, upload.value));
   });
 
+const gotFile = (fetch: typeof deviceAgentFetchArgsSchema.Type, staged: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    if (fetch.byteCount > MAX_MEDIA_FILE_BYTES) return false;
+    const answered = yield* client.execute(HttpClientRequest.get(fetch.url));
+    const stated = answered.headers["content-length"];
+
+    if (
+      answered.status !== HTTP_OK ||
+      (stated !== undefined && Number(stated) !== fetch.byteCount)
+    ) {
+      return false;
+    }
+
+    const received = yield* Ref.make(0);
+
+    const capped = answered.stream.pipe(
+      Stream.mapEffect((chunk) =>
+        Effect.map(
+          Ref.updateAndGet(received, (count) => count + chunk.byteLength),
+          (count) => ({ chunk, count }),
+        ),
+      ),
+      Stream.takeWhile(({ count }) => count <= fetch.byteCount),
+      Stream.map(({ chunk }) => chunk),
+    );
+
+    yield* Stream.run(capped, fileSystem.sink(staged, { flag: "wx", mode: fetch.mode }));
+
+    return (yield* Ref.get(received)) === fetch.byteCount;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(FETCH_DEADLINE),
+    Effect.map(Option.getOrElse(() => false)),
+    Effect.orElseSucceed(() => false),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+  );
+
+const fetchedAgentFile = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  fetch: typeof deviceAgentFetchArgsSchema.Type,
+): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    if (!fetch.path.startsWith("/")) return false;
+    const target = path.normalize(fetch.path);
+
+    if (!target.startsWith(`${layout.attachments}/`)) return false;
+    const name = target.slice(target.lastIndexOf("/") + 1);
+    const folder = yield* walkedFolder(anchors, parentOf(target), true);
+    const written = `${folder}/${name}`;
+
+    if (name === "" || (yield* isLink(written))) return false;
+    const staged = `${folder}/.vespin-fetch-${crypto.randomUUID()}`;
+
+    if (!(yield* gotFile(fetch, staged))) {
+      yield* Effect.ignore(fileSystem.remove(staged));
+
+      return false;
+    }
+
+    yield* fileSystem
+      .rename(staged, written)
+      .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(staged))));
+
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
+
+const answeredFetch = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  fetch: Option.Option<typeof deviceAgentFetchArgsSchema.Type>,
+) =>
+  Effect.map(
+    Option.isNone(fetch) ? Effect.succeed(false) : fetchedAgentFile(layout, anchors, fetch.value),
+    (fetched): DeviceAgentAnswer => ({ kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE, fetched }),
+  );
+
 export const answeredLocalAgentRequest = (
   layout: DeviceAgentLayout,
   anchors: HostAnchors,
@@ -377,7 +467,10 @@ export const answeredLocalAgentRequest = (
 ): Effect.Effect<
   DeviceAgentAnswer,
   never,
-  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner
+  | HttpClient.HttpClient
 > => {
   if (request.kind === DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) {
     return answeredDiff(layout, box, decodeDiffArgs(request.args));
@@ -389,6 +482,10 @@ export const answeredLocalAgentRequest = (
 
   if (request.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
     return answeredUpload(layout, anchors, decodeUploadArgs(request.args));
+  }
+
+  if (request.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
+    return answeredFetch(layout, anchors, decodeFetchArgs(request.args));
   }
 
   return answeredRead(layout, anchors, decodeReadArgs(request.args));

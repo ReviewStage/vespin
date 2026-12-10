@@ -751,6 +751,12 @@ function fakeService() {
 
         return editAnswer;
       }),
+    chatVersions: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatVersions:${agentId}:${messageId}`);
+
+        return { versions: [] };
+      }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`chatThreadDelete:${agentId}:${messageId}`);
