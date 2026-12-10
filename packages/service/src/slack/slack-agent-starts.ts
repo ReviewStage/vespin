@@ -99,7 +99,12 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { isAskDmThread, openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
+import {
+  isAskDmThread,
+  openChatAskInSlackThread,
+  type SlackPresser,
+  slackAnswerer,
+} from "./slack-chat-asks.js";
 import { actOnSlackEdit, type SlackEdited, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
@@ -925,7 +930,18 @@ const sendToAgent = Effect.fnUntraced(function* (
 
   const answered =
     root !== null &&
-    (yield* answerChatAskByReply(addressed, userId, agent.value.id, root, attachments));
+    (yield* answerChatAskByReply(
+      addressed,
+      teammate === undefined
+        ? { linked: Option.some(userId), teammate: undefined }
+        : {
+            linked: Option.none(),
+            teammate: { slackUserId: addressed.slackUserId, card: teammate },
+          },
+      agent.value.id,
+      root,
+      attachments,
+    ));
 
   if (answered) {
     yield* touchSlackAgentThread(kept);
@@ -1142,7 +1158,7 @@ const replyAnswers = Effect.fnUntraced(function* (
 
 const answerChatAskByReply = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
-  member: string,
+  presser: SlackPresser,
   agentId: string,
   root: string,
   attachments: readonly AgentAttachment[],
@@ -1154,24 +1170,21 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
   });
 
   if (Option.isNone(itemId)) return false;
-  const answerer = yield* slackAnswerer(itemId.value, Option.some(member));
+  const answerer = yield* slackAnswerer(itemId.value, presser);
 
   if (Option.isNone(answerer)) return false;
-  const answers = yield* replyAnswers(addressed, answerer.value, itemId.value, attachments);
+  const { userId, heardFrom } = answerer.value;
+  const answers = yield* replyAnswers(addressed, userId, itemId.value, attachments);
 
   if (answers === undefined) return false;
 
-  return yield* messageAsMember(
-    storeWriter({ tools: CODER_TOOL_SET }),
-    answerer.value,
-    itemId.value,
-    {
-      text: addressed.text,
-      clientKey: addressed.eventId,
-      attachments,
-      answers,
-    },
-  ).pipe(
+  return yield* messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, itemId.value, {
+    text: addressed.text,
+    clientKey: addressed.eventId,
+    attachments,
+    answers,
+    heardFrom,
+  }).pipe(
     Effect.as(true),
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,

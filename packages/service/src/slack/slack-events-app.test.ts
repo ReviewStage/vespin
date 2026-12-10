@@ -42,6 +42,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -1743,6 +1744,178 @@ it.layer(SUITE)("our Slack route", (it) => {
           ["notes.txt", AGENT_ATTACHMENT_TYPE.TEXT],
           ["demo.mp4", AGENT_ATTACHMENT_TYPE.OTHER],
         ]);
+      });
+    },
+  );
+
+  it.effect(
+    "a full member of a Manager app's Slack with no account answers its ask that waits on the owner, heard as a Slack teammate and named on the settled post, and leaves an ask addressed to a member open",
+    () => {
+      const calls: SlackCall[] = [];
+      const posted = "1700000008.000200";
+      const fake = fakeSlack(calls, posted);
+
+      const hunter = {
+        team_id: "T0001",
+        profile: { display_name: "Hunter", image_192: OUTSIDE_SLACK_USER.AVATAR },
+      };
+
+      const shared = slackBotOver((method, args) =>
+        method === "users.info" && args.user === "UHUNTER"
+          ? Effect.succeed({ ok: true, user: hunter })
+          : fake(method, args),
+      );
+
+      const bot = Layer.succeed(SlackBot, {
+        ...shared,
+        forAgent: (agent) =>
+          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+      });
+
+      return Effect.gen(function* () {
+        const { agentId, owner, conversationId, organizationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const database = yield* Database;
+        const thread = "1700000008.000100";
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(organizationId, teammate);
+
+        const hunterSaid = (event: WireRecord) => {
+          const kept = keptAfterResponse();
+
+          return answerManager(
+            bot,
+            managerRequest(agentId, "events", {
+              type: "event_callback",
+              team_id: "T0001",
+              event_id: `Ev${randomUUID()}`,
+              authorizations: [{ user_id: "U0MANAGER" }],
+              event: { user: "UHUNTER", channel: "C0001", ...event },
+            }),
+            kept.layer,
+          ).pipe(Effect.andThen(kept.run));
+        };
+
+        yield* hunterSaid({ type: "app_mention", text: "<@U0MANAGER> book dinner", ts: thread });
+
+        const [root] = yield* database
+          .select({ id: chatColumns.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, agentId))
+          .orderBy(inboxMessage.seq);
+
+        const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
+        const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+        const ask = (clientKey: string, asked: WireRecord) =>
+          runSendToUser(
+            {
+              caller: { kind: AGENT_CALLER.AGENT, agent: manager },
+              agentSessions,
+              agentSessionsAs: () => agentSessions,
+              writer: storeWriter({ tools: CODER_TOOL_SET }),
+              clientKey,
+            },
+            unparsedWire({ thread_ts: root?.id, ...asked }),
+            () => Promise.reject(new Error("no sandbox")),
+          ).pipe(Effect.provide(bot));
+
+        const before = calls.length;
+        yield* ask("call-ask", {
+          text: "Which place?",
+          ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Nopa" }, { label: "Zuni" }] },
+        });
+
+        const buttonsOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      action_id: Schema.optionalKey(Schema.String),
+                      value: Schema.optionalKey(Schema.String),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const [button] = calls
+          .slice(before)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []))
+          .flatMap((blocks) => buttonsOf(blocks))
+          .flatMap((block) => block.elements ?? [])
+          .flatMap(({ action_id, value }) =>
+            action_id === undefined || value === undefined ? [] : [{ action_id, value }],
+          );
+
+        assert.ok(button !== undefined);
+
+        const pressed = new URLSearchParams({
+          payload: JSON.stringify({
+            type: "block_actions",
+            user: { id: "UHUNTER", team_id: "T0001" },
+            team: { id: "T0001", domain: "team" },
+            container: { type: "message", channel_id: "C0001", message_ts: posted },
+            actions: [{ ...button, type: "button", block_id: "b", action_ts: "1700000008.000300" }],
+            state: { values: {} },
+          }),
+        }).toString();
+
+        const updatedBefore = calls.length;
+        const kept = keptAfterResponse();
+        yield* answerManager(
+          bot,
+          slackRequest(
+            "application/x-www-form-urlencoded",
+            pressed,
+            MANAGER_SIGNING_SECRET,
+            `/api/slack/managers/interactivity?id=${agentId}`,
+          ),
+          kept.layer,
+        ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
+
+        const askStatuses = database
+          .select({ ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(and(eq(inboxItem.agentId, agentId), isNotNull(inboxMessage.ask)))
+          .orderBy(inboxMessage.createdAt)
+          .pipe(
+            Effect.map((rows) => rows.flatMap((row) => (row.ask === null ? [] : [row.ask.status]))),
+          );
+
+        const heard = yield* database
+          .select({ sender: messages.sender, name: messages.senderName })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId))
+          .orderBy(messages.createdAt);
+
+        const rewritten = calls
+          .slice(updatedBefore)
+          .flatMap((call) => (call.method === "chat.update" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
+        assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
+        assert.ok(rewritten.some((blocks) => blocks.includes('Hunter: Chose \\"Nopa\\"')));
+
+        yield* ask("call-do", {
+          text: "Confirm the booking.",
+          to: `[@Teammate](${encodeMention({ kind: MENTION_KIND.PERSON, userId: teammate }, { workspace: "acme", repository: null })})`,
+          ask: { type: INBOX_ASK.DO, steps: ["Call Nopa"] },
+        });
+        yield* hunterSaid({
+          type: "message",
+          channel_type: "channel",
+          text: "Booked it.",
+          ts: "1700000008.000900",
+          thread_ts: thread,
+        });
+
+        assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
       });
     },
   );

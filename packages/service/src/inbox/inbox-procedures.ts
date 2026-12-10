@@ -8,7 +8,7 @@ import {
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
-import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
+import { type LineSender, type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { readersItem } from "@repo/features/inbox-list-model";
@@ -176,6 +176,11 @@ function agentHearing(userId: string, agentId: string) {
   return hostedStoreOrUnavailable(agentTakingMessage(userId, agentId, readAgent));
 }
 
+export interface HeardFrom {
+  readonly sender: LineSender;
+  readonly lead: string;
+}
+
 const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -187,6 +192,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   },
   counted: Effect.Effect<void, never, DatabaseServices>,
   asChat?: ChatSaid,
+  heardFrom?: HeardFrom,
 ) {
   const { text, clientKey, attachments } = message;
   const { id: itemId, agentId } = item;
@@ -206,9 +212,10 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       ...heard,
+      ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
       attachments,
       clientKey,
-      sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });
   });
@@ -288,9 +295,10 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
+    readonly heardFrom?: HeardFrom | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, id } = sent;
+  const { text, clientKey, attachments, answers, id, heardFrom } = sent;
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -354,6 +362,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     { text: message, clientKey, attachments },
     counted,
     asChat,
+    heardFrom,
   );
 
   return { item, outcome, ...writtenIn };
@@ -369,6 +378,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
+    readonly heardFrom?: HeardFrom | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -690,9 +700,10 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly revision?: number | undefined;
     readonly id?: string | undefined;
     readonly answersNothing?: boolean | undefined;
+    readonly heardFrom?: HeardFrom | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision, id } = asked;
+  const { text, clientKey, attachments, answers, revision, id, heardFrom } = asked;
 
   if (id !== undefined) {
     if (answers !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -710,6 +721,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       clientKey,
       attachments,
       answers,
+      heardFrom,
     });
   }
 
