@@ -585,12 +585,14 @@ function pressOf(card: Element | undefined): HTMLElement | undefined {
 
 function ColumnScrollKept({
   scroller,
+  workspaceId,
   column,
 }: {
   scroller: RefObject<HTMLDivElement | null>;
+  workspaceId: string | undefined;
   column: string;
 }): null {
-  usePlaceKept(scroller, KEPT_SCROLL.BOARD_COLUMN, column);
+  usePlaceKept(scroller, KEPT_SCROLL.BOARD_COLUMN, workspaceId, column);
 
   return null;
 }
@@ -811,7 +813,11 @@ function TaskBoardColumnView({
               )}
             </Stack>
           </ScrollArea>
-          <ColumnScrollKept scroller={scroller} column={columnValue(column.head)} />
+          <ColumnScrollKept
+            scroller={scroller}
+            workspaceId={tasks.workspace?.id}
+            column={columnValue(column.head)}
+          />
         </div>
       )}
       <OlderCompleted older={column.older} onShow={onShowOlder} />

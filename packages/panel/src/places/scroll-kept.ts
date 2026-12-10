@@ -3,7 +3,10 @@ import type { HistoryLocation, RouterHistory } from "@tanstack/react-router";
 
 const ENTRIES_KEPT = 50;
 
-type EntryPlaces = Map<KeptScrollName, Map<string | undefined, ScrollPlace>>;
+type EntryPlaces = Map<
+  KeptScrollName,
+  Map<string | undefined, Map<string | undefined, ScrollPlace>>
+>;
 
 function entryKeyOf({ state, href }: HistoryLocation): string {
   return state.__TSR_key ?? href;
@@ -53,7 +56,9 @@ export class DocumentPlaces implements ScrollPlaces {
     if (leftKey === entryKeyOf(standing)) return;
 
     for (const named of this.#entries.get(leftKey)?.values() ?? []) {
-      for (const place of named.values()) place.settled = true;
+      for (const parts of named.values()) {
+        for (const place of parts.values()) place.settled = true;
+      }
     }
   }
 
@@ -91,15 +96,20 @@ export class DocumentPlaces implements ScrollPlaces {
     };
   }
 
-  here(name: KeptScrollName, document: string | undefined): ScrollPlace {
+  here(name: KeptScrollName, document: string | undefined, part: string | undefined): ScrollPlace {
     const entry = this.#entryHere();
-    const named = entry.get(name) ?? new Map<string | undefined, ScrollPlace>();
+
+    const named =
+      entry.get(name) ?? new Map<string | undefined, Map<string | undefined, ScrollPlace>>();
+
     entry.set(name, named);
-    const kept = named.get(document);
+    const parts = named.get(document) ?? new Map<string | undefined, ScrollPlace>();
+    named.set(document, parts);
+    const kept = parts.get(part);
 
     if (kept !== undefined) return kept;
     const place = new ScrollPlace();
-    named.set(document, place);
+    parts.set(part, place);
 
     return place;
   }

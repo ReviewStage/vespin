@@ -29,7 +29,11 @@ export class ScrollPlace {
 }
 
 export interface ScrollPlaces {
-  readonly here: (name: KeptScrollName, document: string | undefined) => ScrollPlace;
+  readonly here: (
+    name: KeptScrollName,
+    document: string | undefined,
+    part: string | undefined,
+  ) => ScrollPlace;
   readonly entry: () => string;
   readonly listen: (heard: () => void) => () => void;
 }
@@ -37,6 +41,12 @@ export interface ScrollPlaces {
 interface Held {
   readonly name: KeptScrollName;
   readonly document: string | undefined;
+  readonly part: string | undefined;
+}
+
+interface Hold {
+  readonly place: ScrollPlace;
+  readonly another: boolean;
 }
 
 export const ScrollPlacesContext = createContext<ScrollPlaces | undefined>(undefined);
@@ -48,18 +58,23 @@ function holdOf(
   places: ScrollPlaces,
   name: KeptScrollName,
   document: string | undefined,
-): ScrollPlace {
+  part: string | undefined,
+): Hold {
   const last = lastHeld.get(box);
-  lastHeld.set(box, { name, document });
-  const place = places.here(name, document);
-  const another = last !== undefined && (last.name !== name || last.document !== document);
+  lastHeld.set(box, { name, document, part });
+  const place = places.here(name, document, part);
 
-  if (another && !place.settled) box.scrollTop = 0;
+  const another =
+    last !== undefined &&
+    (last.name !== name ||
+      last.part !== part ||
+      (last.document !== undefined && last.document !== document));
 
-  return place;
+  return { place, another };
 }
 
-function holdPlace(box: HTMLElement, place: ScrollPlace): () => void {
+function holdPlace(box: HTMLElement, { place, another }: Hold): () => void {
+  let made: number | undefined;
   let ours: number | undefined;
   let held = true;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -89,11 +104,24 @@ function holdPlace(box: HTMLElement, place: ScrollPlace): () => void {
   };
 
   const keep = () => {
+    if (made !== undefined && box.scrollTop === made) {
+      made = undefined;
+
+      return;
+    }
+
+    made = undefined;
+
     if (held && place.settled && (ours === undefined || box.scrollTop === ours)) return;
     letGo();
     place.top = box.scrollTop;
     place.settled = true;
   };
+
+  if (another && !place.settled && box.scrollTop !== 0) {
+    box.scrollTop = 0;
+    made = 0;
+  }
 
   deadline = setTimeout(letGo, LANDING_MS);
 
@@ -112,7 +140,7 @@ function holdPlace(box: HTMLElement, place: ScrollPlace): () => void {
 
 function holdAcrossEntries(
   box: HTMLElement,
-  hold: (box: HTMLElement) => ScrollPlace,
+  hold: (box: HTMLElement) => Hold,
   places: ScrollPlaces | undefined,
 ): () => void {
   let at = places?.entry();
@@ -135,7 +163,7 @@ function holdAcrossEntries(
 
 function useHold(
   scroller: RefObject<HTMLElement | null>,
-  hold: ((box: HTMLElement) => ScrollPlace) | undefined,
+  hold: ((box: HTMLElement) => Hold) | undefined,
   places: ScrollPlaces | undefined,
 ): void {
   const onScreen = useKeptOnScreen();
@@ -153,20 +181,31 @@ export function useScrollKept(
   scroller: RefObject<HTMLElement | null>,
   place: ((box: HTMLElement) => ScrollPlace) | undefined,
 ): void {
-  useHold(scroller, place, undefined);
+  const hold = useMemo(
+    () =>
+      place === undefined
+        ? undefined
+        : (box: HTMLElement) => ({ place: place(box), another: false }),
+    [place],
+  );
+
+  useHold(scroller, hold, undefined);
 }
 
 export function usePlaceKept(
   scroller: RefObject<HTMLElement | null>,
   name: KeptScrollName,
   document?: string | undefined,
+  part?: string | undefined,
 ): void {
   const places = use(ScrollPlacesContext);
 
   const hold = useMemo(
     () =>
-      places === undefined ? undefined : (box: HTMLElement) => holdOf(box, places, name, document),
-    [places, name, document],
+      places === undefined
+        ? undefined
+        : (box: HTMLElement) => holdOf(box, places, name, document, part),
+    [places, name, document, part],
   );
 
   useHold(scroller, hold, places);
