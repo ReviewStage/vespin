@@ -107,7 +107,7 @@ env:
       true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
     commands:
       - repeat:
-          times: 6
+          times: 12
           while:
             notVisible:
               text: "On a desktop"
@@ -115,15 +115,15 @@ env:
                 id: "composer-field"
           commands:
             - swipe:
-                start: "50%, 80%"
-                end: "50%, 62%"
+                start: "50%, 62%"
+                end: "50%, 80%"
                 duration: 1000
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - repeat:
-          times: 6
+          times: 12
           while:
             notVisible:
               text: "On a desktop"
@@ -131,8 +131,8 @@ env:
                 id: "composer-field"
           commands:
             - swipe:
-                start: "50%, 74%"
-                end: "50%, 56%"
+                start: "50%, 56%"
+                end: "50%, 74%"
                 duration: 1000
 - runFlow:
     when:
