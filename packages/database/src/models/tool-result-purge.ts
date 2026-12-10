@@ -210,18 +210,20 @@ function purgedParts(
 
 function purgeConversation(userId: string, purge: ToolResultPurge, conversationId: string) {
   return Effect.gen(function* () {
+    const asked = { userId, conversationId, partTypes: purge.partTypes };
+    const unlocked = yield* findHoldingMessages(asked);
+
+    if (!unlocked.some((row) => purgedParts(row.parts, purge.purgedPart).purged > 0)) {
+      return { parts: 0, pictures: 0 };
+    }
+
     const locked = yield* lockOwnedConversation({ userId, conversationId });
 
     if (locked.length === 0) return { parts: 0, pictures: 0 };
-
-    const holding = yield* findHoldingMessages({
-      userId,
-      conversationId,
-      partTypes: purge.partTypes,
-    });
+    const holding = yield* findHoldingMessages(asked);
 
     let parts = 0;
-    const pictureIds: string[] = [];
+    const pictureIds = new Set<string>();
 
     for (const row of holding) {
       const rewritten = purgedParts(row.parts, purge.purgedPart);
@@ -234,13 +236,14 @@ function purgeConversation(userId: string, purge: ToolResultPurge, conversationI
         parts: JSON.stringify(rewritten.parts),
       });
       parts += rewritten.purged;
-      pictureIds.push(...rewritten.pictureIds);
+
+      for (const id of rewritten.pictureIds) pictureIds.add(id);
     }
 
     const deleted =
-      pictureIds.length === 0
+      pictureIds.size === 0
         ? []
-        : yield* deletePictures({ userId, conversationId, ids: pictureIds });
+        : yield* deletePictures({ userId, conversationId, ids: [...pictureIds] });
 
     return { parts, pictures: deleted.length };
   });
