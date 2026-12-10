@@ -118,9 +118,11 @@ function managersHeld(
   const known = index.listed.get(workspaceId);
 
   if (known !== undefined) return known;
+
   const listed = [...index.held.values()]
     .filter((agent) => agent.workspaceId === workspaceId)
     .toSorted(byId);
+
   index.listed.set(workspaceId, listed);
 
   return listed;
