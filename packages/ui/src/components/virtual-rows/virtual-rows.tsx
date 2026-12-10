@@ -480,10 +480,6 @@ export function VirtualRows({
     [scroller],
   );
 
-  useLayoutEffect(() => {
-    recheck(setScrolledEarly);
-  });
-
   useEffect(() => {
     const box = scroller.current;
 
@@ -630,6 +626,11 @@ export function VirtualRows({
     if (marginRead.current !== undefined || fromEnd) return;
     queueMicrotask(() => placeBlock((at) => flushSync(() => setMargin(at))));
   }, [sized, placeBlock, fromEnd]);
+  useLayoutEffect(() => {
+    if (!leftUnseen.current) return;
+    placeBlock(setMargin);
+    recheck(setScrolledEarly);
+  });
   useLayoutEffect(() => {
     const heard = watching.current;
     const element = block.current;

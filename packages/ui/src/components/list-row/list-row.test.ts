@@ -1116,19 +1116,19 @@ test("a row taken away with the pointer on its press is heard as the pointer lea
 
 interface TwoRuns {
   readonly container: HTMLElement;
-  readonly drawn: (name: string) => (string | undefined)[];
-  readonly view: { top: number; height: number };
+  readonly drawn: (name: string) => (string | null)[];
+  readonly view: { top: number; height: number; belowAt?: number };
+  readonly redraw: () => void;
   readonly scroller: React.RefObject<HTMLDivElement | null>;
 }
 
 function drawTwoRuns(
   above: readonly string[],
   below: readonly string[],
-  view: { top: number; height: number },
+  view: { top: number; height: number; belowAt?: number },
   runs?: React.RefObject<VirtualRuns | null>,
 ): TwoRuns {
   const scroller = createRef<HTMLDivElement>();
-  const belowAt = above.length * 40;
   vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -1142,7 +1142,7 @@ function drawTwoRuns(
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.classList.contains("run-below") ? belowAt : 0;
+    return this.classList.contains("run-below") ? (view.belowAt ?? above.length * 40) : 0;
   });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
@@ -1167,10 +1167,14 @@ function drawTwoRuns(
         createElement(ListRow, { title: keys[index] ?? "", onPress: ignore, place }),
     });
 
+  const redrawn = { current: (): void => undefined };
+
   function Runs(): React.JSX.Element {
     const held = useVirtualRuns();
     const first = useRef<VirtualRowsHandle>(null);
     const second = useRef<VirtualRowsHandle>(null);
+    const [, setDrawn] = useState(0);
+    redrawn.current = () => setDrawn((count) => count + 1);
 
     if (runs !== undefined) runs.current = held;
     useEffect(() => {
@@ -1192,11 +1196,9 @@ function drawTwoRuns(
   const container = draw(createElement(Runs));
 
   const drawn = (name: string) =>
-    [...container.querySelectorAll<HTMLElement>(`.${name} li[data-row-key]`)].map(
-      (row) => row.dataset.rowKey,
-    );
+    [...container.querySelectorAll(`.${name} li`)].map((row) => row.textContent);
 
-  return { container, drawn, view, scroller };
+  return { container, drawn, view, scroller, redraw: () => redrawn.current() };
 }
 
 const nameRows = (name: string, count: number) =>
@@ -1222,6 +1224,18 @@ test("a run left below the view in its first frame draws its row once the view g
 
   view.height = 1000;
   act(() => resized());
+
+  expect(drawn("run-below")).toEqual(["below 0"]);
+});
+
+test("a run left below the view in its first frame draws its row once a redraw above moves it into view, with no scroll or resize", () => {
+  const { drawn, view, redraw } = drawTwoRuns(nameRows("above", 20), ["below 0"], {
+    top: 0,
+    height: 400,
+  });
+
+  view.belowAt = 200;
+  act(() => redraw());
 
   expect(drawn("run-below")).toEqual(["below 0"]);
 });
