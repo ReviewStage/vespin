@@ -12,12 +12,19 @@ import { agentReachableBy, itemVisibleTo } from "./workspace-store.js";
 
 const MAX_VERSIONS_READ = 100;
 
+const LAST_REPLACED = sql<Date | null>`(select max(${inboxMessageVersion.replacedAt}) from ${inboxMessageVersion} where ${inboxMessageVersion.messageId} = ${inboxMessage}.${sql.identifier(inboxMessage.id.name)})`;
+
 const InboxMessageVersionSchema = Schema.Struct({
   text: Schema.String,
   writtenAt: InstantColumnSchema,
 });
 
 export type InboxMessageVersion = typeof InboxMessageVersionSchema.Type;
+
+const lockedBy = (where: SQL) =>
+  Database.use((db) =>
+    db.select({ id: inboxMessage.id }).from(inboxMessage).where(where).for("update"),
+  );
 
 const keptBy = (where: SQL, text: string, now: Date) =>
   Database.use((db) =>
@@ -26,14 +33,13 @@ const keptBy = (where: SQL, text: string, now: Date) =>
         .select({
           messageId: inboxMessage.id,
           text: inboxMessage.text,
-          writtenAt: sql<Date>`coalesce(${inboxMessage.editedAt}, ${inboxMessage.createdAt})`.as(
+          writtenAt: sql<Date>`coalesce(${LAST_REPLACED}, ${inboxMessage.createdAt})`.as(
             "written_at",
           ),
           replacedAt: sql<Date>`${now.toISOString()}::timestamptz`.as("replaced_at"),
         })
         .from(inboxMessage)
-        .where(and(where, ne(inboxMessage.text, text)))
-        .for("update"),
+        .where(and(where, ne(inboxMessage.text, text))),
     ),
   );
 
@@ -42,7 +48,7 @@ export function keepInboxMessageVersions(
   text: string,
   now: Date,
 ): Effect.Effect<void, StoreFailure, Database> {
-  return Effect.asVoid(keptBy(where, text, now));
+  return Effect.asVoid(Effect.andThen(lockedBy(where), keptBy(where, text, now)));
 }
 
 export const dropInboxMessageVersion = SqlSchema.void({

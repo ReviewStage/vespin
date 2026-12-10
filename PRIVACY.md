@@ -47,10 +47,8 @@ Owners and admins can invite people by email, upload a workspace photo, and
 connect a GitHub App installation. Within a workspace we store each task's
 name, its description (a Markdown document written by members and agents) with its
 full revision history, comments on the description, inbox items and their answers,
-the messages of threads and Manager chats, with the earlier words of each one
-that was edited, shown to whoever can read the message and deleted with it,
 pages that agents make, pictures and short videos added to any of these, and
-short facts agents save about how your team works. Every member of the workspace can see all of this. Agents record their
+short facts agents save about how your team works. Every member of the workspace can see all of this. We also store the messages of threads and Manager chats, with the earlier words of each one that was edited, shown only to whoever can read the message and deleted with it. Agents record their
 browser's videos as WebM, which iPhones cannot play, so for each video an agent records
 in a cloud sandbox, we also keep an MP4 copy, made in that agent's sandbox.
 The copy is shown to the same people as its video, is deleted with it, and is

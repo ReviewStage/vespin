@@ -4379,7 +4379,8 @@ const writeMessageEdit = SqlSchema.void({
     ),
 });
 
-const undoMessageEdit = SqlSchema.void({
+const undoMessageEdit = SqlSchema.findAll({
+  Result: Schema.Struct({ id: Schema.String }),
   Request: Schema.Struct({
     messageId: Schema.String,
     edit: MessageEditSchema,
@@ -4391,7 +4392,8 @@ const undoMessageEdit = SqlSchema.void({
       db
         .update(inboxMessage)
         .set({ ...edit, editedAt })
-        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone))),
+        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone)))
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -4506,9 +4508,8 @@ export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffe
   const { editedAt, ...edit } = before;
 
   return inTransaction(
-    Effect.andThen(
-      undoMessageEdit({ messageId, edit, editedAt, undone }),
-      dropInboxMessageVersion({ messageId, replacedAt: undone }),
+    Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
+      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
     ),
   );
 }

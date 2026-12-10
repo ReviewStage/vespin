@@ -66,7 +66,7 @@ it.layer(getTestDB())("a chat message's earlier versions", (it) => {
   );
 
   it.effect(
-    "a member's edit to the same words keeps nothing, and a deleted thread keeps none",
+    "a member's edit to the same words keeps nothing nor moves when they were written, and a deleted thread keeps none",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -89,10 +89,10 @@ it.layer(getTestDB())("a chat message's earlier versions", (it) => {
         assert.deepEqual(
           {
             unchanged,
-            changed: changed.map((version) => version.text),
+            changed,
             deleted: yield* readInboxMessageVersions(owner, read),
           },
-          { unchanged: [], changed: ["Stop"], deleted: [] },
+          { unchanged: [], changed: [{ text: "Stop", writtenAt: SENT }], deleted: [] },
         );
       }),
   );
