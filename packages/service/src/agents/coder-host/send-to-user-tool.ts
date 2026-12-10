@@ -427,14 +427,11 @@ export function runSendToUser(
     const posted =
       asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
 
-    const askStands = posted?.status === ACTION_RESULT_STATUS.ACCEPTED;
-
     const inSlack =
       written.threadRoot !== null &&
       !written.repeated &&
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
-        asks: askStands,
         messageId: written.id,
       }));
 

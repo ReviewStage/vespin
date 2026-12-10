@@ -343,6 +343,8 @@ the desktop notifies you when a reminder comes due.
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
 
+![A conversation in acme with the hover toolbar showing on the message "Left before it ships: the Resend button and the audit log line." Its More menu is open beside the message with Later highlighted, and Later's choices are open beside it: Just set aside, In 1 hour, Tomorrow, Next week, and Pick a time](apps/web/public/changelog/0.57.0/later.png)
+
 ### Improvements
 
 - The Inbox is now one view: Needs you, New, Earlier, and Handled, each

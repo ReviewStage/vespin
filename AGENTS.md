@@ -135,7 +135,7 @@ component, or add the component or variant there.
   a fixture still never carry it where that can be avoided. And an integration's
   MCP tool calls and results, a credential its provider answers among them, may
   reach the conversation, the model, an agent's transcript, and its traces. The
-  same holds for a member's own MCP server. And
+  same holds for a member's own MCP server. A Gmail, Google Drive or Google Calendar account's results are deleted from its member's transcripts, the pictures those calls returned, and its harness sessions when that account is disconnected (`packages/service/src/integrations/integration-result-purge.ts`), as Google's Workspace AI Tools Addendum requires. And
   a Terminal tab's bytes go only to the tab that opened them: through the
   terminal relay (`apps/web/server/terminal/`) and the host to that panel's
   window, never into a trace, a counted event, a fixture, or app state. And a

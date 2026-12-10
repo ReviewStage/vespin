@@ -18,6 +18,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -524,4 +525,42 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
     lines.some((line) => line.startsWith(`Chief of Staff ${INBOX_EVENT_WORDS.REPLACED}`)),
     lines.join("\n"),
   );
+});
+
+test("a Manager's message it edited says (edited), as a member's edited message does", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  handState(
+    {},
+    {
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER]: { rows: { messages: [{ ...SAID, text: "Edit test C", editedAt: 3_000 }] } },
+      },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Edit test C"), text);
+  assert.ok(text.includes(CHAT_EDIT_WORDS.EDITED), text);
 });

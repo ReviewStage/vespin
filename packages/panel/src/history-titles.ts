@@ -27,6 +27,8 @@ export const ADMIN_WORDS = "Admin";
 
 export const AUTOMATIONS_WORDS = "Automations";
 
+export const MACHINES_WORDS = "Machines";
+
 export const AUTOMATION_RUNS_WORDS = "Runs";
 
 export const NEW_AUTOMATION_WORDS = "New automation";

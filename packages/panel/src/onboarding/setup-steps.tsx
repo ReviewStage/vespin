@@ -61,7 +61,8 @@ import {
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
-import { type GitHubReached, GitHubSetup } from "./setup-github.js";
+import type { GitHubReached } from "./setup-github.js";
+import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
@@ -224,7 +225,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const [agent, setAgent] = useState(false);
   const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
-  const onReached = useCallback((now: GitHubReached) => setReached(now), []);
+  const reachedNow = useRef<GitHubReached | undefined>(undefined);
+
+  const onReached = useCallback((now: GitHubReached) => {
+    reachedNow.current = now;
+    setReached(now);
+  }, []);
+
   const keys = useQuery(providerKeysQuery(accountId));
   const survey = useSurvey();
 
@@ -271,7 +278,10 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const finishing = useRef(false);
 
   const leave = (skipped: boolean) =>
-    countSetupStepLeft({ step, audience }, { skipped, keys: keys.data, github: reached });
+    countSetupStepLeft(
+      { step, audience },
+      { skipped, keys: keys.data, github: reachedNow.current },
+    );
 
   const finish = () => {
     if (leftTeam === undefined) return finishNow();
@@ -481,36 +491,31 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  const connected = workspaces.find((one) => one.id === workspaceId);
   const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
   const finishLabel = last ? "Finish" : "Continue";
+  const connected = reached?.access !== undefined;
 
   const page =
     step === SETUP_STEP.GITHUB ? (
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title={
-          connected === undefined ? (
-            SETUP_WORDS.GITHUB
-          ) : connected.personal === true ? (
-            SETUP_WORDS.GITHUB_TO_PERSONAL
-          ) : (
-            <>
-              {SETUP_WORDS.GITHUB_TO}
-              <ReplayMask>{connected.name}</ReplayMask>
-            </>
-          )
-        }
+        title={SETUP_WORDS.GITHUB}
         foot={
-          last
-            ? foot(!leftUnread, finishLabel)
-            : foot(reached?.access !== undefined, finishLabel, true)
+          <AuthStepFoot
+            at={at + 1}
+            total={steps.length}
+            onBack={back}
+            onSkip={connected || leftUnread ? undefined : skip}
+            next={
+              connected ? { label: finishLabel, onPress: forward, disabled: leftUnread } : undefined
+            }
+          />
         }
       >
         {workspaceId === undefined ? null : (
-          <GitHubSetup key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
+          <GitHubInstallStep key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
         )}
       </AuthPage>
     ) : (

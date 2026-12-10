@@ -388,6 +388,7 @@ function ManagerMessage({
             later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
+            edited={message.editedAt !== null}
             actions={actions.bar}
             under={
               <>
