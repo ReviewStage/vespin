@@ -33,7 +33,7 @@ const SETTINGS_TOOL = "settings";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
-export const FIXTURE_SETUP_ACCOUNT = "ada@example.com";
+const FIXTURE_SETUP_ACCOUNT = "ada@example.com";
 
 type SetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 

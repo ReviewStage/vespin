@@ -34,7 +34,7 @@ export const SETUP_STANDING = {
   CANT: "cant",
 } as const;
 
-export type SetupStanding = (typeof SETUP_STANDING)[keyof typeof SETUP_STANDING];
+type SetupStanding = (typeof SETUP_STANDING)[keyof typeof SETUP_STANDING];
 
 export const SETUP_ACT = {
   CONNECT: "connect",
@@ -215,7 +215,7 @@ function closedCard(facts: SetupCardFacts): SetupCardView {
   });
 }
 
-export function setupAskOf(ask: InboxReadAsk | undefined): InboxSetupReadAsk | undefined {
+function setupAskOf(ask: InboxReadAsk | undefined): InboxSetupReadAsk | undefined {
   return ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.SETUP ? ask : undefined;
 }
 
