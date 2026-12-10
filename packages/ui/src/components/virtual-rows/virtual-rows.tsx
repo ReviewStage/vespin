@@ -38,6 +38,7 @@ export const VIRTUAL_ROW_KEY_ATTRIBUTE = "data-row-key";
 export interface VirtualRowsHandle {
   readonly bringIn: (key: string, then?: (row: HTMLElement) => void) => boolean;
   readonly rowElement: (key: string) => HTMLElement | undefined;
+  readonly blockElement: () => HTMLElement | undefined;
   readonly drawnKeys: () => readonly string[];
   readonly keys: () => readonly string[];
   readonly scrollToEnd: () => void;
@@ -158,15 +159,17 @@ function seenNone(
   return last.end <= top || first.start >= top + height;
 }
 
-function seenAt(virtualizer: Virtualizer<HTMLElement, HTMLElement> | null, top: number): boolean {
+function seenIn(
+  virtualizer: Virtualizer<HTMLElement, HTMLElement> | null,
+  box: HTMLElement,
+): boolean {
   const rows = virtualizer?.measurementsCache;
-  const height = virtualizer?.scrollRect?.height;
   const first = rows?.[0];
   const last = rows?.at(-1);
 
-  if (first === undefined || last === undefined || height === undefined) return true;
+  if (first === undefined || last === undefined) return true;
 
-  return last.end > top && first.start < top + height;
+  return last.end > box.scrollTop && first.start < box.scrollTop + box.clientHeight;
 }
 
 function sameKeys(a: readonly string[], b: readonly string[]): boolean {
@@ -273,16 +276,15 @@ export function useVirtualRuns(): VirtualRuns {
       keys: () => {
         const placed = [...held].flatMap((run) => {
           const handle = run.current;
-          const first = handle?.drawnKeys()[0];
-          const row = first === undefined ? undefined : handle?.rowElement(first);
+          const element = handle?.blockElement();
 
-          return handle === null || handle === undefined || row === undefined
+          return handle === null || handle === undefined || element === undefined
             ? []
-            : [{ handle, row }];
+            : [{ handle, element }];
         });
 
         placed.sort((a, b) =>
-          a.row.compareDocumentPosition(b.row) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+          a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
         );
 
         return placed.flatMap(({ handle }) => handle.keys());
@@ -467,20 +469,31 @@ export function VirtualRows({
     if (!fromEnd && scroller.current === null) virtualizer.scrollOffset = null;
   });
 
+  const recheck = useCallback(
+    (lay: (early: boolean) => void) => {
+      const box = scroller.current;
+
+      if (!leftUnseen.current || box === null || !seenIn(made.current, box)) return;
+      leftUnseen.current = false;
+      lay(true);
+    },
+    [scroller],
+  );
+
+  useLayoutEffect(() => {
+    recheck(setScrolledEarly);
+  });
+
   useEffect(() => {
     const box = scroller.current;
 
     if (!firstFrame || box === null) return undefined;
 
-    const moved = () => {
-      if (leftUnseen.current && seenAt(made.current, box.scrollTop))
-        flushSync(() => setScrolledEarly(true));
-    };
-
+    const moved = () => recheck((early) => flushSync(() => setScrolledEarly(early)));
     box.addEventListener("scroll", moved, { passive: true });
 
     return () => box.removeEventListener("scroll", moved);
-  }, [firstFrame, scroller]);
+  }, [firstFrame, scroller, recheck]);
 
   useLayoutEffect(() => {
     const row = held.current;
@@ -592,6 +605,7 @@ export function VirtualRows({
 
     const heard = new ResizeObserver(() => {
       placeBlock((at) => flushSync(() => setMargin(at)));
+      recheck((early) => flushSync(() => setScrolledEarly(early)));
 
       if (fromEnd && !opened.current) setSized((count) => count + 1);
     });
@@ -609,7 +623,7 @@ export function VirtualRows({
       watching.current = null;
       heard.disconnect();
     };
-  }, [scroller, shiftedBy, placeBlock, fromEnd]);
+  }, [scroller, shiftedBy, placeBlock, fromEnd, recheck]);
   useLayoutEffect(() => {
     placeBlock(setMargin);
 
@@ -680,6 +694,7 @@ export function VirtualRows({
         return true;
       },
       rowElement,
+      blockElement: () => block.current ?? undefined,
       drawnKeys: () =>
         [...(block.current?.children ?? [])].flatMap((row) => {
           const key = row.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE);
