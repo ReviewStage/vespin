@@ -3,7 +3,7 @@ import { sessionReplayBootstrap } from "@repo/host/app-state";
 import { useCallback, useEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
-import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
+import { prefetchAgentPlaces, prefetchManagerSettings } from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
@@ -60,6 +60,6 @@ export function usePrefetchBundles(): void {
   useWhenIdle(() => {
     prefetchEditorBundle();
     prefetchMarkdownHtmlParser();
-    void prefetchAgentPlaces();
+    void prefetchAgentPlaces().then(prefetchManagerSettings, () => undefined);
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }

@@ -2,6 +2,7 @@ import { type ComponentProps, type ComponentType, createElement, lazy, useState 
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
 import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
+import type { ManagerSettingsBodyProps } from "./manager-settings-dialog.js";
 
 export const PLACE_ON_DEMAND = {
   PAGE: "page",
@@ -57,6 +58,8 @@ const agentTab = onDemand(() => import("../tasks/agent-tab.js"));
 
 const managerChat = onDemand(() => import("../tasks/manager-chat-tab.js"));
 
+const managerSettings = onDemand(() => import("./manager-settings-body.js"));
+
 const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.PAGE]: agentPage.prefetch,
   [PLACE_ON_DEMAND.TAB]: agentTab.prefetch,
@@ -95,6 +98,11 @@ export const MANAGER_THREAD_TAB: ComponentType<ComponentProps<typeof ManagerThre
 
 export const MANAGER_THREAD_BOX = drawnOnDemand(managerChat, (loaded) => loaded.ManagerThreadBox);
 
+export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = drawnOnDemand(
+  managerSettings,
+  (loaded) => loaded.ManagerSettingsBody,
+);
+
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 
 export const agentPageLoaded = agentPage.loaded;
@@ -102,6 +110,10 @@ export const agentPageLoaded = agentPage.loaded;
 export const agentTabLoaded = agentTab.loaded;
 
 export const managerChatLoaded = managerChat.loaded;
+
+export const managerSettingsLoaded = managerSettings.loaded;
+
+export const prefetchManagerSettings = managerSettings.prefetch;
 
 export function prefetchPullRequestTab(): void {
   pullRequestTab.load().catch(() => undefined);
