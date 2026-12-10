@@ -505,18 +505,22 @@ function listedMarkOf(folder: string, server: string): string {
 
 function listedChange(folder: string, done: () => boolean): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
-    const settle = () => {
-      if (done()) resume(Effect.void);
-    };
-
     try {
-      const watcher = watch(folder, settle);
+      const watcher = watch(folder, () => settle());
+      const settle = () => {
+        if (!done()) return;
+        watcher.close();
+        resume(Effect.void);
+      };
+
       watcher.on("error", () => undefined);
       settle();
 
       return Effect.sync(() => watcher.close());
     } catch {
-      return settle();
+      if (done()) resume(Effect.void);
+
+      return undefined;
     }
   });
 }
