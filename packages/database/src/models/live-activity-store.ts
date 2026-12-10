@@ -322,37 +322,6 @@ const findOwnActivities = SqlSchema.findAll({
     ),
 });
 
-const takeStandingMembers = SqlSchema.findAll({
-  Request: Schema.Struct({ limit: Schema.Int, now: Schema.Date }),
-  Result: Schema.Struct({ userId: Schema.String }),
-  execute: ({ limit, now }) =>
-    Database.use((db) =>
-      db
-        .update(liveActivity)
-        .set({ sweptAt: now })
-        .from(pushDevice)
-        .where(
-          and(
-            eq(pushDevice.id, liveActivity.pushDeviceId),
-            inArray(
-              liveActivity.pushDeviceId,
-              queryBuilder
-                .select({ id: liveActivity.pushDeviceId })
-                .from(liveActivity)
-                .where(isNotNull(liveActivity.startedAt))
-                .orderBy(
-                  sql`${liveActivity.sweptAt} asc nulls first`,
-                  asc(liveActivity.pushDeviceId),
-                )
-                .limit(limit)
-                .for("update", { skipLocked: true }),
-            ),
-          ),
-        )
-        .returning({ userId: pushDevice.userId }),
-    ),
-});
-
 const updateOwnRefreshDue = SqlSchema.findAll({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
@@ -628,14 +597,6 @@ export function readAgentManagers(
         return manager === undefined ? [] : [[place.id, manager] as const];
       }),
     );
-  });
-}
-
-export function listLiveActivityMembers(limit: number): LiveActivityEffect<readonly string[]> {
-  return Effect.gen(function* () {
-    const rows = yield* takeStandingMembers({ limit, now: yield* DateTime.nowAsDate });
-
-    return [...new Set(rows.map((row) => row.userId))];
   });
 }
 
