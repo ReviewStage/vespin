@@ -135,6 +135,12 @@ function serviceLimits(): AdminCatalogLimit[] {
       "SANDBOX_RELEASE.UNUSED_FOR",
       ms(SANDBOX_RELEASE.UNUSED_FOR),
     ),
+    span(
+      sandboxes,
+      "Archived agent's sandbox released after",
+      "SANDBOX_RELEASE.ARCHIVED_FOR",
+      ms(SANDBOX_RELEASE.ARCHIVED_FOR),
+    ),
     count(
       sandboxes,
       "Sandboxes released a sweep",

@@ -2,6 +2,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -15,7 +16,7 @@ import {
 } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import {
   AGENT_SANDBOX_STATE,
@@ -44,6 +45,37 @@ function mayWrite(to: AgentSandboxState, stays: boolean) {
 function notBootingSince(usedBy: Date) {
   return or(isNull(agentSandboxTable.bootingSince), lte(agentSandboxTable.bootingSince, usedBy));
 }
+
+function unusedBy(usedBy: Date) {
+  return and(lte(agentSandboxTable.usedAt, usedBy), notBootingSince(usedBy));
+}
+
+function releaseDue(bounds: AgentSandboxReleaseBounds) {
+  return or(
+    unusedBy(bounds.usedBy),
+    and(
+      unusedBy(bounds.archivedBy),
+      exists(
+        queryBuilder
+          .select({ id: agentTable.id })
+          .from(agentTable)
+          .where(
+            and(
+              eq(agentTable.id, agentSandboxTable.agentId),
+              lte(agentTable.archivedAt, bounds.archivedBy),
+            ),
+          ),
+      ),
+    ),
+  );
+}
+
+export interface AgentSandboxReleaseBounds {
+  readonly usedBy: Date;
+  readonly archivedBy: Date;
+}
+
+const BoundsSchema = Schema.Struct({ usedBy: Schema.Date, archivedBy: Schema.Date });
 
 export interface AgentSandboxUse {
   readonly sandboxName: string;
@@ -103,15 +135,16 @@ const ReleaseRowSchema = Schema.Struct({
   userId: Schema.String,
   conversationId: Schema.String,
   usedAt: Schema.Date,
+  archivedAt: Schema.NullOr(Schema.Date),
   state: StateSchema,
 });
 
 export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
 
 const findReleasable = SqlSchema.findAll({
-  Request: Schema.Struct({ usedBy: Schema.Date, limit: Schema.Int, releasing: Schema.Boolean }),
+  Request: Schema.Struct({ ...BoundsSchema.fields, limit: Schema.Int, releasing: Schema.Boolean }),
   Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ usedBy, limit, releasing }) =>
+  execute: ({ limit, releasing, ...bounds }) =>
     Database.use((db) =>
       db
         .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
@@ -119,11 +152,7 @@ const findReleasable = SqlSchema.findAll({
         .where(
           releasing
             ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
-            : and(
-                eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
-                lte(agentSandboxTable.usedAt, usedBy),
-                notBootingSince(usedBy),
-              ),
+            : and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), releaseDue(bounds)),
         )
         .orderBy(asc(agentSandboxTable.usedAt))
         .limit(limit),
@@ -131,9 +160,9 @@ const findReleasable = SqlSchema.findAll({
 });
 
 const markReleasing = SqlSchema.findAll({
-  Request: Schema.Struct({ sandboxName: Schema.String, usedBy: Schema.Date }),
+  Request: Schema.Struct({ ...BoundsSchema.fields, sandboxName: Schema.String }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName, usedBy }) =>
+  execute: ({ sandboxName, ...bounds }) =>
     Database.use((db) =>
       db
         .update(agentSandboxTable)
@@ -142,8 +171,7 @@ const markReleasing = SqlSchema.findAll({
           and(
             eq(agentSandboxTable.sandboxName, sandboxName),
             mayWrite(AGENT_SANDBOX_STATE.RELEASING, false),
-            lte(agentSandboxTable.usedAt, usedBy),
-            notBootingSince(usedBy),
+            releaseDue(bounds),
           ),
         )
         .returning({ sandboxName: agentSandboxTable.sandboxName }),
@@ -162,6 +190,7 @@ const findRelease = SqlSchema.findOneOption({
           userId: agentTable.userId,
           conversationId: agentTable.conversationId,
           usedAt: agentSandboxTable.usedAt,
+          archivedAt: agentTable.archivedAt,
           state: agentSandboxTable.state,
         })
         .from(agentSandboxTable)
@@ -373,15 +402,15 @@ export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): Sandb
 }
 
 export function releasableAgentSandboxes(
-  usedBy: Date,
+  bounds: AgentSandboxReleaseBounds,
   limit: number,
 ): SandboxUseEffect<
   ReadonlyArray<{ readonly sandboxName: string; readonly state: AgentSandboxState }>
 > {
   return Effect.map(
     Effect.all([
-      findReleasable({ usedBy, limit, releasing: false }),
-      findReleasable({ usedBy, limit, releasing: true }),
+      findReleasable({ ...bounds, limit, releasing: false }),
+      findReleasable({ ...bounds, limit, releasing: true }),
     ]),
     ([due, releasing]) => [...due, ...releasing],
   );
@@ -389,9 +418,9 @@ export function releasableAgentSandboxes(
 
 export function markAgentSandboxReleasing(
   sandboxName: string,
-  usedBy: Date,
+  bounds: AgentSandboxReleaseBounds,
 ): SandboxUseEffect<boolean> {
-  return Effect.map(markReleasing({ sandboxName, usedBy }), (rows) => rows.length > 0);
+  return Effect.map(markReleasing({ ...bounds, sandboxName }), (rows) => rows.length > 0);
 }
 
 export function agentSandboxRelease(
