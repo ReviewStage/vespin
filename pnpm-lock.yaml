@@ -304,7 +304,7 @@ patchedDependencies:
     hash: eaa7f0059e53dac393e688cfd0ab0f7c544d164661d82b45d9f5d490c8a9d556
     path: patches/@computesdk__instabox@1.0.2.patch
   '@computesdk/vercel@1.7.67':
-    hash: 0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc
+    hash: 708b97690d896527b8240e42422e823a5dd5ee20c028e46851188003256d52fc
     path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
@@ -1613,7 +1613,7 @@ importers:
         version: 1.0.35
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67(patch_hash=0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc)
+        version: 1.7.67(patch_hash=708b97690d896527b8240e42422e823a5dd5ee20c028e46851188003256d52fc)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
         version: 0.11.0(patch_hash=5597ad4499e8f9a0bb0d4b671dbb63ea6baca2e82c6287da5860c47792734d57)
@@ -12976,7 +12976,7 @@ snapshots:
       '@sailresearch/sdk': 0.18.3
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
 
-  '@computesdk/vercel@1.7.67(patch_hash=0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc)':
+  '@computesdk/vercel@1.7.67(patch_hash=708b97690d896527b8240e42422e823a5dd5ee20c028e46851188003256d52fc)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0

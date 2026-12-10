@@ -58,7 +58,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 4,
   classify: instaboxRefusal,
   stateOf: instaboxStateOf,
-  createOptions: { tags: true, restoreEnv: true },
+  createOptions: { tags: true, restoreEnv: false },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
