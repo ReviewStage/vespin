@@ -159,7 +159,11 @@ export const InboxItemRow = memo(function InboxItemRow({
   });
 
   return (
-    <RowHintOptions card={<InboxItemCard listed={listed} models={models} readerId={readerId} />}>
+    <RowHintOptions
+      card={
+        <InboxItemCard listed={listed} title={title.drawn} models={models} readerId={readerId} />
+      }
+    >
       <ListRow
         ref={ref}
         ink={LIST_ROW_INK.SIDEBAR}

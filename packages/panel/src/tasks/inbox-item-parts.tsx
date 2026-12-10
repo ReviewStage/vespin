@@ -19,6 +19,7 @@ import {
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
+import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   cn,
@@ -37,7 +38,6 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { CheckIcon, GLYPH, PenLineIcon, SquareCheckIcon } from "@repo/ui/icons";
-
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInboxItemDrafted } from "../composer-drafts.js";
@@ -50,7 +50,6 @@ import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";
 import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
-import { useStoredTitle } from "./stored-title.js";
 import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -147,11 +146,13 @@ function standingWords(item: InboxRow, needsYou: boolean, starter: Actor | undef
 
 export function InboxItemCard({
   listed,
+  title,
   now,
   models,
   readerId,
 }: {
   listed: InboxListed<InboxAnyHolder>;
+  title?: ReactNode;
   now?: number | undefined;
   models: readonly CatalogModel[] | undefined;
   readerId: string | undefined;
@@ -161,12 +162,11 @@ export function InboxItemCard({
   const listedAgent = useTaskAgent(item.agentId);
   const subject = itemSubject(listedAgent, models, readerId);
   const working = listedAgent !== undefined && agentAtWork(listedAgent.status);
-  const title = useStoredTitle(item.title);
 
   return (
     <HoverCard data-inbox-item-card="">
       <HoverCardHead
-        name={title.drawn}
+        name={title ?? storedTitle(item.title)}
         sub={<span>{standingWords(item, needsYou, starter)}</span>}
         corner={<Time at={item.updatedAt} now={now} hint={false} />}
       />
