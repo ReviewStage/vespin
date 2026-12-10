@@ -25,6 +25,7 @@ import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -149,6 +150,7 @@ const sentToSlack = (agent: Agent, recording: Uint8Array) =>
     const sent: Uint8Array[] = [];
 
     const transfer: SlackFileTransfer = {
+      ...slackFileTransferFake(),
       send: (url, body) =>
         Effect.map(streamed(body), (bytes) => {
           if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sent.push(bytes);

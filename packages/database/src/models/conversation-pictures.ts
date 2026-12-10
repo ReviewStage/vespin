@@ -263,6 +263,31 @@ export function readConversationPicture(
   );
 }
 
+const StoredFileRowSchema = Schema.Struct({
+  id: Schema.String,
+  blobKey: Schema.String,
+  byteCount: Schema.Int,
+});
+
+const findStoredFile = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
+  Result: StoredFileRowSchema,
+  execute: ({ conversationId, id }) =>
+    Database.use((db) =>
+      db
+        .select({ id: attachment.id, blobKey: attachment.blobKey, byteCount: attachment.byteCount })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+    ),
+});
+
+export function readConversationStoredFile(
+  conversationId: string,
+  id: string,
+): TaskStoreEffect<Option.Option<StoredAttachment>> {
+  return findStoredFile({ conversationId, id });
+}
+
 export function readServedConversationPicture(
   conversationId: string,
   id: string,

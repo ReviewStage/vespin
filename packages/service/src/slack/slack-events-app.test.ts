@@ -84,6 +84,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
@@ -183,7 +184,7 @@ function fakeSlack(
   };
 }
 
-const FILE_TRANSFER = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+const FILE_TRANSFER = slackFileTransferFake();
 
 function slackRequest(
   contentType: string,
@@ -328,11 +329,12 @@ const answerOn =
     bot: Layer.Layer<SlackBot>,
     request: Request,
     after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+    blobs: Layer.Layer<never> = memoryBlobStore().layer,
   ) =>
     Effect.gen(function* () {
       const services = Layer.mergeAll(
         memorySandbox().layer,
-        memoryBlobStore().layer,
+        blobs,
         Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
         Layer.succeed(Database, yield* Database),
         Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -1625,9 +1627,14 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would",
+    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would, and a video past the message's room once through storage, even when Slack's event is delivered again",
     () => {
       const calls: SlackCall[] = [];
+      const blobs = memoryBlobStore();
+      const recording = new Uint8Array(5_000_000);
+      recording.set(mp4Bytes(4, 3));
+      const indexLast = new Uint8Array(5_000_000);
+      indexLast.set(mp4Bytes(4, 3, true));
 
       const shared = {
         "https://files.slack.test/brief.pdf": new TextEncoder().encode("%PDF-1.7\n%%EOF\n"),
@@ -1635,15 +1642,11 @@ it.layer(SUITE)("our Slack route", (it) => {
         "https://files.slack.test/demo.mp4": mp4Bytes(4, 3),
         "https://files.slack.test/voice.m4a": m4aBytes(),
         "https://files.slack.test/bundle.zip": Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0xff]),
+        "https://files.slack.test/recording.mp4": recording,
+        "https://files.slack.test/index-last.mp4": indexLast,
       } as const satisfies Record<string, Uint8Array>;
 
-      const transfer = {
-        send: () => Effect.void,
-        read: (url: string) =>
-          Effect.succeed(
-            Object.entries(shared).find(([at]) => at === url)?.[1] ?? new Uint8Array(),
-          ),
-      };
+      const transfer = slackFileTransferFake(shared);
 
       const bot = Layer.succeed(
         SlackBot,
@@ -1668,42 +1671,47 @@ it.layer(SUITE)("our Slack route", (it) => {
           () => Promise.reject(new Error("no sandbox")),
         ).pipe(Effect.provide(bot));
 
-        const file = (name: string, mimetype: string) => ({
+        const file = (name: string, mimetype: string, size = 64) => ({
           name,
           mimetype,
-          size: 64,
+          size,
           url_private_download: `https://files.slack.test/${name}`,
         });
 
-        const kept = keptAfterResponse();
-        yield* answer(
-          bot,
-          slackEvent({
-            type: "event_callback",
-            team_id: "T0001",
-            event_id: `Ev${randomUUID()}`,
-            authorizations: [{ user_id: "UBOT" }],
-            event: {
-              type: "message",
-              subtype: "file_share",
-              channel_type: "channel",
-              user: `U-${yield* ownerEmail(owner)}`,
-              text: "here's what I mean",
-              ts: "1700000010.000200",
-              thread_ts: "1700000010.000100",
-              channel: "C0001",
-              files: [
-                file("brief.pdf", "application/pdf"),
-                file("notes.txt", "text/plain"),
-                file("demo.mp4", "video/mp4"),
-                file("voice.m4a", "audio/mp4"),
-                file("bundle.zip", "application/zip"),
-              ],
-            },
-          }),
-          kept.layer,
-        );
-        yield* kept.run;
+        const shared = {
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "UBOT" }],
+          event: {
+            type: "message",
+            subtype: "file_share",
+            channel_type: "channel",
+            user: `U-${yield* ownerEmail(owner)}`,
+            text: "here's what I mean",
+            ts: "1700000010.000200",
+            thread_ts: "1700000010.000100",
+            channel: "C0001",
+            files: [
+              file("brief.pdf", "application/pdf"),
+              file("notes.txt", "text/plain"),
+              file("demo.mp4", "video/mp4"),
+              file("voice.m4a", "audio/mp4"),
+              file("bundle.zip", "application/zip"),
+              file("recording.mp4", "video/mp4", recording.byteLength),
+              file("index-last.mp4", "video/mp4", indexLast.byteLength),
+            ],
+          },
+        };
+
+        const delivered = Effect.gen(function* () {
+          const kept = keptAfterResponse();
+          yield* answer(bot, slackEvent(shared), kept.layer, blobs.layer);
+          yield* kept.run;
+        });
+
+        yield* delivered;
+        yield* delivered;
 
         const lines = yield* (yield* Database)
           .select({ parts: messages.parts })
@@ -1722,7 +1730,26 @@ it.layer(SUITE)("our Slack route", (it) => {
           ["demo.mp4", AGENT_ATTACHMENT_TYPE.MP4],
           ["voice.m4a", AGENT_ATTACHMENT_TYPE.M4A],
           ["bundle.zip", AGENT_ATTACHMENT_TYPE.OTHER],
+          ["recording.mp4", AGENT_ATTACHMENT_TYPE.MP4],
+          ["index-last.mp4", AGENT_ATTACHMENT_TYPE.MP4],
         ]);
+
+        const storedUrls = lines.flatMap((line) =>
+          line.parts.flatMap((part) =>
+            part.type === "file" &&
+            ["recording.mp4", "index-last.mp4"].includes(part.filename ?? "")
+              ? [part.url]
+              : [],
+          ),
+        );
+
+        assert.deepEqual(storedUrls, ["", ""]);
+
+        const stored = [...blobs.objects.values()].filter(
+          (object) => object.bytes.byteLength === recording.byteLength,
+        );
+
+        assert.equal(stored.length, 2);
       });
     },
   );
