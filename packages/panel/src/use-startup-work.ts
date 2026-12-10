@@ -8,6 +8,7 @@ import {
   prefetchAgentPlaces,
   prefetchDescriptionComments,
   prefetchManagerSettings,
+  prefetchPanelContent,
   releasePullRequestTabPrefetch,
 } from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
@@ -64,6 +65,7 @@ export function usePrefetchBundles(): void {
   const prefetchEditorBundle = usePrefetchEditorBundle();
   const prefetchMarkdownHtmlParser = usePrefetchMarkdownHtmlParser();
   useWhenIdle(() => {
+    void prefetchPanelContent().catch(() => undefined);
     void prefetchDescriptionComments().catch(() => undefined);
     void Promise.all([loadMarkdown().catch(() => undefined), prefetchAgentPlaces()])
       .then(prefetchManagerSettings)

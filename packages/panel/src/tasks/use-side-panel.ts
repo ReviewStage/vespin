@@ -16,6 +16,7 @@ import {
   replacementOf,
   STRIP_TAB_KIND,
   type StripTab,
+  type StripTabKind,
   type SubagentStripTab,
   sameTab,
   stampedViewed,
@@ -1649,6 +1650,13 @@ function readStored(): HeldState {
       onSome: (kept) => withSessionTabs(shared, kept),
     }),
   );
+}
+
+export function keptPanelKinds(): readonly StripTabKind[] {
+  const kept = readStored();
+  const opens = kept.open || Object.values(kept.tasks).some((each) => each.panel?.open === true);
+
+  return opens && kept.tab !== undefined && !isFixedTab(kept.tab) ? [kept.tab.kind] : [];
 }
 
 function shownTab(

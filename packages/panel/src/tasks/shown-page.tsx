@@ -20,7 +20,7 @@ import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState
 import { appPlatform } from "../app-platform.js";
 import { readKept, writeKept } from "../kept-storage.js";
 
-import { PAGE_SANDBOX, useFrameLinks } from "./page-pane.js";
+import { PAGE_SANDBOX, useFrameLinks } from "./page-frame.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { pressPlace, ReplyPress, roomAround, useReplyDoor } from "./reply-to-selection.js";
 

@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
+import { fileTab, pageTab, STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, test } from "vitest";
-import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
+import {
+  keptPanelKinds,
+  type OpenTask,
+  type SidePanelControl,
+  useSidePanel,
+} from "./use-side-panel.js";
 
 const PAGE = "page-funnel";
 const LINKED = "task-linked";
@@ -129,5 +134,29 @@ test("A task with no panel of its own stands closed when a press lands there whi
   act(() => flushSync(() => root.render(draw(NEXT))));
 
   assert.equal(panel?.open, false);
+  act(() => root.unmount());
+});
+
+test("A landing owes the content of the tab its kept panel stands open on, and none once it is shut", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task, pages }: { task: OpenTask; pages: readonly string[] }): null {
+    panel = useSidePanel(undefined, task, undefined, [], pages);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const stand = () =>
+    act(() =>
+      root.render(createElement(Probe, { task: { id: LINKED, holds: {} }, pages: [PAGE] })),
+    );
+
+  stand();
+  act(() => panel?.onShow(LINKED, pageTab(PAGE)));
+  assert.deepEqual(keptPanelKinds(), [STRIP_TAB_KIND.PAGE]);
+
+  act(() => panel?.onSetOpen(false));
+  assert.deepEqual(keptPanelKinds(), []);
   act(() => root.unmount());
 });

@@ -155,11 +155,7 @@ import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { TaskChipCard } from "../tasks/chip-cards.js";
-import {
-  CloudBrowserDraftPane,
-  type CloudBrowserOwner,
-  CloudBrowserPane,
-} from "../tasks/cloud-browser-pane.js";
+import type { CloudBrowserOwner } from "../tasks/cloud-browser-pane.js";
 import {
   type CloudBrowserDraft,
   discardCloudDraft,
@@ -168,10 +164,10 @@ import {
   useCloudBrowserTabs,
 } from "../tasks/cloud-browser-tabs.js";
 import { editAgentsOf } from "../tasks/edit-ref.js";
-import { FileView, type TreeShown } from "../tasks/file-view.js";
+import type { TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
-import { PagePane } from "../tasks/page-pane.js";
+import type { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
 import { type RunTabLook, runEndMark, useRunTabLooks } from "../tasks/run-action-shells.js";
@@ -194,9 +190,9 @@ import {
   SIDE_PANEL_WIDTH,
 } from "../tasks/task-tab-model.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TerminalCount } from "../tasks/terminal-count.js";
 import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
-import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
 import {
   type AgentsControl,
   type AgentsSource,
@@ -238,8 +234,13 @@ import { AgentMenuTab } from "./main-tabs.js";
 import {
   AGENT_SUBAGENT_TAB,
   agentTabLoaded,
+  CLOUD_BROWSER_DRAFT_PANE,
+  CLOUD_BROWSER_PANE,
+  FILE_VIEW,
+  PAGE_PANE,
   PULL_REQUEST_TAB,
   pullRequestTabLoaded,
+  TERMINAL_TAB,
   TURN_CHANGES_TAB,
 } from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
@@ -1937,7 +1938,7 @@ function TaskPagePane({
     true,
   );
 
-  return <PagePane {...pane} comments={control === undefined ? undefined : { control, doors }} />;
+  return <PAGE_PANE {...pane} comments={control === undefined ? undefined : { control, doors }} />;
 }
 
 function useKeptPages(
@@ -2116,7 +2117,7 @@ function TabContent({
 
       if ("draft" in drawn) {
         return (
-          <CloudBrowserDraftPane
+          <CLOUD_BROWSER_DRAFT_PANE
             key={drawn.id}
             place={cloudPlace}
             draft={drawn.draft}
@@ -2128,7 +2129,7 @@ function TabContent({
       }
 
       return (
-        <CloudBrowserPane
+        <CLOUD_BROWSER_PANE
           key={tab.cloudBrowser}
           tab={drawn.tab}
           owner={drawn.owner}
@@ -2145,7 +2146,7 @@ function TabContent({
       const agentId = tab.kind === STRIP_TAB_KIND.TERMINAL ? tab.terminal : tab.local;
 
       return (
-        <TerminalTab
+        <TERMINAL_TAB
           key={tab.shell}
           tab={tab}
           agents={agentsOf(agentId)}
@@ -2225,7 +2226,7 @@ function TabContent({
 
       return (
         <Fragment key={reads.repository ?? undefined}>
-          <FileView
+          <FILE_VIEW
             place={place}
             repository={reads.repository}
             file={file}

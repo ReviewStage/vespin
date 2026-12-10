@@ -10,7 +10,6 @@ import {
   type PageFindAsk,
   pageFindAnswerSchema,
 } from "@repo/features/page-find";
-import { pageLinkPressSchema } from "@repo/features/page-link";
 import {
   type FrameBox,
   PAGE_PICK_ACT,
@@ -121,6 +120,7 @@ import {
   withQuote,
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
+import { PAGE_SANDBOX, useFrameLinks } from "./page-frame.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -130,13 +130,10 @@ import {
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
-import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 const PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
-
-export const PAGE_SANDBOX = "allow-scripts";
 
 const PAGE_VIEW = {
   PAGE: "page",
@@ -165,8 +162,6 @@ const CHORD_OF_KEY = {
 } as const satisfies Record<(typeof PAGE_FIND_KEY)[keyof typeof PAGE_FIND_KEY], FindChord>;
 
 const readFindAnswer = Schema.decodeUnknownOption(pageFindAnswerSchema);
-
-const readLinkPress = Schema.decodeUnknownOption(pageLinkPressSchema);
 
 const readPick = Schema.decodeUnknownOption(pagePickAnswerSchema);
 
@@ -242,27 +237,6 @@ function useFrameFind(frame: RefObject<HTMLIFrameElement | null>) {
   useFindSource(find.source);
 
   return find.loaded;
-}
-
-export function useFrameLinks(frame: RefObject<HTMLIFrameElement | null>): void {
-  const open = useOpenLink();
-  useEffect(() => {
-    const hear = (event: MessageEvent) => {
-      const framed = frame.current?.contentWindow;
-
-      if (framed === null || framed === undefined || event.source !== framed) return;
-      const press = readLinkPress(event.data);
-
-      if (Option.isNone(press) || !opensAsLink(press.value.href)) return;
-
-      if (navigator.userActivation?.isActive !== true) return;
-      open(press.value.href);
-    };
-
-    window.addEventListener("message", hear);
-
-    return () => window.removeEventListener("message", hear);
-  }, [frame, open]);
 }
 
 interface FrameComments {

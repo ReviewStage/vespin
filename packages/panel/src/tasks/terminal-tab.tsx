@@ -1,5 +1,4 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { countWords } from "@repo/features/words";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -22,7 +21,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { TERMINAL_LOAD_FAILED } from "../bundle-loader.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
@@ -35,7 +34,6 @@ import { AgentRef, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { type RunTabLook, useRunTabLooks } from "./run-action-shells.js";
 import { useRunActionPress } from "./run-actions-button.js";
 import { AgentGlyph } from "./tab-look.js";
-import { useHeldShells } from "./terminal-held.js";
 import {
   TERMINAL_BODY_CLASS,
   TERMINAL_HOST_CLASS,
@@ -49,10 +47,8 @@ import {
   type TerminalBar,
   terminalLook,
 } from "./terminal-model.js";
-import type { TerminalKind } from "./terminal-session.js";
 import type { AgentsControl } from "./use-agents.js";
-import { type ShellTab, TerminalsContext, useTerminalTabSession } from "./use-terminal-session.js";
-import { useWindowAccount } from "./window-account.js";
+import { type ShellTab, useTerminalTabSession } from "./use-terminal-session.js";
 
 function useScrollbackFind(find: TerminalFind | undefined): FindSource | undefined {
   return useMemo(
@@ -279,21 +275,4 @@ export function TerminalTab({
       </Fill>
     </Fill>
   );
-}
-
-export function TerminalCount({
-  kind,
-  agentId,
-}: {
-  kind: TerminalKind;
-  agentId: string;
-}): React.JSX.Element {
-  const count = useHeldShells(
-    useContext(TerminalsContext).held,
-    useWindowAccount(),
-    kind,
-    agentId,
-  ).length;
-
-  return <>{count === 0 ? null : countWords(count, { one: "terminal", many: "terminals" })}</>;
 }

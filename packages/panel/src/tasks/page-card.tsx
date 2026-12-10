@@ -8,7 +8,7 @@ import { useRef } from "react";
 import { PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { PAGE_SANDBOX } from "./page-pane.js";
+import { PAGE_SANDBOX } from "./page-frame.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useOpenPlace } from "./use-open-link.js";

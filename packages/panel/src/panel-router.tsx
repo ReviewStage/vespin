@@ -37,6 +37,7 @@ import {
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
 import {
+  loadPanelContent,
   PLACE_ON_DEMAND,
   type PlaceOnDemand,
   prefetchAgentPlaces,
@@ -58,6 +59,7 @@ import {
   workspaceRouteStands,
 } from "./route-gates.js";
 import { noteSurfaceNavigation } from "./surface-open-span.js";
+import { keptPanelKinds } from "./tasks/use-side-panel.js";
 
 const taskSearchSchema = Schema.toStandardSchemaV1(
   Schema.StructWithRest(Schema.Struct({ comment: Schema.optionalKey(Schema.String) }), [
@@ -118,10 +120,15 @@ function markdownFirst(): Promise<void> | undefined {
   return markdownLoaded() ? undefined : loadMarkdown();
 }
 
+function keptPanelFirst(): Promise<void> | undefined {
+  return loadPanelContent(keptPanelKinds());
+}
+
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "places",
   component: ShellPlaces,
+  loader: keptPanelFirst,
 });
 
 const appRoute = createRoute({
@@ -647,6 +654,7 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   return Promise.all([
     ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
     ...(drawsMarkdown ? [loadMarkdown()] : []),
+    keptPanelFirst(),
   ]).then(
     () => undefined,
     () => undefined,
