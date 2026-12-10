@@ -1864,6 +1864,8 @@ const agentMessageReactionSchema = EffectSchema.Struct({
   emoji: EffectSchema.String,
   agentId: EffectSchema.String,
   name: EffectSchema.String,
+  model: EffectSchema.optionalKey(EffectSchema.String),
+  face: EffectSchema.optionalKey(managerFaceSchema),
 });
 
 export type AgentMessageReaction = typeof agentMessageReactionSchema.Type;

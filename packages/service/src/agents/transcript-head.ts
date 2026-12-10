@@ -68,6 +68,8 @@ const messageReactionsOf = (readerId: string, agentId: string) =>
             emoji: row.emoji,
             agentId: row.reactorAgentId,
             name: agentName({ title: row.reactorTitle, model: row.reactorModel }),
+            model: row.reactorModel,
+            ...(row.reactorFace === null ? undefined : { face: row.reactorFace }),
           })),
         },
   );

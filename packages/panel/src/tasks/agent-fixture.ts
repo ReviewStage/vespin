@@ -627,6 +627,7 @@ const TRANSCRIPT: AppTranscript = {
         emoji: "👍",
         agentId: DIGEST_AGENT.id,
         name: DIGEST_AGENT.title,
+        model: "anthropic/claude-opus-5.5",
       },
     ],
   },

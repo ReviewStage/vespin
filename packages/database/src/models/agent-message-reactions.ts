@@ -1,3 +1,4 @@
+import { managerFaceSchema } from "@repo/features/manager-face";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { and, asc, desc, eq, exists, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -34,6 +35,7 @@ const AgentMessageReactionGivenSchema = Schema.Struct({
   reactorAgentId: Schema.String,
   reactorTitle: Schema.NullOr(Schema.String),
   reactorModel: Schema.String,
+  reactorFace: Schema.NullOr(managerFaceSchema),
 });
 
 export type AgentMessageReactionGiven = typeof AgentMessageReactionGivenSchema.Type;
@@ -124,6 +126,7 @@ const findGiven = SqlSchema.findAll({
           reactorAgentId: agentMessageReaction.reactorAgentId,
           reactorTitle: reactor.title,
           reactorModel: reactor.model,
+          reactorFace: reactor.face,
         })
         .from(agentMessageReaction)
         .innerJoin(reactor, eq(reactor.id, agentMessageReaction.reactorAgentId))

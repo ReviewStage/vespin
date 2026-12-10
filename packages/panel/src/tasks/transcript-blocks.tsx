@@ -22,6 +22,7 @@ import {
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
+import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import {
@@ -208,6 +209,7 @@ import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
 import type { CallRoute } from "./agent-machines.js";
+import { agentActor } from "./agent-model.js";
 import { KeptAppIcon } from "./agent-pictures.js";
 import { useDescriptionPictureDrawer } from "./description-pictures.js";
 import { useInboxPictureDrawer } from "./inbox-pictures.js";
@@ -216,6 +218,7 @@ import {
   type InlineCodeTarget,
   inlineCodeTarget,
 } from "./inline-code-target.js";
+import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
@@ -1593,15 +1596,21 @@ function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
   };
 }
 
-function reactorActor({ agentId, name }: MessageReactor): Actor {
-  return {
-    kind: ACTOR_KIND.AGENT,
-    agentId,
-    name,
-    provider: undefined,
-    state: ACTOR_STATE.REST,
-    face: undefined,
-  };
+function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {
+  const listed = agentOf(useListedAgent(reactor.agentId));
+
+  const actor =
+    listed !== undefined
+      ? agentActor(listed, reactor.name)
+      : {
+          kind: ACTOR_KIND.AGENT,
+          name: reactor.name,
+          provider: reactor.model === undefined ? undefined : providerOf(reactor.model),
+          state: ACTOR_STATE.REST,
+          ...(reactor.face === undefined ? undefined : { face: reactor.face }),
+        };
+
+  return <ActorRef actor={{ ...actor, agentId: reactor.agentId }} chip />;
 }
 
 export function CallReactions({
@@ -1624,7 +1633,7 @@ export function CallReactions({
               card={{
                 ...chatReactionCard(counted),
                 reactors: reaction.reactors.map((reactor) => (
-                  <ActorRef key={reactor.agentId} actor={reactorActor(reactor)} chip />
+                  <ReactorRef key={reactor.agentId} reactor={reactor} />
                 )),
               }}
               reacted={false}
