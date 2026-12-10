@@ -1321,6 +1321,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    sending,
     threadRead,
     failure,
     threadPage,
@@ -2199,14 +2200,11 @@ export function ManagerThreadBox({
   });
 
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
+  const goingKeys = new Set(going.map((line) => line.clientKey));
 
   const places = chatSendingPlaces(
     runBefore,
-    going.map((line) => ({
-      clientKey: line.clientKey,
-      sentAt: line.sentAt,
-      ...(control.me === undefined ? undefined : { sentBy: control.me }),
-    })),
+    chatBox.sending.filter((message) => goingKeys.has(message.clientKey)),
   );
 
   return (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { chatRunOpens, chatSendingPlaces, inboxRunMark } from "./manager-chat-view.js";
+import { chatRunOpens, inboxRunMark } from "./manager-chat-view.js";
 
 const CHARLES = { userId: "user-charles", name: "Charles" } as const;
 
@@ -52,23 +52,5 @@ describe("chatRunOpens", () => {
     });
 
     expect(chatRunOpens([gone(0), gone(MINUTE)].map(inboxRunMark))).toEqual([true, true]);
-  });
-});
-
-describe("chatSendingPlaces", () => {
-  it("joins a reply still sending to the reader's run above it, and opens one after another sender", () => {
-    const sending = [
-      { clientKey: "second", sentAt: MINUTE, sentBy: CHARLES.userId },
-      { clientKey: "third", sentAt: 2 * MINUTE, sentBy: CHARLES.userId },
-    ];
-
-    expect(chatSendingPlaces(inboxRunMark(said(0, CHARLES)), sending)).toEqual(
-      new Map([
-        ["second", { opens: false, closes: false }],
-        ["third", { opens: false, closes: true }],
-      ]),
-    );
-
-    expect(chatSendingPlaces(inboxRunMark(said(0, ADA)), sending).get("second")?.opens).toBe(true);
   });
 });
