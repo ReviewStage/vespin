@@ -1,3 +1,4 @@
+import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import {
@@ -5,7 +6,6 @@ import {
   Avatar,
   BUTTON_SIZE,
   ChannelMessage,
-  EDIT_HISTORY_READ,
   FeedCard,
   FeedCardSkeleton,
   IconButton,
@@ -332,7 +332,7 @@ function FeedCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="feed-card-edited"
-        title="An edited message: its (edited) mark opens the earlier versions, newest first, each with who wrote it and when"
+        title="An edited message: its (edited) mark lists every version, newest first, and a version opens its word diff against the one before it"
       >
         <div className="catalog-frame">
           <FeedCard
@@ -347,6 +347,10 @@ function FeedCards(): React.JSX.Element {
               edited
               history={{
                 by: "Ada Lovelace",
+                current: {
+                  text: "Wait for the fix; it lands tonight, then ship.",
+                  writtenAt: SENT_AT + 120_000,
+                },
                 onOpen: () => {},
                 read: {
                   state: EDIT_HISTORY_READ.READ,

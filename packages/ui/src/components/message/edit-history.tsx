@@ -1,99 +1,148 @@
-import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
-import { type ReactNode, useId, useRef, useState } from "react";
+import type { WordChange } from "@repo/features/description-diff";
+import {
+  CHAT_EDIT_WORDS,
+  EDIT_HISTORY_READ,
+  type EditHistoryRead,
+  type EditVersion,
+  editHistoryVersions,
+  editVersionChanges,
+} from "@repo/features/manager-chat-view";
+import { callHeading } from "@repo/features/time-format";
+import { useId, useRef, useState } from "react";
 import { ReplayUnmask } from "../../session-replay-marks.js";
-import { useClipped } from "../../use-clipped.js";
 import {
   AnchoredPopover,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
 } from "../anchored-popover/anchored-popover.js";
+import { DIALOG_SIZE, Dialog } from "../dialog/dialog.js";
+import { LINE_BUTTON_LOOK, LineButton } from "../line-button/line-button.js";
 import { PopoverPanel } from "../popover-panel/popover-panel.js";
-import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
+import { TextButton } from "../text-button/text-button.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 
-export const EDIT_HISTORY_READ = {
-  READING: "reading",
-  FAILED: "failed",
-  READ: "read",
-} as const;
-
-export interface EditVersion {
-  readonly text: string;
-  readonly writtenAt: number;
-}
-
-export type EditHistoryRead =
-  | { readonly state: typeof EDIT_HISTORY_READ.READING }
-  | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
-  | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
-
 export interface EditHistory {
-  readonly by: ReactNode;
+  readonly by: string;
+  readonly current: EditVersion;
   readonly read: EditHistoryRead;
   readonly onOpen: () => void;
 }
 
 const NOTE = "ui-edit-history-note m-0 text-muted-foreground";
 
-const WORDS =
-  "ui-edit-history-words m-0 shrink-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground data-[folded=true]:line-clamp-4";
+const DIFF = "ui-edit-history-diff m-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground";
 
-function Version({ by, version }: { by: ReactNode; version: EditVersion }): React.JSX.Element {
-  const id = useId();
-  const [folded, setFolded] = useState(true);
-  const [measured, clipped] = useClipped(version.text);
+const ADDED = "ui-edit-history-added rounded-ui-2 bg-code-added text-complete no-underline";
 
+const REMOVED =
+  "ui-edit-history-removed rounded-ui-2 bg-code-removed text-muted-foreground line-through decoration-quote-strike";
+
+function VersionRow({
+  by,
+  version,
+  original,
+  onPick,
+}: {
+  by: string;
+  version: EditVersion;
+  original: boolean;
+  onPick: () => void;
+}): React.JSX.Element {
   return (
-    <li className="ui-edit-history-version flex min-w-0 shrink-0 flex-col items-start gap-ui-2">
-      <span className="flex min-w-0 items-baseline gap-ui-6 text-muted-foreground">
-        <span className="font-ui-semibold text-foreground">{by}</span>
-        <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
-      </span>
-      <p ref={measured} id={id} className={WORDS} data-folded={folded}>
-        {version.text}
-      </p>
-      {folded && !clipped ? null : (
-        <TextButton
-          tone={TEXT_BUTTON_TONE.QUIET}
-          aria-expanded={!folded}
-          aria-controls={id}
-          onClick={() => setFolded((was) => !was)}
-        >
-          <ReplayUnmask>
-            {folded ? CHAT_EDIT_WORDS.HISTORY_MORE : CHAT_EDIT_WORDS.HISTORY_LESS}
-          </ReplayUnmask>
-        </TextButton>
-      )}
+    <li className="ui-edit-history-version flex min-w-0">
+      <LineButton look={LINE_BUTTON_LOOK.ROW} brightens onClick={onPick}>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-baseline gap-ui-6">
+            <span className="font-ui-semibold text-foreground">{by}</span>
+            <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
+            {original ? <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_ORIGINAL}</ReplayUnmask> : null}
+          </span>
+          <span className="ui-edit-history-preview truncate text-foreground">{version.text}</span>
+        </span>
+      </LineButton>
     </li>
   );
 }
 
-function Versions({ by, read }: Pick<EditHistory, "by" | "read">): React.JSX.Element {
-  switch (read.state) {
-    case EDIT_HISTORY_READ.READING:
-    case EDIT_HISTORY_READ.FAILED:
-      return (
-        <p className={NOTE}>
-          <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_FAILED}</ReplayUnmask>
-        </p>
-      );
-    case EDIT_HISTORY_READ.READ:
-      return read.versions.length === 0 ? (
-        <p className={NOTE}>
-          <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_NONE}</ReplayUnmask>
-        </p>
-      ) : (
-        <ol className="ui-edit-history-versions m-0 flex list-none flex-col gap-block-gap p-0">
-          {read.versions.map((version, at) => (
-            <Version key={at} by={by} version={version} />
-          ))}
-        </ol>
-      );
+function Versions({
+  by,
+  read,
+  versions,
+  onPick,
+}: {
+  by: string;
+  read: EditHistoryRead;
+  versions: readonly EditVersion[];
+  onPick: (at: number) => void;
+}): React.JSX.Element {
+  if (read.state !== EDIT_HISTORY_READ.READ) {
+    return (
+      <p className={NOTE}>
+        <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_FAILED}</ReplayUnmask>
+      </p>
+    );
   }
+
+  if (versions.length === 0) {
+    return (
+      <p className={NOTE}>
+        <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_NONE}</ReplayUnmask>
+      </p>
+    );
+  }
+
+  return (
+    <ol className="ui-edit-history-versions m-0 -mx-1 flex list-none flex-col p-0">
+      {versions.map((version, at) => (
+        <VersionRow
+          key={at}
+          by={by}
+          version={version}
+          original={at === versions.length - 1}
+          onPick={() => onPick(at)}
+        />
+      ))}
+    </ol>
+  );
+}
+
+function ChangedWords({
+  text,
+  changes,
+}: {
+  text: string;
+  changes: readonly WordChange[] | undefined;
+}): React.JSX.Element {
+  if (changes === undefined) return <p className={DIFF}>{text}</p>;
+
+  return (
+    <p className={DIFF}>
+      {changes.map((change, at) =>
+        change.added ? (
+          <ins key={at} className={ADDED}>
+            {change.words}
+          </ins>
+        ) : change.removed ? (
+          <del key={at} className={REMOVED}>
+            {change.words}
+          </del>
+        ) : (
+          <span key={at}>{change.words}</span>
+        ),
+      )}
+    </p>
+  );
+}
+
+function versionSubtitle(by: string, version: EditVersion, original: boolean): string {
+  const when = `${by}, ${callHeading(version.writtenAt, Date.now())}`;
+
+  return original ? `${CHAT_EDIT_WORDS.HISTORY_ORIGINAL} · ${when}` : when;
 }
 
 export function EditedMark({ history }: { history?: EditHistory | undefined }): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<number | undefined>(undefined);
   const popoverId = useId();
   const box = useRef<HTMLSpanElement>(null);
 
@@ -101,16 +150,28 @@ export function EditedMark({ history }: { history?: EditHistory | undefined }): 
     return <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>;
   }
 
-  const shown = open && history.read.state !== EDIT_HISTORY_READ.READING;
+  const { by, current, read } = history;
+
+  const versions =
+    read.state === EDIT_HISTORY_READ.READ ? editHistoryVersions(current, read.versions) : [];
+
+  const shown = open && read.state !== EDIT_HISTORY_READ.READING;
+  const viewed = picked === undefined ? undefined : versions[picked];
+  const mark = () => box.current?.querySelector("button") ?? undefined;
   const close = () => setOpen(false);
 
   const dismiss = () => {
     close();
-    box.current?.querySelector("button")?.focus();
+    mark()?.focus();
   };
 
   const left = (target: EventTarget | null) => {
     if (!(target instanceof Node && box.current?.contains(target))) close();
+  };
+
+  const pick = (at: number) => {
+    close();
+    setPicked(at);
   };
 
   return (
@@ -144,9 +205,22 @@ export function EditedMark({ history }: { history?: EditHistory | undefined }): 
           onDismiss={dismiss}
           onLeave={left}
         >
-          <Versions by={history.by} read={history.read} />
+          <Versions by={by} read={read} versions={versions} onPick={pick} />
         </PopoverPanel>
       </AnchoredPopover>
+      {viewed === undefined || picked === undefined ? null : (
+        <Dialog
+          open
+          size={DIALOG_SIZE.WIDE}
+          title={CHAT_EDIT_WORDS.HISTORY}
+          subtitle={versionSubtitle(by, viewed, picked === versions.length - 1)}
+          closeLabel={CHAT_EDIT_WORDS.HISTORY_CLOSE}
+          invoker={mark()}
+          onDismiss={() => setPicked(undefined)}
+        >
+          <ChangedWords text={viewed.text} changes={editVersionChanges(versions, picked)} />
+        </Dialog>
+      )}
     </span>
   );
 }
