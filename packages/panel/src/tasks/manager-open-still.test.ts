@@ -1136,7 +1136,7 @@ test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
     });
 
     const earlier = [...container.querySelectorAll("button")].find((button) =>
-      /4 earlier replies/u.test(button.textContent ?? ""),
+      /4 more replies/u.test(button.textContent ?? ""),
     );
 
     assert.ok(earlier !== undefined, "the card offers the thread's earlier replies");

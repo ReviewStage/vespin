@@ -5,7 +5,6 @@ import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
-  earlierRepliesWords,
   FEED_ENTRY,
   FEED_NEED_WORDS,
   FEED_NOTHING_LAID,
@@ -37,6 +36,7 @@ import {
   INBOX_FEED_WORDS,
   inboxFeedEntries,
   limitGroupedEntries,
+  moreRepliesWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -87,18 +87,18 @@ import {
   inboxRunMark,
 } from "@repo/features/manager-chat-view";
 import {
-  MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
   type ManagerThreadView,
   threadClientKeys,
 } from "@repo/features/manager-threads-live";
 import {
+  cardNewFrom,
+  cardNewLineOf,
   type NewLine,
   type NewLineHolds,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
-  newLineOf,
   splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
@@ -317,8 +317,6 @@ const FEED_WORDS = {
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
 } as const;
-
-const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
@@ -545,7 +543,7 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
   return (
     <div className="ps-channel-text text-caption">
       <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={onOpen}>
-        {earlierRepliesWords(count)}
+        {moreRepliesWords(count)}
       </TextButton>
     </div>
   );
@@ -632,8 +630,8 @@ function useShownReplies<Reply extends ShownReply>(
   const feed = useContext(ShownRepliesContext);
 
   return feed === undefined
-    ? replies.slice(-LATEST_REPLIES)
-    : feed.shown(key, ready, replies, { count: LATEST_REPLIES, partial });
+    ? replies
+    : feed.shown(key, ready, replies, { count: replies.length, partial });
 }
 
 function useNewLine(key: string, ready: boolean, fresh: NewLine) {
@@ -1218,22 +1216,6 @@ function TaskThreadBody({
   }, [quiet, drawnThread, withdrawNotes]);
 
   const [root, ...replies] = drawnThread;
-  const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
-  const earlier = earlierOpen || finding ? [] : replies.slice(0, replies.length - latest.length);
-
-  const shown = replies.slice(earlier.length);
-  const skipped = earlier.length;
-
-  const keys = useMemo(() => {
-    const [first, ...rest] = drawnThread;
-    const drawn = first === undefined ? [] : [first, ...rest.slice(skipped)];
-
-    return drawn.flatMap((each) => [
-      each.id,
-      ...(resolvedAfter.get(each.id) ?? []).map((resolve) => resolve.id),
-    ]);
-  }, [drawnThread, skipped, resolvedAfter]);
-
   const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
   const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
 
@@ -1244,14 +1226,17 @@ function TaskThreadBody({
   } = useNewLine(
     row.id,
     item !== undefined && boxed,
-    newLineOf({
+    cardNewLineOf({
       root: lineRoot,
       replies: lineReplies,
       unread,
-      readThrough: splittingReadThrough(
-        lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
-        item?.readThrough,
-      ),
+      readThrough:
+        item?.readThrough === undefined
+          ? null
+          : splittingReadThrough(
+              lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+              item.readThrough,
+            ),
     }),
   );
 
@@ -1273,11 +1258,38 @@ function TaskThreadBody({
   >(undefined);
 
   const picks = useRef(0);
+  const lineNow = markedLine === undefined ? (fresh?.first ?? line) : markedLine.line;
+  const newFrom = cardNewFrom(root, lineReplies, lineNow);
+  const from = newFrom ?? replies.length;
+  const unfolded = earlierOpen || finding;
 
-  const newAt = newLineAt(
-    shown.map((each) => itemLineMessage(each, readerId)),
-    markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
+  const latest = useShownReplies(
+    row.id,
+    item !== undefined && boxed,
+    replies.slice(Math.max(0, from - 1)),
+    true,
   );
+
+  const skipped = unfolded ? 0 : replies.length - latest.length;
+  const shown = replies.slice(skipped);
+
+  const keys = useMemo(() => {
+    const [first, ...rest] = drawnThread;
+    const drawn = first === undefined ? [] : [first, ...rest.slice(skipped)];
+
+    return drawn.flatMap((each) => [
+      each.id,
+      ...(resolvedAfter.get(each.id) ?? []).map((resolve) => resolve.id),
+    ]);
+  }, [drawnThread, skipped, resolvedAfter]);
+
+  const newAt =
+    newFrom === undefined || newFrom === 0
+      ? undefined
+      : newLineAt(
+          shown.map((each) => itemLineMessage(each, readerId)),
+          lineNow,
+        );
 
   const [markingUnread, setMarkingUnread] = useState(false);
 
@@ -1286,7 +1298,7 @@ function TaskThreadBody({
   const lineUnread = isUnread(row) || markingUnread;
 
   const markUnreadFrom = (message: InboxMessage) => {
-    const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    const moved = { id: message.id, at: message.createdAt };
     setMarkingUnread(true);
 
     if (marking.current?.holds !== lineHolds) {
@@ -1352,7 +1364,7 @@ function TaskThreadBody({
       ...(root === undefined
         ? []
         : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
-      ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
+      ...(skipped > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
       ...shown.flatMap((each) => [
         ...(each.id === newId ? [RUN_BREAK] : []),
         { key: each.id, mark: inboxRunMark(each) },
@@ -1387,10 +1399,10 @@ function TaskThreadBody({
       />
     );
 
-  const message = (each: InboxMessage) => (
+  const message = (each: InboxMessage, folded = false) => (
     <>
       {lineOf(each.id, { kind: ITEM_LINE.HELD, message: each })}
-      {item === undefined
+      {item === undefined || folded
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
             <AskResolvedMessage
@@ -1401,7 +1413,7 @@ function TaskThreadBody({
               marking={noteMarking}
             />
           ))}
-      {(quietAfter.get(each.id) ?? []).map((quiet) => (
+      {(folded ? [] : (quietAfter.get(each.id) ?? [])).map((quiet) => (
         <FeedQuietMessage
           key={quiet.key}
           quiet={quiet}
@@ -1417,9 +1429,12 @@ function TaskThreadBody({
     <InboxPictures itemId={item.id} control={images}>
       {frame(
         <div ref={scope} className="contents">
-          {root === undefined ? null : message(root)}
-          {earlier.length === 0 ? <ThreadOlderLine older={older} /> : null}
-          <EarlierFold count={earlier.length} onOpen={openEarlier} />
+          {root !== undefined && newFrom === 0 ? (
+            <NewRule unread={lineUnread} lands={allReplies} />
+          ) : null}
+          {root === undefined ? null : message(root, skipped > 0)}
+          {skipped === 0 ? <ThreadOlderLine older={older} /> : null}
+          <EarlierFold count={skipped} onOpen={openEarlier} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
               {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
@@ -1699,35 +1714,21 @@ function managerCardLines(
     return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? NO_MESSAGES)];
   });
 
-  const drawnIds = new Set(drawn.map((message) => message.id));
   const firstShown = thread.replies[0]?.createdAt;
   const newest = Math.max(...drawn.map((message) => message.createdAt));
   const folding = thread.replyCount > thread.replies.length;
+  const shownAt = (at: number) => !folding || firstShown === undefined || at >= firstShown;
 
   return chatThreadLinesWithQuiet(drawn, threadAsks, held).filter((line) => {
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
 
-    if (line.kind === CHAT_THREAD_LINE.QUIET) {
-      return !folding || firstShown === undefined || line.quiet.at >= firstShown;
-    }
+    if (line.kind === CHAT_THREAD_LINE.QUIET) return shownAt(line.quiet.at);
 
-    if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
-      const asked = chatAskMessage(line.item);
-
-      return (
-        !folding ||
-        firstShown === undefined ||
-        line.resolve.at >= firstShown ||
-        (asked !== undefined && drawnIds.has(asked))
-      );
-    }
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED) return shownAt(line.resolve.at);
 
     if (line.message.answers === undefined) return line.message.createdAt >= newest;
 
-    if (!folding || firstShown === undefined) return true;
-    const asked = chatAskMessage(line.item);
-
-    return line.message.createdAt >= firstShown || (asked !== undefined && drawnIds.has(asked));
+    return shownAt(line.message.createdAt);
   });
 }
 
@@ -1843,7 +1844,31 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadPage, readerId],
   );
 
-  const kept = useShownReplies(entry.key, near, read.replies, true);
+  const { manager, asks } = useManagerAsks(read.agentId, tasks, agents);
+
+  const { line: newLine } = useNewLine(
+    entry.key,
+    near,
+    cardNewLineOf({
+      root: threadLineMessage(read.root, readerId),
+      replies: read.replies.map((each) => threadLineMessage(each, readerId)),
+      replyCount: read.replyCount,
+      unread: read.unread,
+      readThrough: read.readThrough,
+    }),
+  );
+
+  const fresh = useFreshReplies(entry.key);
+
+  const newFrom = cardNewFrom(
+    read.root,
+    read.replies.map((each) => threadLineMessage(each, readerId)),
+    fresh?.first ?? newLine,
+  );
+
+  const from = newFrom ?? read.replies.length;
+
+  const kept = useShownReplies(entry.key, near, read.replies.slice(Math.max(0, from - 1)), true);
   const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
 
@@ -1860,8 +1885,6 @@ function ManagerThreadCard({
     replies: shown,
     askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
   };
-
-  const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
 
   const managerName =
     manager === undefined ? thread.root.authorName : agentName(manager, agents.models);
@@ -1917,20 +1940,11 @@ function ManagerThreadCard({
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
 
-  const { line: newLine } = useNewLine(
-    entry.key,
-    near,
-    newLineOf({
-      root: threadLineMessage(thread.root, readerId),
-      replies: replied,
-      replyCount: thread.replyCount,
-      unread: thread.unread,
-      readThrough: thread.readThrough,
-    }),
-  );
+  const newAt =
+    newFrom === undefined || newFrom === 0
+      ? undefined
+      : newLineAt(replied, fresh?.first ?? newLine);
 
-  const fresh = useFreshReplies(entry.key);
-  const newAt = newLineAt(replied, fresh?.first ?? newLine);
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
@@ -2033,7 +2047,10 @@ function ManagerThreadCard({
             return (
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
-                {at !== undefined && at === newAt ? <NewRule unread={thread.unread} /> : null}
+                {(at !== undefined && at === newAt) ||
+                (newFrom === 0 && each.message.id === thread.root.id) ? (
+                  <NewRule unread={thread.unread} />
+                ) : null}
                 {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
               </div>
             );
