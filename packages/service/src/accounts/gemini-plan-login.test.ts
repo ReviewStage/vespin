@@ -12,11 +12,12 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { SandboxRegistry } from "@repo/sandbox";
+import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Option, Predicate, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
@@ -91,7 +92,24 @@ const agySandbox = (writesLogin: boolean) => {
   return sandbox;
 };
 
-const openAccounts = (writesLogin = true) =>
+const BASE_REFUSED = "the agent base snapshot could not be read";
+
+const baseGiven: AgentBaseSeam = (create) => create(BASE);
+
+const REBUILT = { snapshotId: "snap_rebuilt" } as const;
+
+const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
+  create(BASE).pipe(
+    Effect.catchIf(
+      (failure) => Predicate.isTagged(failure, "SnapshotGone"),
+      () => create(REBUILT),
+    ),
+  );
+
+const baseRefused: AgentBaseSeam = () =>
+  Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
+
+const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -123,7 +141,7 @@ const openAccounts = (writesLogin = true) =>
         Effect.succeed(
           Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
         ),
-      agentBase: (create) => create(BASE),
+      agentBase,
     });
 
     const ask = (
@@ -269,6 +287,32 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
+  );
+
+  it.effect("a base the image cannot give answers unavailable, says why, and opens no login", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask, logged } = yield* openAccounts(true, baseRefused);
+      const started = yield* ask(owner, PATH.START);
+
+      assert.equal(started.status, 503);
+      assert.ok(logged.some((line) => line.includes(BASE_REFUSED)));
+      assert.deepEqual(sandbox.state.made, []);
+    }),
+  );
+
+  it.effect("a base gone between the lookup and the box is read again, and the login goes on", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true, baseRebuiltWhenGone);
+      sandbox.state.goneSnapshots.add(BASE.snapshotId);
+      const started = yield* ask(owner, PATH.START);
+      const waiting = yield* ask(owner, PATH.POLL, { loginId: String(started.body.loginId) });
+
+      assert.equal(waiting.body.outcome, GEMINI_PLAN_LOGIN.AWAITING_CODE);
+      assert.deepEqual(
+        sandbox.state.made.map((made) => made.from),
+        [{ snapshotId: REBUILT.snapshotId }],
+      );
+    }),
   );
 
   it.effect("a login its database copied from production is never reached from a Preview", () =>

@@ -38,7 +38,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Clock, DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
-import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -491,10 +490,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
 
-      const base = yield* Effect.option(onDeploymentSandbox(seams.agentBase(Effect.succeed)));
-
-      if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
       const started = yield* hostedStoreOrUnavailable(
         startGeminiPlanLogin(userId, seams.agentBase, input ?? {}).pipe(
           Effect.map(Option.some),
@@ -504,7 +499,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_UNSUPPORTED);
 
-      return started.value;
+      if (Option.isNone(started.value)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+      return started.value.value;
     }),
 
     pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {
