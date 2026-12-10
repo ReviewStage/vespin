@@ -122,8 +122,7 @@ const WORDS_MORE =
 
 const BAR_LOOK = {
   fill: "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch @container/ui-choice-bar",
-  underline:
-    "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch items-stretch @container/ui-choice-bar",
+  underline: "flex flex-auto self-stretch items-stretch @container/ui-choice-bar",
   segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
