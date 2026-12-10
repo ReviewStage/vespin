@@ -1554,7 +1554,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       const bot = Layer.succeed(
         SlackBot,
-        slackBotOver(fakeSlack(calls, "1700000007.000100"), transfer),
+        slackBotOver(fakeSlack(calls, "1700000010.000100"), transfer),
       );
 
       return Effect.gen(function* () {
@@ -1596,8 +1596,8 @@ it.layer(SUITE)("our Slack route", (it) => {
               channel_type: "channel",
               user: `U-${yield* ownerEmail(owner)}`,
               text: "here's what I mean",
-              ts: "1700000007.000200",
-              thread_ts: "1700000007.000100",
+              ts: "1700000010.000200",
+              thread_ts: "1700000010.000100",
               channel: "C0001",
               files: [
                 file("brief.pdf", "application/pdf"),
