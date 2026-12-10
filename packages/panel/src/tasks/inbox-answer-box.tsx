@@ -255,6 +255,22 @@ function AnswerCard({
   };
 
   useEffect(() => {
+    const node = box.current;
+
+    if (node === null) return undefined;
+
+    const left = (event: FocusEvent) => {
+      const to = event.relatedTarget;
+
+      if (!(to instanceof Node && node.contains(to))) setFocusWaits(false);
+    };
+
+    node.addEventListener("focusout", left);
+
+    return () => node.removeEventListener("focusout", left);
+  }, []);
+
+  useEffect(() => {
     if (onQuoteDoor === undefined || !quotes) return undefined;
     onQuoteDoor(layQuote);
 

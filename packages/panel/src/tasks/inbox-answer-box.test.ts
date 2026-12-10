@@ -272,6 +272,21 @@ test("an answer box a drag opens while its focus waits on the editor takes focus
   assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 
+test("an answer box left while its editor loads opens for a draft that lands then", async () => {
+  const editor = await pendingEditor();
+  const { container, writer } = await drawnBox(editor.around);
+
+  act(() => standIn(container).focus());
+  act(() => standIn(container).blur());
+  act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "Kept" })));
+
+  assert.ok(
+    container.querySelector('form.inbox-answer [role="textbox"]:not(.ProseMirror)') === null,
+    "the box opened for the draft",
+  );
+  await editor.land();
+});
+
 test("a reply quoted into an answer box while its editor still loads lands in the editor", async () => {
   const editor = await pendingEditor();
   const { container, quote } = await drawnBox(editor.around);
