@@ -63,6 +63,7 @@ import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
+import type { TabTurn } from "./agent-model.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -495,6 +496,17 @@ export function looseApprovals(
 ): readonly ApprovalView[] {
   return asks.filter(
     (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
+  );
+}
+
+export function turnAsks(
+  asks: readonly ApprovalView[],
+  turn: Pick<TabTurn, "working" | "queuedAt">,
+): readonly ApprovalView[] {
+  const since = turn.working ? turn.queuedAt : undefined;
+
+  return asks.filter(
+    (ask) => ask.settled === undefined || (since !== undefined && ask.approval.askedAt >= since),
   );
 }
 

@@ -129,6 +129,7 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
   heldCallPart,
+  turnAsks,
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
@@ -1527,7 +1528,7 @@ function ManagerChatTabBody({
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
-  const asks = approvals.asks;
+  const asks = turnAsks(approvals.asks, standing);
 
   const asked = useMessageAsked(agent.id);
 
