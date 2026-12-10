@@ -12,6 +12,7 @@ import {
   upsertBrowserTab,
 } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
+import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
 import {
   actOnDescriptionCommentThread,
@@ -1148,6 +1149,16 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok(Option.isSome(started));
         const { agent } = started.value;
 
+        yield* reactAgentMessage({
+          senderAgentId: agent.id,
+          lineId: "line-1",
+          reactorAgentId: agent.id,
+          kind: "thumbsup",
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-12-09T12:00:00Z"),
+        });
+
         const own = yield* askTranscript({ bearer: owner, agentId: agent.id });
         assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
         const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(own.body);
@@ -1160,10 +1171,14 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           "launch",
           "messages",
           "queueRevision",
+          "reactions",
           "turns",
           "window",
           "windowParts",
           "workers",
+        ]);
+        assert.deepEqual(answer.queries.reactions?.rows, [
+          { lineId: "line-1", reactorAgentId: agent.id, kind: "thumbsup" },
         ]);
 
         const idsOf = (rows: readonly unknown[] | undefined) =>

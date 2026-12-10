@@ -1271,7 +1271,12 @@ function useManagerChatBox({
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
     line.work === undefined ? null : (
-      <TurnWorkRows parts={view.work.get(line.work) ?? []} moving={false} delegation={delegation} />
+      <TurnWorkRows
+        parts={view.work.get(line.work) ?? []}
+        moving={false}
+        delegation={delegation}
+        reactions={transcript.reactions}
+      />
     );
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
@@ -1636,7 +1641,14 @@ function ManagerChatTabBody({
             line={workingLine}
             face={agent.face}
             toggle={liveWork}
-            work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
+            work={() => (
+              <TurnWorkRows
+                parts={view.live}
+                moving
+                delegation={delegation}
+                reactions={transcript.reactions}
+              />
+            )}
           />
         )}
         {ended === undefined && endTrail === undefined ? null : (

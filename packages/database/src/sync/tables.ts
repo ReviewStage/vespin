@@ -7,6 +7,7 @@ import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -243,6 +244,10 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+});
+
+export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
+  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -894,6 +899,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
+  agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
