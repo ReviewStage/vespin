@@ -1629,7 +1629,8 @@ and effort and its `messages` rows as `UIMessage`s, and a batch posted again
 writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
 Sync. The sandbox, its credential on the firewall, stops as soon as its turn
-ends unless a Terminal, the browser, or a shared port holds it
+ends unless an open chat, a Terminal, the browser, a shared port, or a
+repository copy holds it (`AGENT_SANDBOX_BEAT_KIND` and the terminal rows)
 (`sandboxStoppedIfUnheld` in `src/agents/coder-host/runner-sessions.ts`);
 the provider's timeout, five minutes past the last touch
 (`@repo/sandbox`'s `SANDBOX_LEASE_TTL`), is only the backstop should that
