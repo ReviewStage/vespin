@@ -15,7 +15,13 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
-import { agyServersUnlisted, agyToolPlanFor, agyTrimNoteOf, writeAgyMcpConfig } from "./agy-mcp.js";
+import {
+  agyServersUnlisted,
+  agyToolPlanFor,
+  agyTrimNoteOf,
+  clearAgyRelayAccess,
+  writeAgyMcpConfig,
+} from "./agy-mcp.js";
 import { readAgyUsage } from "./agy-usage.js";
 import {
   type Approvals,
@@ -1281,6 +1287,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
       });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.try(() => clearAgyRelayAccess(home)).pipe(Effect.ignore),
+      );
 
       yield* Effect.try({
         try: () => writeAgyContext(home, config.cwd, AGY_RELAY),

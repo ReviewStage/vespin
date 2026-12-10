@@ -88,7 +88,7 @@ export interface AgyBuild {
 export const AGY_PIN = {
   VERSION: "1.5.27",
   BUILD: "6126849739325440",
-  USAGE_READ_AT: "1.5.25",
+  USAGE_READ_AT: "1.5.27",
   MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
   MEMBER: "antigravity",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,

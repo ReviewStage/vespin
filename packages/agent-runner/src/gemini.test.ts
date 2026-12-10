@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
-import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER, AGY_RELAY_LISTED_DIR } from "./agy-mcp.js";
+import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import { AGY_PIN } from "./pins.js";
 import {
   GEMINI_EVENT,
@@ -229,13 +229,10 @@ it.effect(
       assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
         command: globalThis.process.execPath,
         args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team", "800"],
-        env: {
-          [AGY_RELAY_BEARER]: BEARER,
-          [AGY_RELAY_LISTED_DIR]: join(dirname(process?.env.BASH_ENV ?? ""), "listed"),
-        },
         timeoutSeconds: 800,
         tools: { chat_send: { eager: true } },
       });
+      assert.ok(!mcpConfig.includes(BEARER), "the launch clears the relays' bearer as it ends");
       assert.equal(process?.env[AGY_RELAY_BEARER], undefined);
       assert.deepEqual(receivedParams(process, "session/set_config_option"), [
         { sessionId: FAKE_SESSION, configId: "model", value: "gemini-4-neon" },

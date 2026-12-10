@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
 import {
+  AGY_RELAY_BEARER,
   AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
   agyToolPlanFor,
@@ -285,7 +286,13 @@ it("declares only our answering tools upfront and hands agy the integrations' to
   mkdirSync(dirname(config), { recursive: true });
   writeFileSync(
     config,
-    JSON.stringify({ mcpServers: { down: { command: "old" }, mine: { command: "kept" } } }),
+    JSON.stringify({
+      mcpServers: {
+        down: { command: "old" },
+        mine: { command: "kept" },
+        left: { command: "node", env: { [AGY_RELAY_BEARER]: "an-earlier-bearer", KEPT: "yes" } },
+      },
+    }),
   );
 
   if (plan !== undefined) {
@@ -297,10 +304,11 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     );
   }
 
-  const written = Object.keys(JSON.parse(readFileSync(config, "utf8")).mcpServers);
+  const written = JSON.parse(readFileSync(config, "utf8")).mcpServers;
   rmSync(home, { recursive: true, force: true });
 
-  assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
+  assert.deepEqual(Object.keys(written).sort(), ["big", "left", "mine", "small", "team"]);
+  assert.deepEqual(written.left, { command: "node", env: { KEPT: "yes" } });
 });
 
 it.effect(
