@@ -5,6 +5,7 @@ import { managerChatIdsOf } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
   recordSlackAgentThread,
+  recordSlackChatMessage,
   type SlackThread,
   slackNotificationsOn,
 } from "@repo/database/models/slack-installation-store";
@@ -262,17 +263,28 @@ const sharedFiles = Effect.fn("web/slackAgentFiles")(function* (
   return Result.succeed(uploads);
 });
 
+interface SlackAgentPoster {
+  readonly agent: Agent;
+  readonly managerApp: boolean;
+}
+
 const chatOfSlackPost = (
-  manager: Agent,
+  manager: SlackAgentPoster,
+  posted: SlackMessage,
   thread: SlackThread,
   clientKey: string,
   text: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
   Effect.gen(function* () {
     const [id = clientKey] = managerChatIdsOf(clientKey);
-    const root = yield* claimSlackThreadChatRoot({ ...thread, agentId: manager.id, root: id });
 
-    const said = yield* writeManagerSaid(manager, {
+    const root = yield* claimSlackThreadChatRoot({
+      ...thread,
+      agentId: manager.agent.id,
+      root: id,
+    });
+
+    const said = yield* writeManagerSaid(manager.agent, {
       clientKey,
       text,
       attachments: [],
@@ -280,8 +292,20 @@ const chatOfSlackPost = (
     });
 
     if (said.kind !== MANAGER_SAID.KEPT) {
-      yield* Effect.logWarning(`a Manager's Slack message was not kept in its chat: ${said.kind}`);
+      return yield* Effect.logWarning(
+        `a Manager's Slack message was not kept in its chat: ${said.kind}`,
+      );
     }
+
+    yield* recordSlackChatMessage({
+      agentId: manager.agent.id,
+      chatId: said.id,
+      organizationId: thread.organizationId,
+      channelId: posted.channel,
+      ts: posted.ts,
+      managerApp: manager.managerApp,
+      direct: true,
+    });
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
@@ -337,7 +361,8 @@ export function runSendSlackMessage(
           threadTs: thread,
         };
 
-        yield* chatOfSlackPost(agent, where, call.clientKey, read.success.text);
+        const poster = { agent, managerApp: reach.bot.managerApp };
+        yield* chatOfSlackPost(poster, message, where, call.clientKey, read.success.text);
       }
 
       const link = yield* reach.bot.permalink(message.channel, message.ts);
