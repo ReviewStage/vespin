@@ -19,7 +19,7 @@ const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
 const INSTABOX_PLAN_ENVIRONMENT = "INSTABOX_PLAN";
 
-export const INSTABOX_PLAN = {
+const INSTABOX_PLAN = {
   FREE: "free",
   PRO: "pro",
   BUILDER: "builder",
