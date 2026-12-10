@@ -307,6 +307,7 @@ const DrawnInbox = memo(function DrawnInbox({
                     onViewThread={viewThread}
                     keysAside={sideFocused}
                     onFeedKeys={feedKeys}
+                    findable={view === INBOX_VIEW.FEED}
                   />
                 </ThreadDoorsProvider>
               </Fill>

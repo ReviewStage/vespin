@@ -2,6 +2,7 @@ import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-
 import {
   Database,
   type DatabaseServices,
+  inTransaction,
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
@@ -18,6 +19,10 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import {
+  dropInboxMessageVersion,
+  keepInboxMessageVersions,
+} from "@repo/database/models/inbox-message-versions";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -4390,7 +4395,8 @@ const writeMessageEdit = SqlSchema.void({
     ),
 });
 
-const undoMessageEdit = SqlSchema.void({
+const undoMessageEdit = SqlSchema.findAll({
+  Result: Schema.Struct({ id: Schema.String }),
   Request: Schema.Struct({
     messageId: Schema.String,
     edit: MessageEditSchema,
@@ -4402,7 +4408,8 @@ const undoMessageEdit = SqlSchema.void({
       db
         .update(inboxMessage)
         .set({ ...edit, editedAt })
-        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone))),
+        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone)))
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -4491,6 +4498,7 @@ export function editInboxMessage(
 
         const after = { text, answers: repicked ? answers : row.answers };
 
+        yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
         return Option.some({
@@ -4515,7 +4523,11 @@ export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffe
   const { messageId, before, editedAt: undone } = edited;
   const { editedAt, ...edit } = before;
 
-  return undoMessageEdit({ messageId, edit, editedAt, undone });
+  return inTransaction(
+    Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
+      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
+    ),
+  );
 }
 
 function wroteMessage(

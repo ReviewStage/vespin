@@ -13,6 +13,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IconButton } from "../button/button.js";
+import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
 import {
@@ -178,6 +179,35 @@ test("a row's press and its acts are separate buttons in its item, neither insid
   const more = button(container, "More for ada");
   expect(row.closest("li")).toBe(more.closest("li"));
   expect(container.querySelector("ul")?.getAttribute("aria-label")).toBe("Members");
+});
+
+test("a chip in a pressing row's title is drawn but not pressed, so the row's press holds no press inside it", () => {
+  const heard: string[] = [];
+
+  const container = draw(
+    createElement(List, {
+      label: "Threads",
+      children: createElement(ListRow, {
+        title: createElement(
+          Fragment,
+          null,
+          "Ask ",
+          createElement(InlineRef, {
+            look: INLINE_REF_LOOK.PILL,
+            label: "Grace Hopper",
+            onPress: () => heard.push("chip"),
+          }),
+        ),
+        onPress: () => heard.push("row"),
+      }),
+    }),
+  );
+
+  const presses = container.querySelectorAll("button, a, [role=button]");
+  expect(presses.length).toBe(1);
+  expect(presses[0]?.textContent).toContain("Grace Hopper");
+  press(button(container, presses[0]?.textContent ?? ""));
+  expect(heard).toEqual(["row"]);
 });
 
 test("a row's acts are a group named by its title, so a reader hears which row's they are", () => {

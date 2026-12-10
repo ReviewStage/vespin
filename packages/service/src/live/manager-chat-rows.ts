@@ -5,7 +5,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
-import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { presentedClient } from "@repo/features/client-identity";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
@@ -176,6 +176,30 @@ const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and ex
     and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
 ))`;
 
+const SLACK_POSTED_URL = sql<string | null>`(
+  select 'https://slack.com/archives/' || ${slackChatMessage.channelId} || '/p' || replace(${slackChatMessage.ts}, '.', '')
+    || coalesce((
+      select '?thread_ts=' || ${slackAgentThread.threadTs} || '&cid=' || ${slackAgentThread.channelId}
+      from ${slackAgentThread}
+      where ${slackAgentThread.agentId} = ${chatColumns.agentId}
+        and ${slackAgentThread.chatRoot} = ${chatColumns.threadRoot}
+        and ${slackAgentThread.channelId} = ${slackChatMessage.channelId}
+      limit 1
+    ), '')
+  from ${slackChatMessage}
+  where ${slackChatMessage.agentId} = ${chatColumns.agentId}
+    and ${slackChatMessage.chatId} = ${chatColumns.id}
+)`;
+
+const SLACK_WRITTEN_URL = sql<string | null>`(
+  select ${messages.metadata} ->> 'url' from ${messages}
+  where ${chatColumns.threadRoot} is not null
+    and ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+)`;
+
+const SLACK_MESSAGE_URL = sql<string | null>`coalesce(${SLACK_POSTED_URL}, ${SLACK_WRITTEN_URL})`;
+
 const SLACK_AUTHOR_PICTURE = sql<string | null>`case
   when ${inboxMessage.slackAuthor} is not null then coalesce(${inboxMessage.slackAuthor} ->> 'picture', '')
   else (
@@ -197,6 +221,7 @@ export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
   slackThreadUrl: SLACK_THREAD_URL,
   slackWritten: SLACK_WRITTEN,
+  slackMessageUrl: SLACK_MESSAGE_URL,
   slackAuthorPicture: SLACK_AUTHOR_PICTURE,
 };
 

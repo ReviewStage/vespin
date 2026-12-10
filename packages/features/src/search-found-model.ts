@@ -8,7 +8,7 @@ import {
   type InboxSearch,
 } from "./inbox-list-model.js";
 import { agentName } from "./model-label.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
@@ -196,7 +196,7 @@ export function inboxSearchSubject(
   wordsOf: InboxSearch["wordsOf"],
 ): SearchSubject {
   return {
-    label: cardTitle(item.title),
+    label: storedTitle(item.title),
     lines: [holderName(holder)],
     keywords: wordsOf(item),
   };

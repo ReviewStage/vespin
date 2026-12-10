@@ -253,9 +253,11 @@ export { BUZZ, type Buzz, buzz } from "./haptics.js";
 
 export {
   HELD_ANSWER,
+  HELD_OFFER,
   type HeldAnswer,
   type HeldCall,
   HeldCallBanner,
+  type HeldOffer,
 } from "./held-call.js";
 
 export {

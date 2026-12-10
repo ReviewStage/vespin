@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { newLineOf, splittingReadThrough } from "./new-line-model.js";
+import { cardNewFrom, cardNewLineOf, newLineOf, splittingReadThrough } from "./new-line-model.js";
 
 const ROOT = { id: "root", at: 1_000, own: false };
 const SECOND = { id: "second", at: 2_000, own: false };
@@ -21,4 +21,15 @@ test.each([
   { marked: "with no message", readThrough: 9_000, line: { id: "fourth", at: 4_000 } },
 ])("a thread marked unread $marked draws New above $line.id", ({ readThrough, line }) => {
   expect(lineOf(readThrough)).toEqual(line);
+});
+
+test.each([
+  { read: "read through the second", readThrough: 2_500, from: 2 },
+  { read: "never read", readThrough: null, from: 0 },
+  { read: "read through the end", readThrough: 9_000, from: undefined },
+])("a feed card $read starts at $from", ({ readThrough, from }) => {
+  const replies = [SECOND, THIRD, FOURTH];
+  const line = cardNewLineOf({ root: ROOT, replies, unread: readThrough !== 9_000, readThrough });
+
+  expect(cardNewFrom(ROOT, replies, line)).toBe(from);
 });

@@ -33,10 +33,11 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { readAccountPerson } from "../accounts/account-person.js";
 import { type ConnectorService, IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
+import { BlobStore, logBlobStoreFailure } from "../storage/blob-store.js";
 import { SlackApp } from "./slack-app.js";
 import { managerFaceUrl, type SlackSender, slackSenderOf } from "./slack-sender.js";
 
@@ -108,10 +109,19 @@ export interface SlackChannel {
   readonly topic: string;
 }
 
-export interface SlackUpload {
-  readonly name: string;
-  readonly title?: string;
-  readonly bytes: Uint8Array;
+interface SlackStoredFile {
+  readonly blobKey: string;
+  readonly byteCount: number;
+}
+
+export type SlackUpload = { readonly name: string; readonly title?: string } & (
+  | { readonly bytes: Uint8Array }
+  | { readonly stored: SlackStoredFile }
+);
+
+export interface SlackFileBody {
+  readonly stream: ReadableStream<Uint8Array>;
+  readonly byteCount: number;
 }
 
 interface SlackTeam {
@@ -138,7 +148,7 @@ class SlackFileFailure extends Data.TaggedError("SlackFileFailure") {
 }
 
 export interface SlackFileTransfer {
-  readonly send: (url: string, bytes: Uint8Array) => Effect.Effect<void, SlackFileFailure>;
+  readonly send: (url: string, body: SlackFileBody) => Effect.Effect<void, SlackFileFailure>;
   readonly read: (url: string, maxBytes: number) => Effect.Effect<Uint8Array, SlackFileFailure>;
 }
 
@@ -603,6 +613,57 @@ const memberOfSlackUser = Effect.fn("web/slackMemberOf")(function* (
   return Option.none<string>();
 });
 
+function byteCountOf(file: SlackUpload): number {
+  return "bytes" in file ? file.bytes.byteLength : file.stored.byteCount;
+}
+
+function openedBody(file: SlackUpload): Effect.Effect<SlackFileBody, SlackFileFailure> {
+  if ("bytes" in file) {
+    const { bytes } = file;
+
+    return Effect.sync(() => ({
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+      byteCount: bytes.byteLength,
+    }));
+  }
+
+  return Effect.gen(function* () {
+    const store = yield* BlobStore;
+
+    const found = yield* store.stream(file.stored.blobKey).pipe(
+      Effect.tapError(logBlobStoreFailure),
+      Effect.mapError(() => new SlackFileFailure()),
+    );
+
+    if (Option.isNone(found)) return yield* Effect.fail(new SlackFileFailure());
+
+    if (found.value.size !== file.stored.byteCount) {
+      yield* Effect.promise(() => found.value.stream.cancel().catch(() => undefined));
+
+      return yield* Effect.fail(new SlackFileFailure());
+    }
+
+    return { stream: found.value.stream, byteCount: file.stored.byteCount };
+  });
+}
+
+function bodySent(
+  files: SlackFileTransfer,
+  url: string,
+  file: SlackUpload,
+): Effect.Effect<void, SlackFileFailure> {
+  return Effect.acquireUseRelease(
+    openedBody(file),
+    (body) => files.send(url, body),
+    (body) => Effect.promise(() => body.stream.cancel().catch(() => undefined)),
+  );
+}
+
 function sentFile(
   api: SlackWebApi,
   files: SlackFileTransfer,
@@ -610,12 +671,12 @@ function sentFile(
 ): Effect.Effect<Option.Option<{ readonly id: string; readonly title: string }>> {
   return api(SLACK_METHOD.FILES_GET_UPLOAD_URL_EXTERNAL, {
     filename: file.name,
-    length: String(file.bytes.byteLength),
+    length: String(byteCountOf(file)),
   }).pipe(
     Effect.flatMap((answer) =>
       readAnswer(SLACK_METHOD.FILES_GET_UPLOAD_URL_EXTERNAL, UploadUrlSchema)(answer),
     ),
-    Effect.tap((answer) => files.send(answer.upload_url, file.bytes)),
+    Effect.tap((answer) => bodySent(files, answer.upload_url, file)),
     Effect.map((answer) => Option.some({ id: answer.file_id, title: file.title ?? file.name })),
     Effect.catch(swallowed<{ readonly id: string; readonly title: string }>("upload a file")),
   );
@@ -1128,21 +1189,31 @@ function slackFileTransfer(
   const failed = () => new SlackFileFailure();
 
   return {
-    send: (url, bytes) =>
+    send: (url, body) =>
       Effect.gen(function* () {
         if (!isHttpsOn(url, undefined)) return yield* Effect.fail(failed());
+        const fetch = yield* FetchHttpClient.Fetch;
 
-        const request = HttpClientRequest.post(url).pipe(
-          HttpClientRequest.bodyUint8Array(bytes, "application/octet-stream"),
+        const init: RequestInit & { readonly duplex: "half" } = {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(body.byteCount),
+          },
+          body: body.stream,
+          duplex: "half",
+        };
+
+        const answer = yield* Effect.tryPromise({
+          try: (signal) => fetch(url, { ...init, signal }),
+          catch: failed,
+        });
+
+        yield* Effect.promise(
+          () => answer.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
         );
 
-        yield* client
-          .execute(request)
-          .pipe(
-            Effect.flatMap(HttpClientResponse.filterStatusOk),
-            Effect.scoped,
-            Effect.mapError(failed),
-          );
+        if (!answer.ok) return yield* Effect.fail(failed());
       }),
     read: (url, maxBytes) =>
       Effect.gen(function* () {

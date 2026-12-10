@@ -9,7 +9,12 @@ import { useMutation } from "@tanstack/react-query";
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { useThisMac } from "../machine-name.js";
-import { useKeptPicture, useKeptPictures, useKeptPictureViewer } from "./agent-pictures.js";
+import {
+  type PictureViewer,
+  useKeptPicture,
+  useKeptPictures,
+  useKeptPictureViewer,
+} from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
 import { useShared } from "./kept-draws.js";
 import { MacAppChipCard } from "./mac-app-card.js";
@@ -49,35 +54,22 @@ export function useAppsDocked(
 export const ComputerDock = memo(function ComputerDock({
   agentId,
   inUse,
-  working,
   onRoom,
 }: {
   agentId: string;
   inUse: AppsInUse | undefined;
-  working: boolean;
   onRoom: (room: number) => void;
 }): ReactNode {
+  const { open, viewer } = useKeptPictureViewer();
   const top = inUse?.apps[0];
-  const [turn, setTurn] = useState(0);
-  const [wasWorking, setWasWorking] = useState(working);
-
-  if (wasWorking !== working) {
-    setWasWorking(working);
-
-    if (working) setTurn(turn + 1);
-  }
-
-  if (inUse === undefined || top === undefined) return null;
 
   return (
-    <AppsFloat
-      key={turn}
-      agentId={agentId}
-      inUse={inUse}
-      top={top}
-      working={working}
-      onRoom={onRoom}
-    />
+    <>
+      {inUse === undefined || top === undefined ? null : (
+        <AppsFloat agentId={agentId} inUse={inUse} top={top} onOpen={open} onRoom={onRoom} />
+      )}
+      {viewer}
+    </>
   );
 });
 
@@ -113,22 +105,20 @@ function AppsFloat({
   agentId,
   inUse,
   top,
-  working,
+  onOpen,
   onRoom,
 }: {
   agentId: string;
   inUse: AppsInUse;
   top: ComputerApp;
-  working: boolean;
+  onOpen: PictureViewer["open"];
   onRoom: (room: number) => void;
 }): ReactNode {
   const float = useRoomTaken(onRoom);
-  const { open, viewer } = useKeptPictureViewer();
   const onThatMac = useOnThatMac(agentId);
   const thisMac = useThisMac();
   const { mutate: showApp } = useMutation(pressMutation(ACT_KIND.MAC_APP_SHOW));
   const [putDown, setPutDown] = useState(() => STACKS_DOWN.has(agentId));
-  const [doneOpen, setDoneOpen] = useState(false);
   const [picked, setPicked] = useState<string>();
   const [pickedOver, setPickedOver] = useState(top.id);
 
@@ -140,7 +130,6 @@ function AppsFloat({
   const front = (picked === undefined ? undefined : appOfId(inUse.apps, picked)) ?? top;
   const window = useKeptPicture(front.window?.id);
   const icons = useKeptPictures(inUse.apps.map((each) => each.icon));
-  const down = working ? putDown : !doneOpen;
   const using = inUse.using ? top.id : undefined;
   const cursor = inUse.cursor;
 
@@ -152,7 +141,6 @@ function AppsFloat({
           y: cursor.y,
           kind: cursor.pressed ? AGENT_POINTER_KIND.CLICK : AGENT_POINTER_KIND.MOVE,
           move: cursor.callId,
-          shown: working,
         };
 
   const apps = inUse.apps.map((each, at) => {
@@ -196,13 +184,11 @@ function AppsFloat({
   });
 
   const putAway = () => {
-    if (!working) return setDoneOpen(false);
     STACKS_DOWN.add(agentId);
     setPutDown(true);
   };
 
   const bringBack = () => {
-    if (!working) return setDoneOpen(true);
     STACKS_DOWN.delete(agentId);
     setPutDown(false);
   };
@@ -214,7 +200,7 @@ function AppsFloat({
   return (
     <div className="agent-computer-dock">
       <div ref={float} className="agent-computer-float">
-        {down ? (
+        {putDown ? (
           <AppStackPill apps={apps} using={using} onRestore={bringBack} />
         ) : (
           <AppWindowStack
@@ -227,7 +213,7 @@ function AppsFloat({
             onOpen={() => {
               const first = front.window ?? windows[0]?.picture;
 
-              if (first !== undefined) open(windows, first.id);
+              if (first !== undefined) onOpen(windows, first.id);
             }}
             onShowApp={
               onThatMac === true && front.bundleId !== undefined
@@ -241,7 +227,6 @@ function AppsFloat({
           />
         )}
       </div>
-      {viewer}
     </div>
   );
 }

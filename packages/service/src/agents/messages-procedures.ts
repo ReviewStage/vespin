@@ -5,6 +5,7 @@ import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/a
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
+import { readInboxMessageVersions } from "@repo/database/models/inbox-message-versions";
 import {
   deleteOwnManagerChatThread,
   editManagerChatMessage,
@@ -308,6 +309,7 @@ const mirroredReply = (
   userId: string,
   agent: Agent,
   threadRoot: string,
+  messageId: string | undefined,
   words: { readonly text: string; readonly attachments?: readonly AgentAttachment[] },
 ) =>
   Effect.gen(function* () {
@@ -317,6 +319,7 @@ const mirroredReply = (
     if (member === undefined) return;
     yield* postChatReplyToSlack(agent, threadRoot, words.text, {
       member,
+      messageId,
       attachments: words.attachments ?? [],
     });
   });
@@ -528,7 +531,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
             "a chat reply's Slack post",
-            mirroredReply(context.userId, agent, chat.threadRoot, words),
+            mirroredReply(
+              context.userId,
+              agent,
+              chat.threadRoot,
+              outcome === STEER_OUTCOME.QUEUED ? undefined : messageId,
+              words,
+            ),
           );
         }
 
@@ -620,6 +629,26 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       }
 
       return { changed: outcome.changed };
+    }),
+
+    chatVersions: signedIn.chatVersions.effect(function* ({ input, context }) {
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+      const named = input.message;
+
+      const versions = yield* hostedStoreOrUnavailable(
+        readInboxMessageVersions(context.userId, {
+          agentId: agent.id,
+          messageId: named,
+          rowId: isRowId(named) ? named : null,
+        }),
+      );
+
+      return {
+        versions: versions.map(({ text, writtenAt }) => ({
+          text,
+          writtenAt: writtenAt.getTime(),
+        })),
+      };
     }),
 
     chatEdit: hosted.messages

@@ -10,13 +10,7 @@ export type PlayableVideoType = (typeof PLAYABLE_VIDEO_TYPE)[keyof typeof PLAYAB
 
 export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VIDEO_TYPE));
 
-export const MAX_VIDEO_BYTES = 4_000_000;
-
 export const MAX_MEDIA_FILE_BYTES = 100_000_000;
-
-export const PHONE_VIDEO_BOUNDS = {
-  MAX_BYTES: MAX_VIDEO_BYTES,
-} as const;
 
 const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3] as const;
 

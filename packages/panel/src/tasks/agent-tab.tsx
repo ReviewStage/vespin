@@ -2659,7 +2659,7 @@ function AgentTranscriptView({
           {loose.length === 0 ? null : (
             <div className="agent-loose-approvals flex flex-col">
               {loose.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           )}
@@ -3379,12 +3379,7 @@ function AgentTabView({
         )}
         <AgentPicturesProvider value={pictures}>
           <CallPlaceProvider owner={macOwner} route={callRoute}>
-            <ComputerDock
-              agentId={agent.id}
-              inUse={appsDocked}
-              working={standing.working}
-              onRoom={setAppsRoom}
-            />
+            <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
           <AgentQueueDock
             messages={queue.messages}

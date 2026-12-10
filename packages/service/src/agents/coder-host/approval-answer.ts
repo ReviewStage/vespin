@@ -11,6 +11,7 @@ import {
   APPROVAL_STATUS_OF_ANSWER,
   type ApprovalAnswerAnswer,
   type ApprovalAnswerRequest,
+  type ApprovalStatus,
 } from "@repo/features/agent-approval-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
@@ -23,6 +24,10 @@ import {
 } from "../../http/http-effect.js";
 import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
+
+function connectionStatusOf(status: ApprovalStatus): ApprovalStatus {
+  return status === APPROVAL_STATUS.ALLOWED_FOR_AGENT ? APPROVAL_STATUS.ALLOWED : status;
+}
 
 const refusedAsItStands = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -57,6 +62,10 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Option.isNone(claimed)) return yield* refusedAsItStands(userId, agent.id, approvalId);
+
+  if (claimed.value.ask.connection !== undefined) {
+    return { approval: { id: claimed.value.id, status: connectionStatusOf(claimed.value.status) } };
+  }
 
   const line: ApprovalLine = {
     type: INPUT_LINE.APPROVAL,

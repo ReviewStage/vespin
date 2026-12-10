@@ -94,6 +94,7 @@ import {
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
   type ManagerChatThreadDeleteAnswerView,
+  type ManagerChatVersionsAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
@@ -1209,6 +1210,13 @@ export class HostedAgentClient {
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );
+  }
+
+  chatVersions(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ManagerChatVersionsAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
   }
 
   chatEdit(

@@ -33,7 +33,7 @@ env:
     commands:
       - assertVisible: "Close"
       - assertVisible: "Left before it ships.*"
-- assertVisible: "#128, Invite a teammate by email.*"
+- assertVisible: "Merge #128 now, or wait for the audit log line\\?.*"
 - scrollUntilVisible:
     element: "On it. The invitations agent has its pull request open.*"
     direction: UP

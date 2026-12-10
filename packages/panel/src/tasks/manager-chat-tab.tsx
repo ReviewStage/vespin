@@ -154,6 +154,7 @@ import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { useChatEditHistory } from "./chat-edit-history.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
@@ -173,6 +174,7 @@ import {
   PooledAskResolved,
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
+import { kickoffLandingOf, useKickoffLanding } from "./kickoff-landing.js";
 import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
@@ -198,6 +200,7 @@ import {
 } from "./manager-chat-thread-delete.js";
 import {
   ChatSlackMark,
+  MessageSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
@@ -273,6 +276,9 @@ interface RowThread {
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
   if (message.slackMirrored === true) return <ChatSlackMark message={message} />;
+
+  if (message.slackMessageUrl !== undefined)
+    return <MessageSlackMark href={message.slackMessageUrl} />;
 
   return message.slackWritten === true ? <SlackThreadMark /> : null;
 }
@@ -366,6 +372,7 @@ function ManagerMessage({
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
+  const history = useChatEditHistory(doors.agentId, message);
 
   const actions = useChatMessageActions({
     message,
@@ -404,6 +411,7 @@ function ManagerMessage({
             contextMenu={actions.contextMenu}
             held={actions.held}
             edited={message.editedAt !== null}
+            history={history}
             actions={actions.bar}
             under={
               <>
@@ -533,6 +541,7 @@ function PersonMessageRow({
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
+  const history = useChatEditHistory(doors.agentId, message);
 
   const actions = useChatMessageActions({
     message,
@@ -571,6 +580,7 @@ function PersonMessageRow({
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
+        history={history}
         actions={actions.bar}
         under={
           <>
@@ -1562,6 +1572,10 @@ function ManagerChatTabBody({
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
 
+  const chatAsks = useChatAsks();
+  const kickoff = useMemo(() => kickoffLandingOf(view.top, chatAsks), [view.top, chatAsks]);
+  useKickoffLanding(agent.id, shown, kickoff, opener === undefined ? undefined : openAsked);
+
   const toast = useToast();
   const rowKeys = useMemo(() => rowKeysById(rows), [rows]);
 
@@ -1637,7 +1651,7 @@ function ManagerChatTabBody({
           <ApprovalsProvider asks={asks}>
             <div className="agent-loose-approvals flex flex-col">
               {asks.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           </ApprovalsProvider>
@@ -1783,12 +1797,7 @@ function ManagerChatTabBody({
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
             <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock
-                agentId={agent.id}
-                inUse={appsDocked}
-                working={standing.working}
-                onRoom={setAppsRoom}
-              />
+              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             <div className="manager-chat-box contents" ref={boxRef}>

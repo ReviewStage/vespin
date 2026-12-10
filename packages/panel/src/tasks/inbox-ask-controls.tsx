@@ -4,6 +4,7 @@ import {
   INBOX_MISSING,
   type InboxMissing,
   unnamedStep,
+  unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
 import {
   askNumberedPick,
@@ -58,6 +59,10 @@ import {
   COMPOSER_LOOK,
   CodeCard,
   ComposerFrame,
+  DISCLOSURE_SUMMARY,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   type FieldControl,
   FormField,
   GAP,
@@ -929,16 +934,27 @@ export function ThreadAnswer({
   title?: string | undefined;
 }): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
+  const picked = threadAnsweredAsk(thread, answers);
+  const answered = picked ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
+  const held = <HeldControls ask={answered.ask} title={title} draft={answered.draft} />;
 
   return (
     <div
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+      {picked === undefined ? (
+        <Disclosure>
+          <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
+            {unpickedAskWords(answered.ask)}
+          </DisclosureSummary>
+          <DisclosureBody>{held}</DisclosureBody>
+        </Disclosure>
+      ) : (
+        held
+      )}
     </div>
   );
 }

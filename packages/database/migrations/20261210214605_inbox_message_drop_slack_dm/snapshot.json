@@ -1,8 +1,8 @@
 {
+  "id": "719473a2-d748-402e-9c8f-1edd9b819d07",
+  "prevIds": ["678fce7c-c117-42fe-b28c-d92cbf6acb39"],
   "version": "8",
   "dialect": "postgres",
-  "id": "93e7f179-704e-4c35-b7eb-2b7c73a97e6e",
-  "prevIds": ["678fce7c-c117-42fe-b28c-d92cbf6acb39"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -10450,19 +10450,6 @@
       "generated": null,
       "identity": null,
       "name": "author_name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "inbox_message"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "slack_author",
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"

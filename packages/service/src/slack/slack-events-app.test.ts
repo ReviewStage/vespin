@@ -1288,9 +1288,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           mirroredPosts.map(({ args }) => JSON.stringify(args.blocks).includes("Open in Vespin")),
           [true, false],
         );
+
+        const answered = yield* database
+          .select({ id: chatColumns.id, author: chatColumns.authorUserId })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.threadRoot, root)))
+          .orderBy(inboxMessage.seq);
+
+        const answerId = answered.find(({ author }) => author === null)?.id ?? "";
+
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),
-          new RegExp(`/agent/${manager.id}\\|Open in Vespin`),
+          new RegExp(`/agent/${manager.id}/message/${answerId}\\|Open in Vespin`),
         );
         const beforePicture = calls.length;
         const picturesSlack = fakeSlack(calls, "1700000003.000100");
@@ -1565,18 +1574,22 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
-        assert.deepEqual(
-          rewritten.map(([channel, ts, blocks]) => {
-            const drawn = blocksOf(blocks);
 
-            return [
-              channel,
-              ts,
-              blocks.includes("✓ **Team**\u2003~~Enterprise~~") && blocks.includes("Answered by "),
-              drawn.some((block) => block.type === "actions"),
-            ];
-          }),
-          [["C0001", thread, true, false]],
+        const drawings = rewritten.map(([channel, ts, blocks]) => {
+          const drawn = blocksOf(blocks);
+
+          return JSON.stringify([
+            channel,
+            ts,
+            blocks.includes("✓ *Team*\u2003~Enterprise~") && blocks.includes("Answered by "),
+            drawn.some((block) => block.type === "actions"),
+            blocks.includes("(edited)"),
+          ]);
+        });
+
+        assert.deepEqual(
+          [...new Set(drawings)],
+          [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
         yield* ask("call-do", "Turn on the Enterprise flag.", {

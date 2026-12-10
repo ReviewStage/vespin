@@ -60,6 +60,7 @@ import {
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
+import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
 import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
 import {
@@ -92,7 +93,7 @@ const MAC_MACHINE = {
   EXIT_WAIT: Duration.seconds(2),
   RESTORE_WAIT: Duration.minutes(2),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
-  UPLOAD_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.UPLOAD_WAIT_MS + 10_000),
+  UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
 } as const;
 
 export interface DeviceMachineService extends AgentMachineService {

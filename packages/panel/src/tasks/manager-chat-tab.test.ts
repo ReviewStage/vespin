@@ -28,7 +28,7 @@ import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
-import { fakeActPortCalls } from "../testing/app-bridge.js";
+import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -616,7 +616,7 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
   );
 });
 
-test("a Manager's message it edited says (edited), as a member's edited message does", async () => {
+test("a Manager's message it edited says (edited), whose press opens on the newest version's changed words and an arrow key steps to the original", async () => {
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
@@ -649,7 +649,39 @@ test("a Manager's message it edited says (edited), as a member's edited message 
   );
   await settle();
 
-  const text = container.textContent ?? "";
-  assert.ok(text.includes("Edit test C"), text);
-  assert.ok(text.includes(CHAT_EDIT_WORDS.EDITED), text);
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_CHAT_VERSIONS]: () =>
+      Promise.resolve({ versions: [{ text: "Edit test B", writtenAt: 2_000 }] }),
+  });
+
+  const edited = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.EDITED,
+  );
+
+  assert.ok(edited !== undefined, container.innerHTML);
+  await act(async () => edited.click());
+  await settle();
+
+  const dialog = document.querySelector("[role=dialog]");
+
+  const marked = () => ({
+    struck: [...(dialog?.querySelectorAll("del") ?? [])].map((word) => word.textContent),
+    added: [...(dialog?.querySelectorAll("ins") ?? [])].map((word) => word.textContent),
+  });
+
+  assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
+
+  const newest = document.activeElement;
+
+  assert.ok(newest instanceof HTMLElement && newest.closest(".ui-edit-history-version") !== null);
+  await act(async () =>
+    newest.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
+  );
+  await settle();
+
+  assert.deepEqual(
+    { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
+    { struck: [], added: [], words: "Edit test B" },
+  );
 });

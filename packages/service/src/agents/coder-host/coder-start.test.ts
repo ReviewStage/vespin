@@ -345,13 +345,23 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(
           String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
           [
-            "Send exactly these as separate messages in your chat, filling in the braces:",
+            "Before you write anything, read what this workspace did over the last 30 days with the tools you already have: `gh` in its repositories for pull requests and CI runs in that window, filtered by date, skipping any repository it cannot read; `list_agents` and `list_tasks` for what its members are working on, which carry no dates, so count nothing from them as recent; and the workspace's issue trackers and error monitors among its integrations, such as Linear or Sentry.",
+            "Never read a member's own mail, files, calendar, or notes for this, and quote nothing private: this chat is read by the workspace.",
+            "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
+            "Keep each job within what your instructions have you own.",
+            "Where the workspace has no history to read, choose the jobs your instructions describe.",
+            "Then send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
-            "I'll be in charge of {one line on what your instructions have you own}.",
-            "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.",
+            "{one line on what you read, with its numbers}",
+            "What should I own first?",
+            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.",
+            "Send nothing else: no welcome, and no list of what you can do.",
+            "When the member who made you answers, picking one of the jobs or naming one in their own words, that job is yours: set yourself up for it in that same turn, without asking first and with no line before these calls. Another member's answer is ordinary chat, not this setup.",
+            "Write your own instructions with `update_agent` on your own agentId, the whole text, replacing any a template gave you: the job you now own and what stays outside it, how and when you report to the member, and whom you ask when a call is not yours to make.",
+            "Make one standing check for it with `create_automation`, its runs landing on your own agentId, on a schedule that fits the job, such as every weekday at 10 for a daily sweep, after `list_automations` with your agentId shows none already does; give it your own model and effort, personal scope, and no Slack delivery.",
+            "Then reply in one `chat_send` line naming the job and the check in plain words, as the tools accepted them, such as \"I'll check every weekday at 10\", and that they can change either in your settings or by telling you, and start the job's first pass at once. Where a call was refused, say what stands and what did not instead.",
           ].join("\n"),
-          "the kickoff is the script for a Manager with instructions, its name filled in",
+          "the kickoff reads the workspace, asks which of three jobs within its instructions to own first, its name filled in, and has the answer write its instructions and standing check",
         );
 
         const delegated = yield* startManager(
@@ -374,6 +384,26 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Call `chat_send` once per line, in this order, each with no ask.",
           ].join("\n"),
           "a Manager another Manager made introduces itself and asks the member nothing",
+        );
+
+        yield* writeAccountPreferences(owner, { inbox: false });
+
+        const unasking = yield* startManager(
+          agentSessions,
+          owner,
+          { ...request, idempotencyKey: randomUUID(), name: "Ledger" },
+          MANAGER_MAKER.MEMBER,
+        ).pipe(Effect.provide(services));
+
+        const unaskingAgent = Option.getOrThrow(yield* readAgent(owner, unasking.agent.id));
+
+        assert.ok(
+          String(
+            opened.find((each) => each.conversationId === unaskingAgent.conversationId)?.message,
+          ).includes(
+            "Call `chat_send` once per line, in this order. Send each with no ask, the last followed on its own lines by the three jobs",
+          ),
+          "with the Inbox off, which refuses an ask, the kickoff writes its jobs out rather than asking",
         );
       }),
   );

@@ -30,6 +30,6 @@ export {
 
 export { jsonSchemaGoldenRoot, settleJsonSchemaGolden } from "./json-schema-golden.js";
 
-export { m4aBytes, mp4Bytes, pngBytes } from "./media.js";
+export { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "./media.js";
 
 export { temporaryDirectory } from "./temporary-directory.js";

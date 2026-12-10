@@ -13,8 +13,8 @@
   }
 
   .ui-tab {
-    --ui-tab-start: 0px;
-    --ui-tab-end: 0px;
+    --ui-tab-start: var(--ui-space-8);
+    --ui-tab-end: var(--ui-space-12);
     --ui-tab-close: var(--ui-space-24);
     --ui-tab-close-inset: var(--ui-space-4);
     --ui-tab-close-fade: linear-gradient(
@@ -23,7 +23,7 @@
       #000 calc(var(--ui-tab-close) + var(--ui-tab-close-inset) + 10px)
     );
     position: relative;
-    min-width: var(--ui-control-icon);
+    min-width: calc(2 * var(--ui-space-8) + var(--ui-control-icon));
     flex: 0 0 auto;
     color: var(--ui-color-text-muted);
     transition:

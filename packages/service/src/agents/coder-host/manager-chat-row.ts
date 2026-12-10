@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -74,6 +75,13 @@ export function writeManagerSaid(
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
         const { id, threadRoot } = outcome.message;
+
+        if (outcome.repeated !== true) {
+          yield* stampAgentSaid(manager.id, now).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.ignore,
+          );
+        }
 
         return {
           kind: MANAGER_SAID.KEPT,

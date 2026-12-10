@@ -47,6 +47,29 @@ export function newLineOf(thread: NewLineThread): NewLine {
   return unheld ? lineAt(replies[0]) : null;
 }
 
+function rootIsNew({ root, unread, readThrough }: NewLineThread): boolean {
+  if (!unread || root === undefined || root.own) return false;
+
+  return readThrough === null || (readThrough !== undefined && root.at > readThrough);
+}
+
+export function cardNewLineOf(thread: NewLineThread): NewLine {
+  return rootIsNew(thread) ? lineAt(thread.root) : newLineOf(thread);
+}
+
+export function cardNewFrom(
+  root: Pick<NewLineMessage, "id"> | undefined,
+  replies: readonly Pick<NewLineMessage, "id" | "at">[],
+  line: NewLine,
+): number | undefined {
+  if (line === null) return undefined;
+
+  if (line.id === root?.id) return 0;
+  const at = newLineAt(replies, line);
+
+  return at === undefined ? undefined : at + (root === undefined ? 0 : 1);
+}
+
 export function splittingReadThrough(
   messages: readonly Pick<NewLineMessage, "at">[],
   readThrough: number | undefined,

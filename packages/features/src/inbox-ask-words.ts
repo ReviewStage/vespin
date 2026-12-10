@@ -1,5 +1,6 @@
 import { INBOX_ASK, type InboxAsk, type InboxAskRead } from "./inbox-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { countWords, TERM } from "./words.js";
 
 const PART = " · ";
 
@@ -45,6 +46,17 @@ export function askSummaryWords(ask: InboxAsk | InboxAskRead): string {
   const more = rest === 0 ? [] : [`${rest} more`];
 
   return names.length === 0 ? head : `${head}${PART}${[...shown, ...more].join(", ")}`;
+}
+
+export function unpickedAskWords(ask: InboxAsk | InboxAskRead): string {
+  switch (ask.type) {
+    case INBOX_ASK.DECIDE:
+      return `${countWords(ask.options.length, TERM.OPTION)}, none picked`;
+    case INBOX_ASK.DO:
+      return `${countWords(Math.max(ask.steps.length, 1), TERM.STEP)}, none checked`;
+    case INBOX_ASK.ANSWER:
+      return `${countWords((ask.fields ?? []).length, TERM.FIELD)}, none filled in`;
+  }
 }
 
 export const WRITE_AN_ANSWER = "Write an answer";

@@ -50,7 +50,12 @@ import {
 import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
 import { expiredAfterPurge } from "./integration-token.js";
-import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
+import {
+  type AccountNameRead,
+  INTEGRATION,
+  type IntegrationDefinition,
+  integrationDialect,
+} from "./integrations.js";
 import {
   type IntegrationAccountSeams,
   type IntegrationsAppSeams,
@@ -288,6 +293,7 @@ const providerAccountName = /* @__PURE__ */ Effect.fnUntraced(function* (
             read.TOOL,
             read.ARGUMENTS,
             ACCOUNT_NAME_TOOL_TIMEOUT,
+            integrationDialect(provider),
           ),
         );
 
@@ -774,7 +780,11 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const definition: IntegrationDefinition = INTEGRATION[provider];
 
   const listed = yield* Effect.result(
-    listMcpTools(definition.MCP_URL, bearerCredential(Redacted.value(issued.success))),
+    listMcpTools(
+      definition.MCP_URL,
+      bearerCredential(Redacted.value(issued.success)),
+      integrationDialect(provider),
+    ),
   );
 
   if (Result.isFailure(listed)) {
