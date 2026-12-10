@@ -346,21 +346,21 @@ test("a Manager's card is titled by its first ask, else by its first message's f
   );
 });
 
-function askedTitled(title: string) {
-  const asked = taskThread([message("1", 10, false)]);
-
-  return { ...asked, item: { ...asked.item, title } };
-}
-
 test.each([
   [
     "names a mention its ask's title opens with",
     "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the screenshots?",
     "Grace Hopper approve the screenshots?",
   ],
-  ["draws no title where its ask's title says nothing", "```", undefined],
+  ["keeps the numbered line its ask's title was stored as", "1. Overview", "1. Overview"],
+  ["draws no title where its ask's title says nothing", " ", undefined],
 ])("a Manager's card %s", (_, title, shown) => {
-  assert.equal(feedEntryTitle(managerThread([askedTitled(title)])), shown);
+  const asked = taskThread([message("1", 10, false)]);
+
+  assert.equal(
+    feedEntryTitle(managerThread([{ ...asked, item: { ...asked.item, title } }])),
+    shown,
+  );
 });
 
 test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {

@@ -84,6 +84,12 @@ function plainLine(line: string): string {
     .trim();
 }
 
+export function storedTitleNamed(title: string, links?: PlainLinkNames): string {
+  const said = linkLabels(cutLinkNamed(title.trim()));
+
+  return links === undefined ? said : namedPlainLinks(said, links);
+}
+
 export function plainWords(text: string): string {
   const kept = plainWordsKept.get(text);
 

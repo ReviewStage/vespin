@@ -26,7 +26,7 @@ import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitleNamed } from "./plain-words.js";
 import { readsUnread } from "./read-mark.js";
 import { TASK_STATUS, type TaskStatus } from "./task-wire.js";
 import { countWords } from "./words.js";
@@ -550,7 +550,7 @@ export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedA
 }
 
 function storedTitle(title: string, links: PlainLinkNames | undefined): string | undefined {
-  const said = cardTitle(title, links);
+  const said = storedTitleNamed(title, links);
 
   return said === "" ? undefined : said;
 }
