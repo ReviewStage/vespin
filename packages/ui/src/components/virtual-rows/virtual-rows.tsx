@@ -361,6 +361,7 @@ export function VirtualRows({
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (unplaced) return [];
+
       const drawn = defaultRangeExtractor(
         drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
       );
@@ -558,7 +559,10 @@ export function VirtualRows({
   }, [scroller, shiftedBy, placeBlock, fromEnd]);
   useLayoutEffect(() => {
     placeBlock(setMargin);
-  }, [sized, placeBlock]);
+
+    if (marginRead.current !== undefined || fromEnd) return;
+    queueMicrotask(() => placeBlock((at) => flushSync(() => setMargin(at))));
+  }, [sized, placeBlock, fromEnd]);
   useLayoutEffect(() => {
     const heard = watching.current;
     const element = block.current;
@@ -582,12 +586,36 @@ export function VirtualRows({
     drawsToEnd.current = false;
   }, []);
 
+  const inViewOnce = useCallback(
+    (index: number) => {
+      const at = marginRead.current;
+      const box = scroller.current;
+      const row = virtualizer.measurementsCache[index];
+
+      if (margin !== undefined || at === undefined || box === null || row === undefined)
+        return false;
+      const top = row.start - virtualizer.options.scrollMargin + at;
+
+      return top >= box.scrollTop && top + row.size <= box.scrollTop + box.clientHeight;
+    },
+    [margin, scroller, virtualizer],
+  );
+
   const runHandle = useMemo(
     (): VirtualRowsHandle => ({
       bringIn: (key, then) => {
         const index = latestKeys.current.indexOf(key);
 
         if (index === -1) return false;
+
+        if (marginRead.current === undefined && !fromEnd) placeBlock(setMargin);
+
+        if (inViewOnce(index)) {
+          bringing.current = { key, drawn: then };
+
+          return true;
+        }
+
         takeFromEnd();
         virtualizer.scrollToIndex(index, { align: "center" });
         const row = rowElement(key);
@@ -612,7 +640,7 @@ export function VirtualRows({
       },
       placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement, takeFromEnd],
+    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
