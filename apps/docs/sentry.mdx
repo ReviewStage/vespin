@@ -1,0 +1,51 @@
+---
+title: "Sentry"
+description: "Start agents on Sentry alerts and new issues"
+---
+
+The Vespin integration for Sentry sends your Sentry organization's alerts and new issues to Vespin, where each one can start an agent. The agent gets the issue's details from Sentry and works on a fix in its own branch.
+
+## Install
+
+An owner or admin of the Vespin workspace installs it, together with an owner or manager of the Sentry organization:
+
+1. In Vespin, open **Settings › Workspace** and click **Connect** on the **Sentry** row under **Workspace connections**. **Install Sentry** on a Sentry automation's trigger does the same.
+2. Sentry opens its install page. Pick the Sentry organization and approve the permissions below.
+3. Sentry returns you to Vespin, and the **Sentry** row names the connected organization.
+
+A Vespin workspace can connect more than one Sentry organization. Each installation sends its events to the one workspace that installed it.
+
+## Start agents from Sentry
+
+Create an [automation](/automations) with a **Sentry** trigger, then pick its event:
+
+- **Alert triggered**: fires when a Sentry alert rule's action is **Send a notification via Vespin**. Add that action to the rule in Sentry. The rule's action interval sets how often one issue can start a run.
+- **New issue**: fires on every new issue in the organization.
+
+Narrow either one by **Projects** (project slugs) and **Levels**. **Environments** narrows **Alert triggered** only, since Sentry's new-issue webhook names no environment.
+
+Each run starts an agent with your prompt, followed by the Sentry issue:
+
+- **Alert triggered**: the alert rule, title, culprit, level, project, environment, release, when it was seen, a link to the issue, and its innermost in-app stack frames.
+- **New issue**: the title, culprit, level, project, when it was first and last seen, its event and user counts, its short id, and a link to it.
+
+## Sentry tools for agents
+
+To let agents read more of Sentry while they work, such as an issue's events, traces, and breadcrumbs, each member connects their own Sentry account under **Settings › Connected accounts**. Agents then use Sentry's tools as that member. See [Connected accounts](/integrations).
+
+## Permissions
+
+The integration asks Sentry for read access only:
+
+| Sentry permission | Scope | Used for |
+| --- | --- | --- |
+| Issue & Event: Read | `event:read` | Receiving issue and alert webhooks |
+| Project: Read | `project:read` | The project of each issue and alert |
+
+It subscribes to Sentry's **Issue** webhooks and offers an alert rule action. Vespin calls Sentry's API only while you install: once to exchange the install code for a token, and once to mark the installation installed. It doesn't keep the token. It keeps only the installation's id and the organization's slug.
+
+## Uninstall
+
+To stop a Sentry organization from starting automations, an owner or admin clicks **Disconnect** on the **Sentry** page in **Settings › Workspace**. The integration stays installed in Sentry.
+
+To remove it from Sentry, open **Settings › Integrations** in Sentry, find **Vespin**, and uninstall it. Sentry tells Vespin, which disconnects the installation. Automations with a Sentry trigger stay, but no longer fire until you install again.
