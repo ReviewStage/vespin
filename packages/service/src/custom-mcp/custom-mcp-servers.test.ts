@@ -52,10 +52,20 @@ const TOOLS = [
   { name: "fetch", inputSchema: { type: "object" } },
 ];
 
-async function mcpAnswer(url: string, init: RequestInit): Promise<Response> {
+const WIDE_TOOLS = Array.from({ length: 92 }, (_, at) => ({
+  name: `tool_${at}`,
+  description: "d".repeat(6_500),
+  inputSchema: { type: "object" },
+}));
+
+async function mcpAnswer(
+  url: string,
+  init: RequestInit,
+  tools: readonly object[] = TOOLS,
+): Promise<Response> {
   const server = new Server({ name: "fixture", version: "1.0.0" }, { capabilities: { tools: {} } });
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...tools] }));
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   await server.connect(transport);
 
@@ -113,15 +123,18 @@ const oauthServer = Layer.mergeAll(
   Layer.succeed(FetchHttpClient.Fetch, oauthFetch),
 );
 
-const keyedServer = fakeHttpClientLayer(async (url, init) => {
-  if (url !== SERVER_URL) return new Response("not found", { status: 404 });
+const keyedServerListing = (tools: readonly object[]) =>
+  fakeHttpClientLayer(async (url, init) => {
+    if (url !== SERVER_URL) return new Response("not found", { status: 404 });
 
-  if (new Headers(init.headers).get("x-api-key") !== KEY) {
-    return new Response("unauthorized", { status: 401 });
-  }
+    if (new Headers(init.headers).get("x-api-key") !== KEY) {
+      return new Response("unauthorized", { status: 401 });
+    }
 
-  return mcpAnswer(url, init);
-});
+    return mcpAnswer(url, init, tools);
+  });
+
+const keyedServer = keyedServerListing(TOOLS);
 
 function memberCall(member: string) {
   return { caller: { kind: AGENT_CALLER.MEMBER, userId: member, workspaceId: "", clientId: "" } };
@@ -169,6 +182,23 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         [{ name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.HEADER, tools: 2 }],
       );
     }).pipe(Effect.provide(keyedServer)),
+  );
+
+  it.effect("keeps a server whose tools run past half a megabyte when listed", () =>
+    Effect.gen(function* () {
+      const member = yield* openAccount;
+
+      const added = yield* addCustomMcpServer(ring, member, withKey("wide", KEY), SERVICE);
+
+      assert.equal(added.added, true);
+      assert.deepEqual(
+        (yield* listCustomMcpServersAnswer(member)).servers.map(({ name, tools }) => ({
+          name,
+          tools,
+        })),
+        [{ name: "wide", tools: 92 }],
+      );
+    }).pipe(Effect.provide(keyedServerListing(WIDE_TOOLS))),
   );
 
   it.effect("sends nothing to an address that is not public", () =>

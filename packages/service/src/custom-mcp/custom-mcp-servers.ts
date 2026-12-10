@@ -64,12 +64,8 @@ const SIGN_IN_WINDOW = Duration.minutes(15);
 
 const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
-const MAX_TOOLS_CHARS = 512 * 1024;
-
 export function keepableTools(tools: readonly McpToolSchema[]): boolean {
-  const written = JSON.stringify(tools);
-
-  return written.length <= MAX_TOOLS_CHARS && !written.includes("\\u0000");
+  return !JSON.stringify(tools).includes("\\u0000");
 }
 
 const LISTING_FAILURE: Readonly<Record<McpToolsFailureReason, CustomMcpAddFailure>> = {
