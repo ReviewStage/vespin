@@ -7,8 +7,10 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_PICTURE_BOUNDS,
   isPlayedType,
+  type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -20,6 +22,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import {
   type InboxSandboxDoor,
   retypedStored,
+  type SandboxImageRefusals,
   storePhoneCopy,
   storeSandboxImage,
 } from "./inbox-image.js";
@@ -89,37 +92,40 @@ export interface ShowMediaBinding {
   readonly chat?: ShowMediaChat | undefined;
 }
 
-function readPicture(
-  binding: ShowMediaBinding,
+const SHOW_MEDIA_FILE_REFUSALS: SandboxImageRefusals = {
+  NO_FILE: SHOW_MEDIA_REFUSAL.NO_FILE,
+  NOT_IMAGE: SHOW_MEDIA_REFUSAL.NOT_IMAGE,
+  TOO_LARGE: SHOW_MEDIA_REFUSAL.TOO_LARGE,
+  UNREADABLE: SHOW_MEDIA_REFUSAL.UNREADABLE_FILE,
+};
+
+export function storeSandboxPicture(
+  sandbox: InboxSandboxDoor,
   path: string,
+  refusals: SandboxImageRefusals,
 ): Effect.Effect<Result.Result<PictureToKeep, string>, BlobStoreFailure, AttachmentUploads> {
   return Effect.gen(function* () {
-    const read = yield* storeSandboxImage(binding.sandbox, path, {
+    const read = yield* storeSandboxImage(sandbox, path, {
       maxBytes: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
       sniff: sniffMediaType,
-      refusals: {
-        NO_FILE: SHOW_MEDIA_REFUSAL.NO_FILE,
-        NOT_IMAGE: SHOW_MEDIA_REFUSAL.NOT_IMAGE,
-        TOO_LARGE: SHOW_MEDIA_REFUSAL.TOO_LARGE,
-        UNREADABLE: SHOW_MEDIA_REFUSAL.UNREADABLE_FILE,
-      },
+      refusals,
     });
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
     const file = read.success;
     const measured = measuredMedia(file.landed.sample, file.contentType);
 
-    if (measured === undefined) return Result.fail(`${SHOW_MEDIA_REFUSAL.NOT_IMAGE} ${path}`);
+    if (measured === undefined) return Result.fail(`${refusals.NOT_IMAGE} ${path}`);
 
     if (
       !isPlayedType(measured.contentType) &&
       file.landed.byteCount > INBOX_BOUNDS.MAX_IMAGE_BYTES
     ) {
-      return Result.fail(`${SHOW_MEDIA_REFUSAL.TOO_LARGE} ${path}`);
+      return Result.fail(`${refusals.TOO_LARGE} ${path}`);
     }
 
     const kept = yield* retypedStored(file, measured.contentType);
-    const phone = yield* storePhoneCopy(binding.sandbox, path, measured.contentType, kept.reserved);
+    const phone = yield* storePhoneCopy(sandbox, path, measured.contentType, kept.reserved);
 
     return Result.succeed({
       stored: phone === undefined ? kept.stored : { ...kept.stored, phone },
@@ -127,6 +133,16 @@ function readPicture(
       ...measured,
     });
   });
+}
+
+export function chatAttachmentOf(
+  kept: KeptPicture,
+  caption: string | undefined,
+): ManagerChatAttachment {
+  const { id, mediaType, width, height, byteCount } = kept;
+  const picture = { id, mediaType, width, height, byteCount };
+
+  return caption === undefined ? picture : { ...picture, caption };
 }
 
 export function runShowMedia(
@@ -140,7 +156,11 @@ export function runShowMedia(
     const pictures: PictureToKeep[] = [];
 
     for (const image of read.success.images) {
-      const picture = yield* readPicture(binding, image.path);
+      const picture = yield* storeSandboxPicture(
+        binding.sandbox,
+        image.path,
+        SHOW_MEDIA_FILE_REFUSALS,
+      );
 
       if (Result.isFailure(picture)) return showMediaRejected(picture.failure);
       pictures.push(picture.success);
@@ -160,13 +180,9 @@ export function runShowMedia(
     const written = yield* writeManagerSaid(binding.chat.manager, {
       clientKey: yield* binding.chat.clientKey,
       text: "",
-      attachments: kept.value.map((each, index) => {
-        const caption = read.success.images[index]?.caption;
-        const { id, mediaType, width, height, byteCount } = each;
-        const picture = { id, mediaType, width, height, byteCount };
-
-        return caption === undefined ? picture : { ...picture, caption };
-      }),
+      attachments: kept.value.map((each, index) =>
+        chatAttachmentOf(each, read.success.images[index]?.caption),
+      ),
     });
 
     if (written.kind !== MANAGER_SAID.KEPT)
