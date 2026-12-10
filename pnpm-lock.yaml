@@ -1517,9 +1517,6 @@ importers:
       rehype-raw:
         specifier: 7.0.0
         version: 7.0.0
-      remark-breaks:
-        specifier: 4.0.0
-        version: 4.0.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -1871,6 +1868,9 @@ importers:
       recharts:
         specifier: 'catalog:'
         version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1)
+      remark-breaks:
+        specifier: 4.0.0
+        version: 4.0.0
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1

@@ -21,6 +21,7 @@ import {
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -133,6 +134,10 @@ export function ChiefOfStaffHome({
   const navigate = useNavigate();
   const step = workspace?.slug ?? workspace?.id;
   const chiefId = chief.agent?.id;
+
+  useEffect(() => {
+    void loadMarkdown();
+  }, []);
 
   useEffect(() => {
     if (chiefId === undefined || step === undefined) return;

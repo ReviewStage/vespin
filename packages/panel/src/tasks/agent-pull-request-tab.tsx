@@ -128,7 +128,7 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
-import { renderedAddresses, renderingText } from "@repo/ui/github-html";
+import { renderedAddresses, renderingText } from "@repo/ui/github-rendering";
 import {
   ExternalLinkIcon,
   GLYPH,
