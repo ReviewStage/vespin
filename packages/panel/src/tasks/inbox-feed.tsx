@@ -1202,10 +1202,13 @@ function TaskThreadBody({
       root: lineRoot,
       replies: lineReplies,
       unread,
-      readThrough: splittingReadThrough(
-        lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
-        item?.readThrough,
-      ),
+      readThrough:
+        item?.readThrough === undefined
+          ? null
+          : splittingReadThrough(
+              lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+              item.readThrough,
+            ),
     }),
   );
 
@@ -1236,7 +1239,7 @@ function TaskThreadBody({
     row.id,
     item !== undefined && boxed,
     replies.slice(Math.max(0, from - 1)),
-    false,
+    true,
   );
 
   const rootDrawn = unfolded || from === 0;
@@ -1400,6 +1403,9 @@ function TaskThreadBody({
     <InboxPictures itemId={item.id} control={images}>
       {frame(
         <div ref={scope} className="contents">
+          {root !== undefined && rootDrawn && newFrom === 0 ? (
+            <NewRule unread={lineUnread} lands={allReplies} />
+          ) : null}
           {root === undefined || !rootDrawn ? null : message(root)}
           {earlier === 0 ? <ThreadOlderLine older={older} /> : null}
           <EarlierFold count={earlier} onOpen={openEarlier} />
@@ -1856,7 +1862,10 @@ function ManagerThreadCard({
   );
 
   const from = newFrom ?? read.replies.length;
-  const rootDrawn = from === 0 || asksReader(read.root);
+
+  const rootDrawn =
+    from === 0 || asksReader(read.root) || (pinned !== undefined && isChatPinned(read.root));
+
   const kept = useShownReplies(entry.key, near, read.replies.slice(Math.max(0, from - 1)), true);
   const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
@@ -2037,7 +2046,10 @@ function ManagerThreadCard({
             return (
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
-                {at !== undefined && at === newAt ? <NewRule unread={thread.unread} /> : null}
+                {(at !== undefined && at === newAt) ||
+                (newFrom === 0 && each.message.id === thread.root.id) ? (
+                  <NewRule unread={thread.unread} />
+                ) : null}
                 {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
               </div>
             );
