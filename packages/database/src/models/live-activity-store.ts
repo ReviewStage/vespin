@@ -15,7 +15,7 @@ import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
-import { agentReachableBy, taskReachableBy } from "./workspace-store.js";
+import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -412,7 +412,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
         .where(
           and(
             agentWorksFor(userId),
-            agentReachableBy(userId),
+            agentVisibleTo(userId),
             eq(turns.status, TURN_STATUS.RUNNING),
             isNull(agentTable.archivedAt),
           ),
@@ -442,7 +442,7 @@ const findAgentPlaces = SqlSchema.findAll({
         })
         .from(agentTable)
         .leftJoin(task, and(eq(task.id, agentTable.taskId), taskReachableBy(userId)))
-        .where(and(agentReachableBy(userId), inArray(agentTable.id, [...agentIds]))),
+        .where(and(agentVisibleTo(userId), inArray(agentTable.id, [...agentIds]))),
     ),
 });
 

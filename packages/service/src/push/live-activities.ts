@@ -745,17 +745,30 @@ export function refreshLiveActivity(
   return Effect.asVoid(refreshedAndArmed(userId, cause));
 }
 
+function refreshedOrLogged(userId: string): Effect.Effect<void, never, DatabaseServices> {
+  return refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a live activity was not refreshed: ${failure._tag}`),
+    ),
+  );
+}
+
 export function refreshLiveActivitiesOfTurn(turn: {
   readonly userId: string;
   readonly conversationId: string;
-}): Effect.Effect<void, StoreFailure, DatabaseServices> {
+}): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
-    const requesters = yield* listAgentRequesters(turn.conversationId);
-    const members = new Set([turn.userId, ...requesters]);
+    yield* refreshedOrLogged(turn.userId);
+
+    const requesters = yield* listAgentRequesters(turn.conversationId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(Effect.logWarning(`a turn's requesters were not read: ${failure._tag}`), []),
+      ),
+    );
 
     yield* Effect.forEach(
-      members,
-      (userId) => refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+      requesters.filter((userId) => userId !== turn.userId),
+      refreshedOrLogged,
       { discard: true },
     );
   });

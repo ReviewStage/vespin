@@ -14,6 +14,7 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
+import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -26,6 +27,7 @@ import {
   takeChatLine,
 } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { agentsPushStateOf } from "@repo/features/inbox-push-wire";
 import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
@@ -189,7 +191,7 @@ const agentAsked = (
 
 it.layer(getTestDB())("a member's live activity", (it) => {
   it.effect(
-    "lists the worker a teammate's Manager's agent started on the member's ask, and only to that member",
+    "lists the worker a teammate's Manager's agent started on the member's ask, only to that member and never on a task they cannot open",
     () => {
       const sender = recordingApnsSender();
 
@@ -238,6 +240,24 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         );
 
         yield* runningTurn(maker, worker.conversationId);
+
+        const { id: hiddenTaskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the private widget",
+        });
+
+        yield* (yield* Database)
+          .update(taskTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(taskTable.id, hiddenTaskId));
+
+        const hidden = yield* agentAsked(
+          maker,
+          { taskId: hiddenTaskId, originId, startedBy: lead.id },
+          "Patch the private widget",
+        );
+
+        yield* runningTurn(maker, hidden.conversationId);
 
         yield* refreshLiveActivitiesOfTurn({
           userId: maker,
