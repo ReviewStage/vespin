@@ -96,7 +96,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
+import { isAskDmThread, openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
@@ -148,6 +148,7 @@ const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
+  ASK_DM: `Replies here no longer reach this ask, so I didn't act on that. Answer it in ${PRODUCT_NAME}.`,
 } as const;
 
 const SLACK_REPLY_GUIDE = [
@@ -1052,6 +1053,12 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     yield* Effect.logWarning(
       "a Slack message came from a team no workspace holds the bot's token for",
     );
+
+    return;
+  }
+
+  if (addressed.threadTs !== undefined && (yield* isAskDmThread(addressed.channel, thread))) {
+    yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.ASK_DM));
 
     return;
   }
