@@ -18,6 +18,7 @@ import {
   INTEGRATION_CONNECT_FAILURE,
   type IntegrationConnect,
 } from "./integration-connect.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import { expireIntegrationConnection, readIntegrationConnection } from "./integration-store.js";
 
 interface UnavailableSentences {
@@ -154,6 +155,19 @@ interface GrantTokenAsk {
   readonly fresh: boolean;
 }
 
+const expiredAfterPurge = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  connectionName: string,
+) {
+  const standing = yield* readIntegrationConnection(userId, connectionName);
+
+  if (standing?.status === INTEGRATION_ROW_STATUS.CONNECTED) {
+    yield* purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.ACCESS_ENDED);
+  }
+
+  yield* expireIntegrationConnection(userId, connectionName);
+});
+
 const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   grant: Extract<IntegrationGrantRef, { holder: typeof INTEGRATION_GRANT_HOLDER.ACCOUNT }>,
   { fresh }: GrantTokenAsk,
@@ -166,7 +180,7 @@ const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(issued)) {
     switch (issued.failure.reason) {
       case INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED:
-        yield* expireIntegrationConnection(userId, connectionName);
+        yield* expiredAfterPurge(userId, connectionName);
 
         return Result.fail(sentences.EXPIRED);
       case INTEGRATION_CONNECT_FAILURE.NOT_CONFIGURED:

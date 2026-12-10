@@ -47,7 +47,7 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
-import { purgeConnectionResults } from "./integration-result-purge.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
 import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import {
@@ -666,10 +666,15 @@ function purgedDisconnect(
   HostedRefusal,
   DatabaseServices
 > {
-  return Effect.as(hostedStoreOrUnavailable(purgeConnectionResults(userId, connectionName)), {
-    status: INTEGRATION_STATUS.DISCONNECTED,
-    ...(txid === undefined ? undefined : { txid }),
-  });
+  return Effect.as(
+    hostedStoreOrUnavailable(
+      purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.DISCONNECT),
+    ),
+    {
+      status: INTEGRATION_STATUS.DISCONNECTED,
+      ...(txid === undefined ? undefined : { txid }),
+    },
+  );
 }
 
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (

@@ -21,8 +21,22 @@ const PURGED_ON_DISCONNECT: ReadonlySet<IntegrationProvider> = new Set([
 
 const NOTHING_PURGED: ToolResultsPurged = { parts: 0, pictures: 0, sessions: 0 };
 
-function purgedResultWords(provider: IntegrationProvider): string {
-  return `Deleted when this ${INTEGRATION_NAME[provider]} account was disconnected.`;
+export const RESULTS_PURGED_ON = {
+  DISCONNECT: "disconnect",
+  ACCESS_ENDED: "access-ended",
+} as const;
+
+type ResultsPurgedOn = (typeof RESULTS_PURGED_ON)[keyof typeof RESULTS_PURGED_ON];
+
+const PURGED_RESULT_WORDS: Readonly<Record<ResultsPurgedOn, (name: string) => string>> = {
+  [RESULTS_PURGED_ON.DISCONNECT]: (name) => `Deleted when this ${name} account was disconnected.`,
+  [RESULTS_PURGED_ON.ACCESS_ENDED]: (name) => `Deleted when access to this ${name} account ended.`,
+};
+
+function purgedResultWords(provider: IntegrationProvider): ReadonlySet<string> {
+  return new Set(
+    Object.values(PURGED_RESULT_WORDS).map((words) => words(INTEGRATION_NAME[provider])),
+  );
 }
 
 function connectionOfPart(part: WireRecord, provider: IntegrationProvider): string | undefined {
@@ -35,14 +49,18 @@ function connectionOfPart(part: WireRecord, provider: IntegrationProvider): stri
   return tool === CONNECTION_TOOL.EXECUTE ? connection : undefined;
 }
 
-function purgedPartOf(provider: IntegrationProvider, connection: string) {
-  const words = purgedResultWords(provider);
+function purgedPartOf(provider: IntegrationProvider, connection: string, on: ResultsPurgedOn) {
+  const purged = purgedResultWords(provider);
+  const words = PURGED_RESULT_WORDS[on](INTEGRATION_NAME[provider]);
 
   return (part: WireValue): WireValue | undefined => {
     if (!isRecord(part)) return undefined;
     const field = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? "errorText" : "output";
+    const answered = part[field];
 
-    if (part[field] === undefined || part[field] === words) return undefined;
+    if (answered === undefined || (isWireString(answered) && purged.has(answered))) {
+      return undefined;
+    }
 
     if (connectionOfPart(part, provider) !== connection) return undefined;
     const { resultProviderMetadata: _pictures, ...kept } = part;
@@ -54,6 +72,7 @@ function purgedPartOf(provider: IntegrationProvider, connection: string) {
 export function purgeConnectionResults(
   userId: string,
   connection: string,
+  on: ResultsPurgedOn,
 ): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
   const account = integrationConnectionOf(connection);
 
@@ -68,7 +87,7 @@ export function purgeConnectionResults(
       toolPartType(INTEGRATION_REMOTE_TOOL[provider]),
       toolPartType(CONNECTION_TOOL.EXECUTE),
     ],
-    purgedPart: purgedPartOf(provider, connection),
+    purgedPart: purgedPartOf(provider, connection, on),
     sessionMarks: [mcpToolPrefix(connection)],
   });
 }
