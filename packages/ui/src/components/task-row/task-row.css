@@ -1,3 +1,9 @@
+@property --ui-task-row-hover {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 @layer components {
   .ui-task-row:is(
     :where(:root[data-keyboard="true"]) :focus-within,
@@ -11,6 +17,18 @@
   .ui-task-row {
     --ui-task-row-more-room: calc(var(--ui-space-24) + var(--ui-icon-gap));
     --ui-task-row-aside: calc(-1 * var(--ui-task-row-more-room));
+
+    background-image: linear-gradient(var(--ui-task-row-hover), var(--ui-task-row-hover));
+  }
+
+  .ui-task-row[data-menu-open="true"] {
+    --ui-task-row-hover: var(--ui-color-fill-hover);
+  }
+
+  @media (hover: hover) {
+    .ui-task-row:hover:not([data-current="true"]) {
+      --ui-task-row-hover: var(--ui-color-fill-hover);
+    }
   }
 
   .ui-task-row:dir(rtl) {

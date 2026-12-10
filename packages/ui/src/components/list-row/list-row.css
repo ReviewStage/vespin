@@ -1,3 +1,9 @@
+@property --ui-list-row-hover {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 @property --ui-list-row-cap {
   syntax: "<length>";
   inherits: true;
@@ -15,26 +21,19 @@
     --ui-list-row-acts-inset: var(--ui-list-row-inset-inline);
 
     border-radius: var(--ui-control-radius);
+    background-image: linear-gradient(var(--ui-list-row-hover), var(--ui-list-row-hover));
   }
 
   @media (hover: hover) {
     .ui-list-row[data-opens="true"]:hover:not([data-current="true"], [data-selected="true"]) {
-      background: var(--ui-color-fill-hover);
+      --ui-list-row-hover: var(--ui-color-fill-hover);
     }
   }
 
   .ui-list-row[data-tone] {
-    background: var(--ui-tone-tint);
-  }
-
-  @media (hover: hover) {
-    .ui-list-row[data-tone][data-opens="true"]:hover:not(
-        [data-current="true"],
-        [data-selected="true"]
-      ) {
-      background:
-        linear-gradient(var(--ui-tone-tint), var(--ui-tone-tint)), var(--ui-color-fill-hover);
-    }
+    background-image:
+      linear-gradient(var(--ui-tone-tint), var(--ui-tone-tint)),
+      linear-gradient(var(--ui-list-row-hover), var(--ui-list-row-hover));
   }
 
   .ui-list-row[data-menu-open="true"] {

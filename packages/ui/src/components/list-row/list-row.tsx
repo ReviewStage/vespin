@@ -184,7 +184,7 @@ function framed(variant: ListVariant, list: React.JSX.Element): React.JSX.Elemen
 }
 
 const ROW_CLASS =
-  "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground transition-[background-color] duration-(--ui-duration-hover) ease-plain";
+  "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground transition-[--ui-list-row-hover] duration-(--ui-duration-hover) ease-plain";
 
 const FOLD_CLASS =
   "ui-list-row-fold col-[leading] row-1 z-1 grid min-h-control-icon min-w-control-icon cursor-press place-items-center rounded-control border-0 bg-transparent p-0 text-muted-foreground";
