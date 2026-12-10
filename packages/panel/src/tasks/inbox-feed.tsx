@@ -3705,15 +3705,15 @@ function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): str
   }
 }
 
-function entryHoldsItem(
+function entryHoldsThread(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  itemId: string,
+  tab: ThreadStripTab,
 ): boolean {
   switch (entry.kind) {
-    case FEED_ENTRY.TASK_THREAD:
-      return entry.item.id === itemId;
     case FEED_ENTRY.MANAGER_THREAD:
-      return entry.asks.some(({ item }) => item.id === itemId);
+      return entry.thread.agentId === tab.manager && entry.thread.rootId === tab.thread;
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.agentId === tab.manager && chatAskMessage(entry.item) === tab.thread;
     case FEED_ENTRY.AGENT_FAILED:
       return false;
   }
@@ -3804,10 +3804,8 @@ export function FeedThreadStanding({
 }): React.JSX.Element | null {
   const holds = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
     tab.kind === STRIP_TAB_KIND.THREAD
-      ? entry.kind === FEED_ENTRY.MANAGER_THREAD &&
-        entry.thread.agentId === tab.manager &&
-        entry.thread.rootId === tab.thread
-      : entryHoldsItem(entry, tab.inboxThread);
+      ? entryHoldsThread(entry, tab)
+      : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
 
   return workspaceId === undefined ? null : (
     <GroupsStanding
