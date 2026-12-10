@@ -31,6 +31,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   APPROVAL_ACTION,
+  APPROVAL_OFFER,
   type ApprovalAction,
   ApprovalActions,
   AskFirstIcon,
@@ -432,6 +433,11 @@ function heldCallOf(ask: ApprovalView): HeldCall {
             ask.approval.commandPrefix === undefined
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
+          }
+          offer={
+            ask.approval.connection === undefined
+              ? APPROVAL_OFFER.ONCE_OR_ALWAYS
+              : APPROVAL_OFFER.ONCE
           }
           onAnswer={ask.onAnswer}
         />

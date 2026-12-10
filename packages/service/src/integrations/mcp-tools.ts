@@ -13,6 +13,40 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
+const STATELESS_PROTOCOL_VERSION = "2026-07-28";
+
+export const MCP_DIALECT = {
+  SESSION: "session",
+  STATELESS_ELICITING: "stateless_eliciting",
+} as const;
+
+export type McpDialect = (typeof MCP_DIALECT)[keyof typeof MCP_DIALECT];
+
+const META_KEY = {
+  PROTOCOL: "io.modelcontextprotocol/protocolVersion",
+  CLIENT_INFO: "io.modelcontextprotocol/clientInfo",
+  CAPABILITIES: "io.modelcontextprotocol/clientCapabilities",
+} as const;
+
+const CLIENT_INFO = { name: PRODUCT_NAME, version: "1" } as const;
+
+const STATELESS_META = {
+  [META_KEY.PROTOCOL]: STATELESS_PROTOCOL_VERSION,
+  [META_KEY.CLIENT_INFO]: CLIENT_INFO,
+  [META_KEY.CAPABILITIES]: { elicitation: { form: {} } },
+} as const;
+
+const RESULT_TYPE = {
+  INPUT_REQUIRED: "input_required",
+} as const;
+
+const ELICITATION_METHOD = "elicitation/create";
+
+const ELICITATION_ACTION = {
+  ACCEPT: "accept",
+  DECLINE: "decline",
+} as const;
+
 const MCP_HEADER = {
   SESSION: "mcp-session-id",
   PROTOCOL: "mcp-protocol-version",
@@ -123,7 +157,52 @@ interface RpcParams {
   readonly cursor?: string;
   readonly name?: string;
   readonly arguments?: WireRecord;
+  readonly requestState?: string;
+  readonly inputResponses?: WireRecord;
+  readonly _meta?: typeof STATELESS_META;
 }
+
+const InputRequiredSchema = Schema.Struct({
+  resultType: Schema.Literal(RESULT_TYPE.INPUT_REQUIRED),
+  requestState: Schema.String,
+  inputRequests: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      method: Schema.Literal(ELICITATION_METHOD),
+      params: Schema.Struct({
+        message: Schema.String,
+        requestedSchema: Schema.Struct({
+          properties: Schema.Record(
+            Schema.String,
+            Schema.Struct({
+              title: Schema.optionalKey(Schema.String),
+              enum: Schema.Array(Schema.String),
+            }),
+          ),
+        }),
+      }),
+    }),
+  ),
+});
+
+const decodeInputRequired = Schema.decodeUnknownOption(InputRequiredSchema);
+
+export interface McpConfirmation {
+  readonly requestState: string;
+  readonly request: string;
+  readonly field: string;
+  readonly message: string;
+  readonly question: string | undefined;
+  readonly choices: readonly string[];
+}
+
+export interface McpCallRound {
+  readonly dialect: McpDialect;
+  readonly requestState?: string;
+  readonly inputResponses?: WireRecord;
+}
+
+const FIRST_SESSION_ROUND: McpCallRound = { dialect: MCP_DIALECT.SESSION };
 
 export const McpToolSchemaSchema = Schema.Struct({
   name: Schema.String,
@@ -142,6 +221,12 @@ export type McpToolCall =
       readonly tools: readonly McpToolSchema[];
       readonly tool: McpToolSchema;
       readonly result: WireValue;
+    }
+  | {
+      readonly called: true;
+      readonly tools: readonly McpToolSchema[];
+      readonly tool: McpToolSchema;
+      readonly confirming: McpConfirmation;
     }
   | { readonly called: false; readonly tools: readonly McpToolSchema[] };
 
@@ -245,12 +330,14 @@ function inMcpSession<A>(
   url: string,
   credential: McpCredential,
   timeout: Duration.Input,
+  dialect: McpDialect,
   body: (send: McpSend) => Effect.Effect<A, McpToolsFailure>,
 ): Effect.Effect<A, McpToolsFailure, HttpClient.HttpClient> {
   return Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
+    const stateless = dialect === MCP_DIALECT.STATELESS_ELICITING;
     let session: string | undefined;
-    let opened = false;
+    let opened = stateless;
     let nextId = 0;
 
     const send: McpSend = (method, params, notification = false) =>
@@ -262,12 +349,16 @@ function inMcpSession<A>(
             ...signedIn(credential),
             accept: "application/json, text/event-stream",
             ...(session !== undefined ? { [MCP_HEADER.SESSION]: session } : undefined),
-            ...(opened ? { [MCP_HEADER.PROTOCOL]: PROTOCOL_VERSION } : undefined),
+            ...(opened
+              ? {
+                  [MCP_HEADER.PROTOCOL]: stateless ? STATELESS_PROTOCOL_VERSION : PROTOCOL_VERSION,
+                }
+              : undefined),
           }),
           HttpClientRequest.bodyJsonUnsafe({
             jsonrpc: "2.0",
             method,
-            params,
+            params: stateless ? { ...params, _meta: STATELESS_META } : params,
             ...(id !== undefined ? { id } : undefined),
           }),
         );
@@ -307,17 +398,17 @@ function inMcpSession<A>(
         return answer.result;
       });
 
-    const read = Effect.gen(function* () {
+    const opening = Effect.gen(function* () {
       yield* send(MCP_METHOD.INITIALIZE, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: PRODUCT_NAME, version: "1" },
+        clientInfo: CLIENT_INFO,
       });
       opened = true;
       yield* send(MCP_METHOD.INITIALIZED, {}, true);
-
-      return yield* body(send);
     });
+
+    const read = Effect.andThen(stateless ? Effect.void : opening, body(send));
 
     const end = Effect.suspend(() =>
       session === undefined
@@ -363,6 +454,44 @@ function listedTools(send: McpSend): Effect.Effect<readonly ListedTool[], McpToo
   });
 }
 
+function confirmationOf(asked: typeof InputRequiredSchema.Type): McpConfirmation | undefined {
+  const requests = Object.entries(asked.inputRequests);
+  const [only] = requests;
+
+  if (only === undefined || requests.length > 1) return undefined;
+  const [request, { params }] = only;
+  const fields = Object.entries(params.requestedSchema.properties);
+  const [field] = fields;
+
+  if (field === undefined || fields.length > 1) return undefined;
+  const [name, property] = field;
+
+  return {
+    requestState: asked.requestState,
+    request,
+    field: name,
+    message: params.message,
+    question: property.title,
+    choices: property.enum,
+  };
+}
+
+export function confirmationAnswered(
+  confirming: McpConfirmation,
+  choice: string | undefined,
+): McpCallRound {
+  const response =
+    choice !== undefined && confirming.choices.includes(choice)
+      ? { action: ELICITATION_ACTION.ACCEPT, content: { [confirming.field]: choice } }
+      : { action: ELICITATION_ACTION.DECLINE };
+
+  return {
+    dialect: MCP_DIALECT.STATELESS_ELICITING,
+    requestState: confirming.requestState,
+    inputResponses: { [confirming.request]: response },
+  };
+}
+
 function toolSchema(tool: ListedTool): McpToolSchema {
   return {
     name: tool.name,
@@ -377,8 +506,9 @@ function toolSchema(tool: ListedTool): McpToolSchema {
 export const listMcpTools = /* @__PURE__ */ Effect.fn("web/listMcpTools")(function* (
   url: string,
   credential: McpCredential,
+  dialect: McpDialect = MCP_DIALECT.SESSION,
 ): Effect.fn.Return<readonly McpTool[], McpToolsFailure, HttpClient.HttpClient> {
-  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, listedTools);
+  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, dialect, listedTools);
 
   return listed.map(
     (tool): McpTool => ({
@@ -391,8 +521,9 @@ export const listMcpTools = /* @__PURE__ */ Effect.fn("web/listMcpTools")(functi
 export const listMcpToolSchemas = /* @__PURE__ */ Effect.fn("web/listMcpToolSchemas")(function* (
   url: string,
   credential: McpCredential,
+  dialect: McpDialect = MCP_DIALECT.SESSION,
 ): Effect.fn.Return<readonly McpToolSchema[], McpToolsFailure, HttpClient.HttpClient> {
-  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, listedTools);
+  const listed = yield* inMcpSession(url, credential, READ_TIMEOUT, dialect, listedTools);
 
   return listed.map(toolSchema);
 });
@@ -402,8 +533,11 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
   credential: McpCredential,
   name: string,
   input: WireRecord,
+  round: McpCallRound = FIRST_SESSION_ROUND,
 ): Effect.fn.Return<McpToolCall, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, credential, CALL_TIMEOUT, (send) =>
+  const { dialect, ...answers } = round;
+
+  return yield* inMcpSession(url, credential, CALL_TIMEOUT, dialect, (send) =>
     Effect.gen(function* () {
       const tools = (yield* listedTools(send)).map(toolSchema);
       const tool = tools.find((each) => each.name === name);
@@ -411,7 +545,22 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
       if (tool === undefined) return { called: false, tools } as const;
 
       const called = Effect.gen(function* () {
-        const result = yield* send(MCP_METHOD.TOOLS_CALL, { name, arguments: input });
+        const result = yield* send(MCP_METHOD.TOOLS_CALL, {
+          name,
+          arguments: input,
+          ...answers,
+        });
+
+        const asked = decodeInputRequired(result);
+
+        if (Option.isSome(asked)) {
+          const confirming = confirmationOf(asked.value);
+
+          if (confirming === undefined) return yield* unreadable;
+
+          return { called: true, tools, tool, confirming } as const;
+        }
+
         const answered = Option.getOrUndefined(decodeWireValue(result));
 
         if (answered === undefined) return yield* unreadable;
@@ -441,8 +590,9 @@ export const readMcpTool = /* @__PURE__ */ Effect.fn("web/readMcpTool")(function
   name: string,
   input: WireRecord,
   timeout: Duration.Input,
+  dialect: McpDialect = MCP_DIALECT.SESSION,
 ): Effect.fn.Return<WireValue, McpToolsFailure, HttpClient.HttpClient> {
-  return yield* inMcpSession(url, credential, timeout, (send) =>
+  return yield* inMcpSession(url, credential, timeout, dialect, (send) =>
     Effect.gen(function* () {
       const result = yield* send(MCP_METHOD.TOOLS_CALL, { name, arguments: input });
       const answered = Option.getOrUndefined(decodeWireValue(result));

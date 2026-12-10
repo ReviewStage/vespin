@@ -1,9 +1,9 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
-import { isRecord, type WireRecord } from "@repo/wire";
-import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
 import {
@@ -21,6 +21,7 @@ import {
 } from "../custom-mcp/custom-mcp-door.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
+import { CONNECTION_CONFIRM, type ConfirmedCall, memberChoice } from "./connection-confirm.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
@@ -33,13 +34,17 @@ import { readStoredTools, storeTools } from "./integration-tool-store.js";
 import {
   INTEGRATION,
   type IntegrationDefinition,
+  integrationDialect,
   integrationInstructions,
 } from "./integrations.js";
 import {
   bearerCredential,
   callMcpTool,
+  confirmationAnswered,
   listMcpToolSchemas,
   MCP_TOOLS_FAILURE,
+  type McpCallRound,
+  type McpConfirmation,
   type McpToolCall,
   type McpToolSchema,
   McpToolsFailure,
@@ -232,7 +237,7 @@ const decodeFailedAnswer = Schema.decodeUnknownOption(
 function answerRefusesCredential(provider: IntegrationProvider, call: McpToolCall): boolean {
   const { REFUSED_CREDENTIAL_ANSWER: pattern }: IntegrationDefinition = INTEGRATION[provider];
 
-  if (pattern === undefined || !call.called) return false;
+  if (pattern === undefined || !("result" in call)) return false;
 
   return Option.exists(decodeFailedAnswer(call.result), ({ content }) =>
     content.some(({ text }) => text !== undefined && pattern.test(text)),
@@ -309,7 +314,7 @@ function providerTools(
     const url = INTEGRATION[connection.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection, grant, (token) =>
-      listMcpToolSchemas(url, bearerCredential(token)),
+      listMcpToolSchemas(url, bearerCredential(token), integrationDialect(connection.provider)),
     );
 
     if (Result.isFailure(read)) {
@@ -409,11 +414,56 @@ function customServerCall(
   );
 }
 
+type RoundRead = Result.Result<Result.Result<McpToolCall, McpToolsFailure>, ConnectionRefusal>;
+
+function confirmingOf(read: RoundRead): McpConfirmation | undefined {
+  if (Result.isFailure(read) || Result.isFailure(read.success)) return undefined;
+  const call = read.success.success;
+
+  return call.called && "confirming" in call ? call.confirming : undefined;
+}
+
+function unconfirmedWords(provider: IntegrationProvider): string {
+  const minutes = Duration.toMinutes(CONNECTION_CONFIRM.WITHIN);
+
+  return `Not run: ${INTEGRATION_NAME[provider]} asked the member to confirm this call and no one answered within ${minutes} minutes. Nothing was done; ask the member, then call it again.`;
+}
+
+function confirmedRounds<R>(
+  admitted: AdmittedConversation,
+  asked: ConfirmedCall,
+  first: RoundRead,
+  round: (answers: McpCallRound) => Effect.Effect<RoundRead, never, R>,
+): Effect.Effect<RoundRead, StoreFailure, R | DatabaseServices> {
+  return Effect.gen(function* () {
+    const deadline =
+      (yield* Clock.currentTimeMillis) + Duration.toMillis(CONNECTION_CONFIRM.WITHIN);
+
+    let read = first;
+    const answered: { [request: string]: WireValue } = {};
+
+    for (let rounds = 0; rounds < CONNECTION_CONFIRM.MAX_ROUNDS; rounds += 1) {
+      const confirming = confirmingOf(read);
+
+      if (confirming === undefined) return read;
+      const chose = yield* memberChoice(admitted, asked, confirming, deadline);
+
+      if (!chose.answered) return read;
+      const answers = confirmationAnswered(confirming, chose.choice);
+      Object.assign(answered, answers.inputResponses);
+      read = yield* round({ ...answers, inputResponses: { ...answered } });
+    }
+
+    return read;
+  });
+}
+
 export function callConnectionTool(
   admitted: AdmittedConversation,
   name: string,
   tool: string,
   input: WireRecord,
+  toolUseId?: string,
 ): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
   return Effect.gen(function* () {
     const handed = yield* handedServers(admitted);
@@ -442,10 +492,26 @@ export function callConnectionTool(
 
     const { provider } = connection.value;
 
-    const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input), (call) =>
-        refusedInAnswer(provider, call),
-      ),
+    const round = (answers: McpCallRound) =>
+      onGrantToken(connection.value, grant.success, (token) =>
+        Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input, answers), (call) =>
+          refusedInAnswer(provider, call),
+        ),
+      );
+
+    const asked: ConfirmedCall = {
+      connectionName: connection.value.connectionName,
+      provider,
+      tool,
+      input,
+      toolUseId,
+    };
+
+    const read = yield* confirmedRounds(
+      admitted,
+      asked,
+      yield* round({ dialect: integrationDialect(provider) }),
+      round,
     );
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
@@ -460,6 +526,10 @@ export function callConnectionTool(
 
     if (!call.success.called) {
       return Result.fail(refused(`Connection "${name}" has no tool named "${tool}".`));
+    }
+
+    if ("confirming" in call.success) {
+      return Result.fail(refused(unconfirmedWords(provider), { connection: name }));
     }
 
     const { result } = call.success;
