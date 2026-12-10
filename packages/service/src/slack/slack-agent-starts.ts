@@ -10,7 +10,7 @@ import {
   type RunSlackDelivery,
 } from "@repo/database/models/automation-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
-import { readMessageByClientId } from "@repo/database/models/message-reads";
+import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import {
   claimSlackThreadTurn,
   moveSlackAgentThread,
@@ -71,6 +71,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import {
   isStoredToolPart,
   type StoredUIMessage,
@@ -1058,10 +1059,18 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
-  const storedFiles = yield* keptSharedFiles(
-    bot,
-    stored,
-  )({ userId: agent.value.userId, conversationId: agent.value.conversationId });
+  const target = { userId: agent.value.userId, conversationId: agent.value.conversationId };
+
+  const repeated = yield* sentLineStands(
+    target.userId,
+    target.conversationId,
+    sentLineId(addressed.eventId),
+  ).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => false),
+  );
+
+  const storedFiles = repeated ? [] : yield* keptSharedFiles(bot, stored)(target);
 
   const sent = yield* Effect.result(
     steerAgent(

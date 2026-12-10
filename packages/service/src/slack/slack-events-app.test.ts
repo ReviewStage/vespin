@@ -1618,7 +1618,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would, and a video past the message's room once through storage",
+    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would, and a video past the message's room once through storage, even when Slack's event is delivered again",
     () => {
       const calls: SlackCall[] = [];
       const blobs = memoryBlobStore();
@@ -1669,38 +1669,40 @@ it.layer(SUITE)("our Slack route", (it) => {
           url_private_download: `https://files.slack.test/${name}`,
         });
 
-        const kept = keptAfterResponse();
-        yield* answer(
-          bot,
-          slackEvent({
-            type: "event_callback",
-            team_id: "T0001",
-            event_id: `Ev${randomUUID()}`,
-            authorizations: [{ user_id: "UBOT" }],
-            event: {
-              type: "message",
-              subtype: "file_share",
-              channel_type: "channel",
-              user: `U-${yield* ownerEmail(owner)}`,
-              text: "here's what I mean",
-              ts: "1700000010.000200",
-              thread_ts: "1700000010.000100",
-              channel: "C0001",
-              files: [
-                file("brief.pdf", "application/pdf"),
-                file("notes.txt", "text/plain"),
-                file("demo.mp4", "video/mp4"),
-                file("voice.m4a", "audio/mp4"),
-                file("bundle.zip", "application/zip"),
-                file("recording.mp4", "video/mp4", recording.byteLength),
-                file("index-last.mp4", "video/mp4", indexLast.byteLength),
-              ],
-            },
-          }),
-          kept.layer,
-          blobs.layer,
-        );
-        yield* kept.run;
+        const shared = {
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "UBOT" }],
+          event: {
+            type: "message",
+            subtype: "file_share",
+            channel_type: "channel",
+            user: `U-${yield* ownerEmail(owner)}`,
+            text: "here's what I mean",
+            ts: "1700000010.000200",
+            thread_ts: "1700000010.000100",
+            channel: "C0001",
+            files: [
+              file("brief.pdf", "application/pdf"),
+              file("notes.txt", "text/plain"),
+              file("demo.mp4", "video/mp4"),
+              file("voice.m4a", "audio/mp4"),
+              file("bundle.zip", "application/zip"),
+              file("recording.mp4", "video/mp4", recording.byteLength),
+              file("index-last.mp4", "video/mp4", indexLast.byteLength),
+            ],
+          },
+        };
+
+        const delivered = Effect.gen(function* () {
+          const kept = keptAfterResponse();
+          yield* answer(bot, slackEvent(shared), kept.layer, blobs.layer);
+          yield* kept.run;
+        });
+
+        yield* delivered;
+        yield* delivered;
 
         const lines = yield* (yield* Database)
           .select({ parts: messages.parts })
