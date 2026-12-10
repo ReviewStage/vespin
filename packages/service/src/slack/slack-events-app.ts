@@ -56,6 +56,7 @@ import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
+  answeredAhead,
   chatAskStanding,
   itemWorkspace,
   SLACK_PICKS_ACTION,
@@ -63,6 +64,7 @@ import {
   SlackChoiceSchema,
   slackAnswerer,
 } from "./slack-chat-asks.js";
+import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
 import { slackReactionInbound } from "./slack-reactions.js";
 
@@ -362,6 +364,8 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
+  yield* redrawChatAskInSlack(choice.item, answeredAhead(choice.ask, answers));
+
   const answered = yield* answerAsMember(
     storeWriter({ tools: CODER_TOOL_SET }),
     member.value,
@@ -378,6 +382,9 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
       () => Effect.void,
     ),
   );
+
+  if (answered?.outcome === INBOX_ASK_ANSWER.TAKEN) return;
+  yield* redrawChatAskInSlack(choice.item);
 
   if (answered?.outcome !== INBOX_ASK_ANSWER.NOT_OPEN) return;
   const after = yield* hostedStoreOrUnavailable(chatAskStanding(choice.item, choice.ask));

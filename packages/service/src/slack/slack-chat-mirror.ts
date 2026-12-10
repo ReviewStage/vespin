@@ -12,6 +12,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -171,6 +172,13 @@ function managerLink(manager: Agent) {
   );
 }
 
+interface ChatReplyDrawing {
+  readonly edited: boolean;
+  readonly foreseen?: ((item: InboxItem) => InboxItem) | undefined;
+}
+
+const AS_POSTED: ChatReplyDrawing = { edited: false };
+
 function chatReplyContent(
   bot: SlackWorkspaceBot,
   organizationId: string,
@@ -178,7 +186,7 @@ function chatReplyContent(
   text: string,
   author: ChatReplyAuthor,
   direct: boolean,
-  edited: boolean,
+  drawn: ChatReplyDrawing,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
@@ -186,14 +194,14 @@ function chatReplyContent(
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
     const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
     const mirrored = mirroredAttachments(author);
-    const mark = edited ? [slackEditedBlock()] : [];
+    const mark = drawn.edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);
 
     const asked =
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (item) => chatAskBlocks(item, link),
+            onSome: (item) => chatAskBlocks(drawn.foreseen?.(item) ?? item, link),
           })
         : [];
 
@@ -266,7 +274,7 @@ export function postChatReplyToSlack(
       text,
       author,
       false,
-      false,
+      AS_POSTED,
     );
 
     const posted = yield* bot.reply(channelId, threadTs, content);
@@ -283,7 +291,7 @@ export function postChatReplyToSlack(
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 
       if (yield* chatAskSettled(manager, author.messageId)) {
-        yield* editChatReplyInSlack(manager, author.messageId, text);
+        yield* updateChatReplyInSlack(manager, author.messageId, text, AS_POSTED);
       }
     }
 
@@ -298,6 +306,15 @@ export function editChatReplyInSlack(
   manager: Agent,
   messageId: string,
   text: string,
+): Effect.Effect<boolean, never, SlackBot | DatabaseServices> {
+  return updateChatReplyInSlack(manager, messageId, text, { edited: true });
+}
+
+function updateChatReplyInSlack(
+  manager: Agent,
+  messageId: string,
+  text: string,
+  drawn: ChatReplyDrawing,
 ): Effect.Effect<boolean, never, SlackBot | DatabaseServices> {
   return Effect.gen(function* () {
     const post = yield* slackPostOfChatMessage(manager.id, messageId);
@@ -317,7 +334,7 @@ export function editChatReplyInSlack(
       text,
       author,
       direct,
-      true,
+      drawn,
     );
 
     return yield* bot.value.update(channelId, ts, content);
@@ -327,7 +344,10 @@ export function editChatReplyInSlack(
   );
 }
 
-export function redrawChatAskInSlack(itemId: string): Effect.Effect<void, never, DatabaseServices> {
+export function redrawChatAskInSlack(
+  itemId: string,
+  foreseen?: (item: InboxItem) => InboxItem,
+): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);
 
@@ -339,7 +359,7 @@ export function redrawChatAskInSlack(itemId: string): Effect.Effect<void, never,
     const manager = yield* readAgent(userId, agentId);
 
     if (Option.isNone(manager)) return;
-    yield* editChatReplyInSlack(manager.value, key, text).pipe(
+    yield* updateChatReplyInSlack(manager.value, key, text, { edited: false, foreseen }).pipe(
       Effect.provideService(SlackBot, slack.value),
     );
   }).pipe(

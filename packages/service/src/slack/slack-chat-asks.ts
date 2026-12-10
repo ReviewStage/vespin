@@ -8,6 +8,7 @@ import {
   answerWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
@@ -36,30 +37,6 @@ const PICKED_MARK = "✓";
 
 const OPTION_GAP = "\u2003";
 
-const STEP_MARK = { TICKED: "☑", UNTICKED: "☐" } as const;
-
-const ASK_HINT = {
-  DO: {
-    after: "tick what you did, then Send",
-    alone: "Tick what you did, then Send.",
-  },
-  BUTTONS: {
-    after: "tap an option or reply in this thread",
-    alone: "Tap an option or reply in this thread.",
-  },
-  PICKS: {
-    after: "tick your picks, then Submit, or reply in this thread",
-    alone: "Tick your picks, then Submit, or reply in this thread.",
-  },
-  SEND: {
-    after: "press Send or reply in this thread",
-    alone: "Press Send or reply in this thread.",
-  },
-  REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
-} as const;
-
-type AskHint = (typeof ASK_HINT)[keyof typeof ASK_HINT];
-
 const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
 
 const SLACK_CHECKBOXES_PER_GROUP = 10;
@@ -69,11 +46,14 @@ const MARKDOWN_SYNTAX = /[*_`~[\]<>]|https?:\/\//;
 type TickOption = {
   readonly text: { readonly type: "plain_text"; readonly text: string };
   readonly value: string;
+  readonly description?: { readonly type: "plain_text"; readonly text: string };
 };
 
 const RECOMMENDED_NOTE = " · Recommended";
 
 const SUBMIT_LABEL = "Submit";
+
+const CHOOSE_LABEL = "Choose";
 
 export const SLACK_PICKS_ACTION = "picks";
 
@@ -103,10 +83,9 @@ export type SlackChoice = typeof SlackChoiceSchema.Type;
 interface AskControls {
   readonly blocks: readonly SlackBlock[];
   readonly buttons: readonly SlackBlock[];
-  readonly hint: AskHint;
 }
 
-const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
+const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
 
 function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   const groups = Array.from(
@@ -143,7 +122,6 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
     ],
-    hint: steps.length === 0 ? ASK_HINT.SEND : ASK_HINT.DO,
   };
 }
 
@@ -173,28 +151,61 @@ function askControls(
       ...(choice === undefined ? undefined : { choice }),
     });
 
-  if (ask.multiple !== true) {
+  const button = (label: string, text: string) => ({
+    type: "button",
+    text: { type: "plain_text", text },
+    action_id: randomUUID(),
+    value: value(label),
+    ...(recommended.has(label) ? { style: "primary" } : undefined),
+  });
+
+  const noteOf = (label: string) => (recommended.has(label) ? RECOMMENDED_NOTE : "");
+
+  if (ask.multiple !== true && !ask.options.some(({ detail }) => detailOf(detail) !== undefined)) {
     const buttons = ask.options.map(({ label }) => {
-      const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
-      const text = `${slackClipped(label, SLACK_TEXT_BOUND.BUTTON - note.length)}${note}`;
+      const note = noteOf(label);
+
+      return button(label, `${slackClipped(label, SLACK_TEXT_BOUND.BUTTON - note.length)}${note}`);
+    });
+
+    return { blocks: [], buttons };
+  }
+
+  if (ask.multiple !== true) {
+    const blocks = ask.options.map(({ label, detail }) => {
+      const words = detailOf(detail);
+      const head = `*${slackLiteral(label)}*${noteOf(label)}`;
 
       return {
-        type: "button",
-        text: { type: "plain_text", text },
-        action_id: randomUUID(),
-        value: value(label),
-        ...(note === "" ? undefined : { style: "primary" }),
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: slackClipped(
+            words === undefined ? head : `${head}\n${slackLiteral(words)}`,
+            DETAIL_CHARS,
+          ),
+        },
+        accessory: button(label, CHOOSE_LABEL),
       };
     });
 
-    return { blocks: [], buttons, hint: ASK_HINT.BUTTONS };
+    return { blocks, buttons: [] };
   }
 
-  const options = ask.options.map(({ label }, index): TickOption => {
-    const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
+  const options = ask.options.map(({ label, detail }, index): TickOption => {
+    const note = noteOf(label);
     const text = `${slackClipped(label, SLACK_TEXT_BOUND.OPTION - note.length)}${note}`;
+    const words = detailOf(detail);
 
-    return { text: { type: "plain_text", text }, value: String(index) };
+    return {
+      text: { type: "plain_text", text },
+      value: String(index),
+      ...(words === undefined
+        ? undefined
+        : {
+            description: { type: "plain_text", text: slackClipped(words, SLACK_TEXT_BOUND.OPTION) },
+          }),
+    };
   });
 
   return {
@@ -208,7 +219,6 @@ function askControls(
         style: "primary",
       },
     ],
-    hint: ASK_HINT.PICKS,
   };
 }
 
@@ -303,21 +313,31 @@ function settledLine(status: InboxAskStatus | undefined): string {
     : SETTLED_LINE[status];
 }
 
-function contextBlock(line: string, link: string | undefined): SlackBlock {
-  const words = { type: "plain_text", text: link === undefined ? line : `${line} ·` };
-  const opener = { type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` };
+function slackLiteral(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 
-  return { type: "context", elements: link === undefined ? [words] : [words, opener] };
+function detailOf(detail: string | undefined): string | undefined {
+  return detail === undefined || detail.trim() === "" ? undefined : detail.trim();
+}
+
+function contextBlock(line: string | undefined, link: string | undefined): readonly SlackBlock[] {
+  const opener = link === undefined ? [] : [`<${link}|Open in ${PRODUCT_NAME}>`];
+  const parts = [...(line === undefined ? [] : [slackLiteral(line)]), ...opener];
+
+  return parts.length === 0
+    ? []
+    : [{ type: "context", elements: [{ type: "mrkdwn", text: parts.join(" · ") }] }];
 }
 
 function fitsATick(step: string): boolean {
   return step.length <= SLACK_TEXT_BOUND.OPTION && !MARKDOWN_SYNTAX.test(step);
 }
 
-function waitingLine(item: InboxItem, hint: AskHint): string {
+function waitingLine(item: InboxItem): string | undefined {
   const name = inboxWaitsOn(item)?.name;
 
-  return name === undefined ? hint.alone : `Waiting on ${name} · ${hint.after}`;
+  return name === undefined ? undefined : `Waiting on ${name}`;
 }
 
 function fieldLine(field: InboxField): string {
@@ -333,11 +353,7 @@ function askDetailLines(ask: InboxReadAsk): readonly string[] {
 
   if (known?.type === INBOX_ASK.ANSWER) return (known.fields ?? []).map(fieldLine);
 
-  if (known?.type !== INBOX_ASK.DECIDE) return [];
-
-  return known.options.flatMap(({ label, detail }) =>
-    detail === undefined || detail.trim() === "" ? [] : [`• **${label}**: ${detail}`],
-  );
+  return [];
 }
 
 function askMessageOf(item: InboxItem): InboxMessage | undefined {
@@ -386,7 +402,7 @@ function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): stri
   const ticked = new Set(answers.steps ?? []);
 
   return known.steps
-    .map((step, at) => `${ticked.has(at) ? STEP_MARK.TICKED : STEP_MARK.UNTICKED} ${step}`)
+    .map((step, at) => (ticked.has(at) ? `${PICKED_MARK} **${step}**` : `~~${step}~~`))
     .join("\n");
 }
 
@@ -455,6 +471,35 @@ export function chatAskSettled(
   );
 }
 
+export function answeredAhead(
+  askId: string,
+  answers: InboxAnswers,
+): (item: InboxItem) => InboxItem {
+  return (item) => {
+    const answerer = inboxWaitsOn(item);
+    const thread = item.thread ?? [];
+    const asked = thread.find((message) => message.id === askId);
+
+    if (asked?.ask === undefined || answerer === undefined) return item;
+    const settled = { ...asked, ask: { ...asked.ask, status: INBOX_ASK_STATUS.ANSWERED } };
+
+    const answer: InboxMessage = {
+      id: randomUUID(),
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: answerer,
+      text: "",
+      answers,
+      createdAt: asked.createdAt,
+    };
+
+    return {
+      ...item,
+      answeredBy: answerer,
+      thread: [...thread.map((message) => (message.id === askId ? settled : message)), answer],
+    };
+  };
+}
+
 export function chatAskBlocks(item: InboxItem, link: string | undefined): readonly SlackBlock[] {
   const asked = askMessageOf(item);
 
@@ -466,16 +511,13 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
   if (status === INBOX_ASK_STATUS.ANSWERED) {
     const answers = answerOf(item, asked);
     const picked = pickedLines(asked.ask, answers);
-    const keptDetails = knownAsk(asked.ask)?.type === INBOX_ASK.DECIDE ? details : [];
+    const shown = picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS)];
 
-    const shown =
-      picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS), ...keptDetails];
-
-    return [...shown, contextBlock(answeredLine(item, answers, picked !== undefined), link)];
+    return [...shown, ...contextBlock(answeredLine(item, answers, picked !== undefined), link)];
   }
 
   if (status !== INBOX_ASK_STATUS.OPEN) {
-    return [...details, contextBlock(settledLine(status), link)];
+    return [...details, ...contextBlock(settledLine(status), link)];
   }
 
   const controls = askControls(item.id, asked);
@@ -491,6 +533,6 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
     ...(ticks ? [] : details),
     ...controls.blocks,
     ...actions,
-    contextBlock(waitingLine(item, controls.hint), link),
+    ...contextBlock(waitingLine(item), link),
   ];
 }
