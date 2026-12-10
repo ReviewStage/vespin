@@ -213,7 +213,9 @@ function preferenceRefused(entry: SandboxProviderEntry): SandboxCapability | und
   if (entry.putAway === undefined) return undefined;
   const needs = PREFERENCE_NEEDS[entry.putAway];
 
-  return capabilitiesOf(entry.open(probedPlacement(entry)))[needs] ? undefined : needs;
+  return capabilitiesOf(entry.open(probedPlacement(entry)), entry.commands.stdin)[needs]
+    ? undefined
+    : needs;
 }
 
 export function putAwayChecked(

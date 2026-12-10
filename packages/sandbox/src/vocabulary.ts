@@ -39,6 +39,7 @@ export interface SandboxCapabilities {
   readonly snapshot: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
+  readonly stdin: boolean;
 }
 
 export interface ProviderActivity {

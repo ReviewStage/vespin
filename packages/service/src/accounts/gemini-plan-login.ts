@@ -23,7 +23,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, Sandbox, SandboxUnsupported } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
@@ -52,18 +52,6 @@ const AGY_FILES = {
 } as const;
 
 const LOGIN_OUTPUT = `${AGY_HOME}/agy-login.out`;
-
-const LOGIN_INPUT = `${AGY_HOME}/agy-login.in`;
-
-const LOGIN_CODE_STAGING = "/tmp/gemini-login-code-";
-
-const LOGIN_CODE_MODE = 0o600;
-
-const CODE_HANDED_SECONDS = 10;
-
-const INPUT_ABSENT_EXIT = 3;
-
-const CODE_HANDOFF = { HANDED: "handed", INPUT_ABSENT: "input-absent" } as const;
 
 const SIGN_IN_ADDRESS = /https:\/\/accounts\.google\.com\/[^\s"'<>]+/u;
 
@@ -105,19 +93,7 @@ function readFilesScript(): string {
 }
 
 function loginScript(): string {
-  return [
-    `mkfifo -m 600 ${quoted(LOGIN_INPUT)}`,
-    `exec 3<>${quoted(LOGIN_INPUT)}`,
-    `exec ${quoted(agyPath())} acp --login <&3 3<&- > ${quoted(LOGIN_OUTPUT)} 2>&1`,
-  ].join(" && ");
-}
-
-function codeHandedScript(staged: string): string {
-  return [
-    `trap "rm -f ${quoted(staged)}" EXIT`,
-    `[ -p ${quoted(LOGIN_INPUT)} ] || exit ${INPUT_ABSENT_EXIT}`,
-    `timeout ${CODE_HANDED_SECONDS} sh -c 'cat "$1" > "$2"' sh ${quoted(staged)} ${quoted(LOGIN_INPUT)}`,
-  ].join("\n");
+  return `exec ${quoted(agyPath())} acp --login > ${quoted(LOGIN_OUTPUT)} 2>&1`;
 }
 
 function fileOf(line: string | undefined): string | undefined {
@@ -140,33 +116,13 @@ const asRoot = (sandboxName: string, script: string, within?: Duration.Duration)
     ),
   );
 
-const codeHanded = (sandboxName: string, typed: string) =>
-  Effect.gen(function* () {
-    const api = yield* Sandbox;
-    const staged = `${LOGIN_CODE_STAGING}${randomUUID()}`;
-
-    const handoff = Effect.gen(function* () {
-      yield* api.writeFiles(sandboxName, [
-        { path: staged, contents: Buffer.from(`${typed}\n`), mode: LOGIN_CODE_MODE },
-      ]);
-
-      const ran = yield* api.run(sandboxName, {
-        command: "sudo",
-        args: ["-n", "sh", "-c", codeHandedScript(staged)],
-      });
-
-      if (ran.exitCode === INPUT_ABSENT_EXIT) return CODE_HANDOFF.INPUT_ABSENT;
-
-      return ran.exitCode === 0
-        ? CODE_HANDOFF.HANDED
-        : yield* Effect.fail(new LoginSandboxFailed());
-    });
-
-    return yield* Effect.ensuring(
-      handoff,
-      Effect.ignore(api.run(sandboxName, { command: "rm", args: ["-f", staged] })),
-    );
-  });
+const codeHanded = (sandboxName: string, commandId: string, typed: string) =>
+  Effect.flatMap(Sandbox, (api) =>
+    api.commandInput(sandboxName, commandId, {
+      bytes: new TextEncoder().encode(`${typed}\n`),
+      close: false,
+    }),
+  );
 
 const sandboxDeleted = (sandboxName: string) =>
   Effect.ignore(Effect.flatMap(Sandbox, (api) => api.delete(sandboxName)));
@@ -195,6 +151,7 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
         args: ["-c", loginScript()],
         cwd: AGY_HOME,
         env: LOGIN_ENV,
+        stdin: true,
       }),
     ).pipe(Effect.tapError(() => sandboxDeleted(name)));
 
@@ -225,6 +182,15 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   fromBase: AgentBaseSeam,
   landing: GeminiPlanLanding = {},
 ) {
+  const api = yield* Sandbox;
+
+  if (!api.capabilities.stdin) {
+    return yield* new SandboxUnsupported({
+      capability: SANDBOX_CAPABILITY.STDIN,
+      provider: api.provider,
+    });
+  }
+
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
   const sandboxName = sandboxNameOf(owner.loginId);
   const now = yield* DateTime.nowAsDate;
@@ -378,9 +344,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       const typed = Redacted.value(code).replace(/\s/gu, "");
 
       if (typed === "") return GEMINI_PLAN_LOGIN.AWAITING_CODE;
-      const sent = yield* Effect.option(codeHanded(row.sandboxName, typed));
-
-      if (Option.contains(sent, CODE_HANDOFF.INPUT_ABSENT)) return GEMINI_PLAN_LOGIN.STARTING;
+      const sent = yield* Effect.option(codeHanded(row.sandboxName, row.commandId, typed));
 
       if (Option.isNone(sent)) {
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);

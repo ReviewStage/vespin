@@ -194,6 +194,7 @@ export function startFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.PERMISSION_MODE_REFUSED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
     case AGENT_CALL_FAILURE.ID_TAKEN:
+    case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
       return "The agent could not be started.";
     case AGENT_CALL_FAILURE.AGENT_RETIRED:
       return START_RETIRED;
@@ -253,6 +254,7 @@ export function chooseFailureNote(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
     case AGENT_CALL_FAILURE.ID_TAKEN:
+    case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
       return MODEL_CHANGE_FAILED;
   }
 }
@@ -270,6 +272,7 @@ export function messageFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.QUOTA_EXHAUSTED:
     case AGENT_CALL_FAILURE.UPSTREAM_ERROR:
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
+    case AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED:
       return `${MESSAGE_NOT_SENT} Try again.`;
     case AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED:
       return localAgentRefusalWords(LOCAL_AGENT_REFUSAL.MAC_AWAY, undefined);

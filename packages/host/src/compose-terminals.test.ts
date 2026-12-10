@@ -90,14 +90,19 @@ const followedFor = (answers: RunActionOutputAnswer[], after: Duration.Duration)
     return { asked, shown: shown.join(""), states };
   }).pipe(Effect.scoped, Effect.provide(noNetwork));
 
-it.effect("a log's bare line feeds reach a cloud run tab as returns and line feeds", () =>
+it.effect("an answer whose bytes do not decode is read again from the same place", () =>
   Effect.gen(function* () {
-    const { shown } = yield* followedFor(
-      [answered("first", "one\ntwo\r\nthree\n", 0, true)],
-      Duration.millis(500),
+    const { asked, shown } = yield* followedFor(
+      [
+        answered("first", "one\n", 0, true),
+        { ...answered("first", "two\n", 4, true), data: "not base64!" },
+        answered("first", "two\n", 4, true),
+      ],
+      Duration.millis(2_500),
     );
 
-    assert.equal(shown, "one\r\ntwo\r\nthree\r\n");
+    assert.deepEqual(asked.slice(0, 3), [undefined, 4, 4]);
+    assert.equal(shown, "one\ntwo\n");
   }),
 );
 
@@ -113,7 +118,7 @@ it.effect("a rerun clears the tab and reads the new run from its tail", () =>
     );
 
     assert.deepEqual(asked, [undefined, 4, undefined]);
-    assert.equal(shown, "one\r\n\u001bcfresh\r\n");
+    assert.equal(shown, "one\n\u001bcfresh\n");
   }),
 );
 
