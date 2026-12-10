@@ -1,6 +1,7 @@
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
 import type { LinkPlatform } from "@repo/features/link-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
+import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -41,6 +42,7 @@ function panelAfterHost(
   };
 
   document.addEventListener("visibilitychange", noteHidden);
+  startMarkdownForLanding(history.location.pathname);
 
   return new Promise<WebPanel>((resolve, reject) => {
     setTimeout(() => {

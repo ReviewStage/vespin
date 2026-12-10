@@ -13,7 +13,7 @@ import {
   DescriptionCommentsProvider,
 } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING, type DiagramModule } from "@repo/ui/diagram-contract";
-import { loadMarkdown } from "@repo/ui/markdown";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { Effect } from "effect";
 import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";

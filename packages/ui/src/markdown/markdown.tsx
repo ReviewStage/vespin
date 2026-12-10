@@ -10,7 +10,7 @@ import type {
 } from "streamdown";
 import { LANDED_FAILURE, LazyBoundary } from "../components/lazy-boundary/lazy-boundary.js";
 import { markdownClass } from "./markdown-class.js";
-import type * as Drawn from "./markdown-drawn.js";
+import { landDrawn, landedDrawn, markdownLoaded } from "./markdown-load.js";
 import type { MarkdownTaskBox, MarkdownTaskTick } from "./markdown-tasks.js";
 
 export type {
@@ -117,37 +117,6 @@ export interface MarkdownProps {
   normalizeHtmlIndentation?: boolean | undefined;
   taskBox?: MarkdownTaskBox | undefined;
   taskTick?: MarkdownTaskTick | undefined;
-}
-
-let landed: typeof Drawn | undefined;
-let landing: Promise<typeof Drawn> | undefined;
-
-function landDrawn(): Promise<typeof Drawn> {
-  landing ??= import("./markdown-drawn.js").then(
-    (drawn) => {
-      landed = drawn;
-
-      return drawn;
-    },
-    (cause: unknown) => {
-      landing = undefined;
-
-      throw cause;
-    },
-  );
-
-  return landing;
-}
-
-const landedDrawn = (): typeof Drawn | undefined => landed;
-
-export const markdownLoaded = (): boolean => landed !== undefined;
-
-export function loadMarkdown(): Promise<void> {
-  return landDrawn().then(
-    () => undefined,
-    () => undefined,
-  );
 }
 
 const LazyDrawn = lazy(() => landDrawn().then((drawn) => ({ default: drawn.MarkdownDrawn })));

@@ -7,7 +7,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, test } from "vitest";
 import {
-  loadMarkdown,
   MARKDOWN_LOOK,
   MARKDOWN_STEP,
   Markdown,
@@ -15,6 +14,7 @@ import {
   markdownStep,
   TaskBox,
 } from "./markdown.js";
+import { loadMarkdown } from "./markdown-load.js";
 import { forgetMarkdownTrees } from "./markdown-trees.js";
 
 declare global {

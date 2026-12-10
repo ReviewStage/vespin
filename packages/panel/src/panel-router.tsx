@@ -1,7 +1,7 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { ReloadState } from "@repo/ui/error-boundary";
-import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown";
+import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {

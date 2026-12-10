@@ -32,6 +32,7 @@
     "./daily-bars": "./src/chart/daily-bars.js",
     "./markdown": "./src/markdown/markdown.js",
     "./markdown-drawn": "./src/markdown/markdown-drawn.js",
+    "./markdown-load": "./src/markdown/markdown-load.js",
     "./markdown-class": "./src/markdown/markdown-class.js",
     "./markdown-trees": "./src/markdown/markdown-trees.js",
     "./virtual-rows": "./src/components/virtual-rows/virtual-rows.js",
