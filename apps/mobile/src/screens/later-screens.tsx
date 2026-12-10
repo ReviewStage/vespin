@@ -125,7 +125,7 @@ export function LaterList({
                   remindAt={row.remindAt}
                   pictureOf={pictureOf}
                   agentOf={agentOf}
-                  menu={later.rowMenu(row)}
+                  menu={later.rowMenu(row, open)}
                   leadingActions={swipes.leading}
                   trailingActions={swipes.trailing}
                 />

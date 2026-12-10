@@ -194,7 +194,6 @@ import {
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
-import { useLaterRowOpen } from "../later/later-route.js";
 import { type Later, useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -1292,7 +1291,7 @@ function feedView(
           : undefined
       }
       empty={listing ? undefined : <FeedEmpty screen={screen} />}
-      onAtEnd={shown.onAtEnd}
+      onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
     />
   );
 }
@@ -1472,7 +1471,7 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
 
 function useInboxHeld(agent?: string): InboxHeld {
   const remind = useRemind();
-  const later = useLater(useLaterRowOpen());
+  const later = useLater();
 
   return { agent, remind, later };
 }
