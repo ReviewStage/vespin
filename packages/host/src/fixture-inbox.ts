@@ -1008,6 +1008,39 @@ const MANAGER_DUE_REPLY = "5d9e2a70";
 
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
+
+const ZZ_AFTER = globalThis.location?.hash === "#after";
+
+const ZZ_KICKOFF_ASK = "d4e5f6a7";
+
+const ZZ_FLAKY_ASK = "d4e5f6ab";
+
+const ZZ_WHERE_ASK = "d4e5f6ac";
+
+const ZZ_KICKOFF_WORDS = "What should I own first? Pick one, or tell me in your own words.";
+
+const ZZ_KICKOFF_OPTIONS = [
+  { label: "Keep main green in ada/relay", detail: "Main went red 6 times this month; 2 failures are still open" },
+  { label: "Land the 9 stale agent pull requests", detail: "Open more than 2 days in ada/relay and ada/ledger, 4 waiting on review" },
+  { label: "Triage new Sentry issues", detail: "14 new in the last 30 days; 5 have no task yet" },
+];
+
+const ZZ_FLAKY_WORDS = "7 tests failed and then passed on retry this month. Which should I quarantine while agents fix them?";
+
+const ZZ_FLAKY_OPTIONS = [
+  { label: "rounding › settles half-cents", detail: "ledger-sync, failed 5 of 40 runs, first on Nov 28" },
+  { label: "invites › sends after the audit line", detail: "relay e2e, timed out 4 times, all on the Linux runner" },
+  { label: "webhooks › retries a 502 once", detail: "relay, 3 failures, each after a deploy" },
+  { label: "export › CSV keeps the column order", detail: "ledger, 2 failures, order differs under load" },
+  { label: "auth › refresh races the expiry", detail: "relay, 2 failures, both within a second of expiry" },
+  { label: "billing › prorates a mid-cycle seat", detail: "ledger, 1 failure, clock-dependent" },
+  { label: "search › ranks exact title first", detail: "relay, 1 failure, after the index rebuild" },
+];
+
+const ZZ_WHERE_WORDS = "Where should the weekday 9:00 check report?";
+
+const ZZ_WHERE_OPTIONS = [{ label: "Here" }, { label: "#eng-alerts in Slack" }];
+
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
     item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
@@ -1078,6 +1111,24 @@ const AGENT_INBOXES = {
       ),
     ]),
   ],
+  [AGENT.ALERTS_MANAGER]: ZZ_AFTER
+    ? [
+        item(90, AGENT.ALERTS_MANAGER, ZZ_KICKOFF_ASK, "What should I own first?", [
+          agentSaid(900, 10 * MINUTE, ZZ_KICKOFF_WORDS, { type: INBOX_ASK.DECIDE, options: ZZ_KICKOFF_OPTIONS, status: INBOX_ASK_STATUS.ANSWERED }),
+          adaSaid(901, 9 * MINUTE, "Keep main green in ada/relay", { ask: fixtureId(900), reply: INBOX_REPLY.CHOSE, choices: ["Keep main green in ada/relay"] }),
+        ]),
+        item(91, AGENT.ALERTS_MANAGER, ZZ_FLAKY_ASK, "Which flaky tests should I quarantine?", [
+          agentSaid(910, 2 * MINUTE, ZZ_FLAKY_WORDS, { type: INBOX_ASK.DECIDE, options: ZZ_FLAKY_OPTIONS, multiple: true, ...OPEN }),
+        ]),
+        item(92, AGENT.ALERTS_MANAGER, ZZ_WHERE_ASK, "Where should the 9:00 check report?", [
+          agentSaid(920, 1 * MINUTE, ZZ_WHERE_WORDS, { type: INBOX_ASK.DECIDE, options: ZZ_WHERE_OPTIONS, ...OPEN }),
+        ]),
+      ]
+    : [
+        item(90, AGENT.ALERTS_MANAGER, ZZ_KICKOFF_ASK, "What should I own first?", [
+          agentSaid(900, 1 * MINUTE, ZZ_KICKOFF_WORDS, { type: INBOX_ASK.DECIDE, options: ZZ_KICKOFF_OPTIONS, ...OPEN }),
+        ]),
+      ],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
@@ -1546,7 +1597,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     },
   },
   {
-    ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    ...agentOn(AGENT.ALERTS_MANAGER, "", "Atlas", AGENT_STATUS.COMPLETED, 2 * MINUTE),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
@@ -2902,6 +2953,45 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
+
+function zzAtlasSaid(seq: number, id: string, text: string, ago: number) {
+  return {
+    id,
+    clientKey: `fixture-atlas-chat-${id}`,
+    seq,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Atlas",
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: "zz-atlas-intro",
+    lineId: null,
+    createdAt: LANDED - ago,
+    editedAt: null,
+  };
+}
+
+const ZZ_ATLAS_START = [
+  zzAtlasSaid(3, ZZ_KICKOFF_ASK, ZZ_KICKOFF_WORDS, (ZZ_AFTER ? 10 : 1) * MINUTE),
+  zzAtlasSaid(2, "d4e5f6a6", "I read what this workspace did over the last 30 days: 214 agents, 61 merged pull requests, and where things got stuck. Here is what I could take off your plate.", (ZZ_AFTER ? 10 : 1) * MINUTE + 2_000),
+  zzAtlasSaid(1, "d4e5f6a5", "Hi, I'm Atlas.", (ZZ_AFTER ? 10 : 1) * MINUTE + 4_000),
+];
+
+const ZZ_ATLAS_CHAT: AppManagerChat = {
+  messages: ZZ_AFTER
+    ? [
+        zzAtlasSaid(8, ZZ_WHERE_ASK, ZZ_WHERE_WORDS, 1 * MINUTE),
+        zzAtlasSaid(7, ZZ_FLAKY_ASK, ZZ_FLAKY_WORDS, 2 * MINUTE),
+        zzAtlasSaid(6, "d4e5f6aa", "Done. I own main in ada/relay now: when a check fails there I find the commit, start an agent on the fix, and tell you only if it needs you. I set a check for every weekday at 9:00 for anything red that slipped past. Both are in my settings.", 7 * MINUTE),
+        zzAtlasSaid(5, "d4e5f6a9", "On it. Main has 2 open failures right now: the rounding test in ledger-sync and a timeout in the invites e2e. I started an agent on each.", 8 * MINUTE),
+        { ...zzAtlasSaid(4, "d4e5f6a8", "Keep main green in ada/relay", 9 * MINUTE), authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorUserId: ADA.userId, authorName: ADA.name },
+        ...ZZ_ATLAS_START,
+      ]
+    : ZZ_ATLAS_START,
+};
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
     {
@@ -4078,6 +4168,7 @@ function stagedInboxAppState(
                   : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+      [AGENT.ALERTS_MANAGER]: { rows: ZZ_ATLAS_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {

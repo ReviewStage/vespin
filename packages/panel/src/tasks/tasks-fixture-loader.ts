@@ -92,9 +92,12 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
     fixtureAppState: (state) =>
-      inbox.inboxReadMarksAppState(
-        inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
-        readMarks,
+      inbox.managerChatThreadsAppState(
+        inbox.inboxReadMarksAppState(
+          inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+          readMarks,
+        ),
+        new Set(),
       ),
     fixtureReader: (run) => inbox.inboxReader(run.profile),
   };

@@ -20,7 +20,7 @@ const KEPT_RECENT = keptKey(
 
 const NO_RECENT: readonly ManagerFace[] = [];
 
-function useRecentManagerFaces(): ManagerFaceRecent {
+export function useRecentManagerFaces(): ManagerFaceRecent {
   const [left, forgetLeft] = useKeptLeaving(KEPT_RECENT);
 
   const { value, change } = useAccountChoice(

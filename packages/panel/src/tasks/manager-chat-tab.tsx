@@ -1362,6 +1362,8 @@ export function ManagerChatTab(
   );
 }
 
+const zzKickoffShown = { done: false };
+
 function ManagerChatTabBody({
   agent,
   control,
@@ -1433,6 +1435,14 @@ function ManagerChatTabBody({
 
   const openRoot =
     opener === undefined ? undefined : (root: string) => opener.onOpen({ agentId: agent.id, root });
+
+  useEffect(() => {
+    if (opener === undefined) return;
+    if (sessionStorage.getItem("zz-kickoff") !== agent.id && !(location.hash === "#kickoff" && !zzKickoffShown.done)) return;
+    sessionStorage.removeItem("zz-kickoff");
+    zzKickoffShown.done = true;
+    opener.onOpen({ agentId: agent.id, root: "d4e5f6a7" });
+  }, [opener, agent.id]);
 
   const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   const place = useChatPlace();

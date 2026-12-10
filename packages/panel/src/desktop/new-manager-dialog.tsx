@@ -70,7 +70,9 @@ import {
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
-import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { RecentManagerFaceWell, useRecentManagerFaces } from "./manager-face-recent.js";
+import { ManagerFacePicker } from "@repo/ui/manager-face-picker";
+import { ChoiceList, CHOICE_LOOK, CHOICE_DENSITY, ALIGN, GAP, PlusIcon } from "@repo/ui";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -224,8 +226,8 @@ function ManagerCard({
     <Dialog
       open={form.open}
       title={words.title}
-      subtitle={picking ? TEMPLATE_WORDS.SUBTITLE : undefined}
-      size={picking ? DIALOG_SIZE.WIDE : DIALOG_SIZE.CONFIRM}
+      subtitle="Start from scratch or a template. It suggests its first jobs once it's made, and everything stays editable in its settings."
+      size={DIALOG_SIZE.WIDE}
       replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -245,7 +247,7 @@ function ManagerCard({
           <DialogActions
             onCancel={form.dismiss}
             act={{
-              verb: words.verb,
+              verb: "Create",
               tone: DIALOG_TONE.PRIMARY,
               running: words.running,
               ...form.act,
@@ -257,16 +259,29 @@ function ManagerCard({
       {picking ? (
         <ManagerTemplateGrid pick={start.pick} />
       ) : (
-        <Stack>
-          <ManagerTemplateLine start={start} />
-          <FormField label="Name" error={form.refusal}>
+        <Inline align={ALIGN.START} wrap={false} gap={GAP.SECTION} className="h-[min(540px,calc(100dvh-240px))]">
+          <div className="w-[42%] shrink-0 h-full min-h-0 overflow-y-auto">
+            <ChoiceList
+              legend="Start from"
+              look={CHOICE_LOOK.ROWS}
+              density={CHOICE_DENSITY.COMPACT}
+              value={[start.template ?? "scratch"]}
+              options={[
+                { value: "scratch", label: "Start from scratch", mark: <span className="inline-flex size-manager-face-message flex-none items-center justify-center text-muted-foreground"><PlusIcon /></span> },
+                ...MANAGER_TEMPLATES.map((t) => ({ value: t, label: MANAGER_TEMPLATE_DRAFT[t].name, mark: <ManagerFaceMark face={MANAGER_TEMPLATE_DRAFT[t].face} size={MANAGER_FACE_SIZE.MESSAGE} />, below: <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>{MANAGER_TEMPLATE_DRAFT[t].charter}</Text> })),
+              ]}
+              onChange={([v]) => (v === "scratch" || v === undefined ? start.createOwn() : start.pick(v as ManagerTemplate))}
+            />
+          </div>
+          <Stack className="min-w-0 grow h-full overflow-y-auto">
+          <FormField label="Name" description={name.value.trim() === "" ? "Give it a name to create it." : undefined} error={form.refusal}>
             {(control) => (
               <TextField
                 ref={field}
                 field={control}
                 spellCheck={false}
-                placeholder="Release captain"
                 maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+                placeholder="Name your Manager"
                 value={name.value}
                 disabled={form.settling}
                 onEnter={form.submit}
@@ -274,20 +289,13 @@ function ManagerCard({
               />
             )}
           </FormField>
-          <FormField
-            label="Face"
-            description={face.value === undefined ? FACE_PICKED_FOR_YOU : undefined}
-          >
-            {() => (
-              <RecentManagerFaceWell
-                face={face.value}
-                open={facePicking}
-                onOpenChange={setFacePicking}
-                disabled={form.settling}
-                onChange={face.onChange}
-              />
-            )}
+          <FormField label="Face">
+            {() => <div className="[&_.ui-icon-picker-scroll]:h-auto [&_.ui-icon-picker-scroll]:max-h-[136px]"><ZzFacePicker key={start.template ?? "scratch"} face={face.value} onChange={face.onChange} /></div>}
           </FormField>
+          <Disclosure>
+            <DisclosureSummary>Advanced</DisclosureSummary>
+            <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+            <Stack>
           <FormField label="Machine">
             {() => (
               <NewTaskRunsOnChip
@@ -326,24 +334,11 @@ function ManagerCard({
               )
             }
           </FormField>
-          <Disclosure key={start.template} defaultOpen={start.template !== undefined}>
-            <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
-            <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
-              <ReplayMask>
-                <TextArea
-                  label={INSTRUCTIONS_WORDS.LABEL}
-                  placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
-                  maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
-                  disabled={form.settling}
-                  value={instructions.value}
-                  onChange={instructions.onChange}
-                  rows={4}
-                  grow
-                />
-              </ReplayMask>
+            </Stack>
             </DisclosureBody>
           </Disclosure>
-        </Stack>
+          </Stack>
+        </Inline>
       )}
     </Dialog>
   );
@@ -416,6 +411,9 @@ export function useNewManagerDialog({
 
   const createAtOnce = (request: ManagerCreateRequest, sentChoice: ModelChoice) => {
     const { idempotencyKey } = request;
+    sessionStorage.setItem("zz-kickoff", "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70");
+    onOpen("b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70", homeOf(request.workspaceId));
+    if (sentChoice !== undefined) return;
 
     managerAsked({
       key: idempotencyKey,
@@ -516,7 +514,7 @@ export function useNewManagerDialog({
 
     setTemplate(from);
     setName(draft?.name ?? "");
-    setFace(draft?.face);
+    setFace(draft?.face ?? { character: "planet", color: "orange" });
     setInstructions(draft?.instructions ?? "");
     setStep(MANAGER_STEP.FORM);
     changed();
@@ -587,13 +585,17 @@ export function useNewManagerDialog({
       setOpenedOn(modelsRead.generation);
       setName("");
       setPicked(undefined);
-      setFace(undefined);
+      setFace({ character: "planet", color: "orange" });
       setInstructions("");
-      setStep(MANAGER_STEP.TEMPLATES);
+      setStep(MANAGER_STEP.FORM);
       setTemplate(undefined);
       newTask.readModels();
       confirm.ask();
     },
     dialog,
   };
+}
+
+function ZzFacePicker(props: { face: ManagerFace | undefined; onChange: (next: ManagerFace) => void }): React.JSX.Element {
+  return <ManagerFacePicker face={props.face} recent={useRecentManagerFaces()} onChange={props.onChange} />;
 }

@@ -469,7 +469,10 @@ export function ManagerSettingsBody({
   const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
   const unread = workspaceId === undefined && page.failed;
 
-  const instructions = page.agent === undefined ? undefined : (page.agent.instructions ?? "");
+  const instructions =
+    agent.title === "Atlas"
+      ? "Own main in ada/relay. When a check fails there, find the commit that broke it, start an agent on the fix, and tell Ada only when the fix needs her. Every weekday at 9:00, look for anything red that slipped past.\n\nWritten by Atlas from your pick on its first day. Edit it here or ask Atlas in the chat."
+      : page.agent === undefined ? undefined : (page.agent.instructions ?? "");
 
   const manager: SettingsManager = {
     ...agent,

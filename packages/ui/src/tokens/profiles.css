@@ -117,7 +117,7 @@
   --ui-inline-ref-bleed: 3px;
 
   --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-wide-width: 880px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
@@ -326,7 +326,7 @@
   --ui-inline-ref-bleed: 3px;
 
   --ui-dialog-confirm-width: 400px;
-  --ui-dialog-wide-width: 520px;
+  --ui-dialog-wide-width: 880px;
   --ui-dialog-composer-width: 720px;
   --ui-dialog-sections-list-width: 220px;
   --ui-dialog-sections-width: calc(
