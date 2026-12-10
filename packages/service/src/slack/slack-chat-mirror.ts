@@ -55,7 +55,19 @@ const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
 
 export type ChatReplyAuthor =
   | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
-  | { readonly manager: true; readonly messageId: string };
+  | {
+      readonly manager: true;
+      readonly messageId: string;
+      readonly pictures?: Effect.Effect<readonly SlackUpload[], never, DatabaseServices>;
+    };
+
+type PostedAuthor =
+  | Extract<ChatReplyAuthor, { readonly member: string }>
+  | {
+      readonly manager: true;
+      readonly messageId: string;
+      readonly uploads?: readonly SlackUpload[];
+    };
 
 const findMirroredChatAsk = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -116,13 +128,19 @@ function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
   return { name, title: attachment.name, bytes };
 }
 
-function mirroredAttachments(author: ChatReplyAuthor): readonly MirroredAttachment[] {
-  if (!("member" in author)) return [];
+function mirroredAttachments(author: PostedAuthor): readonly MirroredAttachment[] {
+  if (!("member" in author)) {
+    return (author.uploads ?? []).map((upload) => ({ marker: upload.name, upload }));
+  }
 
   return (author.attachments ?? []).map((attachment) => ({
     marker: attachment.name,
     upload: slackUploadOf(attachment),
   }));
+}
+
+function postedOf(author: ChatReplyAuthor, uploads: readonly SlackUpload[]): PostedAuthor {
+  return "member" in author ? author : { manager: true, messageId: author.messageId, uploads };
 }
 
 function uploadsOf(mirrored: readonly MirroredAttachment[]): readonly SlackUpload[] {
@@ -176,7 +194,7 @@ function chatReplyContent(
   organizationId: string,
   manager: Agent,
   text: string,
-  author: ChatReplyAuthor,
+  author: PostedAuthor,
   direct: boolean,
   edited: boolean,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
@@ -193,7 +211,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (item) => chatAskBlocks(item, link),
+            onSome: (chatAsk) => chatAskBlocks(chatAsk, link),
           })
         : [];
 
@@ -246,7 +264,8 @@ export function postChatReplyToSlack(
   return Effect.gen(function* () {
     const thread = yield* slackThreadOfChatRoot(manager.id, threadRoot);
 
-    const shares = uploadsOf(mirroredAttachments(author)).length > 0;
+    const pending = "manager" in author && author.pictures !== undefined;
+    const shares = pending || uploadsOf(mirroredAttachments(postedOf(author, []))).length > 0;
 
     if (Option.isNone(thread) || (text.trim() === "" && !shares)) return false;
     const slack = yield* SlackBot;
@@ -259,12 +278,19 @@ export function postChatReplyToSlack(
 
     if (!bot.connected) return false;
 
+    const shown = postedOf(
+      author,
+      "manager" in author && author.pictures !== undefined ? yield* author.pictures : [],
+    );
+
+    if (text.trim() === "" && uploadsOf(mirroredAttachments(shown)).length === 0) return false;
+
     const content = yield* chatReplyContent(
       bot,
       organizationId,
       manager,
       text,
-      author,
+      shown,
       false,
       false,
     );

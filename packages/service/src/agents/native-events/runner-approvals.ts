@@ -91,7 +91,7 @@ function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
   );
 }
 
-function keptApprovalInput(
+export function keptApprovalInput(
   input: (typeof RunnerApprovalRequestedSchema.Type)["input"],
 ): AgentPendingApproval["input"] {
   const cut = readInput(cutValue(input, 0));

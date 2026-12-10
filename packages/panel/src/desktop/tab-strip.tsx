@@ -9,7 +9,6 @@ import {
   Tabs,
   type TabsControls,
   type TabsGround,
-  type TabsMark,
   Tooltip,
   tabMenuPlacement,
   useMenu,
@@ -35,15 +34,11 @@ const TabTooltip: TabHint = ({ label, card, children }) => (
 export function TabStrip({
   label,
   ground,
-  sheet = false,
-  mark,
   onMove,
   children,
 }: {
   label: string;
   ground?: TabsGround | undefined;
-  sheet?: boolean;
-  mark?: TabsMark | undefined;
   onMove?: TabMove | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -60,10 +55,7 @@ export function TabStrip({
     <TabPlaceContext value={placeOf}>
       <Tabs
         label={label}
-        ground={
-          room === SHELL_ROOM.NARROW ? ground : sheet ? TABS_GROUND.GROUND : TABS_GROUND.FRAME
-        }
-        mark={mark}
+        ground={room === SHELL_ROOM.NARROW ? ground : TABS_GROUND.GROUND}
         fold={finger ? TABS_FOLD.LABEL : TABS_FOLD.GLYPH}
         onMove={onMove}
         onFocusChange={setFocused}

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { MAX_MEDIA_FILE_BYTES, WEBM_TYPE } from "@repo/features/video-signature";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -21,13 +22,17 @@ import type { ConversationTarget } from "../writer.js";
 
 const { MAX_BYTES, MAX_BYTES_PER_CONVERSATION } = CONVERSATION_PICTURE_BOUNDS;
 
-function picture(mark: number, byteCount: number): PictureToKeep {
+function picture(
+  mark: number,
+  byteCount: number,
+  contentType: PictureToKeep["contentType"] = INBOX_IMAGE_TYPE.PNG,
+): PictureToKeep {
   const id = randomUUID();
 
   return {
     stored: { id, blobKey: `attachments/${id}`, byteCount },
     sha256: mark.toString(16).padStart(64, "0"),
-    contentType: INBOX_IMAGE_TYPE.PNG,
+    contentType,
     width: 1200,
     height: 720,
   };
@@ -115,4 +120,17 @@ it.layer(getTestDB())("a transcript's pictures past its 200 MB", (it) => {
       }),
     );
   });
+
+  it.effect("keeps a video up to the media file bound", () =>
+    Effect.gen(function* () {
+      const target = yield* openConversation;
+
+      const kept = yield* keepConversationPicture(
+        target,
+        picture(30_000, MAX_MEDIA_FILE_BYTES, WEBM_TYPE),
+      );
+
+      assert.ok(Option.isSome(kept));
+    }),
+  );
 });

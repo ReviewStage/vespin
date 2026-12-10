@@ -38,7 +38,9 @@ const outsideBareTransaction = (caller: string) =>
 
     if (Option.isSome(yield* Effect.serviceOption(client.transactionService))) {
       return yield* Effect.die(
-        new Error(`${caller}: a transaction transactionArmingDueChecks did not open never arms.`),
+        new Error(
+          `${caller} failed: due checks can only be armed inside transactionArmingDueChecks, not another open transaction`,
+        ),
       );
     }
 

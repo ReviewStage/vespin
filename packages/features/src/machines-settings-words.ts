@@ -9,7 +9,7 @@ const MACHINE: Noun = { one: "machine", many: "machines" };
 const CALL_IN_CEILING_MS = 10 * 60 * 1_000;
 
 export const MACHINES_WORDS = {
-  TITLE: "Your machines",
+  TITLE: "Connected machines",
   NONE: noneYetWords(MACHINE),
   REMOVE: "Remove",
   REMOVE_MACHINE: "Remove this machine",

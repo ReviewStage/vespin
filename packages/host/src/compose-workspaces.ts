@@ -144,7 +144,6 @@ import {
 import {
   heldWorkspaceIntegrations,
   sentryDisconnect,
-  slackBotAnswered,
   slackBotChannel,
   slackBotDisconnect,
   slackBotRepository,
@@ -207,7 +206,6 @@ export interface WorkspacesClient {
     | "sentryInstall"
     | "sentryDisconnect"
     | "slackBot"
-    | "slackBotConnect"
     | "slackBotInstall"
     | "slackBotDisconnect"
     | "slackBotNotifications"
@@ -1295,16 +1293,16 @@ function workspacePeopleActs(
   };
 }
 
-function workspaceConnectionActs(
-  { dependencies, served, gate }: WorkspacesReach,
-  { integrated }: WorkspaceParts,
-): Pick<
+function workspaceConnectionActs({
+  dependencies,
+  served,
+  gate,
+}: WorkspacesReach): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SENTRY_DISCONNECT"
-  | "WORKSPACE_SLACK_BOT_CONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
 > {
@@ -1349,16 +1347,6 @@ function workspaceConnectionActs(
       ),
       { answered: workspaceAnswered("sentry") },
     ),
-    WORKSPACE_SLACK_BOT_CONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const connected = yield* served(client.workspaces.slackBotConnect(workspaceId));
-
-        if (connected.ok)
-          yield* integrated.integrations.confirmed(workspaceId, connected.answer.txid);
-
-        return yield* workspaceAnswered("slackBot")(slackBotAnswered(slackBotOf(connected)));
-      }),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1971,7 +1959,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     acts: {
       ...workspaceRowActs(reach, parts),
       ...workspacePeopleActs(reach, parts),
-      ...workspaceConnectionActs(reach, parts),
+      ...workspaceConnectionActs(reach),
       ...workspaceSettingActs(reach, parts),
       ...workspaceEnvironmentActs(reach, parts),
       ...workspaceSandboxActs(reach, parts),

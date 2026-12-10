@@ -12,6 +12,8 @@ export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VI
 
 export const MAX_VIDEO_BYTES = 4_000_000;
 
+export const MAX_MEDIA_FILE_BYTES = 100_000_000;
+
 export const PHONE_VIDEO_BOUNDS = {
   MAX_BYTES: MAX_VIDEO_BYTES,
 } as const;
@@ -115,6 +117,8 @@ function docTypeOf(bytes: Uint8Array): string | undefined {
       let end = child.end;
 
       while (end > child.body && bytes[end - 1] === 0) end -= 1;
+
+      if (end - child.body > WEBM_DOC_TYPE.length) return undefined;
 
       return String.fromCharCode(...bytes.subarray(child.body, end));
     }

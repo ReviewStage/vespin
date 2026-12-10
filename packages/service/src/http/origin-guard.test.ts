@@ -153,6 +153,33 @@ test("production holds foreign every origin Better Auth trusts beyond its own", 
   }
 });
 
+test("a cookie POST from an agent's preview page is let through to that same preview host alone", async () => {
+  const guard = cookieOriginGuard(PRODUCTION);
+  const preview = "https://acme-42-abcdef.vespin.page";
+  const other = "https://acme-43-abcdef.vespin.page";
+
+  const toPreview = (origin: string) =>
+    new Request(`${preview}/api/previews/proxy/api/auth/sign-in/social`, {
+      method: "POST",
+      headers: { cookie: SESSION_COOKIE, origin },
+    });
+
+  assert.equal(await verdict(guard, toPreview(preview)), undefined);
+  assert.deepEqual(await verdict(guard, toPreview(other)), REFUSED);
+  assert.deepEqual(await verdict(guard, toPreview("http://acme-42-abcdef.vespin.page")), REFUSED);
+  assert.deepEqual(await verdict(guard, cookiePost(COOKIE_ROUTE, { origin: preview })), REFUSED);
+  assert.deepEqual(
+    await verdict(
+      guard,
+      new Request("https://evil.example/x", {
+        method: "POST",
+        headers: { cookie: SESSION_COOKIE, origin: "https://evil.example" },
+      }),
+    ),
+    REFUSED,
+  );
+});
+
 test("a refusal is logged with its path and origin alone, and nothing of its query or cookie", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const guard = cookieOriginGuard(PRODUCTION);

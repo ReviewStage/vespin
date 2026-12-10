@@ -270,9 +270,7 @@ function sentryAnswered(answer: TasksWorkspaceSentryAnswer): TasksWorkspaceSentr
   return { sentry };
 }
 
-export function slackBotAnswered(
-  answer: TasksWorkspaceSlackBotAnswer,
-): TasksWorkspaceSlackBotAnswer {
+function slackBotAnswered(answer: TasksWorkspaceSlackBotAnswer): TasksWorkspaceSlackBotAnswer {
   if (!("slackBot" in answer)) return answer;
   const { txid: _txid, ...slackBot } = answer.slackBot;
 

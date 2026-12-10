@@ -18,7 +18,7 @@ FROM vcr.vercel.com/vercel/sandbox/node:24
 ARG PLAYWRIGHT_VERSION=1.64.1
 ARG CLAUDE_AGENT_SDK_VERSION=0.3.341
 ARG CLAUDE_CODE_VERSION=2.1.341
-ARG CODEX_VERSION=0.174.0
+ARG CODEX_VERSION=0.175.0
 ARG CURSOR_SDK_VERSION=1.5.6
 ARG GH_STACK_VERSION=v0.2.1
 
@@ -64,10 +64,13 @@ EOF
 # built, and the agent's own browser runs headful under Xvfb, where a sign-in sees an ordinary Chrome.
 # The browsers live inside the package, where every user reads them; the last line fails the image
 # where npm put them elsewhere. GTK 3 follows, the one library `--with-deps` leaves an Electron app
-# missing.
+# missing, and then the desktop an agent's `computer` tool drives under Xvfb: openbox, the window
+# manager, xdotool and wmctrl, which click, type, and move windows, xclip for the clipboard,
+# x11-utils, and a session bus for the apps that ask for one.
 RUN npm install --global --prefix /usr/local --no-audit --no-fund playwright@${PLAYWRIGHT_VERSION} \
  && PLAYWRIGHT_BROWSERS_PATH=0 playwright install --with-deps chromium \
  && apt-get install -y --no-install-recommends libgtk-3-0t64 \
+      xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11 \
  && chmod -R a+rX /usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers \
  && ls -d /usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers/chromium-* \
  && rm -rf /var/lib/apt/lists/* \
@@ -109,12 +112,10 @@ RUN sh /tmp/agy-install.sh \
 # `gh` with a token of no worth, so it asks GitHub at all: the sandbox's firewall sets the
 # repository's own credential on GitHub's hosts in its place (`sandbox-firewall.ts`). Its `stack`
 # runs GitHub's own `gh stack` extension below for every user, the `agent` user the SDK makes at
-# launch among them, where an extension `gh` installs is one user's alone. Note that the
-# placeholder is written in two parts, because the repository check refuses a literal shaped as a
-# GitHub token.
+# launch among them, where an extension `gh` installs is one user's alone.
 COPY --chmod=0755 <<'EOF' /usr/local/bin/gh
 #!/usr/bin/env bash
-export GH_TOKEN="${GH_TOKEN:-"ghp_"000000000000000000000000000000000000}"
+export GH_TOKEN="${GH_TOKEN:-sandbox-placeholder}"
 if [ "${1:-}" = stack ]; then shift; exec /usr/local/lib/gh-stack/gh-stack "$@"; fi
 exec /usr/bin/gh "$@"
 EOF

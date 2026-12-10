@@ -215,7 +215,7 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
 
     if (Option.isNone(device)) {
       reportToStderr(
-        `${PRODUCT_NAME} host: this box is not connected. Run ${HOST_COMMAND} connect, or the install command from Settings › Machines › Add a machine (${DEFAULT_INSTALL_COMMAND}), and approve the code it shows in ${PRODUCT_NAME}.`,
+        `${PRODUCT_NAME} host: this box is not connected. Run ${HOST_COMMAND} connect, or the install command from Settings › Your machines › Add a machine (${DEFAULT_INSTALL_COMMAND}), and approve the code it shows in ${PRODUCT_NAME}.`,
       );
       yield* hostDeviceWhen(stateRoot, Option.isSome);
 
@@ -353,7 +353,7 @@ const uninstallApart = (service: HostService | undefined) => {
 const removeItself = (service: HostService | undefined) =>
   Effect.gen(function* () {
     reportToStderr(
-      `${PRODUCT_NAME} host: this machine was removed in Settings › Machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
+      `${PRODUCT_NAME} host: this machine was removed in Settings › Your machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
     );
 
     if (!(yield* uninstallApart(service))) {

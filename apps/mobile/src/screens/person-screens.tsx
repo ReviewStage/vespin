@@ -278,7 +278,7 @@ function PersonPage({
   const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
   const theirAgents = useAgentWindow({
-    kind: AGENT_WINDOW.STARTED_BY_MEMBER,
+    kind: AGENT_WINDOW.WORKING_FOR_MEMBER,
     workspaceId,
     userId,
   });
@@ -306,9 +306,17 @@ function PersonPage({
 
   const listedAgents = theirAgents;
 
+  const managers = useWorkspaceManagers(workspaceId);
+
   const page = useMemo(
-    () => personPage(userId, tasks, listedAgents, workspaceId),
-    [userId, tasks, listedAgents, workspaceId],
+    () =>
+      personPage(
+        userId,
+        tasks,
+        listedAgents,
+        workspaceId === undefined ? undefined : { id: workspaceId, managers },
+      ),
+    [userId, tasks, listedAgents, workspaceId, managers],
   );
 
   const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
@@ -369,7 +377,6 @@ function PersonPage({
   const asking = useAgentRowAsk();
   const automationsRead = useWorkspaceAutomations(workspaceId);
   const automationActs = useAutomationActs();
-  const managers = useWorkspaceManagers(workspaceId);
   const [deleting, setDeleting] = useState<AutomationSummary | undefined>(undefined);
   const machinesRead = usePersonMachines(workspaceId, userId);
 

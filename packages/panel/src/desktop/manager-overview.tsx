@@ -61,7 +61,7 @@ import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   agentTaskIds,
-  useAgentsStartedBy,
+  useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
@@ -376,7 +376,7 @@ export function ManagerOverview({
 }): React.JSX.Element {
   const now = useMinute();
   const unread = useUnreadTasks({ staged });
-  const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { agentId: manager.id });
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: manager.id });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {

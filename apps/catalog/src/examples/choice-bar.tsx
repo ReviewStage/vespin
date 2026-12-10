@@ -184,7 +184,7 @@ function HeldClearableViews(): React.JSX.Element {
       items={VIEWS}
       value={view}
       onChange={setView}
-      look={CHOICE_BAR_LOOK.FILL}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
       clearable
     />
   );
@@ -193,51 +193,46 @@ function HeldClearableViews(): React.JSX.Element {
 function ChoiceBarExample(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="choice-bar-fill" title="Fill, as tabs over panels">
+      <CatalogSection
+        id="choice-bar-underline"
+        title="Underline, as tabs over panels: the one shown marked by a bar on the row's foot"
+      >
         <Stack gap={GAP.SECTION}>
           <HeldTabs
             label="Pull request"
             items={VIEWS}
             start={VIEW.CHECKS}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
           />
           <HeldTabs
             label="Show"
             items={SHOWS}
             start={SHOW.NEEDS_YOU}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
             size={CHOICE_BAR_SIZE.COMPACT}
           />
         </Stack>
       </CatalogSection>
-      <CatalogSection
-        id="choice-bar-underline"
-        title="Underline, as a conversation's views: the one shown marked by a bar on the row's foot"
-      >
-        <HeldTabs
-          label="Manager views"
-          items={VIEWS}
-          start={VIEW.CHECKS}
-          look={CHOICE_BAR_LOOK.UNDERLINE}
-        />
-      </CatalogSection>
-      <CatalogSection id="choice-bar-passing" title="Fill, a count with its glyph">
+      <CatalogSection id="choice-bar-passing" title="Underline, a count with its glyph">
         <HeldTabs
           label="Pull request"
           items={VIEWS_PASSING}
           start={VIEW.CONVERSATION}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
         />
       </CatalogSection>
-      <CatalogSection id="choice-bar-plain" title="Fill, names alone">
+      <CatalogSection id="choice-bar-plain" title="Underline, names alone">
         <HeldTabs
           label="Page"
           items={PLAIN}
           start={VIEW.CONVERSATION}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
         />
       </CatalogSection>
-      <CatalogSection id="choice-bar-segmented" title="Segmented, as tabs over panels">
+      <CatalogSection
+        id="choice-bar-segmented"
+        title="Segmented, as modes over panels in a popover"
+      >
         <Stack gap={GAP.SECTION}>
           <HeldTabs
             label="Pull request"
@@ -263,13 +258,13 @@ function ChoiceBarExample(): React.JSX.Element {
           stretch
         />
       </CatalogSection>
-      <CatalogSection id="choice-bar-words" title="Fill, named in words alone, for a finger">
+      <CatalogSection id="choice-bar-words" title="Underline, named in words alone, for a finger">
         <div className="catalog-narrow">
           <HeldTabs
             label="Pull request"
             items={VIEWS}
             start={VIEW.CHECKS}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
             fold={CHOICE_BAR_FOLD.WORDS}
           />
         </div>
@@ -278,24 +273,16 @@ function ChoiceBarExample(): React.JSX.Element {
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
           <HeldEffort start={EFFORT.MEDIUM} />
           <HeldEffort start={EFFORT.MEDIUM} size={CHOICE_BAR_SIZE.COMPACT} />
-          <HeldEffort start={EFFORT.HIGH} look={CHOICE_BAR_LOOK.FILL} />
-          <HeldEffort
-            start={EFFORT.HIGH}
-            look={CHOICE_BAR_LOOK.FILL}
-            size={CHOICE_BAR_SIZE.COMPACT}
-          />
         </Stack>
       </CatalogSection>
       <CatalogSection id="choice-bar-clearable" title="Clearable, none chosen">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
           <HeldEffort start={undefined} clearable />
-          <HeldEffort start={undefined} look={CHOICE_BAR_LOOK.FILL} clearable />
         </Stack>
       </CatalogSection>
       <CatalogSection id="choice-bar-disabled" title="Unavailable">
         <Stack gap={GAP.CONTROL} align={ALIGN.START}>
           <HeldEffort start={EFFORT.LOW} disabled />
-          <HeldEffort start={EFFORT.LOW} look={CHOICE_BAR_LOOK.FILL} disabled />
         </Stack>
       </CatalogSection>
       <CatalogSection id="choice-bar-narrow" title="Narrow column">
@@ -304,30 +291,30 @@ function ChoiceBarExample(): React.JSX.Element {
             label="Pull request"
             items={VIEWS}
             start={VIEW.CHECKS}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
           />
           <HeldClearableViews />
           <HeldEffort start={EFFORT.HIGH} />
         </div>
       </CatalogSection>
-      <CatalogSection id="choice-bar-together" title="Fill, folding every option together">
+      <CatalogSection id="choice-bar-together" title="Underline, folding every option together">
         <div className="catalog-narrow">
           <HeldTabs
             label="Pull request"
             items={VIEWS}
             start={VIEW.CONVERSATION}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
             fold={CHOICE_BAR_FOLD.TOGETHER}
           />
         </div>
       </CatalogSection>
-      <CatalogSection id="choice-bar-chosen-last" title="Fill, folding the chosen option last">
+      <CatalogSection id="choice-bar-chosen-last" title="Underline, folding the chosen option last">
         <div className="catalog-narrow">
           <HeldTabs
             label="Pull request"
             items={VIEWS}
             start={VIEW.CONVERSATION}
-            look={CHOICE_BAR_LOOK.FILL}
+            look={CHOICE_BAR_LOOK.UNDERLINE}
             fold={CHOICE_BAR_FOLD.CHOSEN_LAST}
           />
         </div>
