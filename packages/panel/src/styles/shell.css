@@ -27,6 +27,24 @@
   -webkit-app-region: drag;
 }
 
+:root[data-ui-profile="desktop"][data-ui-room="narrow"]:not([data-full-screen="true"]) {
+  --narrow-title-strip: var(--traffic-lights-bottom);
+}
+
+:root[data-ui-profile="desktop"][data-ui-room="narrow"] .desktop-shell {
+  position: relative;
+  padding-top: var(--narrow-title-strip, 0px);
+}
+
+:root[data-ui-profile="desktop"][data-ui-room="narrow"]:not([data-full-screen="true"])
+  .desktop-shell::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--narrow-title-strip);
+  content: "";
+  -webkit-app-region: drag;
+}
+
 .sidebar-workspace {
   padding-bottom: calc(var(--title-bar-middle) - var(--ui-control-height) / 2);
 }
@@ -459,7 +477,7 @@
 
 :where(:root)[data-ui-room="narrow"] .desktop-shell[data-sidebar-collapsed] .desktop-sidebar {
   position: absolute;
-  top: 0;
+  top: var(--narrow-title-strip, 0px);
   bottom: 0;
   left: 0;
   width: min(var(--drawer-width-max), calc(100% - var(--ui-space-48)));
