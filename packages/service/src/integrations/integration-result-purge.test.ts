@@ -28,23 +28,38 @@ const REVOKING = integrationConnectOf(() => ({
   revoke: () => Effect.void,
 }));
 
+function remoteInput(connection: string | undefined) {
+  return {
+    remoteTool: "get_thread",
+    parentCallId: randomUUID(),
+    input: {},
+    ...(connection === undefined ? undefined : { connection }),
+  };
+}
+
 function remotePart(tool: string, output: string, connection?: string): StoredToolPart {
   return {
     type: toolPartType(tool),
     toolCallId: randomUUID(),
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
-    input: {
-      remoteTool: "get_thread",
-      parentCallId: randomUUID(),
-      input: {},
-      ...(connection === undefined ? undefined : { connection }),
-    },
+    input: remoteInput(connection),
     output,
+  };
+}
+
+function failedPart(tool: string, errorText: string): StoredToolPart {
+  return {
+    type: toolPartType(tool),
+    toolCallId: randomUUID(),
+    state: TOOL_PART_STATE.OUTPUT_ERROR,
+    input: remoteInput(undefined),
+    errorText,
   };
 }
 
 const PARTS = [
   remotePart("gmail_remote", "Subject: offer letter"),
+  failedPart("gmail_remote", "No thread matches from:alice@example.com"),
   remotePart("gmail_remote", "Subject: second inbox", "gmail-2"),
   remotePart("linear_remote", "STAG-1: fix the build"),
 ];
@@ -86,12 +101,13 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, REVOKING))(
             .select({
               outputs: sql<
                 readonly string[]
-              >`(select jsonb_agg(part -> 'output') from jsonb_array_elements(${messages.parts}) part)`,
+              >`(select jsonb_agg(coalesce(part -> 'output', part -> 'errorText')) from jsonb_array_elements(${messages.parts}) part)`,
             })
             .from(messages)
             .where(eq(messages.conversationId, conversationId));
 
           assert.deepEqual(line?.outputs, [
+            "Deleted when this Gmail account was disconnected.",
             "Deleted when this Gmail account was disconnected.",
             "Subject: second inbox",
             "STAG-1: fix the build",

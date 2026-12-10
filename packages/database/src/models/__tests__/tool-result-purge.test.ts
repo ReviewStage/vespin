@@ -29,7 +29,15 @@ const PURGE = {
   sessionMarks: ["mcp__gmail__"],
 } as const;
 
-const conversationWithMail = (userId: string) =>
+const ISSUE_PART = {
+  type: "tool-linear_remote",
+  toolCallId: "call-2",
+  state: "output-available",
+  input: { remoteTool: "get_issue", parentCallId: "call-2", input: {} },
+  output: "STAG-1: fix the build",
+} as const;
+
+const conversationWithMail = (userId: string, sharedWithIssue = false) =>
   Effect.gen(function* () {
     const db = yield* Database;
 
@@ -71,6 +79,19 @@ const conversationWithMail = (userId: string) =>
       parts: [{ ...MAIL_PART, resultProviderMetadata: { app: { pictures: [kept] } } }],
       placedAt: new Date(),
     });
+
+    if (sharedWithIssue) {
+      yield* db.insert(messages).values({
+        userId,
+        conversationId,
+        seq: 2,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [{ ...ISSUE_PART, resultProviderMetadata: { app: { pictures: [kept] } } }],
+        placedAt: new Date(),
+      });
+    }
+
     yield* db.insert(claudeSessionEntries).values({
       conversationId,
       projectKey: "project",
@@ -89,7 +110,8 @@ const standing = (conversationId: string) =>
     const lines = yield* db
       .select({ output: sql<string>`${messages.parts} -> 0 ->> 'output'` })
       .from(messages)
-      .where(eq(messages.conversationId, conversationId));
+      .where(eq(messages.conversationId, conversationId))
+      .orderBy(messages.seq);
 
     const entries = yield* db
       .select({ id: claudeSessionEntries.id })
@@ -127,5 +149,21 @@ it.layer(getTestDB())("purging an integration's tool results", (it) => {
           pictures: 1,
         });
       }),
+  );
+
+  it.effect("a picture another result still shows stays when the purged result drops it", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const shared = yield* conversationWithMail(owner, true);
+
+      const purged = yield* purgeToolResults(owner, PURGE);
+
+      assert.deepEqual(purged, { parts: 1, pictures: 0, sessions: 1 });
+      assert.deepEqual(yield* standing(shared), {
+        outputs: [PURGED, ISSUE_PART.output],
+        entries: 0,
+        pictures: 1,
+      });
+    }),
   );
 });
