@@ -1,15 +1,19 @@
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
-import { APIError, Sandbox as VercelSandbox } from "@vercel/sandbox";
+import { APIError, Command, CommandFinished, Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Effect, Predicate } from "effect";
 import { afterEach, vi } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
+import { onInstance } from "../native-commands.js";
 import type { SandboxError } from "../vocabulary.js";
 import { vercelRefusal } from "./refusals.js";
+import { vercelCommands } from "./vercel-commands.js";
 
 const NAME = "agent-sandbox-fixture";
 
 const AT = Date.UTC(2026, 11, 9);
+
+const SECRET = "fixture-secret-env-value-0123456789";
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
@@ -58,7 +62,7 @@ function runningBox() {
 function vercelSandbox() {
   return computeSandbox(
     vercel({ token: "fixture-token", teamId: "team_fixture", projectId: "prj_fixture" }),
-    { name: "vercel", classify: vercelRefusal, vcpus: 2 },
+    { name: "vercel", classify: vercelRefusal, vcpus: 2, commands: onInstance(vercelCommands) },
   );
 }
 
@@ -183,5 +187,95 @@ it.effect("a create hands Vercel the ask's tags", () =>
     yield* vercelSandbox().create({ ...CREATE_ASK, tags });
 
     assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
+  }),
+);
+
+function commandData(id: string) {
+  return {
+    id,
+    name: "sudo",
+    args: [],
+    cwd: "/vercel/sandbox",
+    sessionId: SESSION.id,
+    exitCode: null,
+    startedAt: AT,
+  };
+}
+
+function commandOf(id: string) {
+  return new Command({ sessionId: SESSION.id, cmd: commandData(id) });
+}
+
+function startedOf(id: string) {
+  return new CommandFinished({ sessionId: SESSION.id, exitCode: 0, cmd: commandData(id) });
+}
+
+it.effect(
+  "a command as another user hands Vercel its env values in the env field, never its argv",
+  () =>
+    Effect.gen(function* () {
+      const box = runningBox();
+      vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+      const started = vi.spyOn(box, "runCommand").mockResolvedValue(startedOf("cmd_runner"));
+
+      yield* vercelSandbox().start(NAME, {
+        command: "node",
+        args: ["runner.js"],
+        env: { TOKEN: SECRET },
+        user: "agent",
+      });
+
+      const [sent] = started.mock.calls[0] ?? [];
+      assert.ok(sent !== undefined);
+
+      assert.deepEqual(
+        { argv: [sent.cmd, ...(sent.args ?? [])], env: sent.env },
+        {
+          argv: [
+            "sudo",
+            "-u",
+            "agent",
+            "--preserve-env=TOKEN",
+            "--",
+            "bash",
+            "-c",
+            'cd "$1" || exit 1; shift; exec "$@"',
+            "bash",
+            "/home/agent",
+            "node",
+            "runner.js",
+          ],
+          env: { TOKEN: SECRET },
+        },
+      );
+    }),
+);
+
+it.effect("input for a running command reaches its stdin, never a command's argv", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    const command = commandOf("cmd_login");
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "getCommand").mockResolvedValue(command);
+    const started = vi.spyOn(box, "runCommand");
+    const written: string[] = [];
+
+    vi.spyOn(command, "writeStdin").mockImplementation(async (data) => {
+      written.push(Buffer.from(data).toString());
+    });
+
+    vi.spyOn(command, "closeStdin").mockImplementation(async () => {
+      written.push("EOF");
+    });
+
+    yield* vercelSandbox().commandInput(NAME, "cmd_login", {
+      bytes: new TextEncoder().encode(`${SECRET}\n`),
+      close: true,
+    });
+
+    assert.deepEqual(
+      { written, commandsRun: started.mock.calls.length },
+      { written: [`${SECRET}\n`, "EOF"], commandsRun: 0 },
+    );
   }),
 );

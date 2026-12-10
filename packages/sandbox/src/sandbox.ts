@@ -2,6 +2,7 @@ import { Context, Duration, Effect } from "effect";
 import type {
   CommandAsk,
   CommandExit,
+  CommandInput,
   CommandRun,
   DetachedCommandAsk,
   ListedSandbox,
@@ -46,6 +47,11 @@ export interface SandboxService {
     target: SandboxTarget,
     ask: DetachedCommandAsk,
   ) => Effect.Effect<string, SandboxError>;
+  readonly commandInput: (
+    target: SandboxTarget,
+    commandId: string,
+    input: CommandInput,
+  ) => Effect.Effect<void, SandboxError>;
   readonly commandExit: (
     target: SandboxTarget,
     commandId: string,

@@ -415,8 +415,8 @@ const onTwoProviders = (
       SandboxRegistry,
       sandboxRegistry(
         [
-          memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, fallback.memory.provider, true),
-          memorySandboxEntry(SANDBOX_PROVIDER.HOST, placed.memory.provider, true),
+          memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, fallback.memory, true),
+          memorySandboxEntry(SANDBOX_PROVIDER.HOST, placed.memory, true),
         ],
         { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.hours(5) },
       ),

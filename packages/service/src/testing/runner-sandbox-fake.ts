@@ -156,6 +156,8 @@ export function runnerSandboxApi(
               exit: null,
               stdout: "",
               stderr: "",
+              signals: [],
+              input: [],
             }),
           );
 

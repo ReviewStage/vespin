@@ -20,9 +20,9 @@ export const SANDBOX_CAPABILITY = {
   EXTEND_TIMEOUT: "extendTimeout",
   SNAPSHOT: "snapshot",
   SIZES: "sizes",
-  REATTACH: "reattach",
   PAUSE: "pause",
   PUT_AWAY: "putAway",
+  STDIN: "stdin",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
@@ -253,8 +253,15 @@ export interface CommandAsk {
   readonly within?: Duration.Duration;
 }
 
-export type DetachedCommandAsk = CommandAsk &
-  ({ readonly sudo: boolean } | { readonly user: string });
+export type DetachedCommandAsk = CommandAsk & { readonly stdin?: boolean } & (
+    | { readonly sudo: boolean }
+    | { readonly user: string }
+  );
+
+export interface CommandInput {
+  readonly bytes: Uint8Array;
+  readonly close: boolean;
+}
 
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 

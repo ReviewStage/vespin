@@ -5,10 +5,12 @@ import {
   SandboxRegistry,
   type SandboxScope,
   type SandboxService,
+  standingEnvSandbox,
 } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
+import { SANDBOX_ENV } from "./agent-sandbox-open.js";
 
 const NAMESPACE_ENVIRONMENT = {
   ENVIRONMENT: "VERCEL_ENV",
@@ -67,7 +69,9 @@ export function deploymentSandboxLayer<E, R>(
   environment: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<SandboxRegistry, E, R> {
   const scope = deploymentSandboxScope(environment);
-  const guarded = (sandbox: SandboxService) => namespacedSandbox(sandbox, scope);
+
+  const guarded = (sandbox: SandboxService) =>
+    standingEnvSandbox(namespacedSandbox(sandbox, scope), SANDBOX_ENV);
 
   return Layer.effect(
     SandboxRegistry,

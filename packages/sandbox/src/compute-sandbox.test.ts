@@ -1,16 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Exit, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -31,7 +19,7 @@ const SECRET = "fixture-secret-env-value-0123456789";
 
 const UPLOAD_WRITES_TAKEN = 4;
 
-const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+const SHELL_TIER_JOB = "jmb2x7k4q0123456789abcdef";
 
 const BOX_FILES: readonly (readonly [string, number])[] = [
   ["/tmp/.sandbox-env/stale", 30],
@@ -64,46 +52,7 @@ function boxOfAgedFiles() {
   return { left, run };
 }
 
-function boxOnDisk() {
-  const root = mkdtempSync(join(tmpdir(), "stale-secrets-"));
-  const at = (path: string) => join(root, path);
-
-  const aged = (path: string, minutes: number) => {
-    writeFileSync(at(path), "fixture");
-
-    const when = new Date(Date.now() - minutes * 60_000);
-    utimesSync(at(path), when, when);
-  };
-
-  mkdirSync(at("/tmp/.sandbox-uploads"), { recursive: true });
-  mkdirSync(at("/workspace"), { recursive: true });
-  symlinkSync(at("/workspace"), at("/tmp/.sandbox-env"));
-  aged("/workspace/old-work", 30);
-  aged("/tmp/.sandbox-uploads/stale.sh", 45);
-  aged("/tmp/.sandbox-uploads/in-flight.sh", 2);
-
-  const run = (command: MemoryCommand) => {
-    if (command.ask.command !== "find") return undefined;
-    const { args } = command.ask;
-    const end = args.indexOf("||");
-    const words = end === -1 ? args : args.slice(0, end);
-    execFileSync(
-      "find",
-      words.map((word) => (word.startsWith("/tmp/") ? at(word) : word)),
-    );
-
-    return { exitCode: 0, stdout: "", stderr: "" };
-  };
-
-  const standing = () =>
-    [
-      "/workspace/old-work",
-      "/tmp/.sandbox-uploads/stale.sh",
-      "/tmp/.sandbox-uploads/in-flight.sh",
-    ].filter((path) => existsSync(at(path)));
-
-  return { run, standing, removed: () => rmSync(root, { recursive: true, force: true }) };
-}
+const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -260,60 +209,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a running sandbox found again loses its secret files older than ten minutes, and nothing else",
-  () =>
-    Effect.gen(function* () {
-      const box = boxOfAgedFiles();
-      const memory = memorySandbox({ run: box.run });
-      yield* memory.service.create(CREATE_ASK);
-
-      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-
-      assert.deepEqual([...box.left.keys()], FILES_LEFT);
-    }),
-);
-
-it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(boxOnDisk),
-    (box) =>
-      Effect.gen(function* () {
-        const memory = memorySandbox({ run: box.run });
-        yield* memory.service.create(CREATE_ASK);
-
-        yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-
-        assert.deepEqual(box.standing(), [
-          "/workspace/old-work",
-          "/tmp/.sandbox-uploads/in-flight.sh",
-        ]);
-      }),
-    (box) => Effect.sync(box.removed),
-  ),
-);
-
-it.effect("a snapshot is taken only once the stale secret files are gone", () =>
-  Effect.gen(function* () {
-    const box = boxOfAgedFiles();
-    const atSnapshot: string[][] = [];
-
-    const memory = memorySandbox({
-      run: box.run,
-      refuse: (call) => {
-        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push([...box.left.keys()]);
-
-        return undefined;
-      },
-    });
-
-    const opened = yield* memory.service.create(CREATE_ASK);
-    yield* memory.service.snapshot(opened);
-
-    assert.deepEqual(atSnapshot, [FILES_LEFT]);
-  }),
-);
-
 const SWAP_REMOVED = [
   "swapoff -a",
   "rm -f /data/swapfile",
@@ -370,41 +265,6 @@ it.effect.each([
 
     assert.deepEqual(seen, expected);
     assert.equal(Exit.isSuccess(taken), failing === undefined);
-  }),
-);
-
-it.effect("a sweep the provider never answers holds a reopen for ten seconds at most", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox({
-      run: (command) => (command.ask.command === "find" ? new Promise(() => {}) : undefined),
-    });
-
-    yield* memory.service.create(CREATE_ASK);
-
-    const reopening = yield* Effect.forkChild(
-      memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }),
-    );
-
-    yield* TestClock.adjust(Duration.seconds(10));
-    const again = yield* Fiber.join(reopening);
-
-    assert.equal(again.created, false);
-  }),
-);
-
-it.effect("a sweep the provider refuses fails neither the open nor the snapshot", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox({
-      refuse: (call) =>
-        call === MEMORY_CALL.RUN ? { status: 500, message: "the command was refused" } : undefined,
-    });
-
-    const opened = yield* memory.service.create(CREATE_ASK);
-    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-    const snapshotId = yield* memory.service.snapshot(opened);
-
-    assert.equal(again.created, false);
-    assert.equal(memory.state.snapshots[0]?.id, snapshotId);
   }),
 );
 
@@ -524,7 +384,7 @@ it.effect.each([
 );
 
 it.effect(
-  "a command's env reaches it through a file it deletes, never its argv or job files, and a detached one reads back its end",
+  "a command's env reaches it natively, never its argv or a file, and a detached one reads back its end",
   () =>
     Effect.gen(function* () {
       const memory = memorySandbox();
@@ -628,6 +488,57 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
 
     assert.equal(stale._tag, "SandboxGone");
+  }),
+);
+
+it.effect.each([
+  {
+    said: "a job a runner started on the shell tier before the deploy still reads its exit",
+    standing: true,
+    exit: 3,
+  },
+  {
+    said: "a shell-tier job the sandbox no longer holds reads as gone",
+    standing: false,
+    exit: COMMAND_GONE,
+  },
+])("$said", ({ standing, exit }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    if (standing) {
+      memory.state.shellTierJobs.push({
+        id: SHELL_TIER_JOB,
+        running: opened.running,
+        exit: 3,
+        stdout: "",
+        stderr: "",
+      });
+    }
+
+    assert.equal(yield* memory.service.commandExit(opened, SHELL_TIER_JOB), exit);
+  }),
+);
+
+it.effect("a snapshot is taken only once the stale secret files are gone", () =>
+  Effect.gen(function* () {
+    const box = boxOfAgedFiles();
+    const atSnapshot: string[][] = [];
+
+    const memory = memorySandbox({
+      run: box.run,
+      refuse: (call) => {
+        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push([...box.left.keys()]);
+
+        return undefined;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.snapshot(opened);
+
+    assert.deepEqual(atSnapshot, [FILES_LEFT]);
   }),
 );
 
@@ -772,5 +683,145 @@ it.effect("a skill tree of many files is written whole in a few writes", () =>
       memory.state.files.map(({ file }) => file),
       files,
     );
+  }),
+);
+
+it.effect("a command past its bound is stopped and answers with the output it wrote", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: (command) => {
+        command.stdout = "cloned 3 of 9 packs\n";
+
+        return new Promise(() => {});
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "git", args: ["clone"], within: Duration.minutes(2) }),
+    );
+
+    yield* TestClock.adjust(Duration.minutes(3));
+    const ran = yield* Fiber.join(running);
+
+    assert.deepEqual(
+      { exitCode: ran.exitCode, stdout: ran.stdout, signals: memory.state.commands[0]?.signals },
+      { exitCode: 124, stdout: "cloned 3 of 9 packs\n", signals: ["SIGTERM"] },
+    );
+  }),
+);
+
+it.effect("a kill whose SIGTERM is ignored sends SIGKILL after a grace and waits for the end", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ outlives: (_command, sent) => sent === "SIGTERM" });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "node",
+      args: ["server.js"],
+      sudo: false,
+    });
+
+    const killing = yield* Effect.forkChild(memory.service.kill(opened, commandId));
+    yield* TestClock.adjust(Duration.seconds(10));
+    yield* Fiber.join(killing);
+
+    const killed = memory.state.commands.find((each) => each.id === commandId);
+
+    assert.deepEqual(
+      { signals: killed?.signals, exit: killed?.exit },
+      { signals: ["SIGTERM", "SIGKILL"], exit: 137 },
+    );
+  }),
+);
+
+it.effect("a kill whose SIGTERM the provider refuses still sends SIGKILL", () =>
+  Effect.gen(function* () {
+    const refusals = { term: 1 };
+
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.KILL || refusals.term === 0) return undefined;
+        refusals.term -= 1;
+
+        return { status: 500, message: "the signal was not delivered" };
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "node",
+      args: ["server.js"],
+      sudo: false,
+    });
+
+    const killing = yield* Effect.forkChild(memory.service.kill(opened, commandId));
+    yield* TestClock.adjust(Duration.seconds(10));
+    yield* Fiber.join(killing);
+
+    const killed = memory.state.commands.find((each) => each.id === commandId);
+
+    assert.deepEqual(
+      { signals: killed?.signals, exit: killed?.exit },
+      { signals: ["SIGKILL"], exit: 137 },
+    );
+  }),
+);
+
+it.effect("a finished run whose output is not read in time fails rather than answering empty", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: () => ({ exitCode: 0, stdout: "file bytes", stderr: "" }),
+      output: () => new Promise(() => {}),
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "cat", args: [] }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(11));
+
+    const failure = yield* Effect.flip(Fiber.join(running));
+
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
+);
+
+it.effect("a start that lands after its caller gave up is killed, never left running", () =>
+  Effect.gen(function* () {
+    const landing = Promise.withResolvers<void>();
+    const memory = memorySandbox({ start: () => landing.promise });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const starting = yield* Effect.forkChild(
+      memory.service.start(opened, { command: "node", args: ["runner.js"], sudo: false }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* Fiber.interrupt(starting);
+    landing.resolve();
+    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+
+    assert.deepEqual(memory.state.commands[0]?.signals, ["SIGKILL"]);
+  }),
+);
+
+it.effect("a run interrupted while its command runs stops the command", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ run: () => new Promise(() => {}) });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      memory.service.run(opened, { command: "sleep", args: ["600"] }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* Fiber.interrupt(running);
+
+    assert.deepEqual(memory.state.commands[0]?.signals, ["SIGTERM"]);
   }),
 );

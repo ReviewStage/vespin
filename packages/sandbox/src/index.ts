@@ -8,4 +8,6 @@ export * from "./sandbox.js";
 
 export * from "./scrubbed-output.js";
 
+export * from "./standing-env.js";
+
 export * from "./vocabulary.js";

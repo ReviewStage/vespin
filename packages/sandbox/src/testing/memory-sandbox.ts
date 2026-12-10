@@ -2,6 +2,7 @@ import { DEVICE_ARCH, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wi
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
+import type { NativeCommands } from "../native-commands.js";
 import {
   type SandboxProviderEntry,
   SandboxRegistry,
@@ -10,6 +11,7 @@ import {
 import { Sandbox, type SandboxService } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_STATUS, SandboxUnavailable } from "../vocabulary.js";
 import {
+  type MemoryProvider,
   type MemorySandboxHooks,
   type MemorySandboxRecord,
   type MemorySandboxState,
@@ -27,6 +29,7 @@ export interface MemorySandbox {
   readonly state: MemorySandboxState;
   readonly service: SandboxService;
   readonly provider: Provider;
+  readonly commands: NativeCommands;
   readonly stand: (
     sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
   ) => MemorySandboxRecord;
@@ -35,12 +38,13 @@ export interface MemorySandbox {
 
 export function memorySandboxEntry(
   key: SandboxProviderKey,
-  provider: Provider,
+  { provider, commands }: MemoryProvider,
   cloudPlaceable: boolean,
 ): SandboxProviderEntry {
   return {
     key,
     open: () => provider,
+    commands,
     lifetime: undefined,
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
@@ -53,10 +57,10 @@ export function memorySandboxEntry(
   };
 }
 
-function memoryRegistry(provider: Provider, service: SandboxService): SandboxRegistryService {
+function memoryRegistry(memory: MemoryProvider, service: SandboxService): SandboxRegistryService {
   const entries = new Map<SandboxProviderKey, SandboxProviderEntry>([
-    [SANDBOX_PROVIDER.VERCEL, memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, provider, true)],
-    [SANDBOX_PROVIDER.HOST, memorySandboxEntry(SANDBOX_PROVIDER.HOST, provider, false)],
+    [SANDBOX_PROVIDER.VERCEL, memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true)],
+    [SANDBOX_PROVIDER.HOST, memorySandboxEntry(SANDBOX_PROVIDER.HOST, memory, false)],
   ]);
 
   const opened = (key: SandboxProviderKey) =>
@@ -75,7 +79,7 @@ function memoryRegistry(provider: Provider, service: SandboxService): SandboxReg
 }
 
 export function sandboxRegistryOver(service: SandboxService): SandboxRegistryService {
-  return memoryRegistry(memorySandbox().provider, service);
+  return memoryRegistry(memorySandbox(), service);
 }
 
 export function memorySandbox(
@@ -94,19 +98,22 @@ export function memorySandbox(
     resumed: [],
     sent: [],
     started: { last: 0 },
+    shellTierJobs: [],
   };
 
   const clock = { now: () => Date.now() };
-  const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
+  const memory = memoryProvider({ state, hooks, now: () => clock.now() });
+  const { provider, commands } = memory;
 
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     stateOf: memoryStateOf,
+    commands,
     ...config,
   });
 
-  const registry = memoryRegistry(provider, service);
+  const registry = memoryRegistry(memory, service);
 
   return {
     layer: Layer.merge(
@@ -126,6 +133,7 @@ export function memorySandbox(
     state,
     service,
     provider,
+    commands,
     stand: (sandbox) => {
       const createdAt = memorySessionStart(state, sandbox.createdAt ?? clock.now());
 

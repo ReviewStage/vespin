@@ -122,6 +122,7 @@ patchedDependencies:
   "@tanstack/db@1.0.0-rc.1.5": patches/@tanstack__db@1.0.0-rc.1.5.patch
   "@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5": patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
+  "@insforge/instabox-sdk@0.11.0": patches/@insforge__instabox-sdk@0.11.0.patch
   expo-notifications@58.1.8: patches/expo-notifications@58.1.8.patch
   expo-quick-actions@6.0.2: patches/expo-quick-actions@6.0.2.patch
   expo-symbols@58.0.4: patches/expo-symbols@58.0.4.patch
@@ -132,7 +133,6 @@ patchedDependencies:
   "@tiptap/markdown@3.33.1": patches/@tiptap__markdown@3.33.1.patch
   "@xterm/addon-webgl@0.19.0": patches/@xterm__addon-webgl@0.19.0.patch
   "@computesdk/instabox@1.0.2": patches/@computesdk__instabox@1.0.2.patch
-  "@insforge/instabox-sdk@0.11.0": patches/@insforge__instabox-sdk@0.11.0.patch
   computesdk@4.1.29: patches/computesdk@4.1.29.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 
