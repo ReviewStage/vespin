@@ -1,5 +1,6 @@
 import { workspaceMachinesOf } from "@repo/database/models/device-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
+import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace, listWorkspaces } from "@repo/database/models/workspace-store";
 import { WORKSPACE_MEMBERS_QUERY } from "@repo/features/workspace-wire";
@@ -104,6 +105,21 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
       const workspace = yield* managedWorkspace(userId, workspaceId);
       yield* hostedStoreOrUnavailable(
         setWorkspaceExperiment({ organizationId: workspace.id, experiment, on, by: userId }),
+      );
+
+      return { workspace: yield* answeredWorkspace(userId, workspace.id) };
+    }),
+    setPullRequestFooter: account.setPullRequestFooter.effect(function* ({ context, input }) {
+      const { userId } = context;
+      const workspace = yield* managedWorkspace(userId, input.workspaceId);
+      const now = new Date(yield* Clock.currentTimeMillis);
+      yield* hostedStoreOrUnavailable(
+        setWorkspacePullRequestFooter({
+          organizationId: workspace.id,
+          on: input.on,
+          changedBy: userId,
+          now,
+        }),
       );
 
       return { workspace: yield* answeredWorkspace(userId, workspace.id) };

@@ -101,6 +101,7 @@ import { PHOTO_ACCEPT, photoOfFile } from "../workspace-photo.js";
 import { useInviteDialog } from "./invite-dialog.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
+import { PullRequestFooterSection } from "./pull-request-footer-section.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import {
@@ -1190,6 +1191,7 @@ function ShownWorkspace({
       <SettingsSection {...settingsSectionHead(SECTION_HEAD.WORKSPACE_CONNECTIONS)}>
         <WorkspaceConnectionRows workspace={workspace} onOpen={onOpen} />
       </SettingsSection>
+      <PullRequestFooterSection workspace={workspace} />
       <LeaveGroup
         workspace={workspace}
         members={members.read}

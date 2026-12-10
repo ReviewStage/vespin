@@ -106,6 +106,7 @@ function accountDrawn(input: SettingsSearchInput): boolean {
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
+  WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
@@ -189,6 +190,13 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.WORKSPACE,
     head: WORKSPACE_CONNECTIONS_HEADING,
     words: "integrations GitHub repositories connect choose manage disconnect organization",
+    drawn: workspaceShown,
+  },
+  [SECTION.WORKSPACE_PULL_REQUESTS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.WORKSPACE,
+    head: "Pull requests",
+    words: "footer started from agent requested by description GitHub",
     drawn: workspaceShown,
   },
   [SECTION.GITHUB_ACCOUNTS]: {
