@@ -6,6 +6,7 @@ import {
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveFailures,
   recordWorkspaceDriveRepositories,
+  staleWorkspaceDriveRepositories,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
@@ -51,6 +52,7 @@ import {
 const DRIVE_BUILD = {
   RENEW_AFTER: Duration.minutes(45),
   ROUND_LIMIT: Duration.hours(6),
+  REFRESH_AFTER: Duration.hours(20),
 } as const;
 
 const DRIVE_FAILURE = {
@@ -105,14 +107,27 @@ const keptUp = (builder: DriveBuilder) =>
     return Effect.andThen(touch, touchedWhileOpen(touch));
   });
 
+const staleBefore = Effect.map(
+  DateTime.nowAsDate,
+  (now) => new Date(now.getTime() - Duration.toMillis(DRIVE_BUILD.REFRESH_AFTER)),
+);
+
 const driveAsItStands = (workspaceId: string, ownerId: string) =>
-  Effect.all(
-    [
-      connectedRepositories({ workspaceId, userId: ownerId }),
-      workspaceDriveRepositories(workspaceId),
-    ],
-    { concurrency: "unbounded" },
-  );
+  Effect.gen(function* () {
+    const before = yield* staleBefore;
+
+    return yield* Effect.all(
+      [
+        connectedRepositories({ workspaceId, userId: ownerId }),
+        workspaceDriveRepositories(workspaceId),
+        staleWorkspaceDriveRepositories(workspaceId, before),
+      ],
+      { concurrency: "unbounded" },
+    );
+  });
+
+const dueForCopy = (folder: string, held: readonly string[], stale: readonly string[]) =>
+  !held.includes(folder) || stale.includes(folder);
 
 const builderOpened = (workspaceId: string) =>
   Effect.gen(function* () {
@@ -196,17 +211,17 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (wor
   const owner = yield* workspaceDriveOwner(workspaceId);
 
   if (Option.isNone(owner)) return null;
-  const [wanted, held] = yield* driveAsItStands(workspaceId, owner.value.userId);
+  const [wanted, held, stale] = yield* driveAsItStands(workspaceId, owner.value.userId);
   const wantedFolders = new Set(wanted.map((each) => workspaceFolderOf(each.fullName)));
   const prune = held.filter((folder) => !wantedFolders.has(folder));
-  const missing = [...wantedFolders].filter((folder) => !held.includes(folder));
+  const due = [...wantedFolders].filter((folder) => dueForCopy(folder, held, stale));
 
-  if (prune.length === 0 && missing.length === 0) return null;
+  if (prune.length === 0 && due.length === 0) return null;
   const place = yield* builderOpened(workspaceId);
   yield* pruned(yield* Sandbox, place, workspaceId, prune);
 
   yield* Effect.logInfo(
-    `a workspace's drive build opened: ${missing.length} repositories to copy, ${prune.length} pruned`,
+    `a workspace's drive build opened: ${due.length} repositories to copy or refresh, ${prune.length} pruned`,
   );
 
   return {
@@ -249,11 +264,11 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   round: number,
 ) {
   yield* keptUp(builder);
-  const [wanted, held] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
-  const missing = wanted.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
+  const [wanted, held, stale] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
+  const due = wanted.filter((each) => dueForCopy(workspaceFolderOf(each.fullName), held, stale));
 
-  if (missing.length === 0) return null;
-  const { reached, unreached } = yield* credentialsOf(builder.workspaceId, missing);
+  if (due.length === 0) return null;
+  const { reached, unreached } = yield* credentialsOf(builder.workspaceId, due);
 
   yield* failuresRecorded(
     builder.workspaceId,
