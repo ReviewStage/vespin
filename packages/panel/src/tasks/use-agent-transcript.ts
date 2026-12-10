@@ -31,6 +31,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
   type AppTranscriptGap,
+  type AppTranscriptNewestRead,
   type AppTranscriptRead,
   OWN_TRANSCRIPT,
 } from "@repo/host/app-state";
@@ -55,6 +56,9 @@ import {
   PANEL_SPAN_ATTRIBUTE,
   type PanelSpanAttribute,
   recordPanelSpan,
+  TRANSCRIPT_PATH,
+  TRANSCRIPT_PATH_ATTRIBUTE,
+  type TranscriptPath,
 } from "../panel-spans.js";
 import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
@@ -249,6 +253,41 @@ function leftTiming(transcript: TimedTranscript, timing: HoldTiming): void {
   if (calls.size === 0) holdsTimed.delete(transcript.agentId);
 }
 
+interface HoldDrawn {
+  readonly path: TranscriptPath;
+  readonly messages: readonly AgentTranscriptMessage[];
+  readonly measured: AppTranscript | readonly AgentTranscriptMessage[];
+  readonly read: AppTranscriptRead | undefined;
+}
+
+function heldDrawn(held: AppTranscript | undefined): HoldDrawn | undefined {
+  if (held === undefined) return undefined;
+
+  return { path: TRANSCRIPT_PATH.HELD, messages: held.messages, measured: held, read: held.read };
+}
+
+function turnsDrawn(messages: readonly AgentTranscriptMessage[] | undefined): HoldDrawn {
+  const drawn = messages ?? NO_MESSAGES;
+
+  return { path: TRANSCRIPT_PATH.SYNC, messages: drawn, measured: drawn, read: undefined };
+}
+
+function liveSpent(
+  newest: AppTranscriptNewestRead,
+  followedAt: number,
+): Partial<Record<PanelSpanAttribute, number>> {
+  const { liveSealedAt, liveRowsAt } = newest;
+
+  if (liveSealedAt === undefined) return {};
+
+  return {
+    [PANEL_SPAN_ATTRIBUTE.LIVE_SEAL]: liveSealedAt - followedAt,
+    ...(liveRowsAt === undefined
+      ? undefined
+      : { [PANEL_SPAN_ATTRIBUTE.LIVE_ROWS]: Math.max(0, liveRowsAt - liveSealedAt) }),
+  };
+}
+
 function readSpent(
   read: AppTranscriptRead | undefined,
   startedAt: number,
@@ -270,6 +309,7 @@ function readSpent(
       : {
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
           [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: (newest.pastAskedAt ?? read.askedAt) - newest.laidAt,
+          ...liveSpent(newest, read.followedAt),
         }),
   };
 }
@@ -277,7 +317,7 @@ function readSpent(
 function endHoldSpan(
   name: typeof PANEL_SPAN.TRANSCRIPT_FIRST_PAINT | typeof PANEL_SPAN.TRANSCRIPT_CAUGHT_UP,
   timing: HoldTiming,
-  held: AppTranscript,
+  drawn: HoldDrawn,
 ): void {
   const endedAt = Date.now();
 
@@ -286,10 +326,11 @@ function endHoldSpan(
     startedAt: timing.startedAt,
     endedAt,
     attributes: () => ({
-      [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: held.messages.length,
-      [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(held),
+      [TRANSCRIPT_PATH_ATTRIBUTE]: drawn.path,
+      [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: drawn.messages.length,
+      [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(drawn.measured),
       [PANEL_SPAN_ATTRIBUTE.CACHE_HIT]: timing.held ? 1 : 0,
-      ...readSpent(held.read, timing.startedAt, endedAt),
+      ...readSpent(drawn.read, timing.startedAt, endedAt),
     }),
   });
 }
@@ -350,8 +391,6 @@ export function useAgentTranscript(input: {
 
   const queryClient = useQueryClient();
   const timing = useRef<HoldTiming | undefined>(undefined);
-  const heldNow = useRef(held);
-  heldNow.current = held;
 
   const { agentId, callId } = transcript;
   useEffect(() => {
@@ -359,12 +398,11 @@ export function useAgentTranscript(input: {
     const key = callId === undefined ? { agentId } : { agentId, callId };
 
     const timed = joinedTiming(key, () => {
-      const standing = heldNow.current;
       const drawn = drawingNow.current;
 
       return {
         startedAt: Date.now(),
-        held: drawsSome(standing),
+        held: drawn.some,
         opening:
           timesOpen === undefined
             ? undefined
@@ -394,21 +432,28 @@ export function useAgentTranscript(input: {
     };
   }, [shown, agentId, callId, timesOpen, fromDevice]);
 
+  const caughtUp = fromDevice
+    ? word !== undefined && turns.drawing.newest
+    : (word?.caughtUp ?? false);
+
   useEffect(() => {
     const timed = timing.current;
 
-    if (timed === undefined || fromDevice || !drawsSome(held)) return;
+    if (timed === undefined || !(drawing.some || caughtUp)) return;
+    const drawn = fromDevice ? turnsDrawn(turns.messages) : heldDrawn(held);
+
+    if (drawn === undefined) return;
 
     if (!timed.painted) {
       timed.painted = true;
-      endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, held);
+      endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, drawn);
     }
 
-    if (drawsNewest(held) && !timed.caughtUp) {
+    if (caughtUp && !timed.caughtUp) {
       timed.caughtUp = true;
-      endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, held);
+      endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, drawn);
     }
-  }, [held, shown, fromDevice]);
+  }, [drawing.some, caughtUp, fromDevice, turns.messages, held, shown]);
 
   useEffect(() => {
     const timed = timing.current;
@@ -505,7 +550,7 @@ export function useAgentTranscript(input: {
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
     statusKept: word !== undefined && pages === 0,
-    caughtUp: fromDevice ? word !== undefined && turns.drawing.newest : (word?.caughtUp ?? false),
+    caughtUp,
     hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
     loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
     olderFailed: fromDevice ? turns.olderFailed : olderFailed,

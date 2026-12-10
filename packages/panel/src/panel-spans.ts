@@ -40,6 +40,8 @@ export const PANEL_SPAN_ATTRIBUTE = {
   HOST_STALL: SENTRY_LOOP_STALL_ATTRIBUTE,
   NEWEST: "transcript.newest_ms",
   FIRST_ROWS: "transcript.first_rows_ms",
+  LIVE_SEAL: "transcript.live_seal_ms",
+  LIVE_ROWS: "transcript.live_rows_ms",
   DESCRIPTION_CHARS: "task.description_chars",
   TASK_COUNT: "window.task_count",
   ITEM_COUNT: "inbox.item_count",
@@ -58,8 +60,18 @@ export const PANEL_SPAN_ATTRIBUTE = {
 
 export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
+export const TRANSCRIPT_PATH_ATTRIBUTE = "transcript.path";
+
+export const TRANSCRIPT_PATH = {
+  HELD: "held",
+  SYNC: "sync",
+} as const;
+
+export type TranscriptPath = (typeof TRANSCRIPT_PATH)[keyof typeof TRANSCRIPT_PATH];
+
 type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
-  Partial<SurfaceOpenAttributes>;
+  Partial<SurfaceOpenAttributes> &
+  Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>>;
 
 export interface PanelSpan {
   readonly name: PanelSpanName;
