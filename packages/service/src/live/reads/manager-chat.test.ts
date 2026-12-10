@@ -13,10 +13,12 @@ import {
   claimSlackThreadChatRoot,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
+import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -46,6 +48,7 @@ import {
   managerChatPageOf,
   managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -82,6 +85,28 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
+const slackLineOf = (userId: string, agentId: string, seq: number) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+
+    const [line] = yield* db
+      .insert(messages)
+      .values({
+        userId,
+        conversationId: agent?.conversationId ?? "",
+        seq,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.USER,
+        parts: [],
+        metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "Seen it, thanks" },
+        placedAt: SENT_AT,
+      })
+      .returning({ id: messages.id });
+
+    return line?.id ?? "";
+  });
+
 const FUNNEL = [{ id: randomUUID(), mediaType: "image/png", caption: "The funnel" }];
 
 const say = (
@@ -90,6 +115,7 @@ const say = (
   text: string,
   inReplyTo: string | null = null,
   attachments = FUNNEL,
+  lineId: string | null = null,
 ) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
@@ -106,7 +132,7 @@ const say = (
       inReplyTo,
       broadcast: false,
       turnId: null,
-      lineId: null,
+      lineId,
       now: SENT_AT,
     });
 
@@ -431,7 +457,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and no other message",
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message, a top-level line from Slack included",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -439,7 +465,10 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const agentId = yield* openManager(owner, workspace);
         const mirrored = yield* say(owner, agentId, "Posted in Slack");
         const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
-        const plain = yield* say(owner, agentId, "Only here");
+        const slackLine = yield* slackLineOf(owner, agentId, 1);
+        const fromSlack = yield* say(owner, agentId, "Seen it", mirrored.id, FUNNEL, slackLine);
+        const reactedLine = yield* slackLineOf(owner, agentId, 2);
+        const plain = yield* say(owner, agentId, "Only here", null, FUNNEL, reactedLine);
         const db = yield* Database;
 
         yield* db.insert(slackInstallation).values({
@@ -468,17 +497,24 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
-          page.messages.map(({ id, slackMirrored, slackThreadUrl }) => ({
+          page.messages.map(({ id, slackMirrored, slackThreadUrl, slackWritten }) => ({
             id,
             slackMirrored,
             slackThreadUrl,
+            slackWritten,
           })),
           [
-            { id: plain.id, slackMirrored: undefined, slackThreadUrl: undefined },
+            {
+              id: plain.id,
+              slackMirrored: undefined,
+              slackThreadUrl: undefined,
+              slackWritten: undefined,
+            },
             {
               id: mirrored.id,
               slackMirrored: true,
               slackThreadUrl: "https://slack.com/archives/C0001/p1764000000000100",
+              slackWritten: undefined,
             },
           ],
         );
@@ -488,9 +524,19 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         assert.deepEqual(
           [
             opened.root?.slackMirrored,
-            opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+            opened.messages.map(({ id, slackMirrored, slackWritten }) => ({
+              id,
+              slackMirrored,
+              slackWritten,
+            })),
           ],
-          [true, [{ id: reply.id, slackMirrored: undefined }]],
+          [
+            true,
+            [
+              { id: fromSlack.id, slackMirrored: undefined, slackWritten: true },
+              { id: reply.id, slackMirrored: undefined, slackWritten: undefined },
+            ],
+          ],
         );
       }),
   );

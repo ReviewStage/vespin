@@ -170,6 +170,12 @@ const SLACK_THREAD_URL = sql<string | null>`(
   limit 1
 )`;
 
+const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and exists (
+  select 1 from ${messages}
+  where ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+))`;
+
 const SLACK_AUTHOR_PICTURE = sql<string | null>`(
   select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
   where ${chatColumns.authorUserId} is null
@@ -181,6 +187,7 @@ const SLACK_AUTHOR_PICTURE = sql<string | null>`(
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
   slackThreadUrl: SLACK_THREAD_URL,
+  slackWritten: SLACK_WRITTEN,
   slackAuthorPicture: SLACK_AUTHOR_PICTURE,
 };
 
