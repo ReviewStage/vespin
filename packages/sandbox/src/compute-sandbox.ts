@@ -386,7 +386,7 @@ export type SandboxStateReader = (
 export type SandboxVcpusReader = (
   instance: ProviderInstance,
   info: InstanceInfo,
-) => number | undefined;
+) => SandboxVcpus | undefined;
 
 export type SandboxSessionReader = (
   instance: ProviderInstance,
