@@ -321,6 +321,7 @@
     "./agent-followers-wire": "./src/agent-followers-wire.js",
     "./description-comment-wire": "./src/description-comment-wire.js",
     "./description-sections": "./src/description-sections.js",
+    "./description-version-change": "./src/description-version-change.js",
     "./description-version-diff": "./src/description-version-diff.js",
     "./description-edit": "./src/description-edit.js",
     "./description-history-words": "./src/description-history-words.js",

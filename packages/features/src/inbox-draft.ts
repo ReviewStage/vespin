@@ -22,7 +22,7 @@ import {
   openAskOf,
   optionsCarryMedia,
 } from "./inbox-wire.js";
-import { markdownTree } from "./markdown-tree.js";
+import { textFences } from "./markdown-fence.js";
 
 export interface InboxDraft {
   readonly choices: readonly string[];
@@ -143,18 +143,8 @@ type StepPartsResult = {
 };
 
 export function stepParts(step: string): StepPartsResult {
-  const fences = markdownTree(step).children.filter(
-    (node): node is Extract<typeof node, { type: "code" }> => node.type === "code",
-  );
-
-  const ends = [
-    0,
-    ...fences.flatMap((fence) => [
-      fence.position?.start.offset ?? 0,
-      fence.position?.end.offset ?? 0,
-    ]),
-    step.length,
-  ];
+  const fences = textFences(step);
+  const ends = [0, ...fences.flatMap((fence) => [fence.from, fence.to]), step.length];
 
   const runs = Array.from({ length: ends.length / 2 }, (_, at) =>
     step.slice(ends[2 * at], ends[2 * at + 1]).trim(),
@@ -162,7 +152,7 @@ export function stepParts(step: string): StepPartsResult {
 
   return {
     say: runs.filter((run) => run !== "").join("\n\n"),
-    fences: fences.map((fence) => ({ code: fence.value, lang: fence.lang ?? undefined })),
+    fences: fences.map((fence) => ({ code: fence.code, lang: fence.lang })),
   };
 }
 
