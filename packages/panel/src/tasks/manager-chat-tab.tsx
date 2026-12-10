@@ -1650,7 +1650,7 @@ function ManagerChatTabBody({
           <ApprovalsProvider asks={asks}>
             <div className="agent-loose-approvals flex flex-col">
               {asks.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           </ApprovalsProvider>

@@ -31,6 +31,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   APPROVAL_ACTION,
+  APPROVAL_OFFER,
   type ApprovalAction,
   ApprovalActions,
   AskFirstIcon,
@@ -433,6 +434,11 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
           }
+          offer={
+            ask.approval.connection === undefined
+              ? APPROVAL_OFFER.ONCE_OR_ALWAYS
+              : APPROVAL_OFFER.ONCE
+          }
           onAnswer={ask.onAnswer}
         />
       ) : undefined,
@@ -492,9 +498,10 @@ export function looseApprovals(
   );
 }
 
-export function heldCallPart(
-  approval: AgentPendingApproval,
-): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
+export function heldCallPart({
+  approval,
+  settled,
+}: ApprovalView): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
   const { tool, input } = drawnCall({
     tool: approval.toolName,
     input: approval.input,
@@ -505,7 +512,7 @@ export function heldCallPart(
     kind: AGENT_PART.TOOL,
     tool,
     callId: approval.toolUseId,
-    state: TOOL_STATE.INPUT_AVAILABLE,
+    state: settled === undefined ? TOOL_STATE.INPUT_AVAILABLE : TOOL_STATE.OUTPUT_AVAILABLE,
     input,
     output: undefined,
     errorText: undefined,

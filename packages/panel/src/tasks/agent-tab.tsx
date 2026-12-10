@@ -2659,7 +2659,7 @@ function AgentTranscriptView({
           {loose.length === 0 ? null : (
             <div className="agent-loose-approvals flex flex-col">
               {loose.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           )}
