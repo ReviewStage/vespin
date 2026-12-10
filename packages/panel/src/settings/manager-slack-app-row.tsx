@@ -20,6 +20,7 @@ import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import {
+  SLACK_MARK,
   slackConfigTokenMissing,
   slackConfigTokenQuery,
   useSignedInAccountId,
@@ -130,6 +131,7 @@ function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.El
 
   return (
     <SettingsRow
+      leading={SLACK_MARK}
       label={WORDS.LABEL}
       description={manages ? WORDS.CONNECT_FIRST : WORDS.ASK_TO_CONNECT}
       error={replayMaskedError(
@@ -162,6 +164,7 @@ function TokenRow({
 
   return (
     <SettingsRow
+      leading={SLACK_MARK}
       label={WORDS.LABEL}
       description={form.description}
       error={form.error}
@@ -256,6 +259,7 @@ export function ManagerSlackAppRow({
 
   return (
     <SettingsRow
+      leading={SLACK_MARK}
       label={WORDS.LABEL}
       description={description}
       error={replayMaskedError(

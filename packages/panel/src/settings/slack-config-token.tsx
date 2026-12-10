@@ -57,7 +57,7 @@ const WORDS = {
   REMOVE_FAILED: "The tokens could not be removed. Try again.",
 } as const;
 
-const SLACK_MARK = (
+export const SLACK_MARK = (
   <SettingsRowMark>
     <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />
   </SettingsRowMark>
