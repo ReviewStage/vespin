@@ -601,7 +601,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
-  ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
