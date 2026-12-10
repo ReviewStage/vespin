@@ -45,6 +45,7 @@ import {
   SANDBOX_VM_STATE,
   type SandboxAnswer,
   type SandboxRequest,
+  type SandboxFile as SandboxRequestFile,
   type SandboxRequestKind,
 } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
@@ -218,6 +219,68 @@ function sentContents(contents: Uint8Array) {
         contents: new Uint8Array(zstdCompressSync(contents)),
         encoding: SANDBOX_FILE_ENCODING.ZSTD,
       };
+}
+
+const CLAIM_TEXT = new TextEncoder();
+
+interface SentFile {
+  readonly file: SandboxRequestFile;
+  readonly decodedBytes: number;
+}
+
+interface WriteBatch {
+  readonly files: readonly SandboxRequestFile[];
+  readonly sentBytes: number;
+  readonly decodedBytes: number;
+  readonly claimBytes: number;
+}
+
+const EMPTY_BATCH: WriteBatch = { files: [], sentBytes: 0, decodedBytes: 0, claimBytes: 2 };
+
+function claimBytesOfSent(file: SandboxRequestFile): number {
+  const { contents, ...rest } = file;
+
+  return (
+    CLAIM_TEXT.encode(JSON.stringify({ ...rest, contents: "" })).length +
+    4 * Math.ceil(contents.byteLength / 3) +
+    1
+  );
+}
+
+function batchWith(batch: WriteBatch, { file, decodedBytes }: SentFile): WriteBatch {
+  return {
+    files: [...batch.files, file],
+    sentBytes: batch.sentBytes + file.contents.byteLength,
+    decodedBytes: batch.decodedBytes + decodedBytes,
+    claimBytes: batch.claimBytes + claimBytesOfSent(file),
+  };
+}
+
+function batchFits(batch: WriteBatch): boolean {
+  return (
+    batch.files.length <= SANDBOX_REQUEST_BOUNDS.MAX_LISTED &&
+    batch.sentBytes <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES &&
+    batch.decodedBytes <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES &&
+    batch.claimBytes <= SANDBOX_REQUEST_BOUNDS.CLAIM_ARGS_BYTES
+  );
+}
+
+function writeBatchesOf(sent: readonly SentFile[]): readonly (readonly SandboxRequestFile[])[] {
+  const batches: WriteBatch[] = [];
+  let open = EMPTY_BATCH;
+
+  for (const each of sent) {
+    const grown = batchWith(open, each);
+
+    if (batchFits(grown) || open.files.length === 0) {
+      open = grown;
+    } else {
+      batches.push(open);
+      open = batchWith(EMPTY_BATCH, each);
+    }
+  }
+
+  return [...batches, open].flatMap((batch) => (batch.files.length > 0 ? [batch.files] : []));
 }
 
 function stderrTail(stderr: string, secrets: readonly string[]): string {
@@ -670,23 +733,29 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
     Effect.gen(function* () {
       const call = SANDBOX_CALL.FS_WRITE;
       const row = yield* targetRow(call, target);
+      const sent: SentFile[] = [];
 
       for (const file of files) {
         if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES) {
           return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
         }
 
-        const sent = sentContents(file.contents);
+        const contents = sentContents(file.contents);
 
-        if (sent.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES) {
+        if (contents.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES) {
           return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
         }
 
+        sent.push({
+          file: { path: file.path, ...contents, mode: file.mode, owner: HOST_SANDBOX.ROOT },
+          decodedBytes: file.contents.byteLength,
+        });
+      }
+
+      for (const batch of writeBatchesOf(sent)) {
         yield* asked(call, row, {
           kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
-          args: {
-            files: [{ path: file.path, ...sent, mode: file.mode, owner: HOST_SANDBOX.ROOT }],
-          },
+          args: { files: batch },
         });
       }
     });
