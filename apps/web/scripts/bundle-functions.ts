@@ -46,20 +46,30 @@ const WORKFLOW_FUNCTION = {
 } as const;
 
 function sentryCli(args: readonly string[]): boolean {
-  const result = spawnSync(
-    "sentry-cli",
-    [...args, "--org", SENTRY.ORG, "--project", SENTRY.PROJECT],
-    { stdio: "inherit" },
-  );
+  const result = spawnSync("sentry-cli", args, {
+    stdio: "inherit",
+    env: { ...process.env, SENTRY_ORG: SENTRY.ORG, SENTRY_PROJECT: SENTRY.PROJECT },
+  });
 
   return result.status === 0;
 }
 
-function releaseCommits(release: string): string {
-  const repository = `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`;
-  const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
+function releaseCommits(release: string): readonly string[] {
+  const owner = process.env.VERCEL_GIT_REPO_OWNER;
+  const slug = process.env.VERCEL_GIT_REPO_SLUG;
 
-  return previous ? `${repository}@${previous}..${release}` : `${repository}@${release}`;
+  if (!owner || !slug) return [];
+  const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
+  const range = previous ? `${previous}..${release}` : release;
+
+  return [
+    "releases",
+    "set-commits",
+    release,
+    "--commit",
+    `${owner}/${slug}@${range}`,
+    "--ignore-missing",
+  ];
 }
 
 function deployUrl(): readonly string[] {
@@ -72,19 +82,18 @@ function sentryRelease(release: string, directory: string): void {
   const steps = [
     ["sourcemaps", "inject", directory],
     ["releases", "new", release],
-    ["releases", "set-commits", release, "--commit", releaseCommits(release), "--ignore-missing"],
+    releaseCommits(release),
     ["sourcemaps", "upload", "--release", release, directory],
     ["releases", "finalize", release],
     ["deploys", "new", "--release", release, "--env", SENTRY.ENVIRONMENT, ...deployUrl()],
-  ];
+  ].filter((step) => step.length > 0);
 
-  const failed = steps.find((step) => !sentryCli(step));
-
-  if (failed === undefined) return;
-
-  console.warn(
-    `warning: sentry-cli ${failed.slice(0, 2).join(" ")} failed, so the build goes on without the rest of its Sentry release`,
-  );
+  for (const step of steps) {
+    if (sentryCli(step)) continue;
+    console.warn(
+      `warning: sentry-cli ${step.slice(0, 2).join(" ")} failed, so this build's Sentry release goes on without it`,
+    );
+  }
 }
 
 const release =
