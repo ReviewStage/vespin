@@ -46,6 +46,7 @@ import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
   harnessNameOf,
+  noticeHarnessOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
   usageLimitAgentOf,
@@ -137,7 +138,6 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
-  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -1347,9 +1347,14 @@ function usageLimitWords(notice: UsageLimitNotice): string {
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
-  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+  const harness = noticeHarnessOf(undefined, agent.model);
 
-  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
+  if (harness === undefined) return undefined;
+
+  return usageLimitWords({
+    agent: usageLimitAgentOf(harness),
+    resetsAt: turn.waitsUntil.getTime(),
+  });
 }
 
 interface EntryWords {

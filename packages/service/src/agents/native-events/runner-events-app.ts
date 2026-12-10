@@ -180,6 +180,7 @@ interface Applying {
   readonly target: ConversationTarget;
   readonly agentId: string;
   readonly model: string;
+  readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
@@ -767,6 +768,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         attempt: launch,
         queuedTurnId,
         model: applying.model,
+        harness: applying.harness,
         ownKey: applying.payer === AGENT_PAYER.API_KEY,
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
@@ -1126,6 +1128,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     target,
     agentId: agent.value.id,
     model: agent.value.model,
+    harness,
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
