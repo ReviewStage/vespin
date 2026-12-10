@@ -257,6 +257,7 @@ jobs:
       PILOT_DISTRIBUTE_ONLY: "true"
       PILOT_GROUPS: Users
       PILOT_NOTIFY_EXTERNAL_TESTERS: "true"
+      PILOT_PLATFORM: ios
       PILOT_WAIT_PROCESSING_TIMEOUT_DURATION: "4500"
     steps:
       - name: Submit for Beta App Review and add to the groups
