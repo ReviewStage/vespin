@@ -197,6 +197,12 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
 
+        assert.deepEqual(
+          sandbox.state.made.map((made) => made.lifetimeMs),
+          [10 * 60 * 1000],
+          "the login's box lives only as long as the login",
+        );
+
         const login = loginCommand(sandbox.state.commands);
         assert.equal(login?.ask.command, "sh");
         assert.match(

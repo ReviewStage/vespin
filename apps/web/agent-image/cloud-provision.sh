@@ -36,6 +36,7 @@ readonly PLAYWRIGHT_BROWSERS=/usr/local/lib/node_modules/playwright/node_modules
 readonly CLAUDE_BINARY=/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json
 readonly SERVICE_START_POLICY=/usr/sbin/policy-rc.d
+readonly GH_STACK_FOLDER=/usr/local/lib/gh-stack
 
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
@@ -307,31 +308,29 @@ provision_harnesses() {
   npm cache clean --force
 }
 
+gh_stack_registered() {
+  local home="$1" owner="$2"
+  local extensions="$home/.local/share/gh/extensions"
+  install -d -o "$owner" -g "$(id -gn "$owner")" "$home/.local" "$home/.local/share" "$home/.local/share/gh" "$extensions"
+  ln -sfn "$GH_STACK_FOLDER" "$extensions/gh-stack"
+  chown -h "$owner:$(id -gn "$owner")" "$extensions/gh-stack"
+}
+
 provision_gh() {
-  cat > /usr/local/bin/gh << 'EOF'
-#!/usr/bin/env bash
-token_file="${HOME:-}/.config/vespin/github-token"
-if [ -z "${GH_TOKEN:-}" ] && [ -r "$token_file" ]; then
-  GH_TOKEN="$(cat "$token_file")"
-  export GH_TOKEN
-fi
-if [ "${1:-}" = stack ]; then shift; exec /usr/local/lib/gh-stack/gh-stack "$@"; fi
-exec /usr/bin/gh "$@"
-EOF
-  chmod 0755 /usr/local/bin/gh
   local work
   work="$(mktemp -d)"
   curl --fail --silent --show-error --location --output "$work/gh-stack" \
     "https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-amd64"
   echo "${GH_STACK_SHA256}  $work/gh-stack" | sha256sum --check --status
-  install -D -m 0755 "$work/gh-stack" /usr/local/lib/gh-stack/gh-stack
+  install -D -m 0755 "$work/gh-stack" "$GH_STACK_FOLDER/gh-stack"
   rm -rf "$work"
-  runuser -u nobody -- env HOME=/tmp GH_STACK_NO_UPDATE_NOTIFIER=1 gh stack --help > /dev/null
-}
-
-provision_git_credential() {
-  git config --system include.path '~/.config/vespin/github.gitconfig'
-  chmod 0644 /etc/gitconfig
+  install -d -m 0755 /etc/skel/.local /etc/skel/.local/share /etc/skel/.local/share/gh /etc/skel/.local/share/gh/extensions
+  ln -sfn "$GH_STACK_FOLDER" /etc/skel/.local/share/gh/extensions/gh-stack
+  local user
+  for user in "$DEFAULT_USER" "$(machine_user)"; do
+    gh_stack_registered "$(getent passwd "$user" | cut -d: -f6)" "$user"
+  done
+  runuser -u "$DEFAULT_USER" -- env HOME="$DEFAULT_HOME" GH_STACK_NO_UPDATE_NOTIFIER=1 gh stack --help > /dev/null
 }
 
 provision_docker_wrapper() {
@@ -370,6 +369,7 @@ provision_agent_user() {
   if ! id -u "$AGENT_USER" > /dev/null 2>&1; then
     useradd --create-home --shell /bin/bash "$AGENT_USER"
   fi
+  gh_stack_registered "/home/$AGENT_USER" "$AGENT_USER"
   local group
   group="$(id -gn "$DEFAULT_USER")"
   usermod -aG "$group" "$AGENT_USER"
@@ -396,7 +396,6 @@ step provision_packages
 step provision_playwright
 step provision_harnesses
 step provision_gh
-step provision_git_credential
 step provision_docker_wrapper
 step provision_agent_sudo
 step provision_runner
