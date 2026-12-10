@@ -436,6 +436,10 @@ export interface ChatInboxReply {
   readonly messageId: string;
 }
 
+export interface SlackMark {
+  readonly address: string | undefined;
+}
+
 export interface ChatThreadMark {
   readonly root: string;
   readonly replies: number;
@@ -496,8 +500,7 @@ export type TranscriptItem = {
       readonly chat?: boolean | undefined;
       readonly channel?: ChatSender | undefined;
       readonly thread?: ChatThreadMark | undefined;
-      readonly slackMirrored?: boolean | undefined;
-      readonly slackThreadUrl?: string | undefined;
+      readonly slack?: SlackMark | undefined;
       readonly inbox?: ChatInboxReply | undefined;
       readonly answer?: ChatAnswerShown | undefined;
       readonly editedAt?: number | undefined;
@@ -2777,6 +2780,14 @@ function threadMarkOf(
   };
 }
 
+function slackMarkOf(message: ManagerChatLiveMessage): SlackMark | undefined {
+  if (message.slackMirrored === true) return { address: message.slackThreadUrl };
+
+  if (message.slackMessageUrl !== undefined) return { address: message.slackMessageUrl };
+
+  return message.slackWritten === true ? { address: undefined } : undefined;
+}
+
 function chatLineItems(
   line: ManagerChatLine,
   view: ManagerChatView,
@@ -2798,8 +2809,7 @@ function chatLineItems(
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
-    slackMirrored: message.slackMirrored,
-    slackThreadUrl: message.slackThreadUrl,
+    slack: slackMarkOf(message),
     editedAt: message.editedAt ?? undefined,
     reactions: message.reactions ?? [],
   } as const;
