@@ -7,6 +7,7 @@ import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { createTask } from "@repo/database/models/task-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -17,6 +18,7 @@ import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wi
 import { mp4Bytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { CODER } from "../agents/coder-host/bounds.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
@@ -40,6 +42,8 @@ const CHANNEL = "C0001";
 const UPLOAD_URL = "https://files.slack.com/upload/v1/recording";
 
 const RECORDING_PATH = "recordings/flow.mp4";
+
+const POSTED_AT = new Date("2026-12-10T18:00:00Z");
 
 const slackWithChannel: SlackWebApi = (method) => {
   switch (method) {
@@ -195,6 +199,33 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       assert.deepEqual(sent, [recording]);
       assert.deepEqual([shown, kept.ids, kept.onChat], [[], [], []]);
+    }),
+  );
+});
+
+it.layer(getTestDB())("send_slack_message's chat line", (it) => {
+  it.effect("a Manager's post moves its saidAt, so its chat reads as newly said", () =>
+    Effect.gen(function* () {
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      yield* TestClock.setTime(POSTED_AT.getTime());
+
+      const answer = yield* runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
+        unparsedWire({ text: "Shipped.", channel: CHANNEL }),
+        () => Promise.reject(new Error("the sandbox was opened")),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(slackWithChannel)));
+
+      const [row] = yield* Effect.flatMap(Database, (db) =>
+        db
+          .select({ saidAt: agentTable.saidAt })
+          .from(agentTable)
+          .where(eq(agentTable.id, manager.id)),
+      );
+
+      assert.deepEqual(
+        { status: answer.status, saidAt: row?.saidAt },
+        { status: ACTION_RESULT_STATUS.ACCEPTED, saidAt: POSTED_AT },
+      );
     }),
   );
 });
