@@ -168,15 +168,22 @@ function useSource(agentId: string, place: ReplayPlace): AgentSummary | undefine
   return listed ?? (read?.id === agentId ? read : undefined);
 }
 
+interface LineWriter {
+  readonly writer: Actor;
+  readonly received: boolean;
+}
+
 function useLineWriter(
   view: Extract<StepView, { kind: typeof STEP_VIEW.LINE }>,
   place: ReplayPlace,
-): { readonly writer: Actor; readonly received: boolean } {
+): LineWriter {
   const { members, former } = useMemberDirectory();
   const { sentBy } = view;
   const userId = sentBy?.userId;
+
   const ref =
     userId === undefined ? (view.own ? place.startedBy : undefined) : { userId, name: view.sender };
+
   const person = usePerson(ref);
 
   const actor =
