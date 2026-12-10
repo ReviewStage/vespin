@@ -326,6 +326,7 @@ export function macConnectOf(
     : undefined;
 }
 
+/** @public */
 export const SETUP_RESULT = {
   DONE: "done",
   CANT: "cant",
@@ -340,10 +341,12 @@ const setupResultSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SETUP_RESULT.CANT), ...SETUP_WORDS, reason: Schema.String }),
 ]);
 
+/** @public */
 export type SetupResult = typeof setupResultSchema.Type;
 
 const isSetupResult = Schema.is(setupResultSchema);
 
+/** @public */
 export function setupResultOf(output: WireValue | undefined): SetupResult | undefined {
   return isRecord(output) && isSetupResult(output.setup) ? output.setup : undefined;
 }

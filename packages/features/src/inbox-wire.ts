@@ -155,8 +155,6 @@ export const SETUP_CARD = {
   HAND_OFF: "hand-off",
 } as const;
 
-export type SetupCard = (typeof SETUP_CARD)[keyof typeof SETUP_CARD];
-
 export const INBOX_ASK_STATUS = {
   OPEN: "open",
   ANSWERED: "answered",
@@ -565,7 +563,7 @@ const inboxAskSchema = EffectSchema.Union([
 
 export type InboxAsk = typeof inboxAskSchema.Type;
 
-export type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
+type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
 function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   pageVersion: V,
