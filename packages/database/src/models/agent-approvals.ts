@@ -51,7 +51,13 @@ export interface ApprovalAsked {
   readonly description: string | null;
   readonly input: AgentPendingApproval["input"];
   readonly commandPrefix: CommandPrefix | null;
+  readonly connection?: string;
   readonly at: Date;
+}
+
+export interface AskedApprovalAnswer {
+  readonly status: ApprovalStatus;
+  readonly settledBy: ApprovalSettledBy | null;
 }
 
 export interface RunnerSettledAsk {
@@ -170,6 +176,57 @@ const expireOfTurn = SqlSchema.findAll({
           and(
             eq(agentApproval.turnId, turnId),
             eq(agentApproval.conversationId, conversationId),
+            pending,
+          ),
+        )
+        .returning({ id: agentApproval.id }),
+    ),
+});
+
+const RequestKeySchema = Schema.Struct({
+  conversationId: Schema.String,
+  requestId: Schema.String,
+});
+
+const AskedAnswerSchema = Schema.Struct({
+  status: Schema.Literals(STATUSES),
+  settledBy: Schema.NullOr(Schema.Literals(SETTLED_BY)),
+});
+
+const findAsked = SqlSchema.findAll({
+  Request: RequestKeySchema,
+  Result: AskedAnswerSchema,
+  execute: ({ conversationId, requestId }) =>
+    Database.use((db) =>
+      db
+        .select({ status: agentApproval.status, settledBy: agentApproval.settledBy })
+        .from(agentApproval)
+        .where(
+          and(
+            eq(agentApproval.conversationId, conversationId),
+            eq(agentApproval.requestId, requestId),
+          ),
+        ),
+    ),
+});
+
+const expireAsked = SqlSchema.findAll({
+  Request: Schema.Struct({ ...RequestKeySchema.fields, at: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ conversationId, requestId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentApproval)
+        .set({
+          status: APPROVAL_STATUS.EXPIRED,
+          settledBy: APPROVAL_SETTLED_BY.ENDED,
+          confirmedAt: at,
+          settledAt: at,
+        })
+        .where(
+          and(
+            eq(agentApproval.conversationId, conversationId),
+            eq(agentApproval.requestId, requestId),
             pending,
           ),
         )
@@ -330,6 +387,7 @@ export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolea
         input: asked.input,
         askedAt: asked.at.getTime(),
         ...(asked.commandPrefix === null ? undefined : { commandPrefix: asked.commandPrefix }),
+        ...(asked.connection === undefined ? undefined : { connection: asked.connection }),
       },
       at: asked.at,
     });
@@ -353,6 +411,23 @@ export function settleApprovalByRunner(settled: {
       first: row.confirmedAt.getTime() === settled.at.getTime(),
     })),
   );
+}
+
+export function readAskedApproval(
+  conversationId: string,
+  requestId: string,
+): ApprovalEffect<Option.Option<AskedApprovalAnswer>> {
+  return Effect.map(findAsked({ conversationId, requestId }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
+}
+
+export function expireAskedApproval(
+  conversationId: string,
+  requestId: string,
+  at: Date,
+): ApprovalEffect<boolean> {
+  return Effect.map(expireAsked({ conversationId, requestId, at }), (rows) => rows.length > 0);
 }
 
 export function expireTurnApprovals(

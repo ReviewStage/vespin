@@ -290,7 +290,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
-    "HardHat",
+    "Orbit",
     "Split",
     "SquareCheck",
     "PenLine",

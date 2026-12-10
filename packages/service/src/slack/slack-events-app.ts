@@ -54,8 +54,8 @@ import { hostedKeyRing } from "../orpc/base.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
-import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
-import { SlackBot, type SlackWorkspaceBot } from "./slack-bot.js";
+import { memberIn, slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
+import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
   answeredAhead,
   chatAskStanding,
@@ -63,6 +63,7 @@ import {
   SLACK_PICKS_ACTION,
   type SlackChoice,
   SlackChoiceSchema,
+  type SlackPresser,
   slackAnswerer,
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
@@ -110,6 +111,7 @@ const SLACK_RETRY_HEADER = "x-slack-retry-num";
 
 const BlockActionsSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.BLOCK_ACTIONS),
+  trigger_id: Schema.optionalKey(Schema.String),
   user: Schema.Struct({ id: Schema.String, team_id: Schema.optionalKey(Schema.String) }),
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ id: Schema.String }))),
   container: Schema.optionalKey(
@@ -297,6 +299,37 @@ function slackLiteral(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+const managerAppPresser = Effect.fnUntraced(function* (
+  place: { readonly agentId: string; readonly organizationId: string },
+  teamId: string,
+  slackUserId: string,
+) {
+  const manager = yield* readChosenIdHolder(place.agentId);
+  const nobody: SlackPresser = { linked: Option.none(), teammate: undefined };
+
+  if (Option.isNone(manager)) return nobody;
+  const bot = yield* (yield* SlackBot).forAgent(manager.value);
+
+  if (!bot.connected || !bot.managerApp) return nobody;
+  const pressed = { teamId, slackUserId };
+
+  const linked = yield* memberIn(bot, bot.userEmail(slackUserId), place.organizationId, pressed);
+
+  if (Option.isSome(linked)) return { linked, teammate: undefined } satisfies SlackPresser;
+
+  const card = yield* bot.teammate(slackUserId, teamId).pipe(
+    Effect.tapError((failure) =>
+      Effect.logWarning("a Slack teammate could not be read", failure.message),
+    ),
+    Effect.orElseSucceed(() => Option.none<SlackTeammate>()),
+  );
+
+  return {
+    linked,
+    teammate: Option.isNone(card) ? undefined : { slackUserId, card: card.value },
+  } satisfies SlackPresser;
+});
+
 interface PressScope {
   readonly agentId: string;
   readonly teamId: string | undefined;
@@ -353,11 +386,21 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(standing)) return yield* tell(PRESS_NOTE.UNREACHABLE);
 
   if (!standing.value.open) return yield* tell(PRESS_NOTE.SETTLED);
-  const linked = yield* hostedStoreOrUnavailable(bot.memberOf(teamId, press.user.id));
-  const member = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, linked));
 
-  if (Option.isNone(member)) return yield* tell(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
-  const answers = yield* pressedAnswer(member.value, choice, press);
+  const presser = yield* hostedStoreOrUnavailable(
+    scope === undefined
+      ? Effect.map(
+          bot.memberOf(teamId, press.user.id),
+          (linked): SlackPresser => ({ linked, teammate: undefined }),
+        )
+      : managerAppPresser(place.value, teamId, press.user.id),
+  );
+
+  const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, presser));
+
+  if (Option.isNone(answerer)) return yield* tell(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
+  const { userId, heardFrom } = answerer.value;
+  const answers = yield* pressedAnswer(userId, choice, press);
 
   if (answers === undefined) {
     return yield* tell(
@@ -365,11 +408,12 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, choice.item, {
+  const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {
     text: "",
-    clientKey: actionId,
+    clientKey: press.trigger_id ?? actionId,
     attachments: [],
     answers,
+    heardFrom,
   }).pipe(
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.NOT_FOUND.error,
@@ -378,7 +422,13 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   const [, saved] = yield* Effect.all(
-    [redrawChatAskInSlack(choice.item, answeredAhead(choice.ask, answers)), Effect.exit(saving)],
+    [
+      redrawChatAskInSlack(
+        choice.item,
+        answeredAhead(choice.ask, answers, heardFrom && presser.teammate?.card.name),
+      ),
+      Effect.exit(saving),
+    ],
     { concurrency: "unbounded" },
   );
 

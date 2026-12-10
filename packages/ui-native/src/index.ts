@@ -218,13 +218,6 @@ export {
   type FeedSwipes,
 } from "./feed-card.js";
 
-export {
-  FEED_REPLIES_SHOWN,
-  type FeedCardBody,
-  type FeedThread,
-  feedCardBody,
-} from "./feed-card-model.js";
-
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
@@ -260,9 +253,11 @@ export { BUZZ, type Buzz, buzz } from "./haptics.js";
 
 export {
   HELD_ANSWER,
+  HELD_OFFER,
   type HeldAnswer,
   type HeldCall,
   HeldCallBanner,
+  type HeldOffer,
 } from "./held-call.js";
 
 export {

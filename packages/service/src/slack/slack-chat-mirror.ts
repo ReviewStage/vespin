@@ -12,7 +12,6 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -27,7 +26,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
+import { type ChatAsk, chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
 import {
   slackClipped,
   slackEditedBlock,
@@ -174,7 +173,7 @@ function managerLink(manager: Agent) {
 
 interface ChatReplyDrawing {
   readonly edited: boolean;
-  readonly foreseen?: ((item: InboxItem) => InboxItem) | undefined;
+  readonly foreseen?: ((chatAsk: ChatAsk) => ChatAsk) | undefined;
 }
 
 const AS_POSTED: ChatReplyDrawing = { edited: false };
@@ -201,7 +200,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (item) => chatAskBlocks(drawn.foreseen?.(item) ?? item, link),
+            onSome: (chatAsk) => chatAskBlocks(drawn.foreseen?.(chatAsk) ?? chatAsk, link),
           })
         : [];
 
@@ -346,7 +345,7 @@ function updateChatReplyInSlack(
 
 export function redrawChatAskInSlack(
   itemId: string,
-  foreseen?: (item: InboxItem) => InboxItem,
+  foreseen?: (chatAsk: ChatAsk) => ChatAsk,
 ): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);

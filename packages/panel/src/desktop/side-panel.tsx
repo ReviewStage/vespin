@@ -65,7 +65,6 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
-  TABS_MARK,
   TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -1480,8 +1479,6 @@ function PanelTabs({
         : null}
       <TabStrip
         label="Panel"
-        sheet
-        mark={TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 

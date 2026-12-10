@@ -18,7 +18,6 @@ import {
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
   agentListAnswerSchema,
-  agentMoveRequestSchema,
   agentPageAnswerSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
@@ -337,26 +336,6 @@ export const agentsContract = {
     )
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/clear` }))
     .input(idParams)
-    .output(EffectSchema.flip(agentAnswerSchema)),
-  move: declaredProcedure
-    .errors(
-      refuses(
-        HOSTED_API_ERROR.NOT_FOUND,
-        HOSTED_API_ERROR.NOT_PERMITTED,
-        HOSTED_API_ERROR.AGENT_NOT_READY,
-        HOSTED_API_ERROR.INVALID_REQUEST,
-        HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
-        HOSTED_API_ERROR.DEVICE_REMOVED,
-      ),
-    )
-    .meta(
-      openapi({
-        method: HTTP_METHOD.POST,
-        path: `${AGENT_PATH}/move`,
-        inputStructure: "detailed",
-      }),
-    )
-    .input(exactBodyInput(idParams, agentMoveRequestSchema))
     .output(EffectSchema.flip(agentAnswerSchema)),
   boot: declaredProcedure
     .errors(

@@ -1196,12 +1196,14 @@ const sentryEventOf = optionValue(SENTRY_EVENTS);
 function SentryRows({
   draft,
   sentry,
+  canInstall,
   withheld,
   problems,
   onDraft,
 }: {
   draft: AutomationDraft;
   sentry: SentryOffer;
+  canInstall: boolean;
   withheld: boolean;
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
@@ -1221,6 +1223,9 @@ function SentryRows({
     return (
       <SettingsRow
         label={<ReplayUnmask>{SENTRY_WORDS.NOT_INSTALLED}</ReplayUnmask>}
+        description={
+          canInstall ? undefined : <ReplayUnmask>{SENTRY_WORDS.ASK_TO_INSTALL}</ReplayUnmask>
+        }
         error={
           sentry.refusal === undefined
             ? undefined
@@ -1234,18 +1239,20 @@ function SentryRows({
               }
         }
       >
-        {() => (
-          <ReplayUnmask>
-            <Button
-              variant={BUTTON_VARIANT.PRIMARY}
-              busy={sentry.installing}
-              busyLabel="Opening Sentry"
-              onClick={sentry.onInstall}
-            >
-              {SENTRY_WORDS.INSTALL}
-            </Button>
-          </ReplayUnmask>
-        )}
+        {() =>
+          canInstall ? (
+            <ReplayUnmask>
+              <Button
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={sentry.installing}
+                busyLabel="Opening Sentry"
+                onClick={sentry.onInstall}
+              >
+                {SENTRY_WORDS.INSTALL}
+              </Button>
+            </ReplayUnmask>
+          ) : null
+        }
       </SettingsRow>
     );
   }
@@ -2091,6 +2098,7 @@ function EditorForm({
               <SentryRows
                 draft={draft}
                 sentry={sentry}
+                canInstall={workspace !== undefined && managesWorkspace(workspace)}
                 withheld={sentryWithheld(sentry, automation, draft)}
                 problems={problems}
                 onDraft={onDraft}
