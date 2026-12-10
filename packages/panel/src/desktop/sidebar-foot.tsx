@@ -56,6 +56,7 @@ import { useReadyToastStanding } from "../update-toast.js";
 import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
+import { usePlacePreload } from "./place-preload.js";
 
 const ISSUES_URL = "https://github.com/ReviewStage/vespin/issues";
 
@@ -308,6 +309,7 @@ export function SidebarFoot({
   settingsOpen,
   callDocked,
   onSettings,
+  onSettingsPreload,
   onSignOut,
 }: {
   account: AccountSnapshot;
@@ -316,8 +318,11 @@ export function SidebarFoot({
   shown: boolean;
   settingsOpen: boolean;
   onSettings: () => void;
+  onSettingsPreload: () => void;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
+  const preloadSettings = usePlacePreload(onSettingsPreload);
+
   return (
     <SidebarFootBox>
       <CallCardDock docked={callDocked} surface={CALL_CARD_SURFACE.SIDEBAR} />
@@ -338,6 +343,7 @@ export function SidebarFoot({
               icon={<GearIcon />}
               label="Settings"
               aria-current={settingsOpen ? "page" : undefined}
+              onPointerEnter={preloadSettings}
               onClick={onSettings}
             />
           </Tooltip>
