@@ -155,7 +155,7 @@ interface GrantTokenAsk {
   readonly fresh: boolean;
 }
 
-const expiredAfterPurge = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const expiredAfterPurge = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   connectionName: string,
 ) {

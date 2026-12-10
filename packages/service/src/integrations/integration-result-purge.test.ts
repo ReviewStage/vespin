@@ -21,7 +21,7 @@ import { integrationAccountSeams } from "./integration-account-seams.js";
 import { INTEGRATION_CONNECT_FAILURE, IntegrationConnectFailure } from "./integration-connect.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { grantAccessToken, INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
-import { disconnectAccount } from "./integrations-procedures.js";
+import { disconnectAccount, toolsAnswer } from "./integrations-procedures.js";
 
 const GMAIL = INTEGRATION_PROVIDER.GMAIL;
 
@@ -161,5 +161,24 @@ it.layer(
         ...UNTOUCHED_OUTPUTS,
       ]);
     }),
+  );
+
+  it.effect(
+    "a grant Google refuses while listing its tools deletes what that Gmail account answered",
+    () =>
+      Effect.gen(function* () {
+        const { userId, conversationId } = yield* connectedGmailWithResults;
+
+        yield* toolsAnswer(integrationAccountSeams(), new Map(), userId, {
+          provider: GMAIL,
+          connectionName: GMAIL,
+        });
+
+        assert.deepEqual(yield* outputsOf(conversationId), [
+          "Deleted when access to this Gmail account ended.",
+          "Deleted when access to this Gmail account ended.",
+          ...UNTOUCHED_OUTPUTS,
+        ]);
+      }),
   );
 });
