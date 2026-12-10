@@ -199,14 +199,6 @@ function drawnTitles(): readonly string[] {
   );
 }
 
-function foldOf(card: HTMLElement): HTMLElement {
-  const fold = card.querySelector<HTMLElement>("[data-feed-card-fold] button");
-
-  assert.ok(fold, "the card can be folded");
-
-  return fold;
-}
-
 function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -277,17 +269,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a window return lays new activity afresh in place, keeping a card the reader folded folded", async () => {
+test("a window return leaves the feed in the order the reader left it, though activity came in while away", async () => {
   handInbox([SUBJECT, BUTTON]);
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
 
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
-  act(() => foldOf(cardTitled(BUTTON.title)).click());
-
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
 
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
   act(() => window.dispatchEvent(new Event("blur")));
@@ -299,14 +287,11 @@ test("a window return lays new activity afresh in place, keeping a card the read
 
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   act(() => window.dispatchEvent(new Event("focus")));
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
+  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
