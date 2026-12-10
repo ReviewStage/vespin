@@ -55,7 +55,11 @@ const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
 
 export type ChatReplyAuthor =
   | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
-  | { readonly manager: true; readonly messageId: string };
+  | {
+      readonly manager: true;
+      readonly messageId: string;
+      readonly pictures?: readonly SlackUpload[];
+    };
 
 const findMirroredChatAsk = SqlSchema.findOneOption({
   Request: Schema.String,
@@ -117,7 +121,9 @@ function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
 }
 
 function mirroredAttachments(author: ChatReplyAuthor): readonly MirroredAttachment[] {
-  if (!("member" in author)) return [];
+  if (!("member" in author)) {
+    return (author.pictures ?? []).map((upload) => ({ marker: upload.name, upload }));
+  }
 
   return (author.attachments ?? []).map((attachment) => ({
     marker: attachment.name,
