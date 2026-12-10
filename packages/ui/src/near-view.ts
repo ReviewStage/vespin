@@ -58,6 +58,15 @@ export function useNearView(
 
       if (standsNear(first, root)) follow(true, first);
 
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries.at(-1);
+
+          if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
+        },
+        { root, rootMargin: NEAR_MARGIN },
+      );
+
       const askAgain = () => {
         observer.unobserve(element);
         observer.observe(element);
@@ -68,15 +77,6 @@ export function useNearView(
           askAgain();
         }
       };
-
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const entry = entries.at(-1);
-
-          if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
-        },
-        { root, rootMargin: NEAR_MARGIN },
-      );
 
       observer.observe(element);
 
