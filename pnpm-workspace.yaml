@@ -41,6 +41,7 @@ catalog:
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/geist": 5.3.1
   "@fontsource-variable/geist-mono": 5.3.1
+  "@sentry/esbuild-plugin": 5.4.1
   "@sentry/node": 11.9.0
   "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5

@@ -13,10 +13,6 @@ import {
 
 const FUNCTION_BUNDLE_TARGET = "node24";
 
-const CHUNK_NAMES = posix.join("chunks", "[name]-[hash]");
-
-const BUNDLE_EXTENSION = { ".js": ".mjs" } as const;
-
 const REQUIRE_BANNER =
   'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);';
 
@@ -36,17 +32,6 @@ export const FUNCTION_METAFILE = join(FUNCTION_BUNDLE_DIRECTORY, "metafile.json"
 
 const DISPATCHER_NAMESPACE = "function-dispatcher";
 const DISPATCH_MODULE = join("server", "function-dispatch.ts");
-
-export interface BundledFile {
-  readonly name: string;
-  readonly contents: Uint8Array;
-}
-
-export interface BundledFunction {
-  readonly handler: string;
-  readonly contents: Uint8Array;
-  readonly files: readonly BundledFile[];
-}
 
 export interface FunctionBundlePlan {
   readonly functions: readonly FunctionDefinition[];
@@ -188,9 +173,6 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       entryPoints,
       outdir: join(web, FUNCTION_BUNDLE_DIRECTORY),
       bundle: true,
-      splitting: true,
-      chunkNames: CHUNK_NAMES,
-      outExtension: BUNDLE_EXTENSION,
       platform: "node",
       format: "esm",
       target: FUNCTION_BUNDLE_TARGET,
@@ -210,67 +192,6 @@ function bundleKey(web: string, outputPath: string): string {
   const fromWeb = relative(join(web, FUNCTION_BUNDLE_DIRECTORY), join(web, outputPath));
 
   return fromWeb.split(sep).join(posix.sep);
-}
-
-function outputsReachedFrom(metafile: Metafile, entry: string): readonly string[] {
-  const reached = new Set<string>();
-  const pending = [entry];
-
-  for (let output = pending.pop(); output !== undefined; output = pending.pop()) {
-    if (reached.has(output)) continue;
-    const imports = metafile.outputs[output]?.imports;
-
-    if (imports === undefined) throw new Error(`esbuild wrote no output ${output}`);
-    reached.add(output);
-    pending.push(...imports.filter((imported) => !imported.external).map(({ path }) => path));
-  }
-
-  return [...reached];
-}
-
-function outputName(outdir: string, output: string): string {
-  return relative(outdir, output).split(sep).join(posix.sep);
-}
-
-export interface FunctionBuild {
-  readonly metafile: Metafile;
-  readonly web: string;
-  readonly outdir: string;
-}
-
-export async function bundledFunction(
-  { metafile, web, outdir }: FunctionBuild,
-  bundle: string,
-  beside: (output: string) => readonly BundledFile[],
-): Promise<BundledFunction> {
-  const outputs = outputsReachedFrom(metafile, relative(web, bundle)).map((output) =>
-    join(web, output),
-  );
-
-  const chunks = await Promise.all(
-    outputs
-      .filter((output) => output !== bundle)
-      .map(async (output) => ({
-        name: outputName(outdir, output),
-        contents: await readFile(output),
-      })),
-  );
-
-  const besideFiles = new Map(
-    outputs.flatMap((output) =>
-      beside(output).map((file) => {
-        const name = posix.join(posix.dirname(outputName(outdir, output)), file.name);
-
-        return [name, { name, contents: file.contents }] as const;
-      }),
-    ),
-  );
-
-  return {
-    handler: outputName(outdir, bundle),
-    contents: await readFile(bundle),
-    files: [...chunks, ...besideFiles.values()],
-  };
 }
 
 const ESBUILD_RUNTIME = "<runtime>";
