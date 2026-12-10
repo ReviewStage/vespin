@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
+  CLAUDE_CODE_PIN,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   PLAYWRIGHT_PIN,
@@ -147,6 +148,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
+import { runsOnHostVm } from "./in-sandbox.js";
 import {
   copyUploaded,
   phoneAudioAsk,
@@ -218,6 +220,11 @@ const SANDBOX_LAYOUT: MachineLayout = {
   diskSessions: false,
   permissionModes: true,
   fetchesFiles: true,
+};
+
+const HOST_VM_LAYOUT: MachineLayout = {
+  ...SANDBOX_LAYOUT,
+  claudeExecutable: CLAUDE_CODE_PIN.LINK,
 };
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
@@ -1125,7 +1132,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   return {
     ...sandboxLifecycle(api),
 
-    layout: () => Effect.succeed(SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
     deliverCredentials: (agent, credentials) =>
       sandboxProviderCan(

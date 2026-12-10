@@ -1349,6 +1349,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
         assert.deepEqual(ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
         assert.equal(readClaudeCodeConfig(JSON.parse(config)).warmForMs, undefined);
+        assert.equal(readClaudeCodeConfig(JSON.parse(config)).executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
           hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
