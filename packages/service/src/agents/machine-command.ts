@@ -50,6 +50,7 @@ import {
   type RoutedMachine,
   routeOf,
 } from "./machine-routing.js";
+import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 export const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
@@ -85,7 +86,12 @@ const MACHINE_COMMAND_REFUSAL = {
     MACHINE_REFUSAL_NEXT.ACTION_UNHEARD,
   COMPUTER_UNREADABLE:
     "Not run: the action does not read; name the app, and only the fields its action takes.",
+  SLACK_TEAMMATE:
+    "Not run: someone with no account in this workspace wrote on this turn from Slack, and " +
+    "their words never reach a member's Mac. Ask the Manager's owner to run it on a turn of their own.",
 } as const;
+
+export const SLACK_TEAMMATE_MACHINE_REFUSAL = MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE;
 
 type AgentCommandKind = MachineCommandAsk["kind"];
 
@@ -417,6 +423,10 @@ export function runOnMacTool(
       : { kind, command, timeoutSeconds: timeout_seconds };
 
   return Effect.gen(function* () {
+    if (yield* heardSlackTeammateOrUnread(target)) {
+      return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.SLACK_TEAMMATE);
+    }
+
     const route = yield* Effect.result(
       Effect.tapError(routedCall(target, kind, machine), logStoreFailure),
     );

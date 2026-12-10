@@ -42,8 +42,10 @@ import {
   type MachineCommandAnswer,
   machineCommandNotRun,
   routedCall,
+  SLACK_TEAMMATE_MACHINE_REFUSAL,
 } from "./machine-command.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "./recording-keep.js";
+import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
 
@@ -561,6 +563,10 @@ export function runComputerTool(
   const { caption, machine } = read.success;
 
   return Effect.gen(function* () {
+    if (yield* heardSlackTeammateOrUnread(target)) {
+      return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL);
+    }
+
     const route = yield* Effect.result(
       Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER, machine), logStoreFailure),
     );

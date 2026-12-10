@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -56,6 +56,8 @@ import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { runOnMacTool } from "../agents/machine-command.js";
+import { rememberProvenance } from "../agents/memory-provenance.js";
 import { unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
@@ -777,6 +779,14 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(chat, [{ userId: null, authorName: "Hunter" }]);
         assert.deepEqual(thread, { userId: owner });
         assert.match(refusals[0]?.args.text ?? "", /full members of this Slack workspace/u);
+
+        const target = { userId: owner, conversationId };
+        const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
+        const ran = yield* runOnMacTool(target, unparsedWire({ command: "ls" }));
+        const kept = yield* rememberProvenance(manager);
+
+        assert.match(JSON.stringify(ran), /wrote on this turn from Slack/u);
+        assert.match(kept.refusal ?? "", /wrote on this turn from Slack/u);
       }),
   );
 

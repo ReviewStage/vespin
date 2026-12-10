@@ -199,7 +199,7 @@ export interface SlackWorkspaceBot {
   readonly teammate: (
     slackUserId: string,
     teamId: string,
-  ) => Effect.Effect<Option.Option<SlackTeammate>>;
+  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   readonly join: (channel: string) => Effect.Effect<boolean>;
@@ -911,7 +911,6 @@ function slackWorkspaceBotOver(
       api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => teammateOf(answer.user, teamId)),
-        Effect.catch(swallowed<SlackTeammate>("read a Slack teammate")),
       ),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
