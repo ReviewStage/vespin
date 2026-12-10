@@ -13,6 +13,7 @@ import {
   COLLECTION_STATE,
   type CollectionState,
   EmptyState,
+  ERROR_STATE_PLACEMENT,
   ErrorState,
   MachineCard,
   MachineCardGrid,
@@ -144,11 +145,11 @@ function openPullRequest(tasks: TasksControl, taskId: string, url: string | unde
   if (address !== undefined) tasks.onShowPanelTab(taskId, changesTab(address));
 }
 
-function showAgent(tasks: TasksControl, agent: RunningAgent): void {
+function showAgent(tasks: TasksControl, agent: RunningAgent, home: string): void {
   const { taskId } = agent;
 
   if (taskId === null) {
-    tasks.placeLeave.arrive(() => tasks.agentView.onOpen(agent.id), NOTHING);
+    tasks.placeLeave.arrive(() => tasks.agentView.onOpen(agent.id, home), NOTHING);
 
     return;
   }
@@ -163,12 +164,14 @@ function MachineAgentRowSkeleton(): React.JSX.Element {
 function MachineAgentRow({
   running,
   tasks,
+  home,
   agents,
   more,
   pending,
 }: {
   running: RunningAgent;
   tasks: TasksControl;
+  home: string;
   agents: AgentsControl;
   more: boolean;
   pending: boolean;
@@ -200,7 +203,7 @@ function MachineAgentRow({
       chosen={undefined}
       more={more}
       runsOn={false}
-      onPress={() => showAgent(tasks, running)}
+      onPress={() => showAgent(tasks, running, home)}
       onOpenPullRequest={() => {
         if (taskId !== null) openPullRequest(tasks, taskId, pullRequest?.url);
       }}
@@ -211,10 +214,12 @@ function MachineAgentRow({
 function RunningAgents({
   machine,
   tasks,
+  home,
   agents,
 }: {
   machine: WorkspaceMachine;
   tasks: TasksControl;
+  home: string;
   agents: AgentsControl;
 }): React.JSX.Element | null {
   const running = machine.running ?? NO_RUNNING;
@@ -232,6 +237,7 @@ function RunningAgents({
             key={agent.id}
             running={agent}
             tasks={tasks}
+            home={home}
             agents={agents}
             more={more}
             pending={pending}
@@ -247,12 +253,14 @@ function MachineEntry({
   thisMac,
   current,
   tasks,
+  home,
   agents,
 }: {
   machine: WorkspaceMachine;
   thisMac: ThisMac;
   current: boolean;
   tasks: TasksControl;
+  home: string;
   agents: AgentsControl;
 }): React.JSX.Element {
   const count = machine.runningCount ?? machine.running?.length ?? 0;
@@ -269,7 +277,7 @@ function MachineEntry({
         count: count === 0 ? MACHINES_PAGE_WORDS.NONE_RUNNING : countWords(count, TERM.AGENT),
       }}
     >
-      <RunningAgents machine={machine} tasks={tasks} agents={agents} />
+      <RunningAgents machine={machine} tasks={tasks} home={home} agents={agents} />
     </MachineCard>
   );
 }
@@ -342,6 +350,7 @@ function MachineGroups({
                 thisMac={thisMac}
                 current={!read.failed}
                 tasks={tasks}
+                home={workspace.slug ?? workspace.id}
                 agents={agents}
               />
             ))}
@@ -370,6 +379,7 @@ export function WorkspaceMachinesPage({
       <ErrorState
         failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
         onRetry={read.retry}
+        placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
         {MACHINES_PAGE_WORDS.UNREAD}
       </ErrorState>

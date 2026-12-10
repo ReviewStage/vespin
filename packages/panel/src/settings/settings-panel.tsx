@@ -19,7 +19,7 @@ import {
 } from "@repo/settings/settings-views";
 import type { AppSettingsView } from "@repo/settings/wire";
 import { TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useBillingShown } from "../billing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { AccountSection } from "./account-section.js";
@@ -157,7 +157,9 @@ export function SettingsPanel({
 
       {view !== SETTINGS_VIEW.MACHINES ? null : signedIn ? (
         shown ? (
-          <WorkspaceMachinesPage workspace={shown} tasks={tasks} />
+          <ReplayMask>
+            <WorkspaceMachinesPage workspace={shown} tasks={tasks} />
+          </ReplayMask>
         ) : null
       ) : (
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>

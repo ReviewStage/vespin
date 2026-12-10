@@ -163,7 +163,11 @@ const boardRoute = createRoute({
 const machinesRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "machines",
-  beforeLoad: ({ params }) => {
+  beforeLoad: ({ context, params }) => {
+    if (!workspaceRouteStands(params.workspace, context.access)) {
+      throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+    }
+
     throw redirect({
       to: "/$workspace/settings/$page",
       params: { workspace: params.workspace, page: SETTINGS_VIEW.MACHINES },
