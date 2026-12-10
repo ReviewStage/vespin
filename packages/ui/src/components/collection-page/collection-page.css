@@ -27,10 +27,6 @@
     display: none;
   }
 
-  .ui-collection-page-filters > .ui-choice-bar[data-look="underline"] {
-    flex-basis: 100%;
-  }
-
   .ui-collection-page-filters > [data-slot="input"],
   .ui-collection-page-filters > .ui-search-field {
     flex: 0 1 240px;
