@@ -127,7 +127,6 @@ import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { openRepositoryOnGitHub } from "../tasks/task-repository-menus.js";
@@ -169,7 +168,7 @@ import {
   useStandingDoor,
   WaitingCount,
 } from "./task-row-parts.js";
-import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
+import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
@@ -844,12 +843,9 @@ export function TasksBoard({
   const columnStore = frame.column ?? ownColumn;
   const chosen = useSelector(columnStore) ?? FIRST_SHOWN;
   const setChosen = (next: string) => columnStore.setState(() => next);
-  const listed = useNamedTasks(tasks.typedNames, NAMED_ORDER.PINNED_FIRST, tasks.workspace?.id);
+  const { filter, display, listed, managers } = frame;
   const subTasksOf = useMemo(() => childTaskCounts(listed), [listed]);
-  const { filter, display } = frame;
   const directory = useMemberDirectory();
-
-  const managers = useGroupedManagers(tasks.workspace?.id, listed);
 
   const people: ColumnPeople = {
     mark: (userId) => (

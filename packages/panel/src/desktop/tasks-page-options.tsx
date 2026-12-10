@@ -111,6 +111,8 @@ export interface TasksViewFrame {
   readonly chosen?: ChosenTasksStore | undefined;
   readonly measured?: Map<string, VirtualRowMeasurements> | undefined;
   readonly column?: Store<string | undefined> | undefined;
+  readonly listed: readonly TaskSummary[];
+  readonly managers: GroupedManagers;
 }
 
 export const FILTER = "Filter";
