@@ -61,6 +61,7 @@ function useLinesInView(
 ): ReadonlySet<string> {
   const [inView, setInView] = useState<readonly string[]>([]);
   const latest = useRef(lines);
+  const placed = useRef(false);
   useLayoutEffect(() => {
     latest.current = lines;
   }, [lines]);
@@ -71,6 +72,7 @@ function useLinesInView(
 
     if (box === null || handle === null) return;
     const next = linesInView(box, handle, latest.current);
+    placed.current = next.length > 0;
     setInView((was) => (sameKeys(was, next) ? was : next));
   }, [list, rows]);
 
@@ -86,7 +88,12 @@ function useLinesInView(
     };
 
     box.addEventListener("scroll", soon, { passive: true });
-    const sized = new ResizeObserver(() => flushSync(read));
+
+    const sized = new ResizeObserver(() => {
+      if (placed.current) soon();
+      else flushSync(read);
+    });
+
     sized.observe(box);
 
     for (const held of box.children) sized.observe(held);
