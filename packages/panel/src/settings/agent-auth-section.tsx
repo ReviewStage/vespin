@@ -84,9 +84,7 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
-  STATUS_TONE,
   Stack,
-  StatusWords,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -246,26 +244,6 @@ function State({ ok, children }: { ok: boolean; children: string }): React.JSX.E
   return (
     <SettingsRowStateLine state={ok ? SETTINGS_ROW_STATE.PLAIN : SETTINGS_ROW_STATE.ATTENTION}>
       {children}
-    </SettingsRowStateLine>
-  );
-}
-
-function AccountLine({
-  connected,
-  email,
-}: {
-  connected: boolean;
-  email: string | undefined;
-}): React.JSX.Element | null {
-  if (!connected && email === undefined) return null;
-
-  return (
-    <SettingsRowStateLine
-      state={connected ? SETTINGS_ROW_STATE.CONNECTED : SETTINGS_ROW_STATE.PLAIN}
-      block
-    >
-      {connected ? <StatusWords tone={STATUS_TONE.COMPLETE}>{WORDS.CONNECTED}</StatusWords> : null}
-      {email === undefined ? null : <span>{connected ? `· ${email}` : email}</span>}
     </SettingsRowStateLine>
   );
 }
@@ -914,7 +892,6 @@ function PlanRow({
         }
         description={
           <>
-            <AccountLine connected={standing(plan)} email={plan.email} />
             {line.words === undefined ? null : <State ok={line.ok}>{line.words}</State>}
             {line.usage !== undefined ? (
               <SettingsRowUsage
@@ -1116,12 +1093,7 @@ function HarnessCredentials({
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
-
-  const names = planNamesOf(
-    provider,
-    plans.map(({ id, label, addedAt }) => ({ id, label, addedAt })),
-  );
-
+  const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
