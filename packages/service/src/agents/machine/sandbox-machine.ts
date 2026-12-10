@@ -94,7 +94,7 @@ import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import {
   githubCommandEnv,
-  githubCredentialFiles,
+  githubCredentialSetup,
   githubSecrets,
   type RepositoryCredential,
 } from "../github-credential.js";
@@ -105,6 +105,8 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
+import { boxGitCredential } from "../sandbox-git-credential-token.js";
+import { githubSetupRan } from "../sandbox-github-setup.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
 import {
   agentOpenedSandbox,
@@ -661,6 +663,26 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
     );
   });
 
+const githubCredentialWritten = (
+  api: SandboxService,
+  place: MachinePlace,
+  credential: RepositoryCredential | undefined,
+) =>
+  Effect.gen(function* () {
+    const helper =
+      credential === undefined
+        ? undefined
+        : yield* boxGitCredential({
+            session: place.session,
+            name: place.name,
+            running: place.running,
+          });
+
+    const setup = githubCredentialSetup(credential, helper);
+    yield* homeFilesWritten(api, place, setup.files);
+    yield* githubSetupRan(api, place, setup, AGENT_USER);
+  });
+
 function lifecycleOver(
   api: SandboxService,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
@@ -691,9 +713,7 @@ function lifecycleOver(
     recordRunner: recordedIn,
 
     writeGitHubCredential: (place, credential) =>
-      Effect.flatMap(credential, (held) =>
-        homeFilesWritten(api, place, githubCredentialFiles(held)),
-      ),
+      Effect.flatMap(credential, (held) => githubCredentialWritten(api, place, held)),
 
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 

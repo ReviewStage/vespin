@@ -38,8 +38,10 @@ import {
   withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
+import { githubCredentialSetup, type RepositoryCredential } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
+import { boxGitCredential } from "../sandbox-git-credential-token.js";
+import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
@@ -783,20 +785,34 @@ function agentSandboxOver(
       withNoSnapshotTaking(
         api,
         session.sessionId,
-        api.writeFiles(
-          { name: session.name, running: session.sandboxSessionId },
-          githubCredentialFiles(credential).flatMap(({ path, contents }) =>
-            contents === undefined
-              ? []
-              : [
-                  {
-                    path: `${TERMINAL_HOME}/${path}`,
-                    contents: new TextEncoder().encode(Redacted.value(contents)),
-                    mode: TERMINAL_CREDENTIAL_MODE,
-                  },
-                ],
-          ),
-        ),
+        Effect.gen(function* () {
+          const place = { name: session.name, running: session.sandboxSessionId };
+
+          const helper = yield* boxGitCredential({
+            session: session.sessionId,
+            name: session.name,
+            running: session.sandboxSessionId,
+          });
+
+          const setup = githubCredentialSetup(credential, helper);
+
+          yield* api.writeFiles(
+            place,
+            setup.files.flatMap(({ path, contents }) =>
+              contents === undefined
+                ? []
+                : [
+                    {
+                      path: `${TERMINAL_HOME}/${path}`,
+                      contents: new TextEncoder().encode(Redacted.value(contents)),
+                      mode: TERMINAL_CREDENTIAL_MODE,
+                    },
+                  ],
+            ),
+          );
+
+          yield* githubSetupRan(api, place, setup);
+        }),
       ).pipe(Effect.provideContext(context)),
     resume: resumed,
   };

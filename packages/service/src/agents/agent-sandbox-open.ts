@@ -74,13 +74,10 @@ import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { credentialsCleared } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindAsCause } from "./sandbox-left-behind.js";
-import {
-  agentPlacedSandbox,
-  agentSandboxPlaced,
-  onAgentSandbox,
-} from "./sandbox-placement.js";
+import { agentPlacedSandbox, agentSandboxPlaced, onAgentSandbox } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import {
   recordedSandboxOpen,
@@ -1112,7 +1109,9 @@ const savedAndDeleted = (
         return yield* Effect.logWarning("a put-away's sandbox was opened anew before its snapshot");
       }
 
-      const started = yield* Effect.result(api.snapshotStarted(place, source));
+      const started = yield* Effect.result(
+        Effect.andThen(credentialsCleared(api, place), api.snapshotStarted(place, source)),
+      );
       const startedAs = Result.isSuccess(started) ? started.success : undefined;
       const snapshotId = startedAs?.id;
 

@@ -1597,14 +1597,25 @@ requests write, plus checks, statuses, and Actions read where the
 installation has granted the App those (`CI_READ_PERMISSIONS`; a mint naming
 a permission the installation never granted fails whole, so they are asked
 only where granted). The token is minted again at each launch and each
-message to a running runner and written into the agent's home
-(`src/agents/github-credential.ts`, through `writeHomeFiles`), replacing the
-one before: `~/.config/vespin/github-token`, which the image's `gh` reads,
-and `~/.config/vespin/github.gitconfig`, an `http.extraheader` the image's
-`/etc/gitconfig` includes, on all of GitHub for the App's token and on the
-repository's own address for a member's. It is never renewed within a turn,
-so a turn longer than the token's hour cannot push until the next message,
-and nothing of it is kept in the store. Who the
+message to a running runner, and `gh` is signed in with it from a file
+that the sign-in deletes (`src/agents/github-credential.ts`,
+`src/agents/sandbox-github-setup.ts`). Git asks for it through git's own
+credential helper protocol: `~/.gitconfig` names, for `https://github.com`
+alone, git's in-memory `cache` helper and then
+`~/.config/vespin/git-credential`, which posts git's ask to
+`/api/agents/git-credential` (`src/agents/sandbox-git-credential-app.ts`)
+with a box token, a signed claim of the session, the sandbox's name, and its
+running boot (`src/agents/sandbox-git-credential-token.ts`, keyed from
+`BETTER_AUTH_SECRET`). The route answers only where that session's recorded
+sandbox is that name and is up on that same boot, and mints the agent's token
+afresh; it signs `gh` in again with each answer. So a turn past the token's
+hour still pushes, since git asks again once GitHub refuses the cached one;
+`gh` alone is renewed only when git asks or a message lands. A member's own
+token answers only for the repository's own path. Before an end-of-turn
+snapshot every credential file is deleted from both homes, `gh` signed out,
+and the port proxy's bearer removed (`src/agents/sandbox-credentials.ts`), so
+a snapshot and a fork of it hold none; the next launch writes them afresh.
+Nothing of it is kept in the store. Who the
 agent writes as is settled once, as its first session starts, and kept on its
 row (`coder-host/checkout.ts`, `AGENT_AUTHOR`). It writes as its requester:
 the member its first origin with one names (`@repo/database/models/origins`),
