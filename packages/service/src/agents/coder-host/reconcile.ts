@@ -31,7 +31,6 @@ import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   hasOpenTurn,
   type LapsedTurn,
-  lapsedAgents,
   lapsedSince,
   lapsedTurnsOf,
   openTurnDeadline,
@@ -78,8 +77,6 @@ const KEEP_UP_SWEEP = {
   SWEEP: Duration.seconds(40),
   ENDING_WITHIN: Duration.minutes(3),
 } as const;
-
-const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
 
 const HELD_BOOT_RECHECK = Duration.minutes(1);
 
@@ -493,58 +490,6 @@ const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
     return true;
   });
 
-const reapLapsedBoots = (now: Date, late?: LateCatches) =>
-  Effect.gen(function* () {
-    const boots = yield* lapsedAgentBoots(now, RECONCILE_SWEEP.AGENTS);
-    let failed = 0;
-
-    for (const boot of boots) {
-      if (yield* failedLapsedBoot(boot, now)) {
-        failed += 1;
-        late?.add(lateAmong([boot.deadlineAt.getTime()], yield* Clock.currentTimeMillis));
-      }
-    }
-
-    return failed;
-  });
-
-export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(function* (
-  now: number,
-  late?: LateCatches,
-) {
-  const boots = yield* reapLapsedBoots(new Date(now), late).pipe(
-    Effect.catchCause((cause) =>
-      Effect.as(Effect.logError(`lapsed first launches were not failed: ${causeKind(cause)}`), 0),
-    ),
-  );
-
-  const agents = yield* lapsedAgents(new Date(now), RECONCILE_SWEEP.AGENTS);
-
-  const exits = yield* Effect.forEach(agents, (agent) => Effect.exit(reconcileAgent(agent, late)), {
-    concurrency: RECONCILE_SWEEP.CONCURRENCY,
-  });
-
-  let settled = 0;
-  let failures = 0;
-
-  for (const [index, exit] of exits.entries()) {
-    if (Exit.isSuccess(exit)) {
-      settled += exit.value.length;
-      continue;
-    }
-
-    failures += 1;
-    const agent = agents[index];
-    yield* Effect.logError(
-      `an agent's lapsed turns were not reaped: ${causeKind(exit.cause)}`,
-    ).pipe(Effect.annotateLogs(agent === undefined ? {} : agentLogIds(agent)));
-  }
-
-  if (failures > 0) return yield* new ReapsFailed({ failures, settled: settled + boots });
-
-  return settled + boots;
-});
-
 type DueStanding<Lapsed> =
   | { readonly answer: DueCheckAnswer }
   | { readonly lapsed: Lapsed; readonly now: number };
@@ -678,8 +623,3 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     return names.length;
   },
 );
-
-class ReapsFailed extends Data.TaggedError("ReapsFailed")<{
-  readonly failures: number;
-  readonly settled: number;
-}> {}
