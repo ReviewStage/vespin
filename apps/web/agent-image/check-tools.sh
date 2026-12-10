@@ -10,28 +10,44 @@ case "$(uname -m)" in
     ;;
 esac
 
-readonly browsers=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
-readonly cursor_platform="/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${arch}"
-readonly runner=/opt/agent/agent-runner
-readonly display=98
-readonly devtools=9398
+readonly probe_seconds=300
+export arch debian
+declare -rx browsers=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
+declare -rx cursor_platform="/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${arch}"
+declare -rx runner=/opt/agent/agent-runner
+declare -rx display=98
+declare -rx devtools=9398
 export NODE_PATH=/usr/local/lib/node_modules
 export PLAYWRIGHT_BROWSERS_PATH="$browsers"
 export GH_STACK_NO_UPDATE_NOTIFIER=1
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
+outputs=$(mktemp -d) || exit 1
+export work
 cd "$work" || exit 1
 failed=()
 
 check() {
-  local name=$1 out
-  shift
-  if out=$("$@" 2>&1 < /dev/null); then
-    printf 'ok    %-22s %s\n' "$name" "$(head -n 1 <<< "$out" | cut -c 1-100)"
-  else
-    printf 'FAIL  %-22s\n%s\n' "$name" "$(tail -n 20 <<< "$out")"
-    failed+=("$name")
+  local shown= name out status
+  if [ "$1" = --log ]; then
+    shown=$2
+    shift 2
   fi
+  name=$1
+  shift
+  out="$outputs/$name"
+  timeout --verbose --kill-after=10 "$probe_seconds" bash -u -o pipefail -c '"$@"' "$name" "$@" > "$out" 2>&1 < /dev/null
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    printf 'ok    %-22s %s\n' "$name" "$(head -n 1 "$out" | cut -c 1-100)"
+    return
+  fi
+  printf 'FAIL  %-22s exit %s\n%s\n' "$name" "$status" "$(tail -n 20 "$out")"
+  if [ -n "$shown" ] && [ -f "$shown" ]; then
+    echo "$shown:"
+    tail -n 10 "$shown"
+  fi
+  failed+=("$name")
 }
 
 architecture() {
@@ -159,10 +175,19 @@ codex_sandbox() {
 
 runner_unit() {
   node -e "require('$runner/sentry_cpu_profiler-linux-${arch}-glibc-137.node')" || return 1
+  local exited
   env -u APP_RUNNER_TOKEN timeout 60 node "$runner/agent-runner.mjs" < /dev/null > runner.out 2>&1
-  grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null || { cat runner.out; return 1; }
+  exited=$?
+  if [ "$exited" -ne 1 ] || ! grep 'APP_RUNNER_TOKEN is not set' runner.out > /dev/null; then
+    echo "runner exited $exited"
+    cat runner.out
+    return 1
+  fi
   echo "bundle starts and the ${arch} profiler loads"
 }
+
+export -f architecture tmux_session ripgrep zstd_round_trip phone_video heic_decoder recording_encoder \
+  agent_browser headless_pdf gtk docker_engine cursor_sdk codex_sandbox runner_unit
 
 check architecture architecture
 check node node --version
@@ -187,7 +212,7 @@ check flock flock --version
 check ffmpeg-phone-video phone_video
 check poppler pdftoppm -v
 check heif-heic heic_decoder
-check docker docker_engine
+check --log /var/log/dockerd.log docker docker_engine
 check playwright playwright --version
 check playwright-ffmpeg recording_encoder
 check agent-browser agent_browser
@@ -200,7 +225,7 @@ check cursor-sdk cursor_sdk
 check agy agy --version
 check agent-runner runner_unit
 
-rm -rf "$work"
+rm -rf "$work" "$outputs"
 if [ "${#failed[@]}" -gt 0 ]; then
   echo "agent tools that do not run on $(uname -m): ${failed[*]}" >&2
   exit 1
