@@ -169,7 +169,9 @@ import {
   type DelegationView,
   delegationView,
   type SentWords,
+  type SetupResult,
   sentWords,
+  setupResultOf,
   shownPageVersion,
   TOOL_TARGET,
   type ToolCallView,
@@ -255,6 +257,7 @@ export const TRANSCRIPT_ITEM = {
   MEDIA: "media",
   PAGE: "page",
   PULL_REQUEST: "pull-request",
+  SETUP: "setup",
   GITHUB: "github",
   TODOS: "todos",
   CARRY_ON: "carry-on",
@@ -318,6 +321,7 @@ const TRANSCRIPT_PIECE = {
   LINE: "line",
   PAGE: "page",
   PULL_REQUEST: "pull-request",
+  SETUP: "setup",
   MEDIA: "media",
   FOOT: "foot",
   WORKING: "working",
@@ -642,6 +646,7 @@ export type TranscriptItem = {
       readonly additions: number | undefined;
       readonly deletions: number | undefined;
     }
+  | { readonly kind: typeof TRANSCRIPT_ITEM.SETUP; readonly result: SetupResult }
   | { readonly kind: typeof TRANSCRIPT_ITEM.NOTICE; readonly notice: TranscriptNotice }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.GAP;
@@ -2217,6 +2222,7 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.MEDIA,
   TRANSCRIPT_ITEM.PAGE,
   TRANSCRIPT_ITEM.PULL_REQUEST,
+  TRANSCRIPT_ITEM.SETUP,
   TRANSCRIPT_ITEM.TODOS,
   TRANSCRIPT_ITEM.CARRY_ON,
   TRANSCRIPT_ITEM.FOOT,
@@ -2662,19 +2668,38 @@ function chatSaidFiles(
 interface ChatWork {
   readonly shown: boolean | undefined;
   readonly items: readonly TranscriptItem[];
+  readonly setup: readonly TranscriptItem[];
 }
 
 function chatWork(line: ManagerChatLine, view: ManagerChatView, reading: ItemsReading): ChatWork {
   const { message } = line;
   const work = line.work === undefined ? [] : (view.work.get(line.work) ?? []);
 
-  if (work.length === 0) return { shown: undefined, items: [] };
+  if (work.length === 0) return { shown: undefined, items: [], setup: [] };
   const shown = foldTurned(reading.toggles, linePlace(message.id, message.id));
 
   return {
     shown,
     items: shown ? workItems(work, message.id, CHAT_WORK_PLACE.MESSAGE, false, reading) : [],
+    setup: chatSetupItems(message.id, work),
   };
+}
+
+function chatSetupItems(message: string, parts: readonly AgentPart[]): readonly TranscriptItem[] {
+  return parts.flatMap((part) => {
+    const result = part.kind === AGENT_PART.TOOL ? setupResultOf(part.output) : undefined;
+
+    if (result === undefined || part.kind !== AGENT_PART.TOOL) return [];
+
+    return [
+      {
+        place: pieceOf(linePlace(message, part.callId), TRANSCRIPT_PIECE.SETUP),
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.SETUP,
+        result,
+      },
+    ];
+  });
 }
 
 function chatSenderOf(
@@ -2851,6 +2876,7 @@ function chatLineItems(
       by: undefined,
       workShown: work.shown,
     },
+    ...work.setup,
     ...work.items,
   ];
 }

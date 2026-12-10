@@ -17,7 +17,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
-import type { SentWords } from "@repo/features/tool-call-model";
+import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
 import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -1686,6 +1686,7 @@ interface RowDrawing {
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
+  readonly setupResult?: ((result: SetupResult) => ReactNode) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
@@ -2419,6 +2420,21 @@ function RowBody({
           </InlineHost>
         </View>
       );
+    case TRANSCRIPT_ITEM.SETUP: {
+      const card = drawing.setupResult?.(item.result);
+
+      return card === undefined ? null : (
+        <View
+          style={[
+            styles.row,
+            { paddingLeft: cardInset(item, drawing), paddingRight: SPACE.S4 },
+            { paddingVertical: SPACE_OFF_GRID.S1_5 },
+          ]}
+        >
+          <InlineHost matchContents={{ vertical: true }}>{card}</InlineHost>
+        </View>
+      );
+    }
     case TRANSCRIPT_ITEM.CALL_MARK:
       return (
         <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>

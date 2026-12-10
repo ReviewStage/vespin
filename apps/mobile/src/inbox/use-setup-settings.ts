@@ -1,0 +1,56 @@
+import { integrationProviderFromWire } from "@repo/features/integration-wire";
+import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { settingPlaceOf } from "@repo/settings/setting-tiers";
+import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import { useCallback } from "react";
+import { useChosenWorkspace } from "../chosen-workspace.js";
+import { appStateQuery } from "../host/app-state-query.js";
+import { openInSafari } from "../open-link.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
+import { phonePage } from "../settings-pages.js";
+
+const NO_WORKSPACES: readonly Workspace[] = [];
+
+export function useSetupSettings(
+  connected: (provider: string) => boolean,
+): (key: string) => (() => void) | undefined {
+  const router = useRouter();
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const { chosen } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
+
+  return useCallback(
+    (key: string) => {
+      const place = settingPlaceOf(key);
+
+      if (place === undefined) return undefined;
+      const { link } = place;
+
+      if (
+        link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS &&
+        integrationProviderFromWire(key) !== undefined
+      )
+        return connected(key)
+          ? () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection: key } })
+          : () => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS);
+
+      const page = phonePage(link.page);
+
+      if (page !== undefined) return () => router.push(page.route, { withAnchor: true });
+
+      if (chosen === undefined) return undefined;
+
+      return () =>
+        openInSafari(
+          linkOf(
+            { kind: LINK_DESTINATION.SETTINGS, page: link.page, sub: link.sub },
+            linkWorkspaceStep(chosen.id, workspaces ?? NO_WORKSPACES),
+          ),
+        );
+    },
+    [router, chosen, workspaces, connected],
+  );
+}

@@ -79,7 +79,8 @@ export const ASK_GLYPH = {
   [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
   [INBOX_ASK.DO]: GLYPH.DO,
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
-} as const satisfies Record<Exclude<InboxAsk["type"], typeof INBOX_ASK.SETUP>, Glyph>;
+  [INBOX_ASK.SETUP]: GLYPH.PLUG,
+} as const satisfies Record<InboxAsk["type"], Glyph>;
 
 export const ROW_MARK = {
   BARE: "bare",
@@ -356,6 +357,37 @@ export type AskHead = {
   readonly words: string;
 };
 
+export function GlyphPress({
+  glyph,
+  label,
+  testId,
+  onPress,
+}: {
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly testId: string;
+  readonly onPress: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(label), accessibilityIdentifier(testId)]}
+    >
+      <Image
+        {...glyphImage(glyph)}
+        size={MARK_SIZE.GLYPH}
+        color={colors.TEXT_MUTED}
+        modifiers={[
+          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      />
+    </SwiftUIButton>
+  );
+}
+
 export function ResolvableAsk({
   head,
   resolve,
@@ -365,8 +397,6 @@ export function ResolvableAsk({
   readonly resolve: AskResolve | undefined;
   readonly children: ReactNode;
 }) {
-  const colors = useColors();
-
   return (
     <VStack
       alignment="leading"
@@ -387,24 +417,12 @@ export function ResolvableAsk({
         </VStack>
         {resolve === undefined ? null : (
           <Overlay.Content>
-            <SwiftUIButton
+            <GlyphPress
+              glyph={GLYPH.CLOSE}
+              label={resolve.label}
+              testId={RESOLVE_ASK_ID}
               onPress={resolve.onPress}
-              modifiers={[
-                buttonStyle("plain"),
-                accessibilityLabel(resolve.label),
-                accessibilityIdentifier(RESOLVE_ASK_ID),
-              ]}
-            >
-              <Image
-                {...glyphImage(GLYPH.CLOSE)}
-                size={MARK_SIZE.GLYPH}
-                color={colors.TEXT_MUTED}
-                modifiers={[
-                  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
-                  SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-                ]}
-              />
-            </SwiftUIButton>
+            />
           </Overlay.Content>
         )}
       </Overlay>

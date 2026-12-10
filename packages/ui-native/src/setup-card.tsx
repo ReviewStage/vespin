@@ -1,0 +1,96 @@
+import { HStack, Image } from "@expo/ui/swift-ui";
+import { accessibilityHidden, accessibilityIdentifier } from "@expo/ui/swift-ui/modifiers";
+import { useScaledSize } from "./accessibility.js";
+import { GlyphPress } from "./ask-card.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { Card } from "./card.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import type { IntegrationMarkAsset } from "./integration-marks.js";
+import { ConnectionBody, type ConnectionLine, ConnectionMark } from "./settings-form.js";
+import { useColors } from "./tokens/colors.js";
+import { MARK_SIZE, SPACE } from "./tokens/space.js";
+
+const SETUP_CARD_ID = "setup-card";
+
+const SETUP_PRESS = {
+  SETTINGS: { label: "Open in Settings", testId: "setup-settings" },
+  DISMISS: { label: "Not now", testId: "setup-dismiss" },
+} as const;
+
+export type SetupCardMark =
+  | { readonly asset: IntegrationMarkAsset; readonly glyph?: undefined }
+  | { readonly glyph: Glyph; readonly asset?: undefined };
+
+export interface SetupCardAct {
+  readonly label: string;
+  readonly quiet?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onPress: () => void;
+}
+
+function SetupLead({ mark }: { readonly mark: SetupCardMark }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.CONNECTION);
+
+  if (mark.asset !== undefined) return <ConnectionMark mark={mark.asset} />;
+
+  return (
+    <Image
+      {...glyphImage(mark.glyph)}
+      size={size}
+      color={colors.TEXT_MUTED}
+      modifiers={[accessibilityHidden()]}
+    />
+  );
+}
+
+export function SetupCard({
+  mark,
+  title,
+  lines,
+  settled,
+  act,
+  onSettings,
+  onDismiss,
+}: {
+  readonly mark: SetupCardMark;
+  readonly title: string;
+  readonly lines: readonly ConnectionLine[];
+  readonly settled: boolean;
+  readonly act?: SetupCardAct | undefined;
+  readonly onSettings?: (() => void) | undefined;
+  readonly onDismiss?: (() => void) | undefined;
+}) {
+  const end =
+    act === undefined && onSettings === undefined && onDismiss === undefined ? null : (
+      <HStack spacing={SPACE.S1}>
+        {act === undefined ? null : (
+          <Button
+            label={act.label}
+            look={act.quiet === true ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED}
+            size={BUTTON_SIZE.SMALL}
+            disabled={act.disabled}
+            onPress={act.onPress}
+          />
+        )}
+        {onSettings === undefined ? null : (
+          <GlyphPress glyph={GLYPH.SETTINGS} {...SETUP_PRESS.SETTINGS} onPress={onSettings} />
+        )}
+        {onDismiss === undefined ? null : (
+          <GlyphPress glyph={GLYPH.CLOSE} {...SETUP_PRESS.DISMISS} onPress={onDismiss} />
+        )}
+      </HStack>
+    );
+
+  return (
+    <Card modifiers={[accessibilityIdentifier(SETUP_CARD_ID)]}>
+      <ConnectionBody
+        lead={<SetupLead mark={mark} />}
+        name={title}
+        lines={lines}
+        end={end}
+        muted={settled}
+      />
+    </Card>
+  );
+}
