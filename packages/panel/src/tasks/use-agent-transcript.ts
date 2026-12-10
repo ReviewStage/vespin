@@ -275,10 +275,11 @@ function turnsDrawn(messages: readonly AgentTranscriptMessage[] | undefined): Ho
 function liveSpent(
   newest: AppTranscriptNewestRead,
   followedAt: number,
+  startedAt: number,
 ): Partial<Record<PanelSpanAttribute, number>> {
   const { liveSealedAt, liveRowsAt } = newest;
 
-  if (liveSealedAt === undefined) return {};
+  if (liveSealedAt === undefined || liveSealedAt < startedAt) return {};
 
   return {
     [PANEL_SPAN_ATTRIBUTE.LIVE_SEAL]: liveSealedAt - followedAt,
@@ -309,7 +310,7 @@ function readSpent(
       : {
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
           [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: (newest.pastAskedAt ?? read.askedAt) - newest.laidAt,
-          ...liveSpent(newest, read.followedAt),
+          ...liveSpent(newest, read.followedAt, startedAt),
         }),
   };
 }
