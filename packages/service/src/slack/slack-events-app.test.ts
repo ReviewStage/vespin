@@ -22,7 +22,7 @@ import {
 import { readTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
+import { organization, user } from "@repo/database/schemas/auth";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
@@ -31,7 +31,13 @@ import {
   SLACK_MANAGER_APP_STATE,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openManagerAgent,
+  openRunningTurn,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -93,6 +99,8 @@ const SLACK_HEADER = {
   SIGNATURE: "x-slack-signature",
 } as const;
 
+const OUTSIDE_SLACK_USER = { ID: "U0OUTSIDE", NAME: "Hunter *ops*" } as const;
+
 interface SlackCall {
   readonly method: string;
   readonly args: Readonly<Record<string, string>>;
@@ -113,10 +121,17 @@ function fakeSlack(
         return Effect.succeed({ ok: true, user: { id: `U-${args.email}` } });
       case "users.info": {
         const email = args.user?.startsWith("U-") ? args.user.slice(2) : undefined;
+        const outside = args.user === OUTSIDE_SLACK_USER.ID;
 
         return Effect.succeed({
           ok: true,
-          user: { profile: email === undefined ? {} : { email } },
+          user: {
+            profile: outside
+              ? { display_name: OUTSIDE_SLACK_USER.NAME }
+              : email === undefined
+                ? {}
+                : { email },
+          },
         });
       }
 
@@ -575,9 +590,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
       });
 
-      const { agentId, owner, conversationId } = yield* openManagerApp;
+      const { agentId, owner, conversationId, organizationId } = yield* openManagerApp;
       yield* connectAgentApiKeys(owner);
       const database = yield* Database;
+      const teammate = `user-${randomUUID()}`;
+      yield* database.insert(user).values({ id: teammate, name: "Charles", email: "c@app.test" });
+      yield* joinWorkspace(organizationId, teammate);
+      yield* recordSlackMemberLookup(organizationId, teammate, "U0CHARLES");
+
+      const [workspace] = yield* database
+        .select({ slug: organization.slug })
+        .from(organization)
+        .where(eq(organization.id, organizationId));
 
       const dm = {
         type: "event_callback",
@@ -588,7 +612,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           type: "message",
           channel_type: "im",
           user: `U-${yield* ownerEmail(owner)}`,
-          text: "where do we stand on pricing?",
+          text: `<@U0MANAGER> where do we stand on pricing, <@U0CHARLES> and <@${OUTSIDE_SLACK_USER.ID}>? See <#C0001|feedback>, <!here>`,
           ts: "1700000004.000100",
           channel: "D0MANAGER",
         },
@@ -606,7 +630,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: "where do we stand on pricing?",
+            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE)? See #feedback, @here`,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -1056,7 +1080,10 @@ it.layer(SUITE)("our Slack route", (it) => {
               writer: storeWriter({ tools: CODER_TOOL_SET }),
               clientKey: "call-2",
             },
-            unparsedWire({ text: "Friday, as planned.", thread_ts: root }),
+            unparsedWire({
+              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE).",
+              thread_ts: root,
+            }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
 
@@ -1073,7 +1100,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(
           mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.username, args.text]),
           [
-            ["C0001", "1700000003.000100", "Pricing", "Friday, as planned."],
+            ["C0001", "1700000003.000100", "Pricing", "Friday, as planned, <@U0OUTSIDE>."],
             ["C0001", "1700000003.000100", "Ada Lovelace (Vespin)", "Thanks !channel!"],
           ],
         );

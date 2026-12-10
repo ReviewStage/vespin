@@ -77,7 +77,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
-import { agentLink } from "../agents/written-mentions.js";
+import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
 import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
@@ -96,6 +96,7 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
+import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 import { askDmIn, rewriteThreadDm, settledLine, threadDmAt } from "./thread-dms.js";
@@ -122,7 +123,7 @@ const SLACK_THREAD_CHANNELS: ReadonlySet<string> = new Set(Object.values(SLACK_T
 
 const DIRECT_CHANNEL_PREFIX = "D";
 
-const USER_MENTION = /<@([A-Z0-9]+)>/gu;
+const USER_MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/gu;
 
 const NAMED_REPOSITORY = /(?:^|\s)([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)(?=$|\s|[,;:!?)])/u;
 
@@ -456,6 +457,36 @@ export const memberIn = Effect.fnUntraced(function* (
   return found;
 });
 
+const mentionNaming = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  addressed: SlackAddressed,
+  organizationId: string,
+  userId: string,
+) {
+  const naming: SlackMentionNaming = {
+    workspace: yield* workspaceStepOf(userId, organizationId),
+    memberOf: (slackUserId) =>
+      memberIn(bot, bot.userEmail(slackUserId), organizationId, {
+        teamId: addressed.teamId,
+        slackUserId,
+      }),
+    slackName: bot.userName,
+  };
+
+  return naming;
+});
+
+const namedAddressed = Effect.fnUntraced(function* (
+  naming: SlackMentionNaming,
+  heard: SlackAddressed,
+  earlier: readonly SlackThreadMessage[],
+) {
+  const named = yield* slackTextsNamed(naming, [heard.text, ...earlier.map(threadLine)]);
+  const [text = heard.text, ...earlierLines] = named;
+
+  return { addressed: { ...heard, text }, earlierLines };
+});
+
 const startRepository = Effect.fnUntraced(function* (
   organizationId: string,
   userId: string,
@@ -506,8 +537,8 @@ function threadLine(message: SlackThreadMessage): string {
   return `${message.bot ? "(a bot)" : `<@${message.user ?? "unknown"}>`}: ${message.text}`;
 }
 
-function fittedThread(earlier: readonly SlackThreadMessage[], room: number): string {
-  const [first, ...replies] = earlier.map(threadLine);
+function fittedThread(earlier: readonly string[], room: number): string {
+  const [first, ...replies] = earlier;
 
   if (first === undefined) return "";
   const whole = escapeHtmlText([first, ...replies].join("\n"));
@@ -536,7 +567,7 @@ function fittedThread(earlier: readonly SlackThreadMessage[], room: number): str
   return [head, ...omitted, ...newestFirst.toReversed()].join("\n");
 }
 
-function withThread(lines: readonly string[], earlier: readonly SlackThreadMessage[]): string {
+function withThread(lines: readonly string[], earlier: readonly string[]): string {
   if (earlier.length === 0) return lines.join("\n\n");
   const room = PROMPT_BOUND - lines.join("\n\n").length - THREAD_FRAME_CHARS;
 
@@ -549,7 +580,7 @@ function withThread(lines: readonly string[], earlier: readonly SlackThreadMessa
 
 function startPrompt(
   addressed: SlackAddressed,
-  earlier: readonly SlackThreadMessage[],
+  earlier: readonly string[],
   permalink: Option.Option<string>,
 ): string {
   const words = addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2);
@@ -591,7 +622,7 @@ function slackLine(
 function followUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
-  earlier: readonly SlackThreadMessage[] = [],
+  earlier: readonly string[] = [],
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "the Slack thread",
@@ -612,7 +643,7 @@ function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   chatRoot: string,
-  earlier: readonly SlackThreadMessage[],
+  earlier: readonly string[],
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "a Slack thread you speak in",
@@ -691,12 +722,15 @@ const continueFromSlack = Effect.fnUntraced(function* (
 
 const sendToAgent = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
-  addressed: SlackAddressed,
+  heard: SlackAddressed,
   organizationId: string,
   userId: string,
   agentId: string,
   earlier: readonly SlackThreadMessage[] = [],
 ) {
+  const naming = yield* mentionNaming(bot, heard, organizationId, userId);
+  const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
+
   const agent = Option.filter(
     yield* agentTakingMessage(userId, agentId, readVisibleAgent),
     (read) => read.archivedAt === null,
@@ -731,8 +765,8 @@ const sendToAgent = Effect.fnUntraced(function* (
       {
         text:
           chat === undefined
-            ? followUpPrompt(addressed, permalink, earlier)
-            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id, earlier),
+            ? followUpPrompt(addressed, permalink, earlierLines)
+            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id, earlierLines),
         attachments,
         serverWords: addressed.text,
         clientKey: addressed.eventId,
@@ -816,17 +850,19 @@ const slackTaskOf = Effect.fnUntraced(function* (
 
 const startFromSlack = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
-  addressed: SlackAddressed,
+  heard: SlackAddressed,
   organizationId: string,
   userId: string,
 ) {
-  const thread = threadOf(addressed);
-  const repository = yield* startRepository(organizationId, userId, addressed);
+  const thread = threadOf(heard);
+  const repository = yield* startRepository(organizationId, userId, heard);
 
   const messages =
-    addressed.threadTs === undefined ? [] : yield* bot.threadMessages(addressed.channel, thread);
+    heard.threadTs === undefined ? [] : yield* bot.threadMessages(heard.channel, thread);
 
-  const earlier = earlierInThread(messages, addressed);
+  const earlier = earlierInThread(messages, heard);
+  const naming = yield* mentionNaming(bot, heard, organizationId, userId);
+  const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const attachments = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
@@ -850,7 +886,7 @@ const startFromSlack = Effect.fnUntraced(function* (
       cause: made.success.cause,
       idempotencyKey: addressed.eventId,
       choice: undefined,
-      prompt: startPrompt(addressed, earlier, permalink),
+      prompt: startPrompt(addressed, earlierLines, permalink),
       attachments,
       carried: slackLine(
         addressed,
@@ -913,12 +949,13 @@ const dmReplyAnswers = Effect.fnUntraced(function* (
 
 const postDmReply = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
+  words: string,
   userId: string,
   itemId: string,
   attachments: readonly AgentAttachment[],
 ) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
-  const said = { text: addressed.text, clientKey: addressed.eventId, attachments };
+  const said = { text: words, clientKey: addressed.eventId, attachments };
   const plain = Effect.as(messageAsMember(writer, userId, itemId, said), undefined);
   const answering = yield* dmReplyAnswers(addressed, userId, itemId, attachments);
 
@@ -957,7 +994,12 @@ const replyToThreadDm = Effect.fnUntraced(function* (
   }
 
   const attachments = yield* sharedFiles(bot, addressed.files);
-  const posted = yield* Effect.result(postDmReply(addressed, member.value, dm.itemId, attachments));
+  const naming = yield* mentionNaming(bot, addressed, dm.organizationId, member.value);
+  const [words = addressed.text] = yield* slackTextsNamed(naming, [addressed.text]);
+
+  const posted = yield* Effect.result(
+    postDmReply(addressed, words, member.value, dm.itemId, attachments),
+  );
 
   if (Result.isFailure(posted)) {
     yield* bot.reply(addressed.channel, thread, refusalReply("post your reply", posted.failure));
