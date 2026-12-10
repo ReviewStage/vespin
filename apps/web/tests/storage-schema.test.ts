@@ -162,6 +162,7 @@ const DECLARED_TABLES = [
   "workspace_experiment",
   "workspace_former_slug",
   "workspace_install_script",
+  "workspace_preference",
   "workspace_repository_run_action",
   "workspace_repository_setup",
   "workspace_sandbox_script_run",
