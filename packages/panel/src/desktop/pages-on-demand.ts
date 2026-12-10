@@ -248,7 +248,7 @@ export const prefetchManagerSettings = managerSettings.prefetch;
 
 export const releasePullRequestTabPrefetch = pullRequestTabGate.open;
 
-export function prefetchPullRequestTab(): void {
+function prefetchPullRequestTab(): void {
   void pullRequestTabGate.opened.then(() => pullRequestTab.load()).catch(() => undefined);
 }
 
