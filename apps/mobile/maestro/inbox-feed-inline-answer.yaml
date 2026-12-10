@@ -28,6 +28,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-todo
+- startRecording: inbox-feed-inline-reveal
 - runFlow:
     file: subflows/slow-search.yaml
     env:
@@ -38,6 +39,7 @@ appId: dev.vespin.ios
     env:
       ID: "feed-card-composer-field"
       BELOW: "Wait for rounding"
+- stopRecording
 - assertVisible: "Cut it now"
 - assertVisible: "Wait for rounding"
 - assertVisible:
