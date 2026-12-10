@@ -12,7 +12,7 @@ import {
   text,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt } from "./_helpers.js";
+import { createdAt, timestamptz } from "./_helpers.js";
 import { conversations } from "./storage.js";
 
 export const RESUME_ROLE = {
@@ -76,4 +76,16 @@ export const claudeSessionBlob = pgTable(
     createdAt: createdAt(),
   },
   (table) => [check("claude_session_blob_refs", sql`${table.refs} >= 0`)],
+);
+
+export const claudeSessionBlobBackfill = pgTable(
+  "claude_session_blob_backfill",
+  {
+    id: integer("id").primaryKey().default(1),
+    after: bigint("after", { mode: "number" }).notNull().default(0),
+    pass: integer("pass").notNull().default(1),
+    passed: text("passed").array().notNull().default(sql`'{}'::text[]`),
+    leasedUntil: timestamptz("leased_until"),
+  },
+  (table) => [check("claude_session_blob_backfill_one", sql`${table.id} = 1`)],
 );
