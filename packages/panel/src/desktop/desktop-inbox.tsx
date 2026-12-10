@@ -33,6 +33,7 @@ import {
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
+import { InboxFocus } from "../tasks/inbox-focus.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
@@ -49,6 +50,7 @@ const NO_UNREAD: readonly StripTab[] = [];
 
 const INBOX_VIEW = {
   FEED: "feed",
+  FOCUS: "focus",
   LATER: "later",
 } as const;
 
@@ -57,12 +59,18 @@ type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   [INBOX_VIEW.FEED]: "Inbox",
+  [INBOX_VIEW.FOCUS]: "Focus",
   [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const;
 
 function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
   return [
     { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
+    {
+      value: INBOX_VIEW.FOCUS,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.FOCUS],
+      icon: <GLYPH.CARD_STACK />,
+    },
     {
       value: INBOX_VIEW.LATER,
       label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
@@ -311,6 +319,21 @@ const DrawnInbox = memo(function DrawnInbox({
                   />
                 </ThreadDoorsProvider>
               </Fill>
+              {view === INBOX_VIEW.FOCUS ? (
+                <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.FOCUS]}>
+                  <InboxFocus
+                    groups={shownGroups}
+                    whole={shownWhole}
+                    tasks={tasks}
+                    agents={named}
+                    marks={marks}
+                    reading={reading}
+                    shown={tasks.shown && !sideFocused}
+                    head={head}
+                    onLeave={() => setView(INBOX_VIEW.FEED)}
+                  />
+                </Fill>
+              ) : null}
               {view === INBOX_VIEW.LATER ? (
                 <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.LATER]}>
                   {head}

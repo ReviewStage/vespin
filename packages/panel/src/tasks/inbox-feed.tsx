@@ -2562,6 +2562,60 @@ function InboxFeedSkeleton(): React.JSX.Element {
   );
 }
 
+export function InboxFocusCard({
+  holder,
+  row,
+  whole,
+  tasks,
+  agents,
+  marks,
+}: {
+  holder: InboxAnyHolder;
+  row: InboxRow;
+  whole: InboxItem | undefined;
+  tasks: TasksControl;
+  agents: AgentsControl;
+  marks: InboxReadMarks;
+}): React.JSX.Element {
+  const place = useItemPlace(holder, tasks);
+  const task = holderTask(holder);
+  const [shownUnread] = useState(() => isUnread(row));
+
+  const openPlace = () => {
+    if (task === undefined) tasks.agentView.onOpen(row.agentId);
+    else tasks.onShowTask(task.id);
+  };
+
+  return (
+    <FeedCard
+      place={place}
+      title={row.title}
+      glyph={<PlaceMark entity={holderEntity(holder, row.agentId)} name={place} />}
+      onOpenPlace={openPlace}
+      unread={shownUnread}
+    >
+      <TaskThread
+        holder={holder}
+        row={row}
+        unread={shownUnread}
+        whole={whole}
+        tasks={tasks}
+        agents={agents}
+        marks={marks}
+        allReplies={false}
+        onView={undefined}
+        boxed
+        frame={(messages, box) => (
+          <>
+            {messages}
+            <ReplyBoxPart>{box}</ReplyBoxPart>
+          </>
+        )}
+      />
+    </FeedCard>
+  );
+}
+
 const TRIAGE_WORDS = {
   GROUP: "Inbox",
   NEXT: "Next card",

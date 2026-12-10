@@ -81,103 +81,55 @@ export * from "./components/caption-field/caption-field.js";
 export * from "./components/card/card.js";
 
 export * from "./components/card-press/card-press.js";
-
+export * from "./components/card-stack/card-stack.js";
 export * from "./components/check-glyph/check-glyph.js";
-
 export * from "./components/checkbox/checkbox.js";
-
 export * from "./components/chip/chip.js";
-
 export * from "./components/chip-popover/chip-popover.js";
-
 export * from "./components/choice/count-part.js";
-
 export * from "./components/choice-bar/choice-bar.js";
-
 export * from "./components/choice-list/choice-list.js";
-
 export * from "./components/code-card/code-card.js";
-
 export * from "./components/code-card/code-editor.js";
-
 export * from "./components/code-card/code-preview.js";
-
 export * from "./components/code-card/file-code-card.js";
-
 export * from "./components/collection-page/collection-page.js";
-
 export * from "./components/combobox/combobox.js";
-
 export * from "./components/combobox/use-combobox-field.js";
-
 export * from "./components/command-ask/command-ask.js";
-
 export * from "./components/comment/comment.js";
-
 export * from "./components/comment/comment-pin.js";
-
 export * from "./components/comment/comment-quote.js";
-
 export * from "./components/composer-frame/composer-body.js";
-
 export * from "./components/composer-frame/composer-foot.js";
-
 export * from "./components/composer-frame/composer-frame.js";
-
 export * from "./components/confirm-dialog/confirm-dialog.js";
-
 export * from "./components/copy-button/copy-button.js";
-
 export * from "./components/copy-field/copy-field.js";
-
 export * from "./components/corner-count/corner-count.js";
-
 export * from "./components/count-figure/count-figure.js";
-
 export * from "./components/date-range-picker/date-range-picker.js";
-
 export * from "./components/detail-page/detail-page.js";
-
 export * from "./components/dialog/dialog.js";
-
 export * from "./components/dialog/dialog-actions.js";
-
 export * from "./components/disclosure/disclosure.js";
-
 export * from "./components/document-outline/document-outline.js";
-
 export * from "./components/document-rule/document-rule.js";
-
 export * from "./components/draft-card/draft-card.js";
-
 export * from "./components/drawer-swipe/drawer-scrim.js";
-
 export * from "./components/drawer-swipe/use-drawer-swipe.js";
-
 export * from "./components/drop-line/drop-line.js";
-
 export * from "./components/drop-slot/drop-slot.js";
-
 export * from "./components/edge-clip/edge-clip.js";
-
 export * from "./components/edit-actions/edit-actions.js";
-
 export * from "./components/editable-block/editable-block.js";
-
 export * from "./components/editable-heading/editable-heading.js";
-
 export * from "./components/email-chips-field/email-chips-field.js";
-
 export * from "./components/empty-state/empty-state.js";
-
 export * from "./components/error-line/error-line.js";
-
 export * from "./components/error-state/error-state.js";
-
 export * from "./components/event-notes/event-notes.js";
-
 export * from "./components/facts/facts.js";
-
 export * from "./components/feed-card/feed-card.js";
 
 export * from "./components/file-picker/file-picker.js";
