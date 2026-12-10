@@ -81,6 +81,7 @@ beforeEach(() => {
       }
 
       observe(): void {
+        if (this.watching) return;
         this.watching = true;
         this.delivered = undefined;
       }
