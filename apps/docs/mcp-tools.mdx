@@ -114,7 +114,7 @@ The workspace's tasks, newest first, 50 a page, and your sidebar sections.
 | --- | --- | --- |
 | `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
 | `nameContains` | string | Only the tasks whose name holds these words, whatever their case; leave it out for all. (1–200 characters) |
-| `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Only the tasks that stand here; leave it out for all. |
+| `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Filter by status; omit for all. |
 | `assignee` | string or null | Only the tasks assigned to this member, by their mention link, or null for the tasks no one is assigned to; leave it out for all. |
 | `offset` | integer | How many of the matching tasks to pass over, newest first: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
@@ -175,7 +175,7 @@ Turns one relation between two tasks into another kind, in one step.
 | `taskId` | string, required | The task whose relation to move, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
 | `otherTaskId` | string, required | The other task of the relation, in the same workspace, by the id list_tasks answered or by its key. (1–64 characters) |
 | `from` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | How the other task stands to the task now: blocked-by (the other blocks it), blocks (it blocks the other), sub-task (the other is its child), or parent (the other is its parent). |
-| `to` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | How the other task stands to the task once moved, in the same words as from, and another kind than from. |
+| `to` | `blocked-by` \| `blocks` \| `sub-task` \| `parent`, required | The new relation, in the same terms as `from`; must differ from `from`. |
 
 ### delete_task
 
