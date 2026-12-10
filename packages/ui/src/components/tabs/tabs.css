@@ -15,8 +15,6 @@
   .ui-tab {
     --ui-tab-start: var(--ui-space-8);
     --ui-tab-end: var(--ui-space-12);
-    --ui-underline-start: var(--ui-tab-start);
-    --ui-underline-end: var(--ui-tab-end);
     --ui-tab-close: var(--ui-space-24);
     --ui-tab-close-inset: var(--ui-space-4);
     --ui-tab-close-fade: linear-gradient(

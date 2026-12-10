@@ -185,7 +185,7 @@ const THUMB_BOX =
   "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
 
 const THUMB_LOOK = {
-  underline: `${UNDERLINE_BAR} [--ui-underline-start:var(--ui-choice-pad)] [--ui-underline-end:var(--ui-choice-pad)]`,
+  underline: UNDERLINE_BAR,
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
