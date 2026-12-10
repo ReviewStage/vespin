@@ -136,6 +136,7 @@ export interface MemorySandboxHooks {
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
   readonly routedAt?: (name: string, port: number) => string;
+  readonly extendsLifetime?: boolean;
 }
 
 export const MEMORY_PORT_ACCESS = {
@@ -792,6 +793,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               resume: async (handle: MemoryHandle) => {
                 resumed(recordOf(handle));
               },
+            }
+          : undefined),
+        ...(hooks.extendsLifetime === true
+          ? {
+              extendLifetime: async () => undefined,
             }
           : undefined),
         getInfo: async (handle) => {

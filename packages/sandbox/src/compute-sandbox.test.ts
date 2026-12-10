@@ -422,6 +422,13 @@ it.effect.each([
     restoredVcpus: undefined,
     lifetimeMs: Duration.toMillis(LIFETIME),
   },
+  {
+    said: "a provider that extends lifetimes is sent no lifetime but its cap on every create",
+    hooks: { restoreKeepsSize: true, extendsLifetime: true },
+    config: { lifetime: LIFETIME, lifetimeCap: Duration.hours(5) },
+    restoredVcpus: undefined,
+    lifetimeMs: Duration.toMillis(Duration.hours(5)),
+  },
 ])("$said", ({ hooks, config, restoredVcpus, lifetimeMs }) =>
   Effect.gen(function* () {
     const memory = memorySandbox(hooks, config);

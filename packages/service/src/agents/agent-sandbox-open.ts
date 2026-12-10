@@ -80,7 +80,6 @@ import {
   agentPlacedSandbox,
   agentSandboxPlaced,
   onAgentSandbox,
-  sessionPlacedSandbox,
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import {

@@ -8,13 +8,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
-import { SANDBOX_IDS, type SandboxIds, SandboxRegistry } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_IDS, type SandboxIds, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Result } from "effect";
+import { Duration, Effect, Layer, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { warmedAgent } from "./agent-lifecycle.js";
-import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
+import { deploymentSandboxCap, deploymentSandboxLayer } from "./deployment-sandboxes.js";
 
 const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 
@@ -208,3 +209,34 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
       }),
   );
 });
+
+it.effect.each([
+  { deployment: "a Preview", environment: PREVIEW, hours: 5 },
+  { deployment: "production", environment: PRODUCTION, hours: 24 },
+])("$deployment creates a sandbox that lives $hours hours at most", ({ environment, hours }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+
+    const registry = yield* sandboxRegistry(
+      [memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true)],
+      {
+        deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+        unextendedCap: Duration.hours(24),
+        cap: deploymentSandboxCap(environment),
+      },
+    );
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
+    yield* sandbox.create({
+      label: "agent-sandbox-fixture",
+      from: { blank: true },
+      tags: {},
+      env: {},
+    });
+
+    assert.deepEqual(
+      memory.state.made.map((made) => made.lifetimeMs),
+      [Duration.toMillis(Duration.hours(hours))],
+    );
+  }),
+);

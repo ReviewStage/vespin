@@ -5,11 +5,12 @@ import { cloudSandboxEntries } from "./provider/sandbox-provider.js";
 import {
   putAwayChecked,
   SANDBOX_PLACEMENT,
+  type SandboxProviderEntry,
   SandboxRegistry,
   sandboxRegistry,
   sandboxRegistryLayer,
 } from "./registry.js";
-import { memorySandbox, memorySandboxEntry } from "./testing/index.js";
+import { memoryInstanceName, memorySandbox, memorySandboxEntry } from "./testing/index.js";
 import { PUT_AWAY, SANDBOX_CAPABILITY, SandboxUnavailable } from "./vocabulary.js";
 
 const UNEXTENDED_CAP = Duration.hours(1);
@@ -123,4 +124,51 @@ it.effect(
         [true, false],
       );
     }),
+);
+
+it.effect.each([
+  {
+    deployment: "a capped",
+    cap: { lifetime: Duration.hours(5), snapshotExpiry: Duration.days(7) },
+    days: 7,
+  },
+  { deployment: "an uncapped", cap: undefined, days: 30 },
+])("$deployment deployment asks its provider to keep a snapshot $days days", ({ cap, days }) =>
+  Effect.gen(function* () {
+    const asked: number[] = [];
+    const memory = memorySandbox();
+
+    const entry: SandboxProviderEntry = {
+      ...memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true),
+      snapshotExpiry: {
+        after: Duration.days(30),
+        take: async (instance, after) => {
+          asked.push(Duration.toDays(after));
+          const made = await memory.provider.snapshot?.create(memoryInstanceName(instance), {});
+          assert.isDefined(made);
+
+          return { id: made.id, metadata: made.metadata, expiresAt: undefined };
+        },
+      },
+    };
+
+    const registry = yield* sandboxRegistry([entry], {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.hours(1),
+      cap,
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
+
+    const opened = yield* sandbox.create({
+      label: "agent-sandbox-fixture",
+      from: { blank: true },
+      tags: {},
+      env: {},
+    });
+
+    yield* sandbox.snapshot(opened);
+
+    assert.deepStrictEqual(asked, [days]);
+  }),
 );
