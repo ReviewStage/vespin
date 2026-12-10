@@ -1900,7 +1900,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
-        assert.ok(rewritten.some((blocks) => blocks.includes('Hunter: Chose \\"Nopa\\"')));
+        assert.ok(rewritten.some((blocks) => blocks.includes("Answered by Hunter")));
 
         yield* ask("call-do", {
           text: "Confirm the booking.",
