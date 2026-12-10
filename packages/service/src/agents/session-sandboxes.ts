@@ -7,7 +7,7 @@ import {
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
 import {
-  forgetSessionSandbox,
+  forgetSessionSandboxDrainingProvider,
   instanceSessionOf,
   instanceSnapshotOf,
   snapshotStillNeeded,
@@ -274,7 +274,7 @@ const deletedIfStillDue = (
         yield* api.deleteSnapshot(saved.value.snapshotId);
       }
 
-      yield* forgetSessionSandbox(session.value, sandboxName);
+      yield* forgetSessionSandboxDrainingProvider(row.value.agentId, session.value, sandboxName);
     }
 
     yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);

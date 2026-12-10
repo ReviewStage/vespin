@@ -129,7 +129,56 @@ const releasedUnused = (sandboxes: ReturnType<typeof memorySandbox>) =>
     );
   });
 
+const providerOf = (agentId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ provider: agentTable.sandboxProvider })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+    ([row]) => row?.provider,
+  );
+
 it.layer(getTestDB())("an unused sandbox's release", (it) => {
+  it.effect.each([
+    { left: "nothing else", savedElsewhere: false, startedFrom: undefined, provider: null },
+    {
+      left: "another session's saved snapshot",
+      savedElsewhere: true,
+      startedFrom: undefined,
+      provider: MEMORY_PROVIDER,
+    },
+    {
+      left: "the snapshot it was forked from",
+      savedElsewhere: false,
+      startedFrom: "snap_start",
+      provider: MEMORY_PROVIDER,
+    },
+  ])("of an agent's last session sandbox, with $left left, leaves its provider $provider", (row) =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const name = `box_${randomUUID()}`;
+      sandboxes.stand({ name });
+
+      const agentId = yield* openAgent(
+        row.startedFrom === undefined ? undefined : `${row.startedFrom}_${randomUUID()}`,
+      );
+
+      yield* savedOn(agentId, name, `snap_saved_${randomUUID()}`);
+
+      if (row.savedElsewhere) {
+        yield* savedOn(agentId, `box_${randomUUID()}`, `snap_saved_${randomUUID()}`);
+      }
+
+      yield* unusedSince(agentId, name);
+
+      yield* releasedUnused(sandboxes);
+
+      assert.equal(yield* providerOf(agentId), row.provider);
+    }),
+  );
+
   it.effect("on a provider that puts away by pause deletes the sandbox and its snapshot", () =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox({ pauses: true }, { putAway: PUT_AWAY.PAUSE });

@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { and, eq, inArray, isNotNull, ne, notExists, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -161,6 +162,31 @@ const deleteSessionSandbox = SqlSchema.void({
           ),
         ),
     ),
+});
+
+const clearProviderWithoutSavedWork = SqlSchema.void({
+  Request: Schema.String,
+  execute: (agentId) =>
+    Database.use((db) => {
+      const sessionRowsOfAgent = (saved?: SQL) =>
+        db
+          .select({ sessionId: agentSessionSandboxTable.sessionId })
+          .from(agentSessionSandboxTable)
+          .where(and(eq(agentSessionSandboxTable.agentId, agentId), saved));
+
+      return db
+        .update(agentTable)
+        .set({ sandboxProvider: null })
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+            sql`${agentTable.startedFrom}->>'snapshot' is null`,
+            notExists(sessionRowsOfAgent(isNotNull(agentSessionSandboxTable.snapshotId))),
+            notExists(sessionRowsOfAgent()),
+          ),
+        );
+    }),
 });
 
 const SnapshotWriteSchema = Schema.Struct({
@@ -442,6 +468,21 @@ export function forgetSessionSandbox(
   instanceId: string,
 ): SessionSandboxEffect<void> {
   return deleteSessionSandbox({ sessionId, instanceId });
+}
+
+export function forgetSessionSandboxDrainingProvider(
+  agentId: string,
+  sessionId: string,
+  instanceId: string,
+): SessionSandboxEffect<void> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        deleteSessionSandbox({ sessionId, instanceId }),
+        clearProviderWithoutSavedWork(agentId),
+      ),
+    ),
+  );
 }
 
 export function recordSessionSnapshot(
