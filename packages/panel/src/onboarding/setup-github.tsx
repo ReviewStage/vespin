@@ -65,7 +65,7 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -492,17 +492,46 @@ function AppRepositories({
   );
 }
 
+function useNewestTokenRepository(
+  held: boolean,
+  ready: boolean,
+  list: Checklist,
+  tokens: TokenRepositories,
+): void {
+  const picked = useRef(false);
+  const newest = list.rows.find((one) => one.disabled === undefined)?.fullName;
+  const none = list.checked.length === 0;
+  const { change } = tokens;
+
+  useEffect(() => {
+    if (picked.current || !held || !ready) return;
+
+    if (!none) {
+      picked.current = true;
+
+      return;
+    }
+
+    if (newest === undefined) return;
+    picked.current = true;
+    void change(newest, true);
+  }, [held, ready, none, newest, change]);
+}
+
 function TokenRepositoriesTab({
   tokens,
   list,
   checks,
+  ready,
 }: {
   tokens: TokenRepositories;
   list: Checklist;
   checks: Checks;
+  ready: boolean;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
   const held = useHeldToken();
+  useNewestTokenRepository(held, ready, list, tokens);
 
   if (!held) return <GitHubTokenPaste onSave={save} />;
 
@@ -578,7 +607,7 @@ export function GitHubSetup({
         stretch
       />
       {tab === GITHUB_ACCESS.TOKEN ? (
-        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} />
+        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} ready={known} />
       ) : installed ? (
         <AppRepositories
           workspaceId={workspaceId}
