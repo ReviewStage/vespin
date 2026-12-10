@@ -21,7 +21,6 @@ function sweepRequest(
 interface Recorded {
   syncLog: number[];
   turns: number[];
-  republished: number[];
   keptUp: number[];
   resumed: number[];
   heldPushes: number[];
@@ -38,7 +37,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
     syncLog: [],
     turns: [],
-    republished: [],
     keptUp: [],
     resumed: [],
     heldPushes: [],
@@ -64,12 +62,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     reconcileAgents: (now) =>
       Effect.sync(() => {
         recorded.turns.push(now);
-
-        return 0;
-      }),
-    republishTurns: (now) =>
-      Effect.sync(() => {
-        recorded.republished.push(now);
 
         return 0;
       }),
@@ -157,7 +149,6 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.deepEqual(recorded, {
       syncLog: [],
       turns: [],
-      republished: [],
       keptUp: [],
       resumed: [],
       heldPushes: [],
@@ -185,7 +176,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.deepEqual(wrong.recorded, {
       syncLog: [],
       turns: [],
-      republished: [],
       keptUp: [],
       resumed: [],
       heldPushes: [],
@@ -200,7 +190,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.deepEqual(missing.recorded, {
       syncLog: [],
       turns: [],
-      republished: [],
       keptUp: [],
       resumed: [],
       heldPushes: [],

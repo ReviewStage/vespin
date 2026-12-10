@@ -1,7 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
-import { type QueuedAgentTurn, QueuedTurnListener } from "@repo/database/models/writer";
-import { TURN_DEADLINE } from "@repo/features/turn-deadline";
+import {
+  type QueuedAgentTurn,
+  QueuedTurnListener,
+  storeWriter,
+} from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
@@ -19,7 +22,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import {
   QUEUE_ACKNOWLEDGED,
   type QueueAnswer,
@@ -27,6 +29,7 @@ import {
 } from "../../queues/queue-consumer.js";
 import { agentLogIds } from "./agent-log.js";
 import { TURN_HANDOVER, turnHandedOver } from "./runtime-sessions.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const turnMessageSchema = Schema.Struct({
@@ -44,11 +47,18 @@ export const TURN_PUBLISH = {
 
 type TurnPublish = (typeof TURN_PUBLISH)[keyof typeof TURN_PUBLISH];
 
+export const TURN_SENT = {
+  SENT: "sent",
+  UNSENT: "unsent",
+} as const;
+
+type TurnSent = (typeof TURN_SENT)[keyof typeof TURN_SENT];
+
 export interface TurnQueueService {
   readonly publish: (
     turn: QueuedAgentTurn,
     how: TurnPublish,
-  ) => Effect.Effect<void, never, DatabaseServices>;
+  ) => Effect.Effect<TurnSent, never, DatabaseServices>;
 }
 
 function deliveredAgainAfter(again: Duration.Duration): QueueAnswer {
@@ -106,11 +116,17 @@ const VERCEL_TURN_QUEUE: TurnQueueService = {
       Effect.timeoutOption(TURN_DELIVERY.PUBLISH_WAIT),
       Effect.flatMap((sent) =>
         Option.isSome(sent)
-          ? Effect.void
-          : Effect.logWarning("a queued turn's publish outlasted its bound and was given up"),
+          ? Effect.succeed(TURN_SENT.SENT)
+          : Effect.as(
+              Effect.logWarning("a queued turn's publish outlasted its bound and was given up"),
+              TURN_SENT.UNSENT,
+            ),
       ),
       Effect.catch((failure) =>
-        Effect.logWarning(`a queued turn was not published: ${failureKind(failure)}`),
+        Effect.as(
+          Effect.logWarning(`a queued turn was not published: ${failureKind(failure)}`),
+          TURN_SENT.UNSENT,
+        ),
       ),
       Effect.annotateLogs({ ...agentLogIds(turn), turnId: turn.turnId }),
     ),
@@ -151,7 +167,7 @@ function inProcessTurnQueue(): TurnQueueService {
 
         for (const [turnId, until] of kept) if (until <= now) kept.delete(turnId);
 
-        if (how === TURN_PUBLISH.KEYED && kept.has(turn.turnId)) return;
+        if (how === TURN_PUBLISH.KEYED && kept.has(turn.turnId)) return TURN_SENT.SENT;
         const until = now + Duration.toMillis(TURN_DELIVERY.RETENTION);
 
         if (how === TURN_PUBLISH.KEYED) kept.set(turn.turnId, until);
@@ -159,6 +175,8 @@ function inProcessTurnQueue(): TurnQueueService {
         yield* Effect.forkDetach(
           deliveredInProcess(turn, until).pipe(Effect.provideContext(services)),
         );
+
+        return TURN_SENT.SENT;
       }),
   };
 }
@@ -185,6 +203,27 @@ export const turnQueueFromEnvironment = Layer.effect(
   ),
 );
 
+const unsentPickupPushed = (turn: QueuedAgentTurn) =>
+  Effect.gen(function* () {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* writer.pushQueuedPickup(turn, Duration.toMillis(TURN_DELIVERY.UNSENT_PICKUP_WITHIN));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an unsent turn's pickup was not pushed: ${failureKind(failure)}`),
+    ),
+    Effect.annotateLogs({ ...agentLogIds(turn), turnId: turn.turnId }),
+  );
+
+export const turnPublished = /* @__PURE__ */ Effect.fnUntraced(function* (
+  turn: QueuedAgentTurn,
+  how: TurnPublish,
+) {
+  const queue = yield* TurnQueue;
+  const sent = yield* queue.publish(turn, how);
+
+  if (sent === TURN_SENT.UNSENT) yield* unsentPickupPushed(turn);
+});
+
 export const queuedTurnRepublished = /* @__PURE__ */ Effect.fnUntraced(function* (target: {
   readonly userId: string;
   readonly conversationId: string;
@@ -192,25 +231,15 @@ export const queuedTurnRepublished = /* @__PURE__ */ Effect.fnUntraced(function*
   const queued = yield* queuedTurnOf(target.conversationId);
 
   if (Option.isNone(queued)) return;
-  const queue = yield* TurnQueue;
-  yield* queue.publish({ ...target, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
+  yield* turnPublished({ ...target, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
 });
 
 export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
-  heard: (turn) =>
-    Effect.gen(function* () {
-      const queue = yield* TurnQueue;
-      yield* queue.publish(turn, TURN_PUBLISH.KEYED);
-    }),
+  heard: (turn) => turnPublished(turn, TURN_PUBLISH.KEYED),
 });
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
-  function* (
-    now: number,
-    late?: LateCatches,
-    queuedFor: Duration.Duration = TURN_DELIVERY.REPUBLISH_AFTER,
-  ) {
-    const queue = yield* TurnQueue;
+  function* (now: number, queuedFor: Duration.Duration) {
     const queuedBefore = new Date(now - Duration.toMillis(queuedFor));
 
     const turns = yield* turnsAwaitingRunner(
@@ -222,20 +251,8 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
     yield* Effect.forEach(
       turns,
       ({ userId, conversationId, turnId }) =>
-        queue.publish({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
+        turnPublished({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
       { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
-    );
-
-    const read = yield* Clock.currentTimeMillis;
-
-    late?.add(
-      lateAmong(
-        turns.map(
-          (turn) =>
-            turn.leaseUntil.getTime() - TURN_DEADLINE.PICKUP_MS + Duration.toMillis(queuedFor),
-        ),
-        read,
-      ),
     );
 
     return turns.length;

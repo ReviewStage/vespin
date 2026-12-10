@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { progressTurns, turnStatusOf } from "@repo/database/models/turn-state";
-import { storeWriter } from "@repo/database/models/writer";
+import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
@@ -17,7 +17,16 @@ import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import { MAINTENANCE_RECONCILE } from "../../maintenance/maintenance-bounds.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import {
+  republishQueuedTurns,
+  TURN_PUBLISH,
+  TURN_SENT,
+  TurnQueue,
+  type TurnQueueService,
+  turnPublished,
+} from "./turn-delivery.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
 
@@ -96,6 +105,55 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
         assert.deepEqual(
           yield* turnStatusOf(target.conversationId, turnId),
           Option.some(TURN_STATUS.FAILED),
+        );
+      }),
+    );
+
+    it.effect("keeps a queued turn whose publish failed for the next reconcile to republish", () =>
+      Effect.gen(function* () {
+        const target = yield* agentTarget;
+        const queuedAt = yield* Clock.currentTimeMillis;
+        const turnId = randomUUID();
+        const published: QueuedAgentTurn[] = [];
+        let answer: (typeof TURN_SENT)[keyof typeof TURN_SENT] = TURN_SENT.UNSENT;
+
+        const queue: TurnQueueService = {
+          publish: (turn) =>
+            Effect.sync(() => {
+              published.push(turn);
+
+              return answer;
+            }),
+        };
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "t0",
+        });
+
+        yield* turnPublished({ ...target, turnId }, TURN_PUBLISH.KEYED).pipe(
+          Effect.provideService(TurnQueue, queue),
+        );
+
+        answer = TURN_SENT.SENT;
+        yield* TestClock.adjust(Duration.minutes(12));
+
+        const republished = yield* republishQueuedTurns(
+          yield* Clock.currentTimeMillis,
+          MAINTENANCE_RECONCILE.TURN_QUEUED_FOR,
+        ).pipe(Effect.provideService(TurnQueue, queue));
+
+        assert.equal(republished, 1);
+        assert.deepEqual(
+          published.map((turn) => turn.turnId),
+          [turnId, turnId],
+        );
+        assert.deepEqual(
+          yield* turnDeadlines.handle(turnId, queuedAt + 10 * MINUTE + 1),
+          dueCheckMoved(queuedAt + 20 * MINUTE + 1),
         );
       }),
     );

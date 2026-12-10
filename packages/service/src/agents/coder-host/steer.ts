@@ -100,7 +100,7 @@ import {
   routedSessions,
 } from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
-import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
+import { TURN_PUBLISH, turnPublished } from "./turn-delivery.js";
 
 export interface SteerLine {
   readonly text: string;
@@ -822,12 +822,11 @@ export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurn
 export const handWaitedTurnsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   released: readonly WaitedTurn[],
 ) {
-  const queue = yield* TurnQueue;
   yield* Effect.forEach(
     released,
     (turn) =>
       turn.status === TURN_STATUS.QUEUED
-        ? queue.publish(turn, TURN_PUBLISH.UNKEYED)
+        ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
         : afterResponse(
             "a waited turn's retry",
             turnRetried(turn).pipe(
