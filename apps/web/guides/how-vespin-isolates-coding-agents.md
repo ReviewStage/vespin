@@ -8,7 +8,7 @@ faq:
   - q: Can a cloud agent push straight to my default branch?
     a: "It can if GitHub lets it. Its token can write to the repository, so only a branch protection rule on GitHub stops a direct push. See [Branches and pull requests](#branches-and-pull-requests)."
   - q: Does archiving an agent delete its sandbox?
-    a: Not at once. The sandbox and its drive go once the agent has stayed archived, and unused, for an hour. Otherwise they go after 7 days unused, or when you delete the agent or its task.
+    a: Not at once. The sandbox and its drive go once the agent has stayed archived, and unused, for an hour. An agent an automation archives as its run finishes loses them within a few minutes. Otherwise they go after 7 days unused, or when you delete the agent or its task.
 ---
 
 Each cloud agent runs in its own [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox), with its own checkout of the repository. Agents on your own machines aren't isolated this way. See [Where Vespin agents run](where-vespin-agents-run.md) for those.
