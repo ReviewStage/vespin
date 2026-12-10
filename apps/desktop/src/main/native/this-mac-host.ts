@@ -4,7 +4,7 @@ import path from "node:path";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
-import { DARWIN_HOST, launchdJobOf } from "@repo/host/daemon";
+import { DARWIN_HOST, launchdJobOf, machineUsageSampler } from "@repo/host/daemon";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
@@ -23,9 +23,13 @@ const DAEMON_RUN = { script: "host/lib/vespin-host.mjs", args: "run --bundled" }
 
 const REGISTERED_FILE = "this-mac-host-registered";
 
+const VM_STAT = "/usr/bin/vm_stat";
+
 const ANSWER_WITHIN = Duration.seconds(30);
 const EXIT_WITHIN = Duration.seconds(30);
 const EXIT_READ_EVERY = Duration.millis(250);
+
+const KILL_GRACE = Duration.seconds(1);
 
 const INSTALL_WITHIN = Duration.minutes(10);
 
@@ -39,7 +43,7 @@ const machine = Effect.sync(() => ({
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* ChildProcess.make(command, [...args]);
+      const handle = yield* ChildProcess.make(command, [...args], { forceKillAfter: KILL_GRACE });
 
       const [out, code] = yield* Effect.all(
         [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],
@@ -169,6 +173,11 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       (process.arch === "arm64" || app.runningUnderARM64Translation),
     registers: facts.packaged && buildCarriesDeveloperIdSigning(),
     machine,
+    usage: machineUsageSampler({
+      cpus: () => os.cpus(),
+      totalBytes: () => os.totalmem(),
+      vmStat: output(VM_STAT, []),
+    }),
     status,
     job,
     registeredHere: Effect.sync(() => {
