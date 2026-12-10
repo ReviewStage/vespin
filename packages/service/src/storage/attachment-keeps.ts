@@ -113,7 +113,7 @@ export function keepPictureNote(
 ): Effect.Effect<KeptPictureNote, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   const byteCount = bytes.byteLength;
 
-  if (byteCount > CONVERSATION_PICTURE_BOUNDS.MAX_BYTES) {
+  if (byteCount > CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES) {
     return Effect.succeed({ omitted: PICTURE_OMISSION.TOO_LARGE, byteCount });
   }
 

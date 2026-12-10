@@ -60,7 +60,6 @@ import {
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
-import { TRANSCRIPT_FULL_WORDS } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -81,7 +80,6 @@ const SEND_TO_USER_REFUSAL = {
   NO_INBOX:
     "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
-  FULL: `Not sent: ${TRANSCRIPT_FULL_WORDS}`,
 } as const;
 
 const SEND_TO_USER_INPUT = Schema.Struct({
@@ -458,7 +456,7 @@ export function runSendToUser(
         ? Option.some([])
         : yield* chatAttachmentsOf(target, text, files, asked !== undefined);
 
-    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
+    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
     const attachments = pictures.map((each) => each.attachment);

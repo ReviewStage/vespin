@@ -11,6 +11,7 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
@@ -182,7 +183,7 @@ function phoneCopyOfSandbox(
 function postedBytesOf(type: PostedFileType): number {
   if (type === INBOX_FILE_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
 
-  return isPlayedType(type) ? INBOX_BOUNDS.MAX_VIDEO_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
+  return isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
 }
 
 export interface SandboxPostedFile<Type extends PostedFileType> {
@@ -226,7 +227,7 @@ function storeSandboxPosted<Type extends PostedFileType>(
   BlobStoreFailure,
   AttachmentUploads
 > {
-  const terms = { maxBytes: INBOX_BOUNDS.MAX_VIDEO_BYTES, refusals, sniff };
+  const terms = { maxBytes: MAX_MEDIA_FILE_BYTES, refusals, sniff };
 
   return Effect.gen(function* () {
     const read = yield* storeSandboxImage(door, path, terms);

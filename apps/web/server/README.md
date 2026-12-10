@@ -166,7 +166,7 @@ membership of the task's workspace rather than on the task's starter.
 
 A description's pictures are its own rows, `description_attachment`, with their bytes in a
 `bytea` column held to `PICTURE_BOUNDS.MAX_BYTES` (`@repo/features/picture-wire`),
-or to `MAX_VIDEO_BYTES` for a WebM an agent recorded
+or to `MAX_MEDIA_FILE_BYTES` for a WebM an agent recorded
 (`packages/database/src/models/description-attachments.ts`), gated by the same
 `taskReachableBy`. `POST /api/tasks/<id>/attachments { picture }` keeps one, a
 `data:` URL of a PNG, JPEG, WebP, or WebM whose bytes sniff as its label, on a task

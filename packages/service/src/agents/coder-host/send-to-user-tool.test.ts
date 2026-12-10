@@ -4,7 +4,6 @@ import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
-import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatPage,
@@ -20,19 +19,14 @@ import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import {
-  CONVERSATION_MEDIA_TYPE,
-  CONVERSATION_PICTURE_BOUNDS,
-} from "@repo/features/conversation-picture-wire";
 import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
-import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -124,29 +118,6 @@ const openManager = Effect.gen(function* () {
   return agent;
 });
 
-const transcriptFilled = (manager: Agent) =>
-  keepStoredPictures(
-    { userId: manager.userId, conversationId: manager.conversationId },
-    Array.from(
-      {
-        length:
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION /
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
-      },
-      () => ({
-        stored: {
-          id: randomUUID(),
-          blobKey: randomUUID(),
-          byteCount: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
-        },
-        sha256: randomUUID(),
-        contentType: CONVERSATION_MEDIA_TYPE.PNG,
-        width: 4,
-        height: 3,
-      }),
-    ),
-  );
-
 const callOf = (caller: Agent, clientKey: string): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
 
@@ -159,32 +130,11 @@ const callOf = (caller: Agent, clientKey: string): AgentCall => {
   };
 };
 
-const sent = (manager: Agent, text: string, clientKey = randomUUID()) =>
-  runSendToUser(callOf(manager, clientKey), unparsedWire({ text }), sandboxWithScreenshot).pipe(
-    Effect.provideService(SlackBot, NO_SLACK),
-  );
-
 const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})`;
 
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
-  it.effect("a picture sent once the transcript is full is posted with the message", () =>
-    Effect.gen(function* () {
-      const manager = yield* openManager;
-      assert.ok(Option.isSome(yield* transcriptFilled(manager)));
-
-      const posted = yield* sent(manager, WITH_SCREENSHOT);
-
-      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
-      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
-      assert.deepEqual(
-        chat.map((line) => line.attachments.length),
-        [1],
-      );
-    }),
-  );
-
   it.effect("a picture in a reply on a Slack-mirrored thread is shared in that Slack thread", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
@@ -267,31 +217,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
       );
     }),
   );
-
-  it.effect(
-    "a retry of a message already sent, under the same call key, answers that message and rolls no picture off",
-    () =>
-      Effect.gen(function* () {
-        const manager = yield* openManager;
-        const clientKey = randomUUID();
-        const first = yield* sent(manager, "The form now reads well.", clientKey);
-        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
-        const filled = yield* transcriptFilled(manager);
-        assert.ok(Option.isSome(filled));
-
-        const again = yield* sent(manager, WITH_SCREENSHOT, clientKey);
-
-        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
-        assert.equal(again.message_id, first.message_id);
-
-        const kept = yield* Effect.forEach(filled.value, (picture) =>
-          Effect.map(readConversationPicture(manager.conversationId, picture.id), Option.isSome),
-        );
-
-        assert.ok(kept.every(Boolean), "every picture the transcript kept is still kept");
-      }),
-  );
-
   it.effect(
     "a picture the sandbox uploaded is kept in the chat as the one object it uploaded",
     () =>
@@ -308,6 +233,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
         assert.equal(store.objects.size, 1);
       }),
+  );
+
+  it.effect("a sound clip of tens of MB is kept in the chat", () =>
+    Effect.gen(function* () {
+      const store = memoryBlobStore();
+      const manager = yield* openManager;
+
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: WITH_SCREENSHOT }),
+        selfUploadingSandbox(store, mp4Padded(m4aBytes(), 10_000_000)),
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.deepEqual(
+        chat.map((line) => line.attachments.length),
+        [1],
+      );
+    }),
   );
 
   it.effect(

@@ -205,7 +205,7 @@ component, or add the component or variant there.
   post such a recording, or any WebM it recorded in its sandbox, to a thread in
   one of its workspace's channels
   (`packages/service/src/agents/coder-host/inbox-image.ts`), kept beside the
-  thread's message, up to 4 MB, as a picture posted there is, shown to whoever
+  thread's message, up to 100 MB, as a picture posted there is, shown to whoever
   may read that thread, and on its delete unreachable at once and purged
   from storage within about a minute, and none of it goes into a trace,
   a counted event, or a fixture. Such a recording may also be added to its
@@ -215,7 +215,7 @@ component, or add the component or variant there.
   who can open the task, and on a delete of the plan unreachable at once and
   purged from storage within about a minute; `look_at_picture` refuses
   it (`packages/service/src/tasks/picture-look.ts`), so no model is handed it,
-  and none of it goes into a trace, a counted event, or a fixture. An agent may likewise show, or post to a thread, a sound clip it made in its sandbox (a WAV, MP3, M4A, AAC, or Ogg file, up to 4 MB), and a clip may be added to its task's description, from the file viewer's Add to description or an agent's `edit_description`, kept, shown, and deleted on the terms of a recording, with an AAC copy kept beside an Ogg one for a phone that plays no Ogg; `look_at_picture` refuses it, so no model is handed it, and none of it goes into a trace, a counted event, or a fixture. And a window on a member's own Mac,
+  and none of it goes into a trace, a counted event, or a fixture. An agent may likewise show, or post to a thread, a sound clip it made in its sandbox (a WAV, MP3, M4A, AAC, or Ogg file, up to 100 MB), and a clip may be added to its task's description, from the file viewer's Add to description or an agent's `edit_description`, kept, shown, and deleted on the terms of a recording, with an AAC copy kept beside an Ogg one for a phone that plays no Ogg; `look_at_picture` refuses it, so no model is handed it, and none of it goes into a trace, a counted event, or a fixture. And a window on a member's own Mac,
   which an agent's `computer` tool reads only for an app the member allowed,
   reaches the model as a bounded copy, and its full-size copy and the app's
   icon are kept beside the transcript the call is written to, as
@@ -244,7 +244,7 @@ component, or add the component or variant there.
   events (`POST /api/agents/runner-pictures`,
   `packages/service/src/agents/native-events/runner-pictures-app.ts`), is kept
   beside the transcript the call is written to, as `show_media`'s pictures
-  are, up to 4 MB each and 200 MB a conversation, shown to the members who can
+  are, up to 4 MB each, shown to the members who can
   open the task, and on a delete of the conversation, its task or agent, or
   the account, unreachable at once and purged from storage within about a
   minute. The model sees it only as its harness handed it, never from the
