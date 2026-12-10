@@ -31,10 +31,12 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { usePrefetchEditorBundle } from "../bundle-loader.js";
 import { useConnected } from "../connection.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { modEnterSends } from "../enter-sends.js";
@@ -51,7 +53,13 @@ import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
-import { FOLD_WIDTH, MessageBox, OVERFLOW_PRESS, useMessageBox } from "./message-box.js";
+import {
+  FOLD_WIDTH,
+  MessageBox,
+  OVERFLOW_PRESS,
+  UnopenedMessageBox,
+  useMessageBox,
+} from "./message-box.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 import type { SkillSource } from "./skill-picker.js";
 import { useMentionBox } from "./task-mentions.js";
@@ -136,6 +144,123 @@ export interface ComposerQueueing {
   readonly onCancel: () => void;
 }
 
+export interface ComposerTaking {
+  readonly focus: () => void;
+  readonly files: (files: readonly File[]) => void;
+}
+
+function placeholderOf(
+  closed: boolean,
+  wording: ComposerWords | undefined,
+  owner: Actor | undefined,
+  followsUp: boolean,
+): string {
+  if (closed) return "";
+
+  return (
+    wording?.placeholder ??
+    (owner !== undefined
+      ? teammatePlaceholder(owner)
+      : followsUp
+        ? PLACEHOLDER.FOLLOW_UP
+        : PLACEHOLDER.FIRST)
+  );
+}
+
+function boxClassOf(closed: boolean, answer: ComposerAnswer | undefined): string | undefined {
+  if (closed) return "opacity-60";
+
+  return answer === undefined ? undefined : "inbox-answer";
+}
+
+function labelOf(wording: ComposerWords | undefined): string {
+  return wording?.label ?? "Message to the agent";
+}
+
+function headOf(
+  answer: ComposerAnswer | undefined,
+  approvalsWaiting: number,
+  closed: boolean,
+): ReactNode {
+  return (
+    answer?.question ??
+    (approvalsWaiting > 0 && !closed ? (
+      <NoteLine look={NOTE_LINE_LOOK.LIST} data-approval-hint="">
+        {DENIES_WAITING}
+      </NoteLine>
+    ) : undefined)
+  );
+}
+
+function sendLabelOf(sendSays: string | undefined, wording: ComposerWords | undefined): string {
+  return sendSays ?? wording?.send ?? BUTTON.SEND;
+}
+
+function sendsInWords(answer: ComposerAnswer | undefined, wording: ComposerWords | undefined) {
+  return answer?.inWords === true || wording?.inWords === true;
+}
+
+function sendsNothing(
+  answer: ComposerAnswer | undefined,
+  sendsEmpty: boolean,
+  editingQueued: boolean,
+  holdsWords: boolean,
+): boolean {
+  return answer === undefined ? !sendsEmpty && !editingQueued && !holdsWords : !answer.sendable;
+}
+
+export interface AgentComposerProps {
+  agentId?: string | undefined;
+  talksIn?: string | null | undefined;
+  startsTalk?: NewAgentTalk | undefined;
+  status: AgentStatus;
+  stoppable?: boolean;
+  steers?: boolean;
+  composer: AgentComposerControl;
+  model: AgentModelControl | undefined;
+  models: readonly CatalogModel[] | undefined;
+  modelsFailed: boolean;
+  readModels: () => void;
+  usage: AgentUsage | undefined;
+  payer?: AgentPayer | undefined;
+  payerSubscriptionId?: string | undefined;
+  owner?: Actor | undefined;
+  servers: AgentServersControl | undefined;
+  plus?: readonly MenuEntry[] | undefined;
+  context?: AgentContext | undefined;
+  brief?: AgentBrief | undefined;
+  onStop: () => Promise<boolean>;
+  followsUp: boolean;
+  keywords?: readonly string[] | undefined;
+  skills?: SkillSource | undefined;
+  replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
+  sendsEmpty?: boolean;
+  closedRemedy?: ReactNode;
+  takesFiles?: boolean;
+  inPlace?: boolean;
+  wording?: ComposerWords | undefined;
+  sendSays?: string | undefined;
+  over?: ReactNode;
+  maxLength?: number;
+  tools?: ((narrow: boolean) => ReactNode) | undefined;
+  actions?: ((narrow: boolean) => ReactNode) | undefined;
+  beforeSend?: ((narrow: boolean) => ReactNode) | undefined;
+  sendable?: boolean;
+  onKey?: ((event: KeyboardEvent) => boolean) | undefined;
+  onLeave?: (() => void) | undefined;
+  focusedByOwner?: boolean;
+  takesFocus?: boolean;
+  listSide?: MentionMenuSide;
+  queueing?: ComposerQueueing | undefined;
+  answer?: ComposerAnswer | undefined;
+  mode?: AgentModeControl | undefined;
+  approvalsWaiting?: number;
+  onClear?: (() => Promise<boolean>) | undefined;
+  pooledAs?: string | undefined;
+  startsGoal?: boolean | undefined;
+  taking?: RefObject<ComposerTaking | undefined> | undefined;
+}
+
 export function AgentComposer({
   agentId,
   talksIn,
@@ -185,56 +310,8 @@ export function AgentComposer({
   onClear,
   startsGoal = false,
   pooledAs,
-}: {
-  agentId?: string | undefined;
-  talksIn?: string | null | undefined;
-  startsTalk?: NewAgentTalk | undefined;
-  status: AgentStatus;
-  stoppable?: boolean;
-  steers?: boolean;
-  composer: AgentComposerControl;
-  model: AgentModelControl | undefined;
-  models: readonly CatalogModel[] | undefined;
-  modelsFailed: boolean;
-  readModels: () => void;
-  usage: AgentUsage | undefined;
-  payer?: AgentPayer | undefined;
-  payerSubscriptionId?: string | undefined;
-  owner?: Actor | undefined;
-  servers: AgentServersControl | undefined;
-  plus?: readonly MenuEntry[] | undefined;
-  context?: AgentContext | undefined;
-  brief?: AgentBrief | undefined;
-  onStop: () => Promise<boolean>;
-  followsUp: boolean;
-  keywords?: readonly string[] | undefined;
-  skills?: SkillSource | undefined;
-  replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
-  sendsEmpty?: boolean;
-  closedRemedy?: ReactNode;
-  takesFiles?: boolean;
-  inPlace?: boolean;
-  wording?: ComposerWords | undefined;
-  sendSays?: string | undefined;
-  over?: ReactNode;
-  maxLength?: number;
-  tools?: ((narrow: boolean) => ReactNode) | undefined;
-  actions?: ((narrow: boolean) => ReactNode) | undefined;
-  beforeSend?: ((narrow: boolean) => ReactNode) | undefined;
-  sendable?: boolean;
-  onKey?: ((event: KeyboardEvent) => boolean) | undefined;
-  onLeave?: (() => void) | undefined;
-  focusedByOwner?: boolean;
-  takesFocus?: boolean;
-  listSide?: MentionMenuSide;
-  queueing?: ComposerQueueing | undefined;
-  answer?: ComposerAnswer | undefined;
-  mode?: AgentModeControl | undefined;
-  approvalsWaiting?: number;
-  onClear?: (() => Promise<boolean>) | undefined;
-  pooledAs?: string | undefined;
-  startsGoal?: boolean | undefined;
-}): React.JSX.Element {
+  taking,
+}: AgentComposerProps): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
 
@@ -285,15 +362,8 @@ export function AgentComposer({
   const box = useMessageBox({
     draft: words,
     setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
-    placeholder: closed
-      ? ""
-      : (wording?.placeholder ??
-        (owner !== undefined
-          ? teammatePlaceholder(owner)
-          : followsUp
-            ? PLACEHOLDER.FOLLOW_UP
-            : PLACEHOLDER.FIRST)),
-    label: wording?.label ?? "Message to the agent",
+    placeholder: placeholderOf(closed, wording, owner, followsUp),
+    label: labelOf(wording),
     maxLength,
     held,
     takesFiles,
@@ -335,8 +405,7 @@ export function AgentComposer({
   const { editor, room, frame, files } = box;
   const sendHeld = held || !sendable || files.reading;
 
-  const empty =
-    answer === undefined ? !sendsEmpty && !editingQueued && !holdsWords : !answer.sendable;
+  const empty = sendsNothing(answer, sendsEmpty, editingQueued, holdsWords);
 
   const showsStop = empty && stoppable && !composer.sending && !editingQueued;
   const queues = queueing?.working && !empty && !held && !files.reading && !editingQueued;
@@ -391,7 +460,7 @@ export function AgentComposer({
             remedyWords === undefined || retriesBesideRemedy(sendNote) ? composer.retry : undefined,
         });
 
-  const sendLabel = sendSays ?? wording?.send ?? BUTTON.SEND;
+  const sendLabel = sendLabelOf(sendSays, wording);
 
   const refocus = useRef(false);
   const [sends, setSends] = useState(0);
@@ -423,6 +492,21 @@ export function AgentComposer({
       replyDoor.current = undefined;
     };
   }, [replyDoor, editor]);
+
+  const taken = useRef(files.attach);
+  taken.current = files.attach;
+
+  useLayoutEffect(() => {
+    if (taking === undefined) return undefined;
+    taking.current = {
+      focus: () => editor.current?.focus(),
+      files: (dropped) => taken.current(dropped),
+    };
+
+    return () => {
+      taking.current = undefined;
+    };
+  }, [taking, editor]);
 
   useMentionBox(
     answer === undefined ? (mention) => editor.current?.insertMention(mention) : undefined,
@@ -574,15 +658,8 @@ export function AgentComposer({
       {over}
       <MessageBox
         box={box}
-        className={closed ? "opacity-60" : answer === undefined ? undefined : "inbox-answer"}
-        head={
-          answer?.question ??
-          (approvalsWaiting > 0 && !closed ? (
-            <NoteLine look={NOTE_LINE_LOOK.LIST} data-approval-hint="">
-              {DENIES_WAITING}
-            </NoteLine>
-          ) : undefined)
-        }
+        className={boxClassOf(closed, answer)}
+        head={headOf(answer, approvalsWaiting, closed)}
         plus={plusRows}
         tools={toolsDrawn}
         call={talk?.press}
@@ -621,7 +698,7 @@ export function AgentComposer({
         send={{
           label: sendWay?.label ?? sendLabel,
           ...(sendWay === undefined ? undefined : { icon: sendWay.icon }),
-          inWords: answer?.inWords === true || wording?.inWords === true,
+          inWords: sendsInWords(answer, wording),
           refuses: answer?.refuses,
           chord: wording?.chord,
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
@@ -636,6 +713,75 @@ export function AgentComposer({
             : undefined
         }
         notes={[answer?.note, boxNote]}
+      />
+    </ComposerCard>
+  );
+}
+
+export function UnopenedAgentComposer({
+  status,
+  composer,
+  owner,
+  followsUp,
+  wording,
+  sendSays,
+  over,
+  inPlace = false,
+  takesFiles = true,
+  sendsEmpty = false,
+  sendable = true,
+  answer,
+  approvalsWaiting = 0,
+  onFocusIn,
+  onDragIn,
+  onFiles,
+}: AgentComposerProps & {
+  onFocusIn: () => void;
+  onDragIn: () => void;
+  onFiles: (files: readonly File[]) => void;
+}): React.JSX.Element {
+  const closed = composer.closed !== undefined;
+  const held = composer.sending || closed;
+  const takes = takesFiles && !held;
+  const prefetchEditor = usePrefetchEditorBundle();
+
+  useEffect(() => prefetchEditor(), [prefetchEditor]);
+
+  return (
+    <ComposerCard
+      data-status={status}
+      data-closed={closed ? "" : undefined}
+      inPlace={inPlace}
+      onDragOver={(event) => {
+        if (!takes || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        onDragIn();
+      }}
+      onDrop={(event) => {
+        if (!takes || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        onFiles([...event.dataTransfer.files]);
+      }}
+    >
+      {over}
+      <UnopenedMessageBox
+        className={boxClassOf(closed, answer)}
+        onSubmit={composer.send}
+        head={headOf(answer, approvalsWaiting, closed)}
+        placeholder={placeholderOf(closed, wording, owner, followsUp)}
+        label={labelOf(wording)}
+        onOpen={onFocusIn}
+        send={{
+          label: sendLabelOf(sendSays, wording),
+          inWords: sendsInWords(answer, wording),
+          refuses: answer?.refuses,
+          chord: wording?.chord,
+          empty: sendsNothing(answer, sendsEmpty, false, false),
+          held: held || !sendable,
+          busy: composer.sending,
+          busyLabel: BUTTON.SENDING,
+        }}
+        notes={[answer?.note]}
       />
     </ComposerCard>
   );

@@ -59,7 +59,7 @@ import {
 } from "./attach-files-button.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
-import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
+import { ComposerField, type ComposerFieldFiles, UnopenedComposerField } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
 import { DictateButton, DictationStrip } from "./dictation-strip.js";
 import { useWordFiles } from "./file-chips.js";
@@ -499,6 +499,76 @@ export function useMessageBox(options: MessageBoxOptions): MessageBoxControl {
   };
 }
 
+function MessageBoxFrame({
+  frame,
+  className,
+  look,
+  dropping,
+  onSubmit,
+  head,
+  files,
+  field,
+  children,
+  ...rest
+}: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
+  frame?: RefObject<HTMLElement | null> | undefined;
+  className?: string | undefined;
+  look?: ComposerLook | undefined;
+  dropping?: boolean | undefined;
+  onSubmit: () => void;
+  head: ReactNode;
+  files: ReactNode;
+  field: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <PromptInput
+      {...rest}
+      ref={frame}
+      className={cn("message-box", className)}
+      look={look}
+      dropping={dropping}
+      onSubmit={onSubmit}
+    >
+      {head}
+      <ComposerBody files={files}>{field}</ComposerBody>
+      {children}
+    </PromptInput>
+  );
+}
+
+export function UnopenedMessageBox({
+  className,
+  head,
+  placeholder,
+  label,
+  onOpen,
+  onSubmit,
+  send,
+  notes,
+}: {
+  className: string | undefined;
+  head: ReactNode;
+  placeholder: string;
+  label: string;
+  onOpen: () => void;
+  onSubmit: () => void;
+  send: ComposerSend;
+  notes: readonly (ComposerNote | undefined)[];
+}): React.JSX.Element {
+  return (
+    <MessageBoxFrame
+      className={className}
+      onSubmit={onSubmit}
+      head={head}
+      files={undefined}
+      field={<UnopenedComposerField placeholder={placeholder} label={label} onOpen={onOpen} />}
+    >
+      <ComposerFoot send={send} notes={notes} />
+    </MessageBoxFrame>
+  );
+}
+
 export function MessageBox({
   box,
   look,
@@ -593,32 +663,31 @@ export function MessageBox({
   ];
 
   return (
-    <PromptInput
+    <MessageBoxFrame
       {...frame}
-      ref={box.frame}
-      className={cn("message-box", className)}
+      frame={box.frame}
+      className={className}
       look={look}
       dropping={files.drop.dropping}
       onSubmit={options.onSubmit}
-    >
-      {head}
-      <ComposerBody
-        files={
-          takesFiles ? (
-            <>
-              <AttachedFileChips files={besideChips} onRemove={removeBeside} />
-              {inWords.viewer}
-            </>
-          ) : undefined
-        }
-      >
+      head={head}
+      files={
+        takesFiles ? (
+          <>
+            <AttachedFileChips files={besideChips} onRemove={removeBeside} />
+            {inWords.viewer}
+          </>
+        ) : undefined
+      }
+      field={
         <BoxField
           box={box}
           onEnter={() => {
             if (room.current !== null) submitPromptInput(room.current);
           }}
         />
-      </ComposerBody>
+      }
+    >
       <BoxFoot
         words={words}
         limit={options.maxLength}
@@ -659,7 +728,7 @@ export function MessageBox({
         talk={steady.talk}
         notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
-    </PromptInput>
+    </MessageBoxFrame>
   );
 }
 

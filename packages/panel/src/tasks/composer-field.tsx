@@ -66,6 +66,33 @@ export function UnloadedComposerField(): React.JSX.Element {
   return <div className={FIELD_CLASS} aria-busy="true" />;
 }
 
+export function UnopenedComposerField({
+  placeholder,
+  label,
+  onOpen,
+}: {
+  placeholder: string;
+  label: string;
+  onOpen: () => void;
+}): React.JSX.Element {
+  return (
+    <ComposerFieldRoom>
+      <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
+      {/* biome-ignore lint/a11y/useSemanticElements: it stands for the editor until it is focused, and its focus mounts the editor in its place; a native field would keep keys the editor must take. */}
+      <div
+        className={FIELD_CLASS}
+        role="textbox"
+        contentEditable
+        tabIndex={0}
+        aria-multiline="true"
+        aria-label={label}
+        aria-placeholder={placeholder}
+        onFocus={onOpen}
+      />
+    </ComposerFieldRoom>
+  );
+}
+
 function typingElsewhere(): boolean {
   const active = document.activeElement;
 
