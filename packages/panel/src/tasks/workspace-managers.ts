@@ -27,73 +27,97 @@ interface WorkspaceManagers {
 
 interface ManagerIndex {
   readonly held: Map<string, ListedAgent>;
-  readonly heard: Set<() => void>;
-  listed: readonly ListedAgent[] | undefined;
+  readonly heard: Map<string, Set<() => void>>;
+  readonly listed: Map<string, readonly ListedAgent[]>;
 }
 
 const managerIndexes = new WeakMap<Collection<ListedAgent, string>, ManagerIndex>();
 
-function heldAsManager(agent: ListedAgent): boolean {
-  return isManager(agent) && agent.archivedAt === undefined;
+function heldAsManager(agent: ListedAgent | undefined): agent is ListedAgent {
+  return agent !== undefined && isManager(agent) && agent.archivedAt === undefined;
 }
 
-function fileManager(index: ManagerIndex, key: string, agent: ListedAgent | undefined): boolean {
-  if (agent !== undefined && heldAsManager(agent)) {
-    const moved = index.held.get(key) !== agent;
-    index.held.set(key, agent);
+function fileManager(
+  index: ManagerIndex,
+  key: string,
+  agent: ListedAgent | undefined,
+  moved: Set<string>,
+): void {
+  const was = index.held.get(key);
+  const now = heldAsManager(agent) ? agent : undefined;
 
-    return moved;
+  if (was === now) return;
+
+  if (now === undefined) index.held.delete(key);
+  else index.held.set(key, now);
+
+  if (was !== undefined) moved.add(was.workspaceId);
+
+  if (now !== undefined) moved.add(now.workspaceId);
+}
+
+function tellManagersMoved(index: ManagerIndex, moved: Iterable<string>): void {
+  for (const workspaceId of moved) {
+    index.listed.delete(workspaceId);
+
+    for (const heard of index.heard.get(workspaceId) ?? []) heard();
   }
-
-  return index.held.delete(key);
-}
-
-function tellManagersMoved(index: ManagerIndex): void {
-  index.listed = undefined;
-
-  for (const heard of index.heard) heard();
 }
 
 function managerIndexOf(agents: Collection<ListedAgent, string>): ManagerIndex {
   const known = managerIndexes.get(agents);
 
   if (known !== undefined) return known;
-  const index: ManagerIndex = { held: new Map(), heard: new Set(), listed: undefined };
+  const index: ManagerIndex = { held: new Map(), heard: new Map(), listed: new Map() };
 
-  for (const [key, agent] of agents.entries()) fileManager(index, key, agent);
+  for (const [key, agent] of agents.entries()) fileManager(index, key, agent, new Set());
   agents.subscribeChanges(
     (changes) => {
-      let moved = false;
+      const moved = new Set<string>();
 
       for (const change of changes) {
-        const agent = change.type === "delete" ? undefined : change.value;
-
-        if (fileManager(index, change.key, agent)) moved = true;
+        fileManager(index, change.key, change.type === "delete" ? undefined : change.value, moved);
       }
 
-      if (moved) tellManagersMoved(index);
+      tellManagersMoved(index, moved);
     },
     { includeInitialState: false },
   );
-  agents.onFirstReady(() => tellManagersMoved(index));
+  agents.onFirstReady(() => tellManagersMoved(index, [...index.heard.keys()]));
   managerIndexes.set(agents, index);
 
   return index;
 }
 
-function listenToManagers(agents: Collection<ListedAgent, string>, heard: () => void): () => void {
-  const { heard: listeners } = managerIndexOf(agents);
-  listeners.add(heard);
+function listenToManagers(
+  agents: Collection<ListedAgent, string>,
+  workspaceId: string,
+  heard: () => void,
+): () => void {
+  const index = managerIndexOf(agents);
+  const listeners = index.heard.get(workspaceId) ?? new Set<() => void>();
+  index.heard.set(workspaceId, listeners.add(heard));
 
-  return () => listeners.delete(heard);
+  return () => {
+    listeners.delete(heard);
+
+    if (listeners.size === 0) index.heard.delete(workspaceId);
+  };
 }
 
-function managersHeld(agents: Collection<ListedAgent, string>): readonly ListedAgent[] | undefined {
+function managersHeld(
+  agents: Collection<ListedAgent, string>,
+  workspaceId: string,
+): readonly ListedAgent[] | undefined {
   if (!agents.isReady()) return undefined;
   const index = managerIndexOf(agents);
-  index.listed ??= [...index.held.values()];
+  const known = index.listed.get(workspaceId);
 
-  return index.listed;
+  if (known !== undefined) return known;
+  const listed = [...index.held.values()].filter((agent) => agent.workspaceId === workspaceId);
+  index.listed.set(workspaceId, listed);
+
+  return listed;
 }
 
 function useEligibleManagers(
@@ -102,14 +126,16 @@ function useEligibleManagers(
   carried: boolean,
 ): readonly ListedAgent[] | undefined {
   const { agents } = useTaskListCollections();
-  const reads = listed && carried && workspaceId !== undefined;
+  const reads = listed && carried ? workspaceId : undefined;
 
   const subscribe = useCallback(
-    (heard: () => void) => (reads ? listenToManagers(agents, heard) : NOTHING_TO_STOP),
+    (heard: () => void) =>
+      reads === undefined ? NOTHING_TO_STOP : listenToManagers(agents, reads, heard),
     [agents, reads],
   );
 
-  const read = (): readonly ListedAgent[] | undefined => (reads ? managersHeld(agents) : undefined);
+  const read = (): readonly ListedAgent[] | undefined =>
+    reads === undefined ? undefined : managersHeld(agents, reads);
 
   return useSyncExternalStore(subscribe, read, read);
 }
