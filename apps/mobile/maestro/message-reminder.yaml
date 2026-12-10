@@ -171,6 +171,17 @@ env:
     env:
       ELEMENT: "Merge #128 now\\?"
       TIMES: "40"
+- repeat:
+    times: 8
+    while:
+      notVisible:
+        text: "Reminder( .*)?"
+        below: "Merge #128 now\\?"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
+          duration: 1500
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

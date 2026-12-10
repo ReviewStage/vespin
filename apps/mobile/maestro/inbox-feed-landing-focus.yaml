@@ -12,11 +12,11 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
-- scrollUntilVisible:
-    element: "Merge #128 now\\?"
-    direction: DOWN
-    timeout: 120000
-    centerElement: true
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Merge #128 now\\?"
+      TIMES: "60"
 - repeat:
     while:
       notVisible: "space|[Dd]elete"
