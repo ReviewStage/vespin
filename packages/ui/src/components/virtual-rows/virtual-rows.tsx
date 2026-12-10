@@ -12,8 +12,8 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   type FocusEvent,
-  Fragment,
   type KeyboardEventHandler,
+  memo,
   type PointerEventHandler,
   type ReactNode,
   type Ref,
@@ -267,6 +267,20 @@ export function useVirtualRuns(): VirtualRuns {
   return runs;
 }
 
+type DrawRow = (index: number, place: VirtualRowPlace) => ReactNode;
+
+const VirtualRowCell = memo(function VirtualRowCell({
+  draw,
+  index,
+  place,
+}: {
+  draw: DrawRow;
+  index: number;
+  place: VirtualRowPlace;
+}): ReactNode {
+  return draw(index, place);
+});
+
 function useFirstFramePainted(): boolean {
   const [painted, setPainted] = useState(false);
   useEffect(() => {
@@ -327,7 +341,7 @@ export function VirtualRows({
   measurements?: VirtualRowMeasurements | undefined;
   onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
   opensAt?: VirtualRowAt | undefined;
-  children: (index: number, place: VirtualRowPlace) => ReactNode;
+  children: DrawRow;
 }): ReactNode {
   const block = useRef<HTMLElement | null>(null);
   const [margin, setMargin] = useState(0);
@@ -674,7 +688,7 @@ export function VirtualRows({
       // biome-ignore lint/a11y/noRedundantRoles: Safari's VoiceOver stops reading a list drawn without its markers as a list unless it says so, as `Stack`'s lists say.
       <ul {...run} role="list">
         {items.map((item) => (
-          <Fragment key={item.key}>{children(item.index, placeOf(item))}</Fragment>
+          <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
         ))}
       </ul>
     );
@@ -684,7 +698,7 @@ export function VirtualRows({
     return (
       <div {...run}>
         {items.map((item) => (
-          <Fragment key={item.key}>{children(item.index, placeOf(item))}</Fragment>
+          <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
         ))}
       </div>
     );
@@ -710,7 +724,7 @@ export function VirtualRows({
             data-row-contain={Predicate.isFunction(contain) ? contain(item.index) : undefined}
             className={rowClassOf(rowClassName, item.index)}
           >
-            {children(item.index, place)}
+            <VirtualRowCell draw={children} index={item.index} place={place} />
           </div>
         );
       })}
