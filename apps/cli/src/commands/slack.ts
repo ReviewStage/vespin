@@ -81,7 +81,7 @@ function channelIdOf(slackBot: WorkspaceSlackBot, named: string) {
       exit: CLI_EXIT.USAGE,
       message:
         channels.length === 0
-          ? `${named} is not a channel the Slack bot can see; only an owner or admin is shown the team's channels.`
+          ? `${named} is not a channel the Slack bot lists; only an owner or admin is shown the team's channels.`
           : [
               `${named} is not one of the team's channels:`,
               ...channels.map((channel) => `  ${channel.id}  #${channel.name}`),
