@@ -833,8 +833,7 @@ below, become unreachable at once and are purged from storage within about a
 minute. Deleting an agent deletes its transcript at once. Deleting an agent asks Vercel to delete
 its sandbox and the drive holding its checkout; where that fails or does not
 finish in time, the delete goes ahead anyway, and the sandbox and drive may
-remain. Archiving an agent deletes neither: its sandbox and drive are deleted once
-they have gone seven days unused, as any agent's are. A sandbox keeps no snapshot; the snapshots of one made
+remain. Sandboxes and drives are deleted shortly after an agent is archived, or after 7 days of inactivity. A sandbox keeps no snapshot; the snapshots of one made
 before that changed otherwise expire and are removed seven days after they
 were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace
