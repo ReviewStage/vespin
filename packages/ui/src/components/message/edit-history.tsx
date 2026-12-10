@@ -50,11 +50,8 @@ function Versions({ by, read }: Pick<EditHistory, "by" | "read">): React.JSX.Ele
         </p>
       ) : (
         <ol className="ui-edit-history-versions m-0 flex list-none flex-col gap-block-gap p-0">
-          {read.versions.map((version) => (
-            <li
-              key={version.writtenAt}
-              className="ui-edit-history-version flex min-w-0 flex-col gap-ui-2"
-            >
+          {read.versions.map((version, at) => (
+            <li key={at} className="ui-edit-history-version flex min-w-0 flex-col gap-ui-2">
               <span className="flex min-w-0 items-baseline gap-ui-6 text-muted-foreground">
                 <span className="font-ui-semibold text-foreground">{by}</span>
                 <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
@@ -81,6 +78,11 @@ export function EditedMark({ history }: { history?: EditHistory | undefined }): 
   const shown = open && history.read.state !== EDIT_HISTORY_READ.READING;
   const close = () => setOpen(false);
 
+  const dismiss = () => {
+    close();
+    box.current?.querySelector("button")?.focus();
+  };
+
   const left = (target: EventTarget | null) => {
     if (!(target instanceof Node && box.current?.contains(target))) close();
   };
@@ -96,16 +98,24 @@ export function EditedMark({ history }: { history?: EditHistory | undefined }): 
           if (!open) history.onOpen();
           setOpen(!open);
         }}
+        onBlur={() => {
+          if (!shown) close();
+        }}
       >
         <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>
       </TextButton>
-      <AnchoredPopover open={shown} align={POPOVER_ALIGN.START} width={POPOVER_WIDTH.REGULAR}>
+      <AnchoredPopover
+        open={shown}
+        align={POPOVER_ALIGN.START}
+        width={POPOVER_WIDTH.REGULAR}
+        onPressAway={close}
+      >
         <PopoverPanel
           open={shown}
           id={popoverId}
           title={CHAT_EDIT_WORDS.HISTORY}
           replayUnmasked
-          onDismiss={close}
+          onDismiss={dismiss}
           onLeave={left}
         >
           <Versions by={history.by} read={history.read} />

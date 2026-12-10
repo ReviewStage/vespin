@@ -27,12 +27,21 @@ export function useChatEditHistory(
 
   if (editedAt === null) return undefined;
 
-  const read: EditHistoryRead =
-    versions.isError || (versions.data !== undefined && !("versions" in versions.data))
-      ? { state: EDIT_HISTORY_READ.FAILED }
-      : versions.data === undefined
-        ? { state: EDIT_HISTORY_READ.READING }
-        : { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions };
+  const failed =
+    versions.isError || (versions.data !== undefined && !("versions" in versions.data));
 
-  return { by: authorName, read, onOpen: () => setOpened(true) };
+  const read: EditHistoryRead =
+    versions.isFetching || (!failed && versions.data === undefined)
+      ? { state: EDIT_HISTORY_READ.READING }
+      : versions.data !== undefined && "versions" in versions.data
+        ? { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions }
+        : { state: EDIT_HISTORY_READ.FAILED };
+
+  const onOpen = () => {
+    setOpened(true);
+
+    if (failed) void versions.refetch();
+  };
+
+  return { by: authorName, read, onOpen };
 }
