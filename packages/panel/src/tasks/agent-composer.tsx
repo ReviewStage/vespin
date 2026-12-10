@@ -96,6 +96,13 @@ export const BUTTON = {
   SAVE: "Save",
 } as const;
 
+interface TakingWaits {
+  readonly focus: boolean;
+  readonly words: string;
+}
+
+const NOTHING_WAITS: TakingWaits = { focus: false, words: "" };
+
 const NO_PLUS: readonly MenuEntry[] = [];
 
 const SEND_WAY = {
@@ -561,19 +568,40 @@ export function AgentComposer({
   taken.current = files.attach;
   const sentFrom = useRef<(focused: boolean) => void>(() => undefined);
 
+  const waiting = useRef<TakingWaits>(NOTHING_WAITS);
+
   useLayoutEffect(() => {
     if (taking === undefined) return undefined;
     taking.current = {
-      focus: () => editor.current?.focus(),
+      focus: () => {
+        if (editor.current === undefined) waiting.current = { ...waiting.current, focus: true };
+        else editor.current.focus();
+      },
       files: (dropped) => taken.current(dropped),
       send: (focused) => sentFrom.current(focused),
-      type: (words) => editor.current?.insertText(words),
+      type: (words) => {
+        if (editor.current === undefined) {
+          waiting.current = { ...waiting.current, words: waiting.current.words + words };
+        } else editor.current.insertText(words);
+      },
     };
 
     return () => {
       taking.current = undefined;
     };
   }, [taking, editor]);
+
+  useLayoutEffect(() => {
+    const handle = editor.current;
+    const waits = waiting.current;
+
+    if (handle === undefined || waits === NOTHING_WAITS) return;
+    waiting.current = NOTHING_WAITS;
+
+    if (waits.focus) handle.focus();
+
+    if (waits.words !== "") handle.insertText(waits.words);
+  });
 
   useMentionBox(
     answer === undefined ? (mention) => editor.current?.insertMention(mention) : undefined,

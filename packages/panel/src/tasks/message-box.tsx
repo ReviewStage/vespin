@@ -416,7 +416,8 @@ function BoxField({
 export function useMessageBox(options: MessageBoxOptions): MessageBoxControl {
   const editor = useRef<ComposerEditorHandle | undefined>(undefined);
   const room = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLElement>(null);
+  const ownFrame = useRef<HTMLElement>(null);
+  const frame = options.frame ?? ownFrame;
 
   const [said, setSaid] = useState<{ readonly said: Said; readonly words: string } | undefined>(
     undefined,

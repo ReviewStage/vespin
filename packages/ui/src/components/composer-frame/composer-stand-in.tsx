@@ -29,9 +29,19 @@ export function ComposerStandIn({
       if (event.cancelable) event.preventDefault();
     };
 
-    node.addEventListener("beforeinput", refuseInput);
+    const takeComposed = (event: CompositionEvent) => {
+      if (event.data !== "") typed.current?.(event.data);
 
-    return () => node.removeEventListener("beforeinput", refuseInput);
+      node.replaceChildren();
+    };
+
+    node.addEventListener("beforeinput", refuseInput);
+    node.addEventListener("compositionend", takeComposed);
+
+    return () => {
+      node.removeEventListener("beforeinput", refuseInput);
+      node.removeEventListener("compositionend", takeComposed);
+    };
   }, []);
 
   return (

@@ -245,10 +245,12 @@ function AnswerCard({
       const words = keyed.current;
       keyed.current = "";
       setFocusWaits(false);
+      const stays = document.activeElement === standing || focusDropped(standing);
 
-      if (document.activeElement !== standing) return;
+      if (!stays && words === "") return;
       openNow();
-      taking.current?.focus();
+
+      if (stays) taking.current?.focus();
 
       if (words !== "") taking.current?.type(words);
     });
@@ -333,6 +335,12 @@ export function answerKeywords(holder: InboxAnyHolder, item: InboxItem): readonl
   const body = (item.thread ?? []).map((message) => message.text).join("\n");
 
   return dictationKeywords({ repository, title: item.title, body });
+}
+
+function focusDropped(standing: Element | null): boolean {
+  const active = document.activeElement;
+
+  return standing?.isConnected === false && (active === null || active === document.body);
 }
 
 export function InboxAnswerBox(props: AnswerBoxProps): React.JSX.Element {

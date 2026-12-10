@@ -212,6 +212,28 @@ test("a key typed into an answer box that has just taken focus lands in its edit
   assert.equal(editor.getText(), "Y");
 });
 
+test("an opened answer box takes focus back into its editor after its send button sends", async () => {
+  const { container } = await drawnBox();
+
+  act(() => standIn(container).focus());
+  const editor = composerEditor(container).editor;
+  assert.ok(editor, "the box opened its editor");
+  act(() => {
+    editor.view.dispatch(editor.state.tr.insertText("Ship it"));
+  });
+
+  const send = container.querySelector<HTMLButtonElement>(
+    'form.inbox-answer button[type="submit"]',
+  );
+
+  assert.ok(send, "the box draws its send button");
+
+  act(() => send.focus());
+  act(() => send.form?.requestSubmit(send));
+
+  assert.ok(document.activeElement === composerEditor(container), "the editor takes focus back");
+});
+
 test("an answer box opened by a restored draft keeps its editor and focus once the draft is cleared", async () => {
   const { container, writer } = await drawnBox();
 
@@ -234,7 +256,30 @@ test("an answer box focused while its editor still loads takes focus into the ed
   assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 
-test("a key typed into an answer box while its editor still loads lands in the editor", async () => {
+test("keys and a composition typed into an answer box while its editor still loads land in the editor", async () => {
+  const editor = await pendingEditor();
+  const { container } = await drawnBox(editor.around);
+  const field = standIn(container);
+
+  act(() => field.focus());
+  act(() => {
+    field.dispatchEvent(
+      new InputEvent("beforeinput", {
+        inputType: "insertText",
+        data: "Y",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    field.append("日本");
+    field.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true }));
+  });
+  await editor.land();
+
+  assert.equal(composerEditor(container).editor?.getText(), "Y日本");
+});
+
+test("keys typed into an answer box a drag opens while its editor loads land in the editor with focus", async () => {
   const editor = await pendingEditor();
   const { container } = await drawnBox(editor.around);
   const field = standIn(container);
@@ -250,9 +295,15 @@ test("a key typed into an answer box while its editor still loads lands in the e
       }),
     );
   });
+  const over = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(over, "dataTransfer", { value: { types: [], files: [] } });
+  act(() => {
+    field.dispatchEvent(over);
+  });
   await editor.land();
 
   assert.equal(composerEditor(container).editor?.getText(), "Y");
+  assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 
 test("a reply quoted into an answer box while its editor still loads lands in the editor", async () => {
