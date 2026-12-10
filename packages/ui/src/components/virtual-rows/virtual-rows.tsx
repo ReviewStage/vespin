@@ -706,6 +706,22 @@ export function VirtualRows({
     [unplaced, scroller, virtualizer],
   );
 
+  const centerIfLeft = useCallback(
+    (key: string) => {
+      const row = rowElement(key);
+      const box = scroller.current;
+      const index = latestKeys.current.indexOf(key);
+
+      if (row === undefined || box === null || index === -1) return;
+      const shown = row.getBoundingClientRect();
+      const view = box.getBoundingClientRect();
+
+      if (shown.top >= view.top && shown.bottom <= view.bottom) return;
+      virtualizer.scrollToIndex(index, { align: "center" });
+    },
+    [rowElement, scroller, virtualizer],
+  );
+
   const runHandle = useMemo(
     (): VirtualRowsHandle => ({
       bringIn: (key, then) => {
@@ -727,8 +743,13 @@ export function VirtualRows({
         virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
-        if (row === undefined) bringing.current = { key, drawn: then };
-        else then?.(row);
+        const drawn = (shown: HTMLElement) => {
+          then?.(shown);
+          afterPaint(() => centerIfLeft(key));
+        };
+
+        if (row === undefined) bringing.current = { key, drawn };
+        else drawn(row);
 
         return true;
       },
@@ -748,7 +769,7 @@ export function VirtualRows({
       },
       placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce, unplaced],
+    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce, unplaced, centerIfLeft],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
