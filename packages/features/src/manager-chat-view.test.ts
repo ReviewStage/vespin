@@ -53,4 +53,17 @@ describe("chatRunOpens", () => {
 
     expect(chatRunOpens([gone(0), gone(MINUTE)].map(inboxRunMark))).toEqual([true, true]);
   });
+
+  it("opens a run for a Slack teammate's answer kept under the owner's account, in either order", () => {
+    const hunter: InboxMessage = {
+      ...said(MINUTE, CHARLES),
+      slackAuthor: { name: "Hunter" },
+    };
+
+    expect(chatRunOpens([said(0, CHARLES), hunter].map(inboxRunMark))).toEqual([true, true]);
+    expect(chatRunOpens([hunter, said(2 * MINUTE, CHARLES)].map(inboxRunMark))).toEqual([
+      true,
+      true,
+    ]);
+  });
 });

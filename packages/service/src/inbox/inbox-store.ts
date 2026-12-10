@@ -4300,6 +4300,7 @@ const findOwnMessage = SqlSchema.findOneOption({
             eq(inboxMessage.id, messageId),
             eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
             eq(inboxMessage.userId, userId),
+            isNull(inboxMessage.slackAuthor),
             eq(inboxItem.agentId, agentId),
             itemVisibleTo(userId),
           ),

@@ -71,7 +71,7 @@ import { unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
+import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
@@ -1915,6 +1915,16 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
           [{ name: "Hunter", picture: OUTSIDE_SLACK_USER.AVATAR }],
         );
+
+        const hunterAnswer = answered.item.thread?.find((message) => message.answers !== undefined);
+
+        const ownerEdit = yield* editInboxMessage(owner, {
+          agentId,
+          messageId: hunterAnswer?.id ?? "",
+          text: "Owner's words",
+        });
+
+        assert.ok(Option.isNone(ownerEdit));
 
         yield* ask("call-do", {
           text: "Confirm the booking.",

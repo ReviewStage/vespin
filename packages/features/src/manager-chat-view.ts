@@ -144,7 +144,7 @@ export function inboxRunMark(message: InboxMessage): ChatRunMark {
   return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
     ? {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: message.member?.userId ?? null,
+        authorUserId: message.slackAuthor === undefined ? (message.member?.userId ?? null) : null,
         createdAt: message.createdAt,
       }
     : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
