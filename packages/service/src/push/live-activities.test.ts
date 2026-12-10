@@ -38,6 +38,7 @@ import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
+import { remindAsMember } from "../inbox/inbox-procedures.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   APNS_DELIVERY,
@@ -486,6 +487,77 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       );
     }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
   });
+
+  it.effect(
+    "a snoozed thread leaves the waiting count at once and comes back when its snooze ends",
+    () => {
+      const sender = recordingApnsSender();
+
+      const waitingShown = () =>
+        activityPushes(sender.sent).map((notification) => {
+          const { aps } = notification.payload;
+
+          return [aps.event, aps["content-state"]?.waiting];
+        });
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const { phone } = yield* phoneOf(owner);
+        const { agentId, workspaceId } = yield* runningAgent(owner, "Agent at work");
+        const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        const snoozedUntil =
+          (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+
+        yield* remindAsMember(owner, itemId, snoozedUntil);
+        assert.deepEqual(waitingShown(), [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+        ]);
+
+        yield* TestClock.adjust(Duration.hours(1));
+        assert.deepEqual(waitingShown(), [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 1],
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.provideMerge(
+            dueCheckListener,
+            Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "the reconcile finds a member whose phone reported a running activity the service never armed",
+    () => {
+      const grace = Duration.toMillis(Duration.minutes(2));
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
+        yield* registerPushDevice(owner, { ...phone, bundleId: BUNDLE_ID });
+        const reported = yield* Clock.currentTimeMillis;
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        const overdueOwned = (now: number) =>
+          Effect.map(liveActivityDueCheck.overdue(now, grace, 1_000), (items) =>
+            items.filter((item) => item.id === owner),
+          );
+
+        assert.deepEqual(yield* overdueOwned(reported + grace - 1), []);
+        assert.deepEqual(yield* overdueOwned(reported + grace), [{ id: owner, dueAt: reported }]);
+      });
+    },
+  );
 
   it.effect(
     "the reconcile finds a member whose activity was due for rotation past the grace",

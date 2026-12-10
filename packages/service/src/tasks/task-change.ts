@@ -28,6 +28,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { archiveAskedStatus } from "./archive-settle.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
@@ -203,9 +204,13 @@ export const taskChangeWritten = (
 export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   userId: string,
-  { task, archived, statusMoved }: TaskChanged,
+  { task, archived, statusMoved, reassigned }: TaskChanged,
 ) {
   yield* archivedWithTaskLetGo(reach, archived);
+
+  if (reassigned !== undefined) {
+    yield* refreshLiveActivitiesAfterResponse([reassigned.from, reassigned.to]);
+  }
 
   if (statusMoved && isTaskSettled(task.status)) {
     yield* recordServerEvent(
