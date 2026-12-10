@@ -134,8 +134,8 @@ const SEGMENTED_REACH = {
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const UNDERLINE_GAP = {
-  regular: "gap-section-gap",
-  compact: "gap-ui-12",
+  regular: "gap-0.5 [--ui-choice-pad:calc(var(--spacing)*2)]",
+  compact: "gap-0 [--ui-choice-pad:calc(var(--spacing)*1.5)]",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const SEGMENTED_WIDTH = {
@@ -143,7 +143,9 @@ const SEGMENTED_WIDTH = {
   stretch: "flex-auto w-auto",
 } as const;
 
-const TIGHT_BAR = "fold-tight:data-[fold]:gap-ui-12";
+const TIGHT_BAR =
+  "fold-tight:data-[fold]:gap-0 fold-tight:data-[fold]:[--ui-choice-pad:calc(var(--spacing)*1.5)]";
+
 const TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1";
 
 const OPTION = cn(
@@ -161,9 +163,10 @@ const OPTION_LOOK = {
     compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
   },
   underline: {
-    regular: "h-auto min-h-control self-stretch py-0 px-0 gap-icon-gap-regular text-label",
+    regular:
+      "h-auto min-h-control self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-regular text-label",
     compact:
-      "h-auto min-h-choice-fill-compact self-stretch py-0 px-0 gap-icon-gap-compact text-caption",
+      "h-auto min-h-choice-fill-compact self-stretch py-0 px-[var(--ui-choice-pad)] gap-icon-gap-compact text-caption",
   },
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
@@ -182,7 +185,7 @@ const THUMB_BOX =
   "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
 
 const THUMB_LOOK = {
-  underline: UNDERLINE_BAR,
+  underline: `${UNDERLINE_BAR} [--ui-underline-start:var(--ui-choice-pad)] [--ui-underline-end:var(--ui-choice-pad)]`,
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
