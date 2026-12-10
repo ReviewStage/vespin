@@ -178,7 +178,7 @@ export function useSettingsDoor(tasks: Pick<TasksControl, "workspace">): Setting
   const preload = useSettingsPreload();
   const { workspace } = tasks;
 
-  return { preload: () => preload(workspace === undefined ? undefined : stepOf(workspace)) };
+  return { preload: () => preload(workspace?.slug ?? undefined) };
 }
 
 export interface InboxDoor {
