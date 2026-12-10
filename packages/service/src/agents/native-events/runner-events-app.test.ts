@@ -259,6 +259,87 @@ function workflowTurn(lineId: string): readonly RunnerEvent[] {
   return messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent);
 }
 
+function limitedTurn(lineId: string, resetsAt: number): readonly RunnerEvent[] {
+  const envelope = { parent_tool_use_id: null, session_id: SESSION, uuid: randomUUID() };
+
+  const messagesOfTurn = [
+    { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+    { type: "system", subtype: "init", ...envelope },
+    {
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        rateLimitType: "five_hour",
+        resetsAt: resetsAt / 1000,
+      },
+      ...envelope,
+    },
+    {
+      type: "assistant",
+      message: {
+        id: "msg_limit",
+        content: [{ type: "text", text: "You've hit your session limit" }],
+      },
+      error: "rate_limit",
+      ...envelope,
+    },
+    { type: "result", subtype: "success", is_error: true, ...envelope },
+    { type: RUNNER_EVENT.IDLE },
+  ];
+
+  // SAFETY: each message above is one the pinned SDK or the runner emits, written in its JSON shape.
+  return messagesOfTurn.map((message, sequence) => ({ sequence, message }) as RunnerEvent);
+}
+
+const leasedAgent = Effect.gen(function* () {
+  const leases: (readonly [string, string, string, number?])[] = [];
+
+  const box = memorySandbox(
+    {},
+    {
+      activity: {
+        hold: async (instanceId, leaseId, ttlSeconds) =>
+          void leases.push(["hold", instanceId, leaseId, ttlSeconds]),
+        release: async (instanceId, leaseId) => {
+          leases.push(["release", instanceId, leaseId]);
+
+          return true;
+        },
+      },
+    },
+  );
+
+  const post = yield* standingWith({ alive: sandboxUseRecorded }, Layer.empty, box);
+  const agent = yield* agentWithBearer;
+  const sessionId = `wrun_${randomUUID()}`;
+  const db = yield* Database;
+
+  yield* db
+    .update(conversations)
+    .set({ runtimeSessionId: sessionId })
+    .where(eq(conversations.id, agent.target.conversationId));
+
+  yield* adoptedSessionSandbox(
+    { sessionId, agentId: agent.agentId, recordedAt: new Date(yield* Clock.currentTimeMillis) },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: "box-leased" },
+  );
+
+  const turnId = Effect.gen(function* () {
+    const [turn] = yield* db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.conversationId, agent.target.conversationId));
+
+    assert.ok(turn !== undefined);
+
+    return turn.id;
+  });
+
+  return { leases, box, post, agent, sessionId, turnId };
+});
+
+type LeasedAgent = Effect.Success<typeof leasedAgent>;
+
 const transcriptOf = (conversationId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -311,59 +392,53 @@ it.layer(SUITE)("the runner events route", (it) => {
     "a turn on a box that takes activity leases holds the turn's lease and lets it go at its end",
     () =>
       Effect.gen(function* () {
-        const leases: (readonly [string, string, string, number?])[] = [];
+        const rig = yield* leasedAgent;
+        const events = workflowTurn(rig.agent.lineId);
+        yield* rig.post(rig.agent.bearer, events.slice(0, 11));
+        const held = [...rig.leases];
+        yield* rig.post(rig.agent.bearer, events.slice(11));
+        const turnId = yield* rig.turnId;
 
-        const box = memorySandbox(
-          {},
-          {
-            activity: {
-              hold: async (instanceId, leaseId, ttlSeconds) =>
-                void leases.push(["hold", instanceId, leaseId, ttlSeconds]),
-              release: async (instanceId, leaseId) => {
-                leases.push(["release", instanceId, leaseId]);
-
-                return true;
-              },
-            },
-          },
-        );
-
-        const post = yield* standingWith({ alive: sandboxUseRecorded }, Layer.empty, box);
-        const agent = yield* agentWithBearer;
-        const sessionId = `wrun_${randomUUID()}`;
-        const db = yield* Database;
-
-        yield* db
-          .update(conversations)
-          .set({ runtimeSessionId: sessionId })
-          .where(eq(conversations.id, agent.target.conversationId));
-
-        yield* adoptedSessionSandbox(
-          {
-            sessionId,
-            agentId: agent.agentId,
-            recordedAt: new Date(yield* Clock.currentTimeMillis),
-          },
-          { provider: MEMORY_PROVIDER, namespace: "", instanceId: "box-leased" },
-        );
-
-        const events = workflowTurn(agent.lineId);
-        yield* post(agent.bearer, events.slice(0, 11));
-        const held = [...leases];
-        yield* post(agent.bearer, events.slice(11));
-
-        const [turn] = yield* db
-          .select({ id: turns.id })
-          .from(turns)
-          .where(eq(turns.conversationId, agent.target.conversationId));
-
-        assert.ok(turn !== undefined);
-        assert.deepEqual(held, [["hold", "box-leased", turn.id, 900]]);
-        assert.deepEqual(leases, [
-          ["hold", "box-leased", turn.id, 900],
-          ["release", "box-leased", turn.id],
+        assert.deepEqual(held, [["hold", "box-leased", turnId, 900]]);
+        assert.deepEqual(rig.leases, [
+          ["hold", "box-leased", turnId, 900],
+          ["release", "box-leased", turnId],
         ]);
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "a renewal that lands after its turn settled",
+      play: (rig: LeasedAgent) =>
+        Effect.gen(function* () {
+          yield* rig.post(rig.agent.bearer, workflowTurn(rig.agent.lineId));
+          const turnId = yield* rig.turnId;
+          yield* sandboxUseRecorded({
+            target: rig.agent.target,
+            sessionId: rig.sessionId,
+            holding: turnId,
+            released: [],
+          }).pipe(Effect.provide(rig.box.layer));
+        }),
+      leases: (turnId: string) => [["release", "box-leased", turnId]],
+    },
+    {
+      name: "a turn parked to retry once its limit resets",
+      play: (rig: LeasedAgent) =>
+        Effect.gen(function* () {
+          const resetsAt = (yield* Clock.currentTimeMillis) + 3_600_000;
+          yield* rig.post(rig.agent.bearer, limitedTurn(rig.agent.lineId, resetsAt));
+        }),
+      leases: () => [],
+    },
+  ])("$name holds no activity lease", (row) =>
+    Effect.gen(function* () {
+      const rig = yield* leasedAgent;
+      yield* row.play(rig);
+
+      assert.deepEqual(rig.leases, row.leases(yield* rig.turnId));
+    }),
   );
 
   it.effect(
