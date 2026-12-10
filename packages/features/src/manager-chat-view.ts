@@ -319,6 +319,8 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_NONE: "No earlier versions were kept for this message.",
   HISTORY_ORIGINAL: "Original",
   HISTORY_CLOSE: "Close",
+  HISTORY_OLDER: "Older version",
+  HISTORY_NEWER: "Newer version",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";

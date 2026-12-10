@@ -12,9 +12,9 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityLabel,
   buttonStyle,
+  disabled,
   foregroundStyle,
   frame,
-  lineLimit,
   padding,
   presentationBackground,
   presentationDetents,
@@ -35,7 +35,7 @@ import {
 import { callHeading } from "@repo/features/time-format";
 import { useState } from "react";
 import { font } from "./font.js";
-import { GLYPH } from "./glyph.js";
+import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { ProblemLine } from "./problem-line.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -54,55 +54,6 @@ function versionHead(by: string, version: EditVersion, original: boolean): strin
   const when = `${by}, ${callHeading(version.writtenAt, Date.now())}`;
 
   return original ? `${CHAT_EDIT_WORDS.HISTORY_ORIGINAL} · ${when}` : when;
-}
-
-function VersionRow({
-  by,
-  version,
-  original,
-  onPick,
-}: {
-  readonly by: string;
-  readonly version: EditVersion;
-  readonly original: boolean;
-  readonly onPick: () => void;
-}) {
-  const colors = useColors(true);
-  const head = versionHead(by, version, original);
-
-  return (
-    <SwiftUIButton
-      onPress={onPick}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(`${head}. ${version.text}`)]}
-    >
-      <HStack
-        spacing={SPACE.S2}
-        modifiers={[
-          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <VStack alignment="leading" spacing={SPACE.S1}>
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {head}
-          </Text>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-              foregroundStyle(colors.TEXT),
-              lineLimit(1),
-            ]}
-          >
-            {version.text}
-          </Text>
-        </VStack>
-        <Spacer />
-        <GlyphImage glyph={GLYPH.DISCLOSURE} textStyle="footnote" color={colors.TEXT_MUTED} />
-      </HStack>
-    </SwiftUIButton>
-  );
 }
 
 function changeInk(change: WordChange, colors: BrandColors): string {
@@ -141,33 +92,54 @@ function ChangedWords({
   );
 }
 
+function StepPress({
+  glyph,
+  label,
+  onPress,
+}: {
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly onPress: (() => void) | undefined;
+}) {
+  const colors = useColors(true);
+
+  return (
+    <SwiftUIButton
+      onPress={onPress ?? (() => undefined)}
+      modifiers={[buttonStyle("plain"), disabled(onPress === undefined), accessibilityLabel(label)]}
+    >
+      <HStack
+        modifiers={[
+          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
+        <GlyphImage
+          glyph={glyph}
+          color={onPress === undefined ? colors.CHIP_EDGE_STRONG : colors.TEXT}
+        />
+      </HStack>
+    </SwiftUIButton>
+  );
+}
+
 function VersionChanges({
   by,
   versions,
-  at,
-  onBack,
 }: {
   readonly by: string;
   readonly versions: readonly EditVersion[];
-  readonly at: number;
-  readonly onBack: () => void;
 }) {
   const colors = useColors(true);
+  const [at, setAt] = useState(0);
   const version = versions[at];
 
   if (version === undefined) return null;
 
   return (
     <VStack alignment="leading" spacing={SPACE_OFF_GRID.S3_5}>
-      <SwiftUIButton
-        onPress={onBack}
-        modifiers={[buttonStyle("plain"), accessibilityLabel(CHAT_EDIT_WORDS.HISTORY)]}
-      >
-        <HStack
-          spacing={SPACE.S1}
-          modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
-        >
-          <GlyphImage glyph={GLYPH.BACK} color={colors.TEXT_MUTED} />
+      <HStack spacing={SPACE.S1}>
+        <VStack alignment="leading" spacing={SPACE.S1}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
@@ -176,80 +148,37 @@ function VersionChanges({
           >
             {CHAT_EDIT_WORDS.HISTORY}
           </Text>
-        </HStack>
-      </SwiftUIButton>
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
-        {versionHead(by, version, at === versions.length - 1)}
-      </Text>
-      <ChangedWords text={version.text} changes={editVersionChanges(versions, at)} />
-    </VStack>
-  );
-}
-
-function Versions({
-  look,
-  onPick,
-}: {
-  readonly look: EditHistoryLook;
-  readonly onPick: (at: number) => void;
-}) {
-  const colors = useColors(true);
-  const { by, current, read } = look;
-
-  if (read.state === EDIT_HISTORY_READ.READING)
-    return (
-      <ProgressView
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          tint(colors.TEXT_MUTED),
-          accessibilityLabel(CHAT_EDIT_WORDS.HISTORY),
-        ]}
-      />
-    );
-
-  if (read.state === EDIT_HISTORY_READ.FAILED)
-    return <ProblemLine text={CHAT_EDIT_WORDS.HISTORY_FAILED} />;
-
-  const versions = editHistoryVersions(current, read.versions);
-
-  if (versions.length === 0)
-    return (
-      <Text
-        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-      >
-        {CHAT_EDIT_WORDS.HISTORY_NONE}
-      </Text>
-    );
-
-  return (
-    <VStack alignment="leading" spacing={0}>
-      {versions.map((version, at) => (
-        <VersionRow
-          key={at}
-          by={by}
-          version={version}
-          original={at === versions.length - 1}
-          onPick={() => onPick(at)}
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {versionHead(by, version, at === versions.length - 1)}
+          </Text>
+        </VStack>
+        <Spacer />
+        <StepPress
+          glyph={GLYPH.BACK}
+          label={CHAT_EDIT_WORDS.HISTORY_OLDER}
+          onPress={at < versions.length - 1 ? () => setAt(at + 1) : undefined}
         />
-      ))}
+        <StepPress
+          glyph={GLYPH.DISCLOSURE}
+          label={CHAT_EDIT_WORDS.HISTORY_NEWER}
+          onPress={at > 0 ? () => setAt(at - 1) : undefined}
+        />
+      </HStack>
+      <ChangedWords text={version.text} changes={editVersionChanges(versions, at)} />
     </VStack>
   );
 }
 
 function SheetBody({ look }: { readonly look: EditHistoryLook }) {
   const colors = useColors(true);
-  const [picked, setPicked] = useState<number | undefined>(undefined);
-  const { read } = look;
+  const { by, current, read } = look;
 
-  if (picked !== undefined && read.state === EDIT_HISTORY_READ.READ)
-    return (
-      <VersionChanges
-        by={look.by}
-        versions={editHistoryVersions(look.current, read.versions)}
-        at={picked}
-        onBack={() => setPicked(undefined)}
-      />
-    );
+  const versions =
+    read.state === EDIT_HISTORY_READ.READ ? editHistoryVersions(current, read.versions) : [];
+
+  if (versions.length > 0) return <VersionChanges by={by} versions={versions} />;
 
   return (
     <VStack alignment="leading" spacing={SPACE_OFF_GRID.S3_5}>
@@ -261,7 +190,23 @@ function SheetBody({ look }: { readonly look: EditHistoryLook }) {
       >
         {CHAT_EDIT_WORDS.HISTORY}
       </Text>
-      <Versions look={look} onPick={setPicked} />
+      {read.state === EDIT_HISTORY_READ.READING ? (
+        <ProgressView
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY }),
+            tint(colors.TEXT_MUTED),
+            accessibilityLabel(CHAT_EDIT_WORDS.HISTORY),
+          ]}
+        />
+      ) : read.state === EDIT_HISTORY_READ.FAILED ? (
+        <ProblemLine text={CHAT_EDIT_WORDS.HISTORY_FAILED} />
+      ) : (
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+        >
+          {CHAT_EDIT_WORDS.HISTORY_NONE}
+        </Text>
+      )}
     </VStack>
   );
 }
