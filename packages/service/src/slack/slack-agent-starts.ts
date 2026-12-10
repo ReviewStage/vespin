@@ -15,6 +15,7 @@ import {
   claimSlackThreadTurn,
   moveSlackAgentThread,
   recordSlackAgentThread,
+  recordSlackHeardMessage,
   recordSlackMemberLookup,
   type SlackThread,
   slackAgentThreadAt,
@@ -90,6 +91,7 @@ import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import {
+  type SlackAgentBot,
   SlackBot,
   type SlackMessageContent,
   type SlackTeammate,
@@ -98,6 +100,7 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { isAskDmThread, openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
+import { actOnSlackEdit, type SlackEdited, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
@@ -106,6 +109,8 @@ import { slackPostFiring } from "./slack-trigger.js";
 const SLACK_EVENT = { APP_MENTION: "app_mention", MESSAGE: "message" } as const;
 
 const SLACK_FILE_SHARE = "file_share";
+
+const SLACK_MESSAGE_CHANGED = "message_changed";
 
 const SHARED_IMAGE_TYPES: ReadonlySet<string> = new Set(Object.values(INBOX_IMAGE_TYPE));
 
@@ -192,6 +197,18 @@ const EventCallbackSchema = Schema.Struct({
     app_id: Schema.optionalKey(Schema.String),
     username: Schema.optionalKey(Schema.String),
     subtype: Schema.optionalKey(Schema.String),
+    message: Schema.optionalKey(
+      Schema.Struct({
+        ts: Schema.String,
+        user: Schema.optionalKey(Schema.String),
+        text: Schema.optionalKey(Schema.String),
+        bot_id: Schema.optionalKey(Schema.String),
+        edited: Schema.optionalKey(Schema.Struct({ ts: Schema.optionalKey(Schema.String) })),
+      }),
+    ),
+    previous_message: Schema.optionalKey(
+      Schema.Struct({ text: Schema.optionalKey(Schema.String) }),
+    ),
     files: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({
@@ -246,6 +263,7 @@ const SLACK_DROP = {
   FROM_BOT: "from_bot",
   EMPTY: "empty",
   MENTIONED: "mentioned",
+  UNEDITED: "unedited",
 } as const;
 
 type SlackDrop = (typeof SLACK_DROP)[keyof typeof SLACK_DROP];
@@ -370,6 +388,33 @@ function addressedOf(callback: EventCallback): SlackAddressed | SlackDrop {
     text,
     files,
     overheard,
+  };
+}
+
+function editedOf(callback: EventCallback): SlackEdited | SlackDrop {
+  const { event } = callback;
+  const changed = event.message;
+  const botUserId = callback.authorizations?.[0]?.user_id;
+
+  if (changed === undefined || changed.edited === undefined) return SLACK_DROP.UNEDITED;
+
+  if (changed.bot_id !== undefined || changed.user === undefined || changed.user === botUserId) {
+    return SLACK_DROP.FROM_BOT;
+  }
+
+  const text = withoutBotMention(changed.text ?? "", botUserId);
+  const said = event.previous_message?.text;
+  const before = said === undefined ? undefined : withoutBotMention(said, botUserId);
+
+  if (text === "" || text === before) return SLACK_DROP.UNEDITED;
+
+  return {
+    teamId: callback.team_id,
+    eventId: callback.event_id,
+    channel: event.channel,
+    ts: changed.ts,
+    text,
+    before,
   };
 }
 
@@ -755,8 +800,16 @@ function managerFollowUpPrompt(
   );
 }
 
+interface SlackHeardWrite {
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly agentId: string;
+  readonly chatId: string | null;
+  readonly managerApp: boolean;
+}
+
 const continueFromSlack = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
+  bot: SlackAgentBot,
   addressed: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -806,6 +859,13 @@ const continueFromSlack = Effect.fnUntraced(function* (
   }
 
   const agentId = started.success.agent.id;
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId,
+    chatId: null,
+    managerApp: bot.managerApp,
+  });
   yield* moveSlackAgentThread({
     organizationId,
     channelId: addressed.channel,
@@ -816,8 +876,16 @@ const continueFromSlack = Effect.fnUntraced(function* (
   });
 });
 
+function heardBy(addressed: SlackAddressed, heard: SlackHeardWrite) {
+  return recordSlackHeardMessage({
+    ...heard,
+    channelId: addressed.channel,
+    ts: addressed.ts,
+  }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+}
+
 const sendToAgent = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
+  bot: SlackAgentBot,
   heard: SlackAddressed,
   organizationId: string,
   userId: string,
@@ -920,6 +988,14 @@ const sendToAgent = Effect.fnUntraced(function* (
 
     return;
   }
+
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId: agent.value.id,
+    chatId: chat?.id ?? null,
+    managerApp: bot.managerApp,
+  });
 
   if (!manager) yield* touchSlackAgentThread(kept);
 });
@@ -1024,6 +1100,13 @@ const startFromSlack = Effect.fnUntraced(function* (
   }
 
   const agentId = started.success.agent.id;
+  yield* heardBy(addressed, {
+    organizationId,
+    userId,
+    agentId,
+    chatId: null,
+    managerApp: false,
+  });
   yield* recordSlackAgentThread({
     organizationId,
     channelId: addressed.channel,
@@ -1144,7 +1227,13 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
         return;
       }
 
-      yield* sendToAgent(bot, addressed, organizationId, member.value, kept.value.agentId);
+      yield* sendToAgent(
+        { ...bot, managerApp: false },
+        addressed,
+        organizationId,
+        member.value,
+        kept.value.agentId,
+      );
 
       return;
     }
@@ -1242,6 +1331,37 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
   );
 });
 
+function alongsideFired<A, E, R, A2, E2, R2>(
+  acted: Effect.Effect<A, E, R>,
+  fired: Effect.Effect<A2, E2, R2> | undefined,
+): Effect.Effect<A | A2, E | E2, R | R2> {
+  if (fired === undefined) return acted;
+
+  return Effect.flatMap(Effect.exit(acted), (actedExit) =>
+    Effect.flatMap(
+      Effect.exit(fired),
+      (firedExit): Effect.Effect<A2, E | E2> =>
+        Exit.isFailure(actedExit) ? Effect.failCause(actedExit.cause) : firedExit,
+    ),
+  );
+}
+
+function editInbound<A = never, E = never, R = never>(
+  callback: EventCallback,
+  scope: SlackEditScope,
+  fired: Effect.Effect<A, E, R> | undefined,
+) {
+  const kind = heardKind(callback.event);
+  const edited = editedOf(callback);
+
+  if (Predicate.isString(edited)) return { heard: heardLine(kind, edited), work: fired };
+
+  return {
+    heard: heardLine(kind, "edited"),
+    work: alongsideFired(actOnSlackEdit(edited, scope), fired),
+  };
+}
+
 export function slackManagerInbound(
   payload: UnparsedWireValue,
   retried: boolean,
@@ -1256,6 +1376,11 @@ export function slackManagerInbound(
   const kind = heardKind(callback.success.event);
 
   if (retried) return { heard: heardLine(kind, SLACK_DROP.RETRY), work: undefined };
+
+  if (callback.success.event.subtype === SLACK_MESSAGE_CHANGED) {
+    return editInbound(callback.success, { managerId }, undefined);
+  }
+
   const addressed = addressedOf(callback.success);
 
   if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: undefined };
@@ -1274,21 +1399,18 @@ export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) 
   const fired = slackPostFiring(callback.success);
 
   if (retried) return { heard: heardLine(kind, SLACK_DROP.RETRY), work: fired };
+
+  if (callback.success.event.subtype === SLACK_MESSAGE_CHANGED) {
+    return editInbound(callback.success, { team: true }, fired);
+  }
+
   const addressed = addressedOf(callback.success);
 
   if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: fired };
-  const acted = actOnAddressed(addressed);
 
   return {
     heard: heardLine(kind, "acted"),
-    work:
-      fired === undefined
-        ? acted
-        : Effect.flatMap(Effect.exit(acted), (actedExit) =>
-            Effect.flatMap(Effect.exit(fired), (firedExit) =>
-              Exit.isFailure(actedExit) ? Effect.failCause(actedExit.cause) : firedExit,
-            ),
-          ),
+    work: alongsideFired(actOnAddressed(addressed), fired),
   };
 }
 
