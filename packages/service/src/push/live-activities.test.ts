@@ -7,12 +7,24 @@ import {
   LIVE_ACTIVITY_TOKEN,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
+import { createTask } from "@repo/database/models/task-store";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openInboxItem, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openInboxItem,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  takeChatLine,
+} from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { agentsPushStateOf } from "@repo/features/inbox-push-wire";
 import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
@@ -35,6 +47,7 @@ import {
 import {
   LIVE_ACTIVITY_CAUSE,
   liveActivityDueCheck,
+  refreshLiveActivitiesOfTurn,
   refreshLiveActivity,
 } from "./live-activities.js";
 
@@ -146,7 +159,100 @@ const openManager = (userId: string, title: string) =>
     return Option.getOrThrow(started).agent;
   });
 
+const agentAsked = (
+  ownerId: string,
+  asked: { readonly taskId: string; readonly originId: string; readonly startedBy: string },
+  title: string,
+) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(ownerId, {
+      taskId: asked.taskId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: "acme/relay",
+      descriptionSnapshot: `# ${title}\n`,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      startedByAgentId: asked.startedBy,
+      title,
+    });
+
+    const { agent } = Option.getOrThrow(started);
+
+    yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+      { originId: asked.originId, how: ORIGIN_LINK_HOW.INHERITED },
+    ]);
+
+    return agent;
+  });
+
 it.layer(getTestDB())("a member's live activity", (it) => {
+  it.effect(
+    "lists the worker a teammate's Manager's agent started on the member's ask, and only to that member",
+    () => {
+      const sender = recordingApnsSender();
+
+      const shownTo = (token: string) =>
+        activityPushes(sender.sent).flatMap((notification) => {
+          if (notification.device.token !== token) return [];
+
+          const { running, agents } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
+            notification.payload.aps["content-state"],
+          );
+
+          return [[running, agents.map((agent) => agent.title)]];
+        });
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const asker = yield* openAccount;
+        const stranger = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, asker);
+        yield* openWorkspace(stranger);
+        const phones = [yield* phoneOf(asker), yield* phoneOf(maker), yield* phoneOf(stranger)];
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "c3c3c3c3", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "c3c3c3c3" },
+          requesterUserId: asker,
+        });
+
+        const { id: taskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+        });
+
+        const lead = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: manager.id },
+          "Lead the fix",
+        );
+
+        const worker = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: lead.id },
+          "Write the fix",
+        );
+
+        yield* runningTurn(maker, worker.conversationId);
+
+        yield* refreshLiveActivitiesOfTurn({
+          userId: maker,
+          conversationId: worker.conversationId,
+        });
+        yield* refreshLiveActivity(stranger, LIVE_ACTIVITY_CAUSE.ASKED);
+
+        assert.deepEqual(
+          phones.map(({ startToken }) => shownTo(startToken)),
+          [[[1, ["Write the fix"]]], [], []],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
   it.effect(
     "the busiest Manager's row lists its own newest agents, never itself or another's",
     () => {

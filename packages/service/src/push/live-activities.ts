@@ -19,6 +19,7 @@ import {
   recordLiveActivityRefreshDue,
   releaseLiveActivityStart,
 } from "@repo/database/models/live-activity-store";
+import { listAgentRequesters } from "@repo/database/models/origins";
 import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   LIVE_ACTIVITY_ATTRIBUTES_TYPE,
@@ -742,6 +743,22 @@ export function refreshLiveActivity(
   cause: LiveActivityCause,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.asVoid(refreshedAndArmed(userId, cause));
+}
+
+export function refreshLiveActivitiesOfTurn(turn: {
+  readonly userId: string;
+  readonly conversationId: string;
+}): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const requesters = yield* listAgentRequesters(turn.conversationId);
+    const members = new Set([turn.userId, ...requesters]);
+
+    yield* Effect.forEach(
+      members,
+      (userId) => refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+      { discard: true },
+    );
+  });
 }
 
 export const liveActivityDueCheck: DueCheckHandler = {
