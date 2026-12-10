@@ -59,7 +59,10 @@ function fileOf(lines: readonly string[], whole: boolean): AgentChangedFile {
     else if (line.startsWith("+++ ")) path = sideOf(line) ?? path;
   }
 
-  path ??= samePathOf(header);
+  path ??=
+    previousPath === null
+      ? samePathOf(header)
+      : header.slice(`${FILE_HEADER}a/${previousPath} b/`.length);
   const patch = hunks.join("\n");
   const secret = isSecretFile(path) || (previousPath !== null && isSecretFile(previousPath));
 
@@ -98,9 +101,11 @@ export function checkoutDiffFiles(output: string): CheckoutDiffFiles {
   const kept = whole.slice(0, CHANGES_BOUNDS.MAX_FILES).map((section) => fileOf(section, true));
   const room = cut && kept.length < CHANGES_BOUNDS.MAX_FILES ? sections.slice(-1) : [];
 
+  const finished = output.endsWith("\n");
+
   const partial = room
-    .filter((section) => section.length > 1)
-    .map((section) => section.slice(0, -1));
+    .map((section) => (finished ? section : section.slice(0, -1)))
+    .filter((section) => section.length > 0);
 
   return {
     files: [...kept, ...partial.map((section) => fileOf(section, false))],
