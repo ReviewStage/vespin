@@ -1,13 +1,14 @@
 import { AGENT_KIND, type ListedAgent, MANAGER_ROLE } from "@repo/features/agent-wire";
 import {
   chiefOfStaffOf,
+  isManager,
   managerChoicesOf,
   workspaceManagersOf,
 } from "@repo/features/workspace-managers-model";
-import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
+import { and, type Collection, eq, isNull, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { Struct } from "effect";
-import { useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
   type AgentsControl,
@@ -18,8 +19,81 @@ import {
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
+const NOTHING_TO_STOP = (): void => {};
+
 interface WorkspaceManagers {
   readonly managers: readonly ListedAgent[] | undefined;
+}
+
+interface ManagerIndex {
+  readonly held: Map<string, ListedAgent>;
+  readonly heard: Set<() => void>;
+  listed: readonly ListedAgent[] | undefined;
+}
+
+const managerIndexes = new WeakMap<Collection<ListedAgent, string>, ManagerIndex>();
+
+function heldAsManager(agent: ListedAgent): boolean {
+  return isManager(agent) && agent.archivedAt === undefined;
+}
+
+function fileManager(index: ManagerIndex, key: string, agent: ListedAgent | undefined): boolean {
+  if (agent !== undefined && heldAsManager(agent)) {
+    const moved = index.held.get(key) !== agent;
+    index.held.set(key, agent);
+
+    return moved;
+  }
+
+  return index.held.delete(key);
+}
+
+function tellManagersMoved(index: ManagerIndex): void {
+  index.listed = undefined;
+
+  for (const heard of index.heard) heard();
+}
+
+function managerIndexOf(agents: Collection<ListedAgent, string>): ManagerIndex {
+  const known = managerIndexes.get(agents);
+
+  if (known !== undefined) return known;
+  const index: ManagerIndex = { held: new Map(), heard: new Set(), listed: undefined };
+
+  for (const [key, agent] of agents.entries()) fileManager(index, key, agent);
+  agents.subscribeChanges(
+    (changes) => {
+      let moved = false;
+
+      for (const change of changes) {
+        const agent = change.type === "delete" ? undefined : change.value;
+
+        if (fileManager(index, change.key, agent)) moved = true;
+      }
+
+      if (moved) tellManagersMoved(index);
+    },
+    { includeInitialState: false },
+  );
+  agents.onFirstReady(() => tellManagersMoved(index));
+  managerIndexes.set(agents, index);
+
+  return index;
+}
+
+function listenToManagers(agents: Collection<ListedAgent, string>, heard: () => void): () => void {
+  const { heard: listeners } = managerIndexOf(agents);
+  listeners.add(heard);
+
+  return () => listeners.delete(heard);
+}
+
+function managersHeld(agents: Collection<ListedAgent, string>): readonly ListedAgent[] | undefined {
+  if (!agents.isReady()) return undefined;
+  const index = managerIndexOf(agents);
+  index.listed ??= [...index.held.values()];
+
+  return index.listed;
 }
 
 function useEligibleManagers(
@@ -27,24 +101,17 @@ function useEligibleManagers(
   listed: boolean,
   carried: boolean,
 ): readonly ListedAgent[] | undefined {
-  const collections = useTaskListCollections();
+  const { agents } = useTaskListCollections();
+  const reads = listed && carried && workspaceId !== undefined;
 
-  const { data: held, isReady } = useLiveQuery((q) =>
-    !listed || !carried || workspaceId === undefined
-      ? undefined
-      : q
-          .from({ agent: collections.agents })
-          .where(({ agent }) =>
-            and(
-              eq(agent.kind, AGENT_KIND.MANAGER),
-              isNull(agent.taskId),
-              eq(agent.workspaceId, workspaceId),
-              isUndefined(agent.archivedAt),
-            ),
-          ),
+  const subscribe = useCallback(
+    (heard: () => void) => (reads ? listenToManagers(agents, heard) : NOTHING_TO_STOP),
+    [agents, reads],
   );
 
-  return held === undefined || !isReady ? undefined : held;
+  const read = (): readonly ListedAgent[] | undefined => (reads ? managersHeld(agents) : undefined);
+
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useWorkspaceManagers(
