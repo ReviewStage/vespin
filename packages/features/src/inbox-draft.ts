@@ -232,6 +232,8 @@ function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | u
             values: sentValues({ fields: ask.fields }, draft),
           }
         : undefined;
+    case INBOX_ASK.SETUP:
+      return draft.press === undefined ? undefined : { ask: id, reply: draft.press };
   }
 }
 
