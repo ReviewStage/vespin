@@ -104,6 +104,7 @@ const recordedRunning = Effect.gen(function* () {
     { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
     { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
   );
+
   return { sessionId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
 });
 
