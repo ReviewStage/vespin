@@ -48,7 +48,9 @@ export interface RouteOf {
 }
 
 function heldUntilText(until: number): string {
-  return Number.isFinite(until) ? new Date(until).toISOString() : String(until);
+  const date = new Date(until);
+
+  return Number.isNaN(date.getTime()) ? String(until) : date.toISOString();
 }
 
 export class HeldRequest extends Error {
