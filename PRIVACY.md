@@ -189,7 +189,9 @@ members of that Slack workspace who have no Vespin account can message it. Their
 messages, Slack name, Slack user id and profile picture address are kept in the
 Manager's conversation, run as the Manager's owner, and are shown to the members
 who can open that Manager. Your app loads their profile picture directly from
-Slack. If you allow an app such as Claude Code or Cursor to connect to our MCP
+Slack. When a Slack message that reaches an agent tags someone with no Vespin
+account, their Slack name, Slack user id and profile picture address are written
+into that message, and your app loads the picture directly from Slack. If you allow an app such as Claude Code or Cursor to connect to our MCP
 server, we store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac

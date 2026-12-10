@@ -102,7 +102,11 @@ const SLACK_HEADER = {
   SIGNATURE: "x-slack-signature",
 } as const;
 
-const OUTSIDE_SLACK_USER = { ID: "U0OUTSIDE", NAME: "Hunter *ops*" } as const;
+const OUTSIDE_SLACK_USER = {
+  ID: "U0OUTSIDE",
+  NAME: "Hunter *ops*",
+  AVATAR: "https://avatars.slack-edge.com/2026-01-01/hunter_192.png",
+} as const;
 
 interface SlackCall {
   readonly method: string;
@@ -130,7 +134,7 @@ function fakeSlack(
           ok: true,
           user: {
             profile: outside
-              ? { display_name: OUTSIDE_SLACK_USER.NAME }
+              ? { display_name: OUTSIDE_SLACK_USER.NAME, image_192: OUTSIDE_SLACK_USER.AVATAR }
               : email === undefined
                 ? {}
                 : { email },
@@ -633,7 +637,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         {
           metadata: {
             channel: "slack",
-            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE)? See #feedback, @here`,
+            words: `where do we stand on pricing, [@Charles](https://vespin.dev/${workspace?.slug}/person/${teammate}) and [@Hunter *ops*](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2F2026-01-01%2Fhunter_192.png)? See #feedback, @here`,
             url: "https://team.slack.com/archives/D0MANAGER/p1700000004000100",
           },
           sender: owner,
@@ -1193,7 +1197,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               clientKey: "call-2",
             },
             unparsedWire({
-              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE).",
+              text: "Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png).",
               thread_ts: root,
             }),
             () => Promise.reject(new Error("no sandbox")),

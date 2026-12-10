@@ -1,5 +1,6 @@
 import { LEGACY_APP_WORD } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
+import { slackAvatarUrl } from "./account-picture.js";
 import { dateLabel, isDateMoment, isDateRange } from "./date-mention.js";
 import {
   agentServerNamed,
@@ -122,6 +123,11 @@ const taskIdSchema = EffectSchema.String.check(
 const slackUserIdSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(32),
   EffectSchema.isPattern(/^[UW][A-Z0-9]+$/u),
+);
+
+const slackAvatarSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(MENTION_BOUNDS.MAX_URL_CHARS),
+  EffectSchema.makeFilter((value) => slackAvatarUrl(value) === value),
 );
 
 const thingIdSchema = EffectSchema.String.check(
@@ -257,6 +263,7 @@ const mentionSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.SLACK_USER),
     slackUserId: slackUserIdSchema,
+    avatar: EffectSchema.optionalKey(slackAvatarSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.DATE),
@@ -396,11 +403,12 @@ function schemeFields({ host, steps, hash, search }: SchemeLink) {
     }
 
     case SCHEME_LINK_HOST.SLACK_USER: {
-      const [slackUserId, ...rest] = steps;
+      const [slackUserId, avatar, ...rest] = steps;
 
       if (rest.length > 0 || hash !== "" || search !== "") return undefined;
+      const person = { kind: MENTION_KIND.SLACK_USER, slackUserId: decodedStep(slackUserId ?? "") };
 
-      return { kind: MENTION_KIND.SLACK_USER, slackUserId: decodedStep(slackUserId ?? "") };
+      return avatar === undefined ? person : { ...person, avatar: decodedStep(avatar) };
     }
 
     case SCHEME_LINK_HOST.PLAN: {
@@ -725,7 +733,12 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
     case MENTION_KIND.MACHINE:
       return schemeLinkOf(SCHEME_LINK_HOST.MACHINE, encodedStep(mention.machineId));
     case MENTION_KIND.SLACK_USER:
-      return schemeLinkOf(SCHEME_LINK_HOST.SLACK_USER, encodedStep(mention.slackUserId));
+      return schemeLinkOf(
+        SCHEME_LINK_HOST.SLACK_USER,
+        mention.avatar === undefined
+          ? encodedStep(mention.slackUserId)
+          : `${encodedStep(mention.slackUserId)}/${encodedStep(mention.avatar)}`,
+      );
     case MENTION_KIND.DATE:
       return schemeLinkOf(
         SCHEME_LINK_HOST.DATE,
