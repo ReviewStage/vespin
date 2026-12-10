@@ -229,7 +229,12 @@ function Instructions({
           onChange={onTab}
         />
       </ReplayUnmask>
-      <div id={panelId} role="tabpanel" aria-labelledby={tabIds[tab]}>
+      <div
+        id={panelId}
+        role="tabpanel"
+        aria-labelledby={tabIds[tab]}
+        tabIndex={tab === INSTRUCTIONS_TAB.PREVIEW ? 0 : undefined}
+      >
         {tab === INSTRUCTIONS_TAB.WRITE ? (
           <TextArea
             field={field}
