@@ -19,6 +19,7 @@ import {
 } from "../testing/integration-connect.js";
 import { integrationAccountSeams } from "./integration-account-seams.js";
 import { INTEGRATION_CONNECT_FAILURE, IntegrationConnectFailure } from "./integration-connect.js";
+import { backfillLapsedResults, LAPSED_RESULTS_BACKFILL } from "./integration-result-purge.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { grantAccessToken, INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
 import { disconnectAccount, toolsAnswer } from "./integrations-procedures.js";
@@ -179,6 +180,87 @@ it.layer(
           "Deleted when access to this Gmail account ended.",
           ...UNTOUCHED_OUTPUTS,
         ]);
+      }),
+  );
+});
+
+const mailIn = (userId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [conversation] = yield* db
+      .insert(conversations)
+      .values({ userId, kind: CONVERSATION_KIND.AGENT })
+      .returning({ id: conversations.id });
+
+    const conversationId = conversation?.id ?? assert.fail("no conversation");
+    yield* db.insert(messages).values({
+      userId,
+      conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [remotePart("gmail_remote", "Subject: offer letter")],
+      placedAt: new Date(),
+    });
+
+    return conversationId;
+  });
+
+const mailOutput = (conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [line] = yield* db
+      .select({ output: sql<string>`${messages.parts} -> 0 ->> 'output'` })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId));
+
+    return line?.output;
+  });
+
+it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the backfill of lapsed Google results", (it) => {
+  it.effect(
+    "counts without deleting, then deletes only what a connection no longer standing answered",
+    () =>
+      Effect.gen(function* () {
+        const lapsed = yield* openGithubUser();
+        const connected = yield* openGithubUser();
+        yield* beginIntegrationSignIn(
+          connected,
+          firstIntegrationAccount(connected, GMAIL),
+          `state-${connected}`,
+        );
+        yield* completeIntegrationSignIn(connected, GMAIL, `state-${connected}`);
+        const lapsedMail = yield* mailIn(lapsed);
+        const connectedMail = yield* mailIn(connected);
+
+        const counted = yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.COUNT);
+
+        assert.deepEqual(counted, {
+          accounts: 1,
+          connections: 1,
+          parts: 1,
+          pictures: 0,
+          sessions: 0,
+        });
+        assert.equal(yield* mailOutput(lapsedMail), "Subject: offer letter");
+
+        const deleted = yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.DELETE);
+
+        assert.deepEqual(deleted, counted);
+        assert.equal(
+          yield* mailOutput(lapsedMail),
+          "Deleted when access to this Gmail account ended.",
+        );
+        assert.equal(yield* mailOutput(connectedMail), "Subject: offer letter");
+        assert.deepEqual(yield* backfillLapsedResults(LAPSED_RESULTS_BACKFILL.DELETE), {
+          accounts: 0,
+          connections: 0,
+          parts: 0,
+          pictures: 0,
+          sessions: 0,
+        });
       }),
   );
 });
