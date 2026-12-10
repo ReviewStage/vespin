@@ -28,6 +28,7 @@ import {
   managerChatReactRequestSchema,
   managerChatThreadDeleteAnswerSchema,
   managerChatThreadDeleteRequestSchema,
+  managerChatVersionsAnswerSchema,
 } from "../manager-chat-live.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
@@ -168,6 +169,15 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatEditRequestSchema))
     .output(EffectSchema.flip(managerChatEditAnswerSchema)),
+  chatVersions: readProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.GET,
+        path: "/api/agents/{id}/chat-messages/{message}/versions",
+      }),
+    )
+    .input(EffectSchema.Struct(byChatMessage))
+    .output(EffectSchema.flip(managerChatVersionsAnswerSchema)),
   chatThreadDelete: messageProcedure
     .meta(
       openapi({

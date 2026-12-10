@@ -2,6 +2,7 @@ import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-
 import {
   Database,
   type DatabaseServices,
+  inTransaction,
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
@@ -18,6 +19,10 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import {
+  dropInboxMessageVersion,
+  keepInboxMessageVersions,
+} from "@repo/database/models/inbox-message-versions";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
@@ -4475,6 +4480,7 @@ export function editInboxMessage(
 
         const after = { text, answers: repicked ? answers : row.answers };
 
+        yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
         return Option.some({
@@ -4499,7 +4505,12 @@ export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffe
   const { messageId, before, editedAt: undone } = edited;
   const { editedAt, ...edit } = before;
 
-  return undoMessageEdit({ messageId, edit, editedAt, undone });
+  return inTransaction(
+    Effect.andThen(
+      undoMessageEdit({ messageId, edit, editedAt, undone }),
+      dropInboxMessageVersion({ messageId, replacedAt: undone }),
+    ),
+  );
 }
 
 function wroteMessage(
