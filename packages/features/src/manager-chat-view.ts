@@ -277,6 +277,8 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_SHOW: "Edited. Show earlier versions",
   HISTORY_FAILED: "Could not read the earlier versions.",
   HISTORY_NONE: "No earlier versions were kept for this message.",
+  HISTORY_MORE: "Show more",
+  HISTORY_LESS: "Show less",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";

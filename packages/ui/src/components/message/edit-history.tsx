@@ -1,13 +1,14 @@
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { ReplayUnmask } from "../../session-replay-marks.js";
+import { useClipped } from "../../use-clipped.js";
 import {
   AnchoredPopover,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
 } from "../anchored-popover/anchored-popover.js";
 import { PopoverPanel } from "../popover-panel/popover-panel.js";
-import { TextButton } from "../text-button/text-button.js";
+import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 
 export const EDIT_HISTORY_READ = {
@@ -34,6 +35,39 @@ export interface EditHistory {
 
 const NOTE = "ui-edit-history-note m-0 text-muted-foreground";
 
+const WORDS =
+  "ui-edit-history-words m-0 shrink-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground data-[folded=true]:line-clamp-4";
+
+function Version({ by, version }: { by: ReactNode; version: EditVersion }): React.JSX.Element {
+  const id = useId();
+  const [folded, setFolded] = useState(true);
+  const [measured, clipped] = useClipped(version.text);
+
+  return (
+    <li className="ui-edit-history-version flex min-w-0 shrink-0 flex-col items-start gap-ui-2">
+      <span className="flex min-w-0 items-baseline gap-ui-6 text-muted-foreground">
+        <span className="font-ui-semibold text-foreground">{by}</span>
+        <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
+      </span>
+      <p ref={measured} id={id} className={WORDS} data-folded={folded}>
+        {version.text}
+      </p>
+      {folded && !clipped ? null : (
+        <TextButton
+          tone={TEXT_BUTTON_TONE.QUIET}
+          aria-expanded={!folded}
+          aria-controls={id}
+          onClick={() => setFolded((was) => !was)}
+        >
+          <ReplayUnmask>
+            {folded ? CHAT_EDIT_WORDS.HISTORY_MORE : CHAT_EDIT_WORDS.HISTORY_LESS}
+          </ReplayUnmask>
+        </TextButton>
+      )}
+    </li>
+  );
+}
+
 function Versions({ by, read }: Pick<EditHistory, "by" | "read">): React.JSX.Element {
   switch (read.state) {
     case EDIT_HISTORY_READ.READING:
@@ -51,15 +85,7 @@ function Versions({ by, read }: Pick<EditHistory, "by" | "read">): React.JSX.Ele
       ) : (
         <ol className="ui-edit-history-versions m-0 flex list-none flex-col gap-block-gap p-0">
           {read.versions.map((version, at) => (
-            <li key={at} className="ui-edit-history-version flex min-w-0 flex-col gap-ui-2">
-              <span className="flex min-w-0 items-baseline gap-ui-6 text-muted-foreground">
-                <span className="font-ui-semibold text-foreground">{by}</span>
-                <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
-              </span>
-              <p className="ui-edit-history-words m-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground">
-                {version.text}
-              </p>
-            </li>
+            <Version key={at} by={by} version={version} />
           ))}
         </ol>
       );
