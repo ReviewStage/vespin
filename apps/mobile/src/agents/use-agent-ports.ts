@@ -144,7 +144,7 @@ export function useAgentPorts(agentId: string): AgentPorts {
     return write(
       () =>
         acts[ACT_KIND.AGENTS_PORT_SHARE]({ agentId, port }).then(async (answer) => {
-          if ("url" in answer) await laid({ shared: { port, url: answer.url } });
+          if ("url" in answer) await laid({ shared: { port, url: answer.url }, shareable: true });
 
           return answer;
         }),

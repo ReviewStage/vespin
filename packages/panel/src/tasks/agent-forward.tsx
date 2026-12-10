@@ -111,6 +111,7 @@ interface PlugPorts {
   readonly ports: readonly PlugPort[];
   readonly read: boolean;
   readonly shared: SharedPort | undefined;
+  readonly shareable: boolean;
   readonly none: string;
   readonly share: (port: number) => Promise<string | undefined>;
   readonly unshare: () => Promise<void>;
@@ -222,6 +223,7 @@ function forwardedPorts(agentId: string, answer: PortForwardingAnswer): PlugPort
     ports: answer.ports.map(({ port, label }) => ({ port, label, ...localOf(answer, port) })),
     read: true,
     shared: answer.shared,
+    shareable: answer.shareable !== false,
     none: answer.running ? WORDS.WAITING : WORDS.STOPPED,
     share: (port) => share(port),
     unshare: async () => void (await share(null)),
@@ -265,7 +267,11 @@ async function shareAsked(
     return undefined;
   }
 
-  const linked: AgentSharedPortAnswerView = { shared: { port, url: answer.url } };
+  const linked: AgentSharedPortAnswerView = {
+    shared: { port, url: answer.url },
+    shareable: true,
+  };
+
   queryClient.setQueryData(queryKey, linked);
 
   return answer.url;
@@ -330,6 +336,7 @@ function useHostedPorts(agentId: string, asked: boolean, reading: boolean): Plug
     })),
     read: read !== undefined,
     shared: hosted.shared,
+    shareable: hosted.shareable,
     none:
       listed === undefined
         ? WORDS.READING
@@ -642,13 +649,16 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
               <PortTable
                 label={WORDS.PORTS}
                 portLabel={WORDS.PORT}
-                columns={offered ? [MAC_COLUMN, TEAM_COLUMN] : [TEAM_COLUMN]}
+                columns={[
+                  ...(offered ? [MAC_COLUMN] : []),
+                  ...(view.shareable ? [TEAM_COLUMN] : []),
+                ]}
                 empty={rows.length === 0 ? view.none : undefined}
               >
                 {rows.map((port) => (
                   <PortTableRow key={port.port} port={port.port} detail={port.label}>
                     {offered ? macCell(port) : null}
-                    {teamCell(port)}
+                    {view.shareable ? teamCell(port) : null}
                   </PortTableRow>
                 ))}
               </PortTable>

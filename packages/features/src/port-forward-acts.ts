@@ -35,6 +35,7 @@ export const portForwardingAnswerSchema = EffectSchema.Struct({
   shared: EffectSchema.optional(
     EffectSchema.Struct({ port: EffectSchema.Int, url: EffectSchema.String }),
   ),
+  shareable: EffectSchema.optional(EffectSchema.Boolean),
 });
 
 export type PortForwardingAnswer = typeof portForwardingAnswerSchema.Type;

@@ -459,6 +459,7 @@ export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolI
   readonly inputSchema: StandardSchemaWithJson<Input>;
   run(input: Input["Type"]): Effect.Effect<MemberMcpToolResult, StoreFailure, MemberMcpServices>;
   readonly experiment?: WorkspaceExperiment;
+  readonly needsPreviewLinks?: true;
 }
 
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
@@ -2527,6 +2528,7 @@ const SHARE_AGENT_PORT_TOOL = memberMcpTool({
     `stopped, or \`rejected\` and why. ${MEMBER_MCP_TOOL.LIST_AGENT_PORTS} reads the link back.`,
   input: ShareAgentPortInputSchema,
   annotations: IDEMPOTENT_CHANGE,
+  needsPreviewLinks: true,
   run: ({ agentId, port }) =>
     Effect.flatMap(memberPortsReach(agentId), (reach) => runSharePort(reach, { port })),
 });

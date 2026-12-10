@@ -9,12 +9,14 @@ import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent
 import { member, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -67,6 +69,14 @@ const NO_INTEGRATIONS = integrationConnectOf(() => ({
 }));
 
 const NO_PAGE_SANDBOX = Layer.succeed(PageLinks, { sandbox: undefined });
+
+const PAGE_SANDBOX = Layer.succeed(PageLinks, {
+  sandbox: {
+    origin: PAGE_SANDBOX_ORIGIN,
+    key: Redacted.make("synthetic-page-link-key-for-tests-only-0000"),
+    appOrigins: [ORIGIN],
+  },
+});
 
 const doorServices = Effect.gen(function* () {
   return Layer.mergeAll(
@@ -262,6 +272,39 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       assert.equal(before.body.result.isError, false);
       assert.equal(after.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
     }),
+  );
+
+  it.effect(
+    "share_port is offered, or named by another tool, to an agent only where the deployment has preview links",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* agentWithBearer;
+
+        const offersShare = (pageLinks: Layer.Layer<PageLinks>) =>
+          Effect.gen(function* () {
+            const fetch = yield* standingOver(
+              NO_SANDBOX,
+              undefined,
+              noSandboxBrowserLayer,
+              NO_AGENT_SANDBOX,
+              pageLinks,
+            );
+
+            const client = yield* connected(fetch, agent.bearer);
+            const { tools } = yield* Effect.promise(() => client.listTools());
+
+            return tools.some(
+              (tool) =>
+                tool.name === AGENT_TOOL.SHARE_PORT ||
+                tool.description?.includes(AGENT_TOOL.SHARE_PORT) === true,
+            );
+          });
+
+        assert.deepEqual(
+          [yield* offersShare(NO_PAGE_SANDBOX), yield* offersShare(PAGE_SANDBOX)],
+          [false, true],
+        );
+      }),
   );
 
   it.effect(
