@@ -53,7 +53,7 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.BILLING]: "Billing",
   [SETTINGS_VIEW.ENVIRONMENT]: "Cloud environment",
   [SETTINGS_VIEW.AGENTS]: "Agents",
-  [SETTINGS_VIEW.HOSTS]: "Machines",
+  [SETTINGS_VIEW.HOSTS]: "Your machines",
   [SETTINGS_VIEW.MACHINES]: "Workspace machines",
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
   [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
