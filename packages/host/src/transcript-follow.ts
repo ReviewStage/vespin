@@ -126,6 +126,11 @@ export type TranscriptState = LiveState<
   { readonly cause: FailureFacts }
 >;
 
+interface LiveTimes {
+  sealedAt?: number;
+  rowsAt?: number;
+}
+
 type Standing =
   | {
       readonly kind: typeof LIVE_STATE.LIVE;
@@ -365,6 +370,15 @@ function movedFrom(was: TranscriptState): (state: TranscriptState) => boolean {
     (state.kind === LIVE_STATE.STANDING &&
       was.kind === LIVE_STATE.STANDING &&
       state.digest !== was.digest);
+}
+
+function firstMoved(
+  stood: SubscriptionRef.SubscriptionRef<TranscriptState>,
+): Effect.Effect<Option.Option<TranscriptState>> {
+  return SubscriptionRef.changes(stood).pipe(
+    Stream.filter(movedFrom({ kind: LIVE_STATE.WAITING })),
+    Stream.runHead,
+  );
 }
 
 function unanswered<Answer extends object>(answer: Answer): boolean {
@@ -721,6 +735,11 @@ export function followTranscript<Key>(
       const followedAt = yield* Clock.currentTimeMillis;
       const stalls = Option.getOrUndefined(yield* Effect.serviceOption(PlatformLoopStalls));
       let newest: AppTranscriptNewestRead | undefined;
+      const liveTimes: LiveTimes = {};
+
+      const rowsLanded = Effect.map(Clock.currentTimeMillis, (at) => {
+        liveTimes.rowsAt ??= at;
+      });
 
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => {
@@ -736,7 +755,14 @@ export function followTranscript<Key>(
           const askedAt = yield* Clock.currentTimeMillis;
 
           if (newest !== undefined && newest.pastAskedAt === undefined) {
-            newest = { ...newest, pastAskedAt: askedAt };
+            newest = {
+              ...newest,
+              pastAskedAt: askedAt,
+              ...(liveTimes.sealedAt === undefined
+                ? undefined
+                : { liveSealedAt: liveTimes.sealedAt }),
+              ...(liveTimes.rowsAt === undefined ? undefined : { liveRowsAt: liveTimes.rowsAt }),
+            };
           }
 
           const answer = yield* read;
@@ -796,7 +822,19 @@ export function followTranscript<Key>(
 
       const recalled = yield* reopened(held);
       const opening = Option.isSome(recalled) ? undefined : yield* Effect.forkScoped(readNewest);
-      const sealing = yield* Effect.forkScoped(Effect.result(RcMap.get(follows, key)));
+
+      const sealing = yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          const sealed = yield* Effect.result(RcMap.get(follows, key));
+          liveTimes.sealedAt = yield* Clock.currentTimeMillis;
+
+          if (Result.isSuccess(sealed) && sealed.success.kind === LIVE_STATE.LIVE) {
+            yield* Effect.forkScoped(Effect.andThen(firstMoved(sealed.success.state), rowsLanded));
+          }
+
+          return sealed;
+        }),
+      );
 
       const refusal = Effect.gen(function* () {
         const sealed = yield* Fiber.join(sealing);
@@ -928,10 +966,7 @@ export function followTranscript<Key>(
         });
 
         const firstRows = Effect.flatMap(liveRead, (stood) =>
-          SubscriptionRef.changes(stood).pipe(
-            Stream.filter(movedFrom({ kind: LIVE_STATE.WAITING })),
-            Stream.runHead,
-          ),
+          Effect.tap(firstMoved(stood), () => rowsLanded),
         );
 
         let wake: Effect.Effect<unknown> = Option.isSome(recalled) ? Effect.void : firstRows;

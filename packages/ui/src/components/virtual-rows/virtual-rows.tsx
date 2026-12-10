@@ -344,7 +344,8 @@ export function VirtualRows({
   children: DrawRow;
 }): ReactNode {
   const block = useRef<HTMLElement | null>(null);
-  const [margin, setMargin] = useState(0);
+  const [margin, setMargin] = useState<number | undefined>(undefined);
+  const unplaced = margin === undefined && anchor !== VIRTUAL_ROWS_ANCHOR.END;
   const painted = useFirstFramePainted();
   const drawnPast = overscan ?? (painted ? DEFAULT_OVERSCAN : FIRST_FRAME_OVERSCAN);
   const drawsToEnd = useRef(false);
@@ -357,18 +358,23 @@ export function VirtualRows({
   drawsToEnd.current = fromEnd && overscan === undefined && !painted && !takenFromEnd.current;
   const focused = useRef<string | undefined>(undefined);
 
-  const rangeExtractor = useCallback((range: Range) => {
-    const drawn = defaultRangeExtractor(
-      drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
-    );
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      if (unplaced) return [];
 
-    const key = focused.current;
-    const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
+      const drawn = defaultRangeExtractor(
+        drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
+      );
 
-    if (at < 0 || drawn.includes(at)) return drawn;
+      const key = focused.current;
+      const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
 
-    return [...drawn, at].sort((a, b) => a - b);
-  }, []);
+      if (at < 0 || drawn.includes(at)) return drawn;
+
+      return [...drawn, at].sort((a, b) => a - b);
+    },
+    [unplaced],
+  );
 
   const measured = useCallback(
     (
@@ -404,7 +410,7 @@ export function VirtualRows({
     gap,
     overscan: drawnPast,
     rangeExtractor,
-    scrollMargin: margin,
+    scrollMargin: margin ?? 0,
     anchorTo: fromEnd ? "end" : "start",
     scrollEndThreshold: fromEnd ? AT_END_PX : END_THRESHOLD_PX,
     paddingEnd,
@@ -422,6 +428,10 @@ export function VirtualRows({
   });
 
   made.current = virtualizer;
+
+  useLayoutEffect(() => {
+    if (!fromEnd && scroller.current === null) virtualizer.scrollOffset = null;
+  });
 
   useLayoutEffect(() => {
     const row = held.current;
@@ -501,7 +511,7 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  const marginRead = useRef(margin);
+  const marginRead = useRef<number | undefined>(margin);
 
   const placeBlock = useCallback(
     (lay: (at: number) => void) => {
@@ -523,7 +533,12 @@ export function VirtualRows({
   useEffect(() => {
     const box = scroller.current;
 
-    if (box === null) return;
+    if (box === null) {
+      setMargin((placed) => placed ?? 0);
+
+      return;
+    }
+
     setSized((count) => count + 1);
 
     const heard = new ResizeObserver(() => {
@@ -548,7 +563,10 @@ export function VirtualRows({
   }, [scroller, shiftedBy, placeBlock, fromEnd]);
   useLayoutEffect(() => {
     placeBlock(setMargin);
-  }, [sized, placeBlock]);
+
+    if (marginRead.current !== undefined || fromEnd) return;
+    queueMicrotask(() => placeBlock((at) => flushSync(() => setMargin(at))));
+  }, [sized, placeBlock, fromEnd]);
   useLayoutEffect(() => {
     const heard = watching.current;
     const element = block.current;
@@ -572,14 +590,39 @@ export function VirtualRows({
     drawsToEnd.current = false;
   }, []);
 
+  const inViewOnce = useCallback(
+    (index: number) => {
+      const at = marginRead.current;
+      const box = scroller.current;
+      const row = virtualizer.measurementsCache[index];
+
+      if (!unplaced || at === undefined || box === null || row === undefined) return false;
+      const top = row.start - virtualizer.options.scrollMargin + at;
+
+      return top >= box.scrollTop && top + row.size <= box.scrollTop + box.clientHeight;
+    },
+    [unplaced, scroller, virtualizer],
+  );
+
   const runHandle = useMemo(
     (): VirtualRowsHandle => ({
       bringIn: (key, then) => {
         const index = latestKeys.current.indexOf(key);
 
         if (index === -1) return false;
+
+        const placing = marginRead.current === undefined && !fromEnd;
+
+        if (placing) placeBlock(setMargin);
+
+        if (inViewOnce(index)) {
+          bringing.current = { key, drawn: then };
+
+          return true;
+        }
+
         takeFromEnd();
-        virtualizer.scrollToIndex(index, { align: "center" });
+        virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
         if (row === undefined) bringing.current = { key, drawn: then };
@@ -602,7 +645,7 @@ export function VirtualRows({
       },
       placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement, takeFromEnd],
+    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce, unplaced],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);

@@ -26,6 +26,16 @@ export interface SettingsRoute {
 
 const PAIRING_ROUTE = "/places/connect/$code";
 
+export function useSettingsPreload(): (workspace: string | undefined) => void {
+  const router = useRouter();
+
+  return (workspace) => {
+    void (workspace === undefined
+      ? router.preloadRoute({ to: "/app/settings" })
+      : router.preloadRoute({ to: "/$workspace/settings", params: { workspace } }));
+  };
+}
+
 export function useSettingsRoute(input: {
   workspaces: readonly Workspace[];
   listedId: string | undefined;
