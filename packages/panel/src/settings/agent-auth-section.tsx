@@ -250,11 +250,22 @@ function State({ ok, children }: { ok: boolean; children: string }): React.JSX.E
   );
 }
 
-function ConnectedLine({ email }: { email: string | undefined }): React.JSX.Element {
+function AccountLine({
+  connected,
+  email,
+}: {
+  connected: boolean;
+  email: string | undefined;
+}): React.JSX.Element | null {
+  if (!connected && email === undefined) return null;
+
   return (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.CONNECTED} block>
-      <StatusWords tone={STATUS_TONE.COMPLETE}>{WORDS.CONNECTED}</StatusWords>
-      {email === undefined ? null : <span>{`· ${email}`}</span>}
+    <SettingsRowStateLine
+      state={connected ? SETTINGS_ROW_STATE.CONNECTED : SETTINGS_ROW_STATE.PLAIN}
+      block
+    >
+      {connected ? <StatusWords tone={STATUS_TONE.COMPLETE}>{WORDS.CONNECTED}</StatusWords> : null}
+      {email === undefined ? null : <span>{connected ? `· ${email}` : email}</span>}
     </SettingsRowStateLine>
   );
 }
@@ -903,7 +914,7 @@ function PlanRow({
         }
         description={
           <>
-            {line.ok ? <ConnectedLine email={plan.email} /> : null}
+            <AccountLine connected={standing(plan)} email={plan.email} />
             {line.words === undefined ? null : <State ok={line.ok}>{line.words}</State>}
             {line.usage !== undefined ? (
               <SettingsRowUsage
