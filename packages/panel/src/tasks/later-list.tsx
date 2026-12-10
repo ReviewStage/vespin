@@ -228,7 +228,7 @@ export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element 
         onRetry={() => retry(undefined)}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
-        {LATER_LIST_WORDS.NOT_READ}
+        <ReplayUnmask>{LATER_LIST_WORDS.NOT_READ}</ReplayUnmask>
       </ErrorState>
     ) : sections.length === 0 ? (
       <LaterEmpty>{LATER_LIST_WORDS.EMPTY}</LaterEmpty>
