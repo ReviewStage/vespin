@@ -169,7 +169,11 @@ function tokenChecklist(
   const empty =
     listing.data !== undefined ? WORDS.NONE : listing.isError ? WORDS.NOT_READ : WORDS.READING;
 
-  return { rows, checked: listed.map((one) => one.fullName), empty };
+  const checked = rows.flatMap((one) =>
+    held.has(one.fullName.toLowerCase()) ? [one.fullName] : [],
+  );
+
+  return { rows, checked, empty };
 }
 
 function countOf(checked: number): string | undefined {
