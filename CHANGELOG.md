@@ -176,14 +176,22 @@ and Gemini's models show up for it when you pick where an agent runs.
 [#13880](https://github.com/ReviewStage/vespin/pull/13880),
 [#13879](https://github.com/ReviewStage/vespin/pull/13879)
 
+### Slack handles for Managers
+
+You now pick a Manager's Slack handle before you create its Slack app. The
+field starts from the Manager's name, and you can change it before you press
+Create.
+
+[#13895](https://github.com/ReviewStage/vespin/pull/13895)
+
+![The Review manager's settings, where the Slack app row's handle field reads Review manager, filled in from its name, beside a Create button](apps/web/public/changelog/0.60.0/pick-a-managers-slack-handle.png)
+
 ### Improvements
 
 - Managers now hear back when an agent they started finishes its turn
   ([#13890](https://github.com/ReviewStage/vespin/pull/13890))
 - A Manager's replies in Slack now link back to the chat in Vespin
   ([#13886](https://github.com/ReviewStage/vespin/pull/13886))
-- You now pick a Manager's Slack handle when you set up its Slack app
-  ([#13895](https://github.com/ReviewStage/vespin/pull/13895))
 - The Slack chip on a mirrored thread now opens that thread in Slack
   ([#13885](https://github.com/ReviewStage/vespin/pull/13885),
   [#13874](https://github.com/ReviewStage/vespin/pull/13874))

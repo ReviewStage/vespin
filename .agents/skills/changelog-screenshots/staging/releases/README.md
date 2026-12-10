@@ -103,6 +103,7 @@ adjusting, and capture with the same profile, zoom, and crop.
 | 0.58.0 | `v0.58.0` (`751ee1c5`) | `cursor.png` | none: `v0.58.0-provider-mark-card.html?m=cursor`, Cursor's mark (`@repo/brand`'s `CURSOR_PATH`) large and centered on the cards' graphite, rendered by headless Chromium | — | 2400 by 1592, unframed |
 | 0.58.0 | `v0.58.0` (`751ee1c5`) | not landed: the New Manager dialog's model picker open on Composer 2.5, replaced by the card at the developer's ask | `inbox` (`APP_SHOT_STEP=cursor`) | 1.8 | `328,50,404,382` |
 | 0.59.0 | `v0.59.0` (`516a8fa8`) | `managers-in-slack.png` | none: `v0.59.0-slack.html`, a mockup of acme's Slack with a DM to the Release manager's own app, rendered by headless Chromium at 2 pixels a point on a transparent page and framed by `changelog-screenshot.sh --from` | 1 | `72,330,990,670` |
+| 0.60.0 | `v0.60.0` (`c7362c76`) | `pick-a-managers-slack-handle.png` | `automations` (`APP_SHOT_SETTLE=14`, `APP_SHOT_SIZE=1180x770`, on the Mini's 1920 by 1080 point display), the Review manager's settings opened by the staging | 1.35 | `90,32,1000,708` |
 
 0.14.0 was shot from `2ec91a61`, the head of its version pull request (#2871) before its pictures landed; `v0.14.0.patch` carries 0.13.0's module onto it, with 0.14.0's five shots beside the earlier ones.
 
