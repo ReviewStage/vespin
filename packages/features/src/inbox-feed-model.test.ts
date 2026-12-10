@@ -346,6 +346,20 @@ test("a Manager's card is titled by its first ask, else by its first message's f
   );
 });
 
+test("a Manager's card names a mention its ask's title opens with, rather than spelling its link", () => {
+  const asked = taskThread([message("1", 10, false)]);
+
+  const mentioned = {
+    ...asked,
+    item: {
+      ...asked.item,
+      title: "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the screenshots?",
+    },
+  };
+
+  assert.equal(feedEntryTitle(managerThread([mentioned])), "Grace Hopper approve the screenshots?");
+});
+
 test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {
   const unasked = taskThread([message("1", 10, false)]);
   const asked = taskThread([ASK_MESSAGE, message("1", 10, false)]);

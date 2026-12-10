@@ -188,35 +188,3 @@ test("a window return lays new activity afresh in place, keeping a card the read
   assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
   assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
 });
-
-test("a card's header names a mention in its title rather than drawing its link", async () => {
-  const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
-
-  const mentioned = note(
-    "a1b2c3d4-0000-4000-8000-000000000003",
-    "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the screenshots?",
-    [3_000],
-  );
-
-  handState(
-    {},
-    {
-      account,
-      tasks: TASKS,
-      inbox: {
-        waiting: [],
-        tasks: [{ taskId: TASK_ID, items: 1, updatedAt: 3_000 }],
-        failedRuns: [],
-      },
-      [LIVE_READ.INBOX_ITEMS]: itemsRead([mentioned]),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
-    },
-  );
-
-  const visit = await drawAppWindow();
-  await visit(`/${ACME.slug}/inbox`);
-
-  const title = document.querySelector(".ui-feed-card-title");
-
-  assert.equal(title?.textContent, "Grace Hopper approve the screenshots?");
-});

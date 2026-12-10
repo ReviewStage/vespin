@@ -25,6 +25,8 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
+import type { PlainLinkNames } from "./place-chip-model.js";
+import { cardTitle } from "./plain-words.js";
 import { readsUnread } from "./read-mark.js";
 import { TASK_STATUS, type TaskStatus } from "./task-wire.js";
 import { countWords } from "./words.js";
@@ -547,7 +549,7 @@ export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedA
   };
 }
 
-export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+function storedEntryTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
 ): string | undefined {
   switch (entry.kind) {
@@ -558,6 +560,15 @@ export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends Feed
     case FEED_ENTRY.AGENT_FAILED:
       return undefined;
   }
+}
+
+export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  links?: PlainLinkNames,
+): string | undefined {
+  const stored = storedEntryTitle(entry);
+
+  return stored === undefined ? undefined : cardTitle(stored, links);
 }
 
 export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(
