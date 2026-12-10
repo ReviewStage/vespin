@@ -64,7 +64,10 @@ type UpdateState =
     >
   | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.CHECKING }> & { asked: boolean })
   | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.DOWNLOADING }> & { asked: boolean })
-  | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.READY }> & { installing: boolean });
+  | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.READY }> & {
+      installing: boolean;
+      refreshing: boolean;
+    });
 
 const UPDATE_EVENT = {
   CHECK: "check",
@@ -122,6 +125,7 @@ const UPDATE_MOVES = {
     UPDATE_EVENT.CHECK,
     UPDATE_EVENT.CHECKING,
     UPDATE_EVENT.AVAILABLE,
+    UPDATE_EVENT.NOT_AVAILABLE,
     UPDATE_EVENT.DOWNLOADED,
     UPDATE_EVENT.FAILED,
     UPDATE_EVENT.INSTALL,
@@ -153,8 +157,12 @@ function askedOf(state: UpdateState): boolean {
   );
 }
 
-function readyKept(state: Extract<UpdateState, { status: typeof UPDATE_STATUS.READY }>) {
-  return state.installing ? undefined : state;
+function readyUnchanged(previous: UpdateState, next: UpdateState): boolean {
+  return (
+    previous.status === UPDATE_STATUS.READY &&
+    next.status === UPDATE_STATUS.READY &&
+    previous.latestVersion === next.latestVersion
+  );
 }
 
 function transition(state: UpdateState, event: UpdateEvent): UpdateState | undefined {
@@ -165,7 +173,8 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
 
   switch (event.kind) {
     case UPDATE_EVENT.CHECK:
-      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+      if (state.status === UPDATE_STATUS.READY)
+        return state.installing || state.refreshing ? undefined : { ...state, refreshing: true };
 
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: event.asked };
     case UPDATE_EVENT.JOIN:
@@ -175,11 +184,11 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         ? { ...state, asked: true }
         : undefined;
     case UPDATE_EVENT.CHECKING:
-      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+      if (state.status === UPDATE_STATUS.READY) return state;
 
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: askedOf(state) };
     case UPDATE_EVENT.AVAILABLE:
-      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+      if (state.status === UPDATE_STATUS.READY) return state;
 
       return {
         status: UPDATE_STATUS.DOWNLOADING,
@@ -188,23 +197,29 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         latestVersion: event.version,
       };
     case UPDATE_EVENT.NOT_AVAILABLE:
+      if (state.status === UPDATE_STATUS.READY) return { ...state, refreshing: false };
+
       return { status: UPDATE_STATUS.IDLE, ...standing, upToDate: true };
     case UPDATE_EVENT.PROGRESS:
       return state.status === UPDATE_STATUS.DOWNLOADING
         ? { ...state, progress: event.progress }
         : undefined;
     case UPDATE_EVENT.DOWNLOADED:
-      if (state.status === UPDATE_STATUS.READY && state.installing) return undefined;
+      if (state.status === UPDATE_STATUS.READY)
+        return { ...state, latestVersion: event.version, refreshing: false };
 
       return {
         status: UPDATE_STATUS.READY,
         ...standing,
         latestVersion: event.version,
         installing: false,
+        refreshing: false,
       };
     case UPDATE_EVENT.FAILED: {
+      if (state.status === UPDATE_STATUS.READY && state.refreshing)
+        return { ...state, refreshing: false };
+
       if (isNetworkErrorMessage(event.message)) {
-        if (state.status === UPDATE_STATUS.READY) return state;
         const idle = { status: UPDATE_STATUS.IDLE, ...standing, upToDate: false };
 
         return askedOf(state) ? { ...idle, unreachable: true } : idle;
@@ -248,7 +263,7 @@ function snapshotOf(state: UpdateState): UpdateSnapshot {
     }
 
     case UPDATE_STATUS.READY: {
-      const { installing: _installing, ...snapshot } = state;
+      const { installing: _installing, refreshing: _refreshing, ...snapshot } = state;
 
       return snapshot;
     }
@@ -462,10 +477,10 @@ export class UpdateService {
 
     if (next === undefined) return false;
 
-    if (next === this.#state) return true;
+    const previous = this.#state;
     this.#state = next;
 
-    if (QUIET_EVENTS.has(event.kind)) return true;
+    if (QUIET_EVENTS.has(event.kind) || readyUnchanged(previous, next)) return true;
     this.#snapshot = snapshotOf(next);
 
     try {

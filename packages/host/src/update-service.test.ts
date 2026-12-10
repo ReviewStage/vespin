@@ -4,8 +4,6 @@ import { UPDATE_STATUS } from "@repo/settings/update";
 import { Effect } from "effect";
 import { type UpdaterEngine, type UpdaterEngineEvents, UpdateService } from "./update-service.js";
 
-const OFFLINE = "net::ERR_INTERNET_DISCONNECTED";
-
 const READY_ON = (latestVersion: string) => ({
   status: UPDATE_STATUS.READY,
   currentVersion: "1.0.0",
@@ -65,28 +63,32 @@ it.effect("a ready update that checks and finds a newer release ends ready on th
   }).pipe(Effect.scoped),
 );
 
-it.effect("a ready update whose check cannot reach the feed stays ready", () =>
+it.effect("a ready update whose refresh fails stays ready and checks again", () =>
   Effect.gen(function* () {
-    const { service, events } = yield* serviceFixture();
+    const { service, events, asked } = yield* serviceFixture();
     events().onDownloaded("2.0.0");
 
     void service.check();
-    events().onError(OFFLINE);
+    events().onError("HttpError: 404 Not Found");
+    void service.check();
 
+    assert.deepEqual(asked, ["check", "check"]);
     assert.deepEqual(service.snapshot(), READY_ON("2.0.0"));
   }).pipe(Effect.scoped),
 );
 
-it.effect("an install in flight never checks or swaps its download", () =>
+it.effect("a refresh or a restart in flight starts no second check", () =>
   Effect.gen(function* () {
     const { service, events, asked } = yield* serviceFixture();
     events().onDownloaded("2.0.0");
-    service.install();
 
     void service.check();
+    void service.check();
+    service.install();
     events().onDownloaded("2.1.0");
+    void service.check();
 
-    assert.deepEqual(asked, ["quit and install"]);
-    assert.deepEqual(service.snapshot(), READY_ON("2.0.0"));
+    assert.deepEqual(asked, ["check", "quit and install"]);
+    assert.deepEqual(service.snapshot(), READY_ON("2.1.0"));
   }).pipe(Effect.scoped),
 );
