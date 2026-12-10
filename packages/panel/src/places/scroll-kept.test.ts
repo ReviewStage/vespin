@@ -204,6 +204,32 @@ test("a list opened again by Back stands at its place, its rows drawn there, in 
   stop();
 });
 
+test("a list opened again by Back takes back its place from a scroll the page makes before it lands", () => {
+  const history = createMemoryHistory({ initialEntries: ["/acme/tasks"] });
+  const rows = Array.from({ length: 200 }, (_, index) => `task-${index}`);
+  const { shown, show, stop } = drawn(history, { document: undefined, rows });
+  shown().scrollBy(2000);
+  show(false);
+
+  history.push("/acme/inbox");
+  history.back();
+  show(true);
+
+  const scroller = shown();
+  scroller.heard();
+  scroller.box.scrollTop = 600;
+  scroller.heard();
+  scroller.grow(rows.length * ROW_HEIGHT);
+  assert.equal(scroller.top, 2000);
+
+  show(false);
+  history.push("/acme/inbox");
+  history.back();
+  show(true);
+  assert.equal(shown().top, 2000);
+  stop();
+});
+
 test("a place kept on an entry stands when the entry is replaced", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/inbox"] });
   const places = new DocumentPlaces(history);

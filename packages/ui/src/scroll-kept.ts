@@ -124,7 +124,6 @@ function holdPlace(box: HTMLElement, { place, another, fresh }: Hold): () => voi
     made = 0;
   } else if (fresh && place.settled && place.top > 0) {
     box.scrollTop = place.top;
-    ours = box.scrollTop;
   }
 
   deadline = setTimeout(letGo, LANDING_MS);
