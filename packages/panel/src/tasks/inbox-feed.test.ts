@@ -309,6 +309,31 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
 
+test("a card's title draws the agent its stored title mentions as its chip, keeping a leading number", async () => {
+  handInbox([
+    note(
+      "a1b2c3d4-0000-4000-8000-000000000004",
+      `1. Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about the sender`,
+      [7_000],
+    ),
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const title = cardTitled("about the sender").querySelector<HTMLElement>(".ui-feed-card-title");
+
+  assert.ok(title, "the card draws its title");
+  assert.match(title.textContent ?? "", /^1\. Ask .*Digest.* about the sender$/u);
+  assert.ok(
+    [...title.querySelectorAll("button, a, [role=button]")].some((press) =>
+      press.textContent?.includes("Digest"),
+    ),
+    "the mention stands as a chip that opens the agent",
+  );
+});
+
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
   handInbox(
     [SUBJECT],

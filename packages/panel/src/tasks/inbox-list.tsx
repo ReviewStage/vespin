@@ -13,7 +13,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import { inboxAddressedTo } from "@repo/features/inbox-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
 import { countWords, TERM } from "@repo/features/words";
 import {
   EmptyState,
@@ -54,6 +53,7 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
+import { useStoredTitle } from "./stored-title.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 const ITEM_THING = "Inbox item";
@@ -141,7 +141,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   const { holder, item } = listed;
   const unread = isUnread(item);
   const links = usePlainLinkNames();
-  const title = cardTitle(item.title, links);
+  const title = useStoredTitle(item.title);
   const directory = useMemberDirectory();
   const reader = directory.readerId ?? readerId;
   const { nameOf } = useInboxStanding(listed, readerId);
@@ -152,6 +152,17 @@ export const InboxItemRow = memo(function InboxItemRow({
   const addressee = usePerson(addressedTo);
   const coarse = useCoarsePointer();
 
+  const holderLabel =
+    addressedTo === undefined || addressedTo.userId === reader
+      ? holderName(holder)
+      : `${holderName(holder)} · ${addressedWords(addressee)}`;
+
+  const subject = {
+    mark: <UnreadMark unread={unread} />,
+    name: title.words,
+    detail: holderLabel,
+  };
+
   const { groups, openInTab } = useInboxItemActions(item, {
     onMark: onMark === undefined ? undefined : (_item, next) => onMark(listed, next),
     onResolve,
@@ -159,13 +170,17 @@ export const InboxItemRow = memo(function InboxItemRow({
   });
 
   return (
-    <RowHintOptions card={<InboxItemCard listed={listed} models={models} readerId={readerId} />}>
+    <RowHintOptions
+      card={
+        <InboxItemCard listed={listed} title={title.drawn} models={models} readerId={readerId} />
+      }
+    >
       <ListRow
         ref={ref}
         ink={LIST_ROW_INK.SIDEBAR}
         currentLook={LIST_ROW_CURRENT_LOOK.TINT}
-        leading={<UnreadMark unread={unread} />}
-        title={title}
+        leading={subject.mark}
+        title={title.drawn}
         description={
           <span
             className="inbox-row-line [&>svg]:me-tight-gap [&>svg]:size-caption-glyph [&>svg]:align-[-0.125em] [&>svg]:text-attention data-[line=settled]:[&>svg]:text-complete"
@@ -178,10 +193,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         describedAs={heard}
         lead={{
           icon: <HolderGlyph holder={holder} />,
-          label:
-            addressedTo === undefined || addressedTo.userId === reader
-              ? holderName(holder)
-              : `${holderName(holder)} · ${addressedWords(addressee)}`,
+          label: holderLabel,
         }}
         leadAt={LIST_ROW_LEAD.ABOVE}
         meta={
@@ -200,16 +212,17 @@ export const InboxItemRow = memo(function InboxItemRow({
         unread={unread}
         unreadWords={UNREAD}
         muted={muted}
-        hint={{ Hint: RowHint, label: title }}
+        hint={{ Hint: RowHint, label: title.words }}
         selectKey={selectKey}
         selectBox={!coarse}
         onPress={() => onChoose(listed)}
         onOpenInTab={openInTab}
         menu={
           several === undefined
-            ? rowMenu(ITEM_THING, groups(), undefined, true)
+            ? { ...rowMenu(ITEM_THING, groups(), undefined, true), subject }
             : {
                 ...rowMenu(ITEM_THING, selectionMenu(several.acts), undefined, true),
+                subject,
                 heading: countWords(several.count, TERM.INBOX_ITEM),
               }
         }

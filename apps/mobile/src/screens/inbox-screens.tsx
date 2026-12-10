@@ -74,7 +74,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -329,7 +329,7 @@ function InboxRowView({
   const waitsOn = inboxWaitsOn(item);
   const { name: agentName, harness } = useAgentLabel(item.agentId);
   const links = useRowLinkNames(item);
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const keeping = useKeeping();
@@ -615,7 +615,7 @@ function ThreadDetail({
     [carriedItem, carried, older.messages],
   );
 
-  const title = cardTitle(item.title, useTitleLinkNames(item.title));
+  const title = storedTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
   const openLink = useOpenLink(workspaceId);
   const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
@@ -872,10 +872,10 @@ function ThreadDetail({
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
+      ...answeredParts(message, answered, { title: storedTitle(item.title), links }),
       held:
         held !== undefined ? (
-          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} doors={askDoors} />
+          <HeldAskCard ask={held} title={storedTitle(item.title)} links={links} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
