@@ -138,7 +138,7 @@ function launch(
   scripts: readonly FakeAgyScript[],
   service: ReturnType<typeof fakeService>,
   env: Record<string, string> = sandboxEnv(),
-  install: { readonly stalls?: boolean } = {},
+  install: { readonly stalls?: boolean; readonly usage?: string } = {},
 ) {
   return Effect.gen(function* () {
     const agy = fakeAgy(scripts, install);
@@ -438,7 +438,20 @@ it.effect(
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, "settings.json"), '{"modelProvider":"gemini","theme":"kept"}');
 
-      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      const service = fakeService();
+
+      const usage = JSON.stringify({
+        groups: [
+          {
+            name: "Gemini",
+            buckets: [
+              { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+            ],
+          },
+        ],
+      });
+
+      const ran = yield* launch([{ prompts: [{}] }], service, planEnv, { usage });
       yield* ran.write({ ...CONFIG, plan: true });
       yield* ran.write(message("Go on.", LINE.FIRST));
 
@@ -446,6 +459,26 @@ it.effect(
       const process = ran.agy.spawned[0];
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
       assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+      assert.equal(ran.agy.usages[0]?.[RUNNER_ENV.GEMINI_API_KEY], undefined);
+
+      assert.deepEqual(
+        messagesOf(service.applied).filter(
+          (each) => "type" in each && each.type === GEMINI_EVENT.QUOTA,
+        ),
+        [
+          {
+            type: GEMINI_EVENT.QUOTA,
+            windows: [
+              {
+                usedPercent: 25,
+                windowMins: 300,
+                model: "Gemini",
+                resetsAt: Date.UTC(2026, 11, 10, 2),
+              },
+            ],
+          },
+        ],
+      );
 
       assert.deepEqual(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")), {
         theme: "kept",

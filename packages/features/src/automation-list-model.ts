@@ -37,7 +37,13 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js"
 import { PRODUCT_NAME } from "./product-name.js";
 import { titlesNothing } from "./task-wire.js";
 import { clockText } from "./time-format.js";
-import { SENTRY_LEVEL, TRIGGER_CATALOG, triggerEventEntry } from "./trigger-catalog.js";
+import {
+  INTEGRATION_TRIGGER_FILTER,
+  SENTRY_LEVEL,
+  TRIGGER_CATALOG,
+  triggerEventEntry,
+  triggerEventFilters,
+} from "./trigger-catalog.js";
 import { andList, noneYetWords, orList, TERM } from "./words.js";
 
 const WEEKDAY_NAMES = [
@@ -469,8 +475,13 @@ export function automationTriggerText(
       const picked = filters.level ?? [];
       const levels = Object.values(SENTRY_LEVEL).filter((level) => picked.includes(level));
 
+      const applied = triggerEventFilters(trigger.provider, trigger.event);
       const projects = filters.project ?? [];
-      const environments = filters.environment ?? [];
+
+      const environments = applied.includes(INTEGRATION_TRIGGER_FILTER.ENVIRONMENT)
+        ? (filters.environment ?? [])
+        : [];
+
       const channels = (filters.channel ?? []).map(channelWords);
 
       const kept = [

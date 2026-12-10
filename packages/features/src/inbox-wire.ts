@@ -616,6 +616,7 @@ export const inboxThreadPostInputSchema = EffectSchema.Struct({
   body: filledText(INBOX_BOUNDS.MAX_MESSAGE_CHARS),
   to: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_ADDRESSEE_CHARS)),
   ask: EffectSchema.optionalKey(inboxAskInputSchema),
+  replaces: EffectSchema.optionalKey(inboxKeySchema),
 });
 
 export type InboxThreadPostInput = typeof inboxThreadPostInputSchema.Type;

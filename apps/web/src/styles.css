@@ -2,6 +2,7 @@
 
 @import "@repo/ui/tokens.css";
 @import "@repo/ui/styles.css";
+@import "@repo/ui/landing.css";
 @import "@repo/ui/tailwind/sources.css";
 @import "@repo/ui/tailwind/theme.css";
 

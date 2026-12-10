@@ -268,7 +268,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "an agent started by a Manager acting on its own, with no member behind it, commits as the App though its owner may push",
+    "an agent started by a Manager acting on its own, with no member behind it, commits as the App though its owner may push, even where the initiative was recorded naming a member",
     () =>
       Effect.gen(function* () {
         const installation = installationOf(11);
@@ -276,7 +276,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
 
         const originId = yield* recordOrigin({
           source: { kind: ORIGIN_KIND.INITIATIVE, agentId: agent.id },
-          requesterUserId: null,
+          requesterUserId: target.userId,
         });
 
         yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [

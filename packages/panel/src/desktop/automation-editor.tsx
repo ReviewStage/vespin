@@ -87,7 +87,11 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
-import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import {
+  INTEGRATION_TRIGGER_FILTER,
+  TRIGGER_PROVIDER,
+  triggerEventFilters,
+} from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
@@ -1285,13 +1289,17 @@ function SentryRows({
         problem={filterAdmitted(filters.project) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(project) => filter({ project })}
       />
-      <FilterRow
-        label={SENTRY_WORDS.ENVIRONMENTS}
-        detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters.environment ?? []}
-        problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
-        onValues={(environment) => filter({ environment })}
-      />
+      {triggerEventFilters(trigger.provider, trigger.event).includes(
+        INTEGRATION_TRIGGER_FILTER.ENVIRONMENT,
+      ) ? (
+        <FilterRow
+          label={SENTRY_WORDS.ENVIRONMENTS}
+          detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
+          values={filters.environment ?? []}
+          problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+          onValues={(environment) => filter({ environment })}
+        />
+      ) : null}
       <SettingsRow
         label={<ReplayUnmask>{SENTRY_WORDS.LEVELS}</ReplayUnmask>}
         description={<ReplayUnmask>{SENTRY_WORDS.LEVELS_DETAIL}</ReplayUnmask>}

@@ -59,6 +59,7 @@ export const MENTION_KIND = {
   MAC_APP: "mac-app",
   COMPUTER: "computer",
   MACHINE: "machine",
+  SLACK_USER: "slack-user",
 } as const;
 
 const MENTION_BOUNDS = {
@@ -116,6 +117,11 @@ const TRAILING_PUNCTUATION: ReadonlySet<string> = new Set(["?", "!", ".", ",", "
 const taskIdSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(MENTION_BOUNDS.MAX_TASK_ID_CHARS),
+);
+
+const slackUserIdSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(32),
+  EffectSchema.isPattern(/^[UW][A-Z0-9]+$/u),
 );
 
 const thingIdSchema = EffectSchema.String.check(
@@ -247,6 +253,10 @@ const mentionSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.MACHINE),
     machineId: thingIdSchema,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MENTION_KIND.SLACK_USER),
+    slackUserId: slackUserIdSchema,
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.DATE),
@@ -383,6 +393,14 @@ function schemeFields({ host, steps, hash, search }: SchemeLink) {
       if (rest.length > 0 || hash !== "" || search !== "") return undefined;
 
       return { kind: MENTION_KIND.MACHINE, machineId: decodedStep(machineId ?? "") };
+    }
+
+    case SCHEME_LINK_HOST.SLACK_USER: {
+      const [slackUserId, ...rest] = steps;
+
+      if (rest.length > 0 || hash !== "" || search !== "") return undefined;
+
+      return { kind: MENTION_KIND.SLACK_USER, slackUserId: decodedStep(slackUserId ?? "") };
     }
 
     case SCHEME_LINK_HOST.PLAN: {
@@ -706,6 +724,8 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
       return schemeLinkOf(SCHEME_LINK_HOST.COMPUTER, "");
     case MENTION_KIND.MACHINE:
       return schemeLinkOf(SCHEME_LINK_HOST.MACHINE, encodedStep(mention.machineId));
+    case MENTION_KIND.SLACK_USER:
+      return schemeLinkOf(SCHEME_LINK_HOST.SLACK_USER, encodedStep(mention.slackUserId));
     case MENTION_KIND.DATE:
       return schemeLinkOf(
         SCHEME_LINK_HOST.DATE,
@@ -778,6 +798,7 @@ const BARE_NAME = {
   APP: PRODUCT_NAME,
   COMPUTER: "Computer",
   MACHINE: "Machine",
+  SLACK_USER: "Slack user",
 } as const;
 
 function linesName(path: string, lines: MentionLines | undefined): string {
@@ -827,6 +848,8 @@ function bareName(mention: Mention): string {
       return BARE_NAME.COMPUTER;
     case MENTION_KIND.MACHINE:
       return BARE_NAME.MACHINE;
+    case MENTION_KIND.SLACK_USER:
+      return BARE_NAME.SLACK_USER;
   }
 }
 

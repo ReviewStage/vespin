@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { readAgentOriginsUngated, type SubjectOrigin } from "@repo/database/models/origins";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -82,7 +83,9 @@ export interface AgentRequesters {
 
 function requestersOf(agent: Agent, origins: readonly SubjectOrigin[]): AgentRequesters {
   const asked = origins.flatMap((each) =>
-    each.requesterUserId === null ? [] : [each.requesterUserId],
+    each.requesterUserId === null || each.source.kind === ORIGIN_KIND.INITIATIVE
+      ? []
+      : [each.requesterUserId],
   );
 
   const [author = agent.userId, ...rest] = [...new Set(asked)];
