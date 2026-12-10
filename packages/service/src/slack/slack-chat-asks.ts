@@ -15,6 +15,7 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  inboxWaitsOn,
   knownAsk,
   threadAnswered,
 } from "@repo/features/inbox-wire";
@@ -30,11 +31,27 @@ const DETAIL_CHARS = 2_000;
 
 const UNNAMED_ANSWERER = "A former member";
 
-const REPLY_TO_ANSWER = "Reply in this thread to answer.";
+const ASK_HINT = {
+  BUTTONS: {
+    after: "tap an option or reply in this thread",
+    alone: "Tap an option or reply in this thread.",
+  },
+  PICKS: {
+    after: "tick your picks, then Submit, or reply in this thread",
+    alone: "Tick your picks, then Submit, or reply in this thread.",
+  },
+  DONE: {
+    after: "press Mark done or reply in this thread",
+    alone: "Press Mark done or reply in this thread.",
+  },
+  REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
+} as const;
+
+type AskHint = (typeof ASK_HINT)[keyof typeof ASK_HINT];
 
 const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
 
-const RECOMMENDED_NOTE = " (Recommended)";
+const RECOMMENDED_NOTE = " · Recommended";
 
 const SUBMIT_LABEL = "Submit";
 
@@ -64,9 +81,10 @@ export type SlackChoice = typeof SlackChoiceSchema.Type;
 interface AskControls {
   readonly blocks: readonly SlackBlock[];
   readonly buttons: readonly SlackBlock[];
+  readonly hint: AskHint;
 }
 
-const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
+const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
 
 function askControls(
   itemId: string,
@@ -89,7 +107,7 @@ function askControls(
       style: "primary",
     };
 
-    return { blocks: [], buttons: [button] };
+    return { blocks: [], buttons: [button], hint: ASK_HINT.DONE };
   }
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
@@ -107,15 +125,20 @@ function askControls(
     });
 
   if (ask.multiple !== true) {
-    const buttons = ask.options.map(({ label }) => ({
-      type: "button",
-      text: { type: "plain_text", text: slackClipped(label, SLACK_TEXT_BOUND.BUTTON) },
-      action_id: randomUUID(),
-      value: value(label),
-      ...(recommended.has(label) ? { style: "primary" } : undefined),
-    }));
+    const buttons = ask.options.map(({ label }) => {
+      const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
+      const text = `${slackClipped(label, SLACK_TEXT_BOUND.BUTTON - note.length)}${note}`;
 
-    return { blocks: [], buttons };
+      return {
+        type: "button",
+        text: { type: "plain_text", text },
+        action_id: randomUUID(),
+        value: value(label),
+        ...(note === "" ? undefined : { style: "primary" }),
+      };
+    });
+
+    return { blocks: [], buttons, hint: ASK_HINT.BUTTONS };
   }
 
   const options = ask.options.map(({ label }, index) => {
@@ -141,6 +164,7 @@ function askControls(
         style: "primary",
       },
     ],
+    hint: ASK_HINT.PICKS,
   };
 }
 
@@ -235,8 +259,17 @@ function settledLine(status: InboxAskStatus | undefined): string {
     : SETTLED_LINE[status];
 }
 
-function contextBlock(line: string): SlackBlock {
-  return { type: "context", elements: [{ type: "plain_text", text: line }] };
+function contextBlock(line: string, link: string | undefined): SlackBlock {
+  const words = { type: "plain_text", text: link === undefined ? line : `${line} ·` };
+  const opener = { type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` };
+
+  return { type: "context", elements: link === undefined ? [words] : [words, opener] };
+}
+
+function waitingLine(item: InboxItem, hint: AskHint): string {
+  const name = inboxWaitsOn(item)?.name;
+
+  return name === undefined ? hint.alone : `Waiting on ${name} · ${hint.after}`;
 }
 
 function fieldLine(field: InboxField): string {
@@ -312,7 +345,7 @@ export function chatAskSettled(
   );
 }
 
-export function chatAskBlocks(item: InboxItem): readonly SlackBlock[] {
+export function chatAskBlocks(item: InboxItem, link: string | undefined): readonly SlackBlock[] {
   const asked = askMessageOf(item);
 
   if (asked?.ask === undefined) return [];
@@ -321,21 +354,22 @@ export function chatAskBlocks(item: InboxItem): readonly SlackBlock[] {
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
   if (status === INBOX_ASK_STATUS.ANSWERED) {
-    return [...details, contextBlock(answeredLine(item, asked))];
+    return [...details, contextBlock(answeredLine(item, asked), link)];
   }
 
-  if (status !== INBOX_ASK_STATUS.OPEN) return [...details, contextBlock(settledLine(status))];
+  if (status !== INBOX_ASK_STATUS.OPEN) {
+    return [...details, contextBlock(settledLine(status), link)];
+  }
+
   const controls = askControls(item.id, asked);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const takesButtons = knownAsk(asked.ask)?.type !== INBOX_ASK.ANSWER && actions.length > 0;
-
   return [
     ...details,
     ...controls.blocks,
     ...actions,
-    ...(takesButtons ? [] : [contextBlock(REPLY_TO_ANSWER)]),
+    contextBlock(waitingLine(item, controls.hint), link),
   ];
 }
