@@ -39,8 +39,6 @@ const AGENT_IMAGE_READER = join(
   "agent-image.ts",
 );
 
-const SITE_DIRECTORY = "dist";
-
 const BUNDLES_PER_BUILD = 3;
 
 function mergedMetafile(metafiles: readonly Metafile[]): Metafile {
@@ -175,7 +173,6 @@ for (const [file, output] of Object.entries(metafile.outputs)) {
 
 const emitted = await emitBuildOutput({
   outputDirectory: join(WEB, BUILD_OUTPUT_DIRECTORY),
-  staticDirectory: join(WEB, SITE_DIRECTORY),
   functions: [
     ...(await Promise.all(
       task.functions.map(async (definition) => ({

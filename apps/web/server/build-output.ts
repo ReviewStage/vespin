@@ -107,7 +107,6 @@ function functionConfig(fn: EmittedFunction): FunctionConfig {
 interface BuildOutputInput {
   readonly outputDirectory: string;
   readonly functions: readonly EmittedFunction[];
-  readonly staticDirectory?: string;
 }
 
 export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly string[]> {
@@ -117,12 +116,6 @@ export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly
     join(input.outputDirectory, "config.json"),
     `${JSON.stringify({ version: BUILD_OUTPUT_VERSION }, null, 2)}\n`,
   );
-
-  if (input.staticDirectory !== undefined) {
-    await cp(input.staticDirectory, join(input.outputDirectory, STATIC_DIRECTORY), {
-      recursive: true,
-    });
-  }
 
   for (const fn of input.functions) {
     const directory = functionDirectory(input.outputDirectory, fn.path);
@@ -144,4 +137,11 @@ export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly
   }
 
   return input.functions.map((fn) => fn.path).sort();
+}
+
+export async function emitStaticFiles(
+  outputDirectory: string,
+  staticDirectory: string,
+): Promise<void> {
+  await cp(staticDirectory, join(outputDirectory, STATIC_DIRECTORY), { recursive: true });
 }
