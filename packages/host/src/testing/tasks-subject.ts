@@ -1136,6 +1136,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: now } as const;
         }).pipe(Effect.tap(() => service.experimentAnswered)),
+      setPullRequestFooter: () => Effect.succeed(UNANSWERED_WORKSPACE),
       setSlug: (workspaceId, slug) =>
         Effect.sync(() => {
           service.reads.push(`slugSet:${workspaceId}:${slug}`);

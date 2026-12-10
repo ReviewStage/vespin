@@ -34,6 +34,7 @@ function agentOf(call: StandingCall): CallAgent {
     kind: ACTOR_KIND.AGENT,
     name: call.agentName,
     provider: call.provider,
+    ...(call.face === undefined ? undefined : { face: call.face }),
     state: call.agent === undefined ? ACTOR_STATE.REST : ACTOR_STATE.WORKING,
   };
 

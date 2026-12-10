@@ -190,12 +190,17 @@ export interface SlackWorkspaceBot {
     userId: string,
   ) => Effect.Effect<Option.Option<string>, never, DatabaseServices>;
   readonly userName: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly userCard: (slackUserId: string) => Effect.Effect<Option.Option<SlackTeammate>>;
   readonly message: (
     channel: string,
     ts: string,
   ) => Effect.Effect<Option.Option<SlackThreadedMessage>>;
   readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   readonly userEmail: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly teammate: (
+    slackUserId: string,
+    teamId: string,
+  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   readonly join: (channel: string) => Effect.Effect<boolean>;
@@ -203,6 +208,11 @@ export interface SlackWorkspaceBot {
   readonly react: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly unreact: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
+}
+
+export interface SlackTeammate {
+  readonly name: string;
+  readonly avatar?: string;
 }
 
 export interface SlackAgentBot extends SlackWorkspaceBot {
@@ -254,15 +264,53 @@ const UserInfoSchema = Schema.Struct({
   user: Schema.Struct({
     name: Schema.optional(Schema.String),
     real_name: Schema.optional(Schema.String),
+    team_id: Schema.optional(Schema.String),
+    deleted: Schema.optional(Schema.Boolean),
+    is_bot: Schema.optional(Schema.Boolean),
+    is_app_user: Schema.optional(Schema.Boolean),
+    is_restricted: Schema.optional(Schema.Boolean),
+    is_ultra_restricted: Schema.optional(Schema.Boolean),
+    is_stranger: Schema.optional(Schema.Boolean),
     profile: Schema.optional(
       Schema.Struct({
         email: Schema.optional(Schema.String),
         display_name: Schema.optional(Schema.String),
         real_name: Schema.optional(Schema.String),
+        image_192: Schema.optional(Schema.String),
+        image_72: Schema.optional(Schema.String),
       }),
     ),
   }),
 });
+
+type SlackUserInfo = (typeof UserInfoSchema.Type)["user"];
+
+function fullMemberOf(user: SlackUserInfo, teamId: string): boolean {
+  return (
+    user.team_id === teamId &&
+    user.deleted !== true &&
+    user.is_bot !== true &&
+    user.is_app_user !== true &&
+    user.is_restricted !== true &&
+    user.is_ultra_restricted !== true &&
+    user.is_stranger !== true
+  );
+}
+
+function cardOf(user: SlackUserInfo): Option.Option<SlackTeammate> {
+  return Option.map(
+    firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
+    (name): SlackTeammate => {
+      const avatar = user.profile?.image_192 ?? user.profile?.image_72;
+
+      return avatar === undefined ? { name } : { name, avatar };
+    },
+  );
+}
+
+function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
+  return fullMemberOf(user, teamId) ? cardOf(user) : Option.none();
+}
 
 const ChannelsSchema = Schema.Struct({
   channels: Schema.Array(
@@ -304,8 +352,6 @@ const SHARE_READ = {
 const CHANNELS_READ = "1000";
 
 const CHANNEL_TYPES = "public_channel,private_channel";
-
-const THREAD_MESSAGES_READ = "200";
 
 const THREAD_PAGE_READ = "1000";
 
@@ -394,6 +440,7 @@ const latestInThread = Effect.fnUntraced(function* (
   threadTs: string,
   limit: number,
 ) {
+  let root: readonly SlackThreadMessage[] = [];
   let kept: readonly SlackThreadMessage[] = [];
   let cursor: string | undefined;
 
@@ -405,13 +452,17 @@ const latestInThread = Effect.fnUntraced(function* (
       ...(cursor === undefined ? undefined : { cursor }),
     }).pipe(Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)));
 
-    kept = [...kept, ...threadMessagesOf(answer)].slice(-limit);
+    const messages = threadMessagesOf(answer);
+
+    if (page === 0) root = messages.filter((message) => message.ts === threadTs);
+
+    kept = [...kept, ...messages].slice(-limit);
     cursor = answer.response_metadata?.next_cursor;
 
     if (cursor === undefined || cursor === "") break;
   }
 
-  return kept;
+  return { root, latest: kept };
 });
 
 function swallowed<A>(what: string) {
@@ -711,9 +762,11 @@ function slackWorkspaceBotOver(
         Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.CONVERSATIONS_HISTORY })),
       memberSlackId: () => Effect.succeedNone,
       userName: () => Effect.succeedNone,
+      userCard: () => Effect.succeedNone,
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      teammate: () => Effect.succeedNone,
       channelName: () => Effect.succeedNone,
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
@@ -783,20 +836,17 @@ function slackWorkspaceBotOver(
         Effect.catch(swallowed<SlackMessage>("reply in a thread")),
       ),
     threadMessages: (channel, threadTs) =>
-      api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
-        channel,
-        ts: threadTs,
-        limit: THREAD_MESSAGES_READ,
-      }).pipe(
-        Effect.flatMap((answer) =>
-          readAnswer(SLACK_METHOD.CONVERSATIONS_REPLIES, RepliesSchema)(answer),
-        ),
-        Effect.map(threadMessagesOf),
+      latestInThread(api, channel, threadTs, Number(THREAD_PAGE_READ)).pipe(
+        Effect.map(({ root, latest }) => [
+          ...root,
+          ...latest.filter((message) => message.ts !== threadTs),
+        ]),
         Effect.catch((cause) =>
           Effect.as(Effect.logWarning("The Slack bot could not read a thread", cause.message), []),
         ),
       ),
-    readThread: (channel, threadTs, limit) => latestInThread(api, channel, threadTs, limit),
+    readThread: (channel, threadTs, limit) =>
+      Effect.map(latestInThread(api, channel, threadTs, limit), ({ latest }) => latest),
     history: (channel, limit) =>
       api(SLACK_METHOD.CONVERSATIONS_HISTORY, { channel, limit: String(limit) }).pipe(
         Effect.flatMap((answer) =>
@@ -819,6 +869,12 @@ function slackWorkspaceBotOver(
           firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
         ),
         Effect.catch(swallowed<string>("read a member's name")),
+      ),
+    userCard: (slackUserId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map(({ user }) => cardOf(user)),
+        Effect.catch(swallowed<SlackTeammate>("read a member's name")),
       ),
     message: (channel, ts) =>
       api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
@@ -860,6 +916,11 @@ function slackWorkspaceBotOver(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
         Effect.catch(swallowed<string>("read a member's email")),
+      ),
+    teammate: (slackUserId, teamId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map((answer) => teammateOf(answer.user, teamId)),
       ),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(

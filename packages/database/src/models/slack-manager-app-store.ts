@@ -1,4 +1,4 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -42,7 +42,9 @@ interface SlackManagerBot {
 
 export interface SlackManagerAppStanding {
   readonly agentId: string;
+  readonly userId: string;
   readonly title: string | null;
+  readonly managerRole: ManagerRole | null;
   readonly state: SlackManagerAppState | null;
 }
 
@@ -199,13 +201,21 @@ const findStandings = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   Result: Schema.Struct({
     agentId: Schema.String,
+    userId: Schema.String,
     title: Schema.NullOr(Schema.String),
+    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
   }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
-        .select({ agentId: agentTable.id, title: agentTable.title, state: slackManagerApp.state })
+        .select({
+          agentId: agentTable.id,
+          userId: agentTable.userId,
+          title: agentTable.title,
+          managerRole: agentTable.managerRole,
+          state: slackManagerApp.state,
+        })
         .from(agentTable)
         .leftJoin(
           slackManagerApp,

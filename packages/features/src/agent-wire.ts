@@ -1722,6 +1722,7 @@ export const MESSAGE_SENDER = {
   APP: "app",
   AUTOMATION: "automation",
   GITHUB: "github",
+  SLACK: "slack",
   AGENT: "agent",
 } as const;
 
@@ -1739,6 +1740,7 @@ export const AGENT_SENDER = {
   APP: "app",
   AUTOMATION: "automation",
   GITHUB: "github",
+  SLACK: "slack",
 } as const;
 
 const agentSenderSchema = EffectSchema.Struct({

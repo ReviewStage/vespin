@@ -10,30 +10,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  Data,
-  Duration,
-  Effect,
-  Option,
-  Queue,
-  Redacted,
-  Result,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { Data, Duration, Effect, Option, Queue, Result, Schema, type Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
-  AGY_RELAY_BEARER,
-  AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
   agyToolPlanFor,
   agyTrimNoteOf,
+  clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
+import { readAgyUsage } from "./agy-usage.js";
 import {
   type Approvals,
   cutInput,
@@ -96,6 +85,7 @@ import {
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
+  type GeminiQuotaWindow,
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
@@ -138,6 +128,8 @@ const ASKING_MODE = "default";
 const SESSION_NOT_FOUND = -32002;
 
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
+
+const COMMAND_KIND = "execute";
 
 const STOP_CANCELED = "cancelled";
 
@@ -289,9 +281,12 @@ const SessionUpdateSchema = Schema.Struct({
 const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
   toolCallId: Schema.optionalKey(Schema.String),
+  kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  content: Schema.optionalKey(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+  content: Schema.optionalKey(Schema.Unknown),
 });
+
+const ChunkTextSchema = Schema.Struct({ text: Schema.String });
 
 const decodeSettings = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
@@ -305,6 +300,7 @@ const decodePromptResult = Schema.decodeUnknownOption(PromptResultSchema);
 const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSchema);
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
+const decodeChunkText = Schema.decodeUnknownOption(ChunkTextSchema);
 
 interface ConfigOption {
   readonly id: string;
@@ -314,6 +310,7 @@ interface ConfigOption {
 }
 
 interface Heard extends LoopHeard {
+  readonly commands: Set<string>;
   said: string;
 }
 
@@ -397,6 +394,7 @@ interface GeminiLaunch {
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
+  readonly readUsage: Effect.Effect<readonly GeminiQuotaWindow[] | undefined> | undefined;
 }
 
 function modelIdOf(model: string, effort: GeminiEffort): string {
@@ -447,8 +445,6 @@ function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   login: Login,
   bashEnv: string,
-  bearer: Redacted.Redacted,
-  listed: string,
 ) {
   return {
     ...env,
@@ -459,16 +455,18 @@ function agyEnvironment(
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
-    [AGY_RELAY_BEARER]: Redacted.value(bearer),
-    [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
   };
+}
+
+function usageEnvironment(env: Readonly<Record<string, string | undefined>>, home: string) {
+  return { PATH: env.PATH, HOME: home, ...AGY_ENV, ...PLAN_AGY_ENV };
 }
 
 function writeBashEnv(): string {
   const folder = mkdtempSync(join(tmpdir(), "vespin-agy-"));
   const path = join(folder, "bash-env.sh");
-  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${AGY_RELAY_BEARER} ${BASH_ENV}\n`, {
+  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${BASH_ENV}\n`, {
     mode: 0o644,
   });
 
@@ -533,21 +531,30 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const read = decodeHeardUpdate(update);
 
   if (Option.isNone(read)) return;
-  const { sessionUpdate, toolCallId, status, content } = read.value;
+  const { sessionUpdate, toolCallId, kind, status, content } = read.value;
 
   if (
     sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK ||
     sessionUpdate === GEMINI_UPDATE.AGENT_THOUGHT_CHUNK
   ) {
-    heard.calls.clear();
+    for (const call of heard.calls) if (!heard.commands.has(call)) heard.calls.delete(call);
   }
 
-  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
+  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) {
+    heard.said += Option.match(decodeChunkText(content), {
+      onSome: ({ text }) => text,
+      onNone: () => "",
+    });
+  }
 
   const isCall =
     sessionUpdate === GEMINI_UPDATE.TOOL_CALL || sessionUpdate === GEMINI_UPDATE.TOOL_CALL_UPDATE;
 
-  if (!isCall || toolCallId === undefined || status === undefined || status === null) return;
+  if (!isCall || toolCallId === undefined) return;
+
+  if (kind === COMMAND_KIND) heard.commands.add(toolCallId);
+
+  if (status === undefined || status === null) return;
 
   if (CALL_UNDER_WAY.has(status)) heard.calls.add(toolCallId);
   else heard.calls.delete(toolCallId);
@@ -821,7 +828,14 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   launch.instructionsDue = compact;
   launch.toolNoteDue = compact && launch.toolNoteDue;
   launch.conversed = true;
-  const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
+
+  const heard: Heard = {
+    at: yield* monotonicMillis,
+    calls: new Set(),
+    commands: new Set(),
+    said: "",
+  };
+
   const prompt: Prompt = { heard, compact };
   launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
@@ -1014,6 +1028,21 @@ function turnFilesOf(launch: GeminiLaunch): Effect.Effect<TurnFilesSummary | und
   return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
 }
 
+const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
+  launch: GeminiLaunch,
+  failed: boolean,
+) {
+  if (launch.readUsage === undefined) return;
+  const windows = yield* launch.readUsage;
+
+  if (windows === undefined) return;
+  yield* launch.context.sink.emit({
+    type: GEMINI_EVENT.QUOTA,
+    windows,
+    ...(failed ? { failed: true } : undefined),
+  });
+});
+
 const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(function* (
   launch: GeminiLaunch,
   signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
@@ -1033,6 +1062,8 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
 
     return undefined;
   }
+
+  yield* sayQuota(launch, signal.error !== undefined);
 
   if (signal.error !== undefined) return ended(RUNNER_END.FAILED, signal.error);
 
@@ -1197,6 +1228,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
 ) {
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const signals = yield* Queue.unbounded<Signal>();
   let ended = false;
   yield* context.cutOff.pipe(
@@ -1255,20 +1287,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
       });
 
-      yield* Effect.try({
-        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY),
-        catch: (cause) =>
-          new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
-      });
-
-      yield* Effect.try({
-        try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
-        catch: (cause) =>
-          new GeminiFailed({
-            detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
-          }),
-      });
-
       const bashEnv = yield* Effect.try({
         try: writeBashEnv,
         catch: (cause) =>
@@ -1287,12 +1305,30 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           new GeminiFailed({ detail: `agy's relay folder could not be made: ${detailOf(cause)}` }),
       });
 
+      yield* Effect.try({
+        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY, { bearer, listed }),
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.try(() => clearAgyRelayAccess(home)).pipe(Effect.ignore),
+      );
+
+      yield* Effect.try({
+        try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
+        catch: (cause) =>
+          new GeminiFailed({
+            detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
+          }),
+      });
+
       const agent = yield* spawnAcpAgent(
         {
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv, bearer, listed),
+          env: agyEnvironment(env, login, bashEnv),
         },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
@@ -1349,7 +1385,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         );
       }
 
-      return { agent, images, session };
+      return { agent, images, session, executable };
     }),
   );
 
@@ -1382,6 +1418,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         : snapshots.take(config.cwd, config.agentId, lineId),
     opening: undefined,
     filesSince: (from) => snapshots.summarize(config.cwd, from),
+    readUsage:
+      login.kind === GEMINI_LOGIN.PLAN
+        ? readAgyUsage(opened.executable, usageEnvironment(env, home)).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )
+        : undefined,
   };
 
   yield* applyMode(launch);

@@ -23,6 +23,7 @@ import {
   machineDeviceJoinRequestSchema,
   machineDeviceSettingsAnswerSchema,
   machineDeviceSettingsRequestSchema,
+  machineUsageSchema,
 } from "../machine-command-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
@@ -33,6 +34,7 @@ const waitingInput = EffectSchema.Struct({ kinds: EffectSchema.optionalKey(Effec
 const listeningInput = EffectSchema.Struct({
   kinds: EffectSchema.optionalKey(EffectSchema.String),
   deviceId: EffectSchema.optionalKey(wireUuidSchema),
+  usage: EffectSchema.optionalKey(machineUsageSchema),
 });
 
 const CLAIM_BODY_BYTES = 1_024;

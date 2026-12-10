@@ -195,6 +195,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
               arch: DEVICE_ARCH.ARM64,
               machineId: MACHINE_ID,
             }),
+            usage: Effect.succeed(undefined),
             status: Effect.sync(() => status),
             registeredHere: Effect.sync(() => registeredHere),
             job: Effect.sync(() => job),

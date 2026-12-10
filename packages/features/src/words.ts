@@ -26,6 +26,7 @@ export const TERM = {
   MEMORY: { one: "memory", many: "memories" },
   CHANNEL: { one: "channel", many: "channels" },
   AUTOMATION: { one: "automation", many: "automations" },
+  MACHINE: { one: "machine", many: "machines" },
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
   STEP: { one: "step", many: "steps" },

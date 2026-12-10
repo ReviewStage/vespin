@@ -470,6 +470,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaces: {
     machines: SCREEN_ONLY,
     setExperiment: INTERNAL,
+    setPullRequestFooter: INTERNAL,
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,

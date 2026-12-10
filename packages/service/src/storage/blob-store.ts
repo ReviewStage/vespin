@@ -1,5 +1,6 @@
 import {
   BlobNotFoundError,
+  copy,
   del,
   get,
   head,
@@ -21,6 +22,7 @@ export const BLOB_STORE_OPERATION = {
   GET: "get",
   PRESIGN_GET: "presign-get",
   PRESIGN_PUT: "presign-put",
+  COPY: "copy",
   DELETE: "delete",
 } as const;
 
@@ -108,6 +110,11 @@ export interface BlobStoreValues {
     pathname: string,
     options: PresignPutOptions,
   ) => Effect.Effect<PresignedUpload, BlobStoreFailure>;
+  readonly copy: (
+    from: string,
+    to: string,
+    contentType: string,
+  ) => Effect.Effect<void, BlobStoreFailure>;
   readonly delete: (pathnames: ReadonlyArray<string>) => Effect.Effect<void, BlobStoreFailure>;
 }
 
@@ -186,6 +193,7 @@ function unconfiguredStore(): BlobStoreValues {
     getFirstBytes: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     presignGet: (pathname) => refuse(BLOB_STORE_OPERATION.PRESIGN_GET, [pathname]),
     presignPut: (pathname) => refuse(BLOB_STORE_OPERATION.PRESIGN_PUT, [pathname]),
+    copy: (from, to) => refuse(BLOB_STORE_OPERATION.COPY, [from, to]),
     delete: (pathnames) => refuse(BLOB_STORE_OPERATION.DELETE, pathnames),
   };
 }
@@ -344,6 +352,17 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
           };
         }),
       ),
+
+    copy: (from, to, contentType) =>
+      call(BLOB_STORE_OPERATION.COPY, [from, to], (abortSignal) =>
+        copy(from, to, {
+          access: ACCESS,
+          contentType,
+          allowOverwrite: false,
+          storeId,
+          abortSignal,
+        }),
+      ).pipe(Effect.asVoid),
 
     delete: (pathnames) =>
       pathnames.length === 0

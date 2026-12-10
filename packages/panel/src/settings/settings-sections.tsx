@@ -106,8 +106,10 @@ function accountDrawn(input: SettingsSearchInput): boolean {
 export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
+  WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
+  SLACK_CONFIG_TOKENS: "slack-config-tokens",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
@@ -191,6 +193,13 @@ const SETTINGS_SECTIONS = {
     words: "integrations GitHub repositories connect choose manage disconnect organization",
     drawn: workspaceShown,
   },
+  [SECTION.WORKSPACE_PULL_REQUESTS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.WORKSPACE,
+    head: "Pull requests",
+    words: "footer started from agent requested by description GitHub",
+    drawn: workspaceShown,
+  },
   [SECTION.GITHUB_ACCOUNTS]: {
     found: SECTION_FOUND.PAGE,
     head: "Accounts and repositories",
@@ -198,6 +207,10 @@ const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CHANNELS]: {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
+  },
+  [SECTION.SLACK_CONFIG_TOKENS]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Your Slack app configuration tokens",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,

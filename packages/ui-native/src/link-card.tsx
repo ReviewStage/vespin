@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useCardStyle } from "./card.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
+import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, LINK_CARD_SIZE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -40,6 +40,7 @@ export function LinkCard({
 
   return (
     <Press
+      {...HOLD_UNDER_MENU}
       onPress={onPress}
       disabled={onPress === undefined}
       accessibilityRole={onPress === undefined ? "text" : "link"}

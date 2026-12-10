@@ -298,6 +298,8 @@ function senderOf(sent: LineSent): AgentSender {
       };
     case MESSAGE_SENDER.GITHUB:
       return { name: sent.login, kind: AGENT_SENDER.GITHUB };
+    case MESSAGE_SENDER.SLACK:
+      return { name: sent.name, kind: AGENT_SENDER.SLACK };
     case MESSAGE_SENDER.AGENT:
       return {
         name: sent.name,

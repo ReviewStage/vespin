@@ -48,7 +48,7 @@ function phoneOf(contentType: string, mp4Bytes: Uint8Array | undefined) {
     : { bytes: mp4Bytes, contentType: copyType };
 }
 
-function pictureToKeep(
+export function pictureToKeep(
   picture: PictureBytes,
 ): Effect.Effect<PictureToKeep, BlobStoreFailure, AttachmentUploads> {
   return Effect.map(

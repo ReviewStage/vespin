@@ -82,7 +82,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
-import { conversations, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
@@ -90,6 +90,7 @@ import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
+  MESSAGE_SENDER,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
@@ -119,6 +120,7 @@ import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origi
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
   AGENT_TRANSCRIPT_READ,
+  SLACK_SENDER_ROWS,
   TRANSCRIPT_HEAD,
   type TranscriptHead,
 } from "@repo/features/agent-transcript-live";
@@ -227,7 +229,13 @@ import {
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import {
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type WireBoundaryInput,
+} from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import {
   Clock,
@@ -1372,6 +1380,77 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
+    "a line from a Slack teammate with no account reads as Slack's to a build that knows the kind, and as a former member's to an older one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Team dinner" });
+
+        const { agent } = Option.getOrThrow(
+          yield* createAgent(owner, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            descriptionSnapshot: "# Team dinner\n",
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        yield* (yield* Database).insert(messages).values({
+          userId: owner,
+          conversationId: agent.conversationId,
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [],
+          metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
+          placedAt: new Date(0),
+          sender: MESSAGE_SENDER.SLACK,
+          senderName: "Hunter",
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const sendersFor = (slackSender: string) => {
+          const statement = Option.getOrThrow(
+            agentTranscriptRead.statements({
+              userId: owner,
+              id: agent.id,
+              call: "",
+              head: "",
+              ownerId: owner,
+              conversationId: agent.conversationId,
+              parentConversationId: agent.conversationId,
+              agentId: agent.id,
+              slackSender,
+            }),
+          ).window;
+
+          return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
+            Schema.decodeUnknownSync(
+              Schema.Array(
+                Schema.Struct({
+                  sender: Schema.NullOr(Schema.String),
+                  senderName: Schema.NullOr(Schema.String),
+                }),
+              ),
+            )(rows),
+          );
+        };
+
+        assert.deepEqual(yield* sendersFor(SLACK_SENDER_ROWS.SHOWN), [
+          { sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" },
+        ]);
+        assert.deepEqual(yield* sendersFor(""), [
+          { sender: MESSAGE_SENDER.MEMBER, senderName: "Hunter" },
+        ]);
+      }),
+  );
+
+  it.effect(
     "an agent's first launch is delivered on its transcript to a member of its workspace, and to no account outside it",
     () =>
       Effect.gen(function* () {
@@ -1407,6 +1486,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
               agentId: agent.id,
+              slackSender: "",
             }),
           ).boot;
 

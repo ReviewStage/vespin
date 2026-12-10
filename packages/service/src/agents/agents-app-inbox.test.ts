@@ -37,6 +37,7 @@ import {
   INBOX_ASK,
   INBOX_IMAGE_TYPE,
   INBOX_REPLY,
+  INBOX_STATUS,
   inboxAnswerSchema,
   inboxItemHomeSchema,
   inboxMessagedSchema,
@@ -659,6 +660,38 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       return { ...asked, said };
     });
+
+  it.effect(
+    "a plain reply from the member an ask waits on answers it in their own words, though the client sent no answer",
+    () =>
+      Effect.gen(function* () {
+        const { post, message, read } = yield* openInbox();
+        const asked = yield* post(APP_ICON_ASK);
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+        const askId = asked.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
+        const clientKey = randomUUID();
+
+        const replied = yield* message(id, {
+          id: clientKey,
+          text: "Make it bluer first.",
+          clientKey,
+          attachments: [],
+        });
+
+        assert.equal(replied.status, HOSTED_HTTP_STATUS.OK);
+        const item = (yield* read()).items.find((each) => each.id === id);
+        const reply = item?.thread?.find((each) => each.id === clientKey);
+        assert.deepEqual(
+          [item?.status, reply?.text, reply?.answers],
+          [
+            INBOX_STATUS.ANSWERED,
+            "Make it bluer first.",
+            { ask: askId, reply: INBOX_REPLY.ANSWERED },
+          ],
+        );
+      }),
+  );
 
   it.effect(
     "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",

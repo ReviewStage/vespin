@@ -318,6 +318,8 @@ export interface AppTranscriptNewestRead {
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly pastAskedAt?: number;
+  readonly liveSealedAt?: number;
+  readonly liveRowsAt?: number;
 }
 
 export type AppTranscripts = Readonly<

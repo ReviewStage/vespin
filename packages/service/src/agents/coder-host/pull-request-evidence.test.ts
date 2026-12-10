@@ -59,9 +59,9 @@ const ASSETS = { STANDS: "stands", MISSING: "missing", REFUSING: "refusing" } as
 
 type Assets = (typeof ASSETS)[keyof typeof ASSETS];
 
-function repository(assets: Assets) {
+function repository(assets: Assets, description = DESCRIPTION) {
   const sent: { method: string; path: string; body: SentBody }[] = [];
-  let body = DESCRIPTION;
+  let body = description;
   let refMoves = 0;
 
   const script = (request: SentToGitHub): Response | undefined => {
@@ -237,6 +237,52 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           "Not written: line 2 is 501 characters, past the 500 a line may hold. Shorten it to fit.",
       });
     }),
+  );
+
+  it.effect(
+    "the section is written above the line saying where the work started, which stays last",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(45);
+
+        const footer = [
+          "<!-- vespin:started -->",
+          "<sub>[Agent in Vespin](https://vespin.dev/acme/agent/a) · Requested by Ada Lovelace</sub>",
+          "<!-- /vespin:started -->",
+        ].join("\n");
+
+        const github = repository(ASSETS.STANDS, `Invitations now expire.\n\n${footer}`);
+
+        const section = (lines: readonly string[]) =>
+          [
+            "<!-- vespin:checked -->",
+            "### How I checked this",
+            lines.map((line) => `- ${line}`).join("\n"),
+            "<!-- /vespin:checked -->",
+          ].join("\n\n");
+
+        yield* post(opened, github, { repository: RELAY_FULL_NAME, number: NUMBER, lines: LINES });
+
+        assert.equal(github.body(), `Invitations now expire.\n\n${section(LINES)}\n\n${footer}`);
+
+        yield* post(opened, github, {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES.slice(0, 1),
+        });
+
+        assert.equal(
+          github.body(),
+          `Invitations now expire.\n\n${section(LINES.slice(0, 1))}\n\n${footer}`,
+        );
+
+        const quoted = `An example:\n\n\`\`\`\n${footer}\n\`\`\`\n\nMore words.`;
+        const example = repository(ASSETS.STANDS, quoted);
+
+        yield* post(opened, example, { repository: RELAY_FULL_NAME, number: NUMBER, lines: LINES });
+
+        assert.equal(example.body(), `${quoted}\n\n${section(LINES)}`);
+      }),
   );
 
   it.effect(

@@ -9,14 +9,23 @@ import {
   settleAgentAuthor,
   type WithRepository,
 } from "@repo/database/models/agent-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { updateTask } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { organization, user } from "@repo/database/schemas/auth";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import { getTestDB, joinWorkspace, startTask, takeChatLine } from "@repo/database/testing";
 import { AGENT_AUTHOR, AGENT_KIND } from "@repo/features/agent-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_FIXTURE,
@@ -64,6 +73,15 @@ function repository(answer: Opening) {
   return { openings, script };
 }
 
+const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
+
+const SLACK_PERMALINK = "https://acme.slack.com/archives/C0001/p1700000000000100";
+
+const permalinkSlack: SlackWebApi = (method) =>
+  Effect.succeed(
+    method === "chat.getPermalink" ? { ok: true, permalink: SLACK_PERMALINK } : { ok: true },
+  );
+
 const open = (
   opened: {
     readonly installation: InstallationFixture;
@@ -72,12 +90,18 @@ const open = (
   target: { readonly userId: string; readonly conversationId: string },
   answer: Opening,
   input: WireBoundaryInput = INPUT,
+  slack: SlackWebApi | undefined = undefined,
 ) =>
   Effect.gen(function* () {
     const github = repository(answer);
 
     const result = yield* openPullRequest(target, opened.agent, unparsedWire(input)).pipe(
-      Effect.provide(githubReaching([opened.installation], undefined, {}, github.script).layer),
+      Effect.provide(
+        Layer.merge(
+          githubReaching([opened.installation], undefined, {}, github.script).layer,
+          Layer.succeed(SlackBot, slackBotOver(slack)),
+        ),
+      ),
     );
 
     const row = Option.getOrThrow(yield* readAgent(target.userId, opened.agent.id));
@@ -181,7 +205,100 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
           openings.map((sent) => sent.headers.get("authorization")),
           [`Bearer ${DEVELOPER_TOKEN}`],
         );
-        assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
+        assert.ok(JSON.parse(openings[0]?.body ?? "{}").body.startsWith(`${INPUT.body}\n\n`));
+      }),
+  );
+
+  it.effect("a workspace that turned the footer off gets the description as written", () =>
+    Effect.gen(function* () {
+      const managers = yield* openManagersAgent(53);
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* setWorkspacePullRequestFooter({
+        organizationId: managers.agent.organizationId,
+        on: false,
+        changedBy: managers.target.userId,
+        now: new Date(now),
+      });
+
+      const { openings } = yield* open(managers, managers.target, opened);
+
+      assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
+    }),
+  );
+
+  it.effect(
+    "a Manager's agent ends its description with where its Manager was asked, its own page, and who asked: the chat message, or the Slack thread the line came from",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(52);
+        const { manager, agent } = managers;
+        const workspaceId = agent.organizationId;
+        const owner = managers.target.userId;
+        yield* takeChatLine(manager.agent, { member: owner, chatId: "c3c3c3c3", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: {
+            kind: ORIGIN_KIND.MEMBER_MESSAGE,
+            managerId: manager.agent.id,
+            chatId: "c3c3c3c3",
+          },
+          requesterUserId: owner,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        const db = yield* Database;
+
+        const [workspace] = yield* db
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, workspaceId));
+
+        const home = `https://vespin.dev/${workspace?.slug}`;
+
+        const footer = (started: string) =>
+          [
+            "<!-- vespin:started -->",
+            `<sub>Started from ${started} · [Agent in Vespin](${home}/agent/${agent.id}) · Requested by Ada Lovelace</sub>`,
+            "<!-- /vespin:started -->",
+          ].join("\n");
+
+        const fromChat = yield* open(managers, managers.target, opened);
+
+        assert.equal(
+          JSON.parse(fromChat.openings[0]?.body ?? "{}").body,
+          `${INPUT.body}\n\n${footer(`[Vespin chat](${home}/agent/${manager.agent.id}/message/c3c3c3c3)`)}`,
+        );
+
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Acme",
+          userId: owner,
+        });
+        yield* recordSlackAgentThread({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.agent.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* claimSlackThreadChatRoot({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.agent.id,
+          root: "c3c3c3c3",
+        });
+
+        const fromSlack = yield* open(managers, managers.target, opened, INPUT, permalinkSlack);
+
+        assert.equal(
+          JSON.parse(fromSlack.openings[0]?.body ?? "{}").body,
+          `${INPUT.body}\n\n${footer(`[Slack message](${SLACK_PERMALINK})`)}`,
+        );
       }),
   );
 });

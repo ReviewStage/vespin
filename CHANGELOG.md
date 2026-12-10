@@ -74,6 +74,97 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.60.1 — 2026-12-10
+
+### Improvements
+
+- Managers can now edit their own messages, in Vespin and in Slack
+  ([#13901](https://github.com/ReviewStage/vespin/pull/13901),
+  [#13907](https://github.com/ReviewStage/vespin/pull/13907),
+  [#13955](https://github.com/ReviewStage/vespin/pull/13955),
+  [#13904](https://github.com/ReviewStage/vespin/pull/13904))
+- You can now delete a Manager chat thread from its menu
+  ([#13892](https://github.com/ReviewStage/vespin/pull/13892))
+- Slack members without a Vespin account can now work with a Manager's own app
+  ([#13926](https://github.com/ReviewStage/vespin/pull/13926))
+- A Manager now reads the whole Slack thread the first time it's tagged
+  ([#13934](https://github.com/ReviewStage/vespin/pull/13934),
+  [#13936](https://github.com/ReviewStage/vespin/pull/13936))
+- Slack @mentions now show as names, and Slack people's chips show their photo
+  ([#13937](https://github.com/ReviewStage/vespin/pull/13937),
+  [#13962](https://github.com/ReviewStage/vespin/pull/13962))
+- Pictures and files now reach Slack as real files, up to 8 MiB
+  ([#13914](https://github.com/ReviewStage/vespin/pull/13914),
+  [#13910](https://github.com/ReviewStage/vespin/pull/13910),
+  [#13908](https://github.com/ReviewStage/vespin/pull/13908))
+- Agents can now hand pictures to other agents
+  ([#13923](https://github.com/ReviewStage/vespin/pull/13923))
+- Antigravity plan usage now shows as bars, with its real reset time
+  ([#13944](https://github.com/ReviewStage/vespin/pull/13944))
+- Agents' pull requests now say where the work started, which you can turn off
+  ([#13938](https://github.com/ReviewStage/vespin/pull/13938),
+  [#13952](https://github.com/ReviewStage/vespin/pull/13952))
+- Updates now download only what changed
+  ([#13929](https://github.com/ReviewStage/vespin/pull/13929),
+  [#13933](https://github.com/ReviewStage/vespin/pull/13933))
+- Files from agents on your Mac now upload faster
+  ([#13918](https://github.com/ReviewStage/vespin/pull/13918),
+  [#13921](https://github.com/ReviewStage/vespin/pull/13921))
+- The app opens pages, tabs, and lists faster
+  ([#13990](https://github.com/ReviewStage/vespin/pull/13990),
+  [#13988](https://github.com/ReviewStage/vespin/pull/13988),
+  [#13985](https://github.com/ReviewStage/vespin/pull/13985),
+  [#13987](https://github.com/ReviewStage/vespin/pull/13987),
+  [#13986](https://github.com/ReviewStage/vespin/pull/13986),
+  [#13983](https://github.com/ReviewStage/vespin/pull/13983),
+  [#13984](https://github.com/ReviewStage/vespin/pull/13984),
+  [#13980](https://github.com/ReviewStage/vespin/pull/13980),
+  [#13972](https://github.com/ReviewStage/vespin/pull/13972),
+  [#13973](https://github.com/ReviewStage/vespin/pull/13973),
+  [#13969](https://github.com/ReviewStage/vespin/pull/13969),
+  [#13906](https://github.com/ReviewStage/vespin/pull/13906),
+  [#13963](https://github.com/ReviewStage/vespin/pull/13963),
+  [#13947](https://github.com/ReviewStage/vespin/pull/13947),
+  [#13945](https://github.com/ReviewStage/vespin/pull/13945),
+  [#13946](https://github.com/ReviewStage/vespin/pull/13946),
+  [#13930](https://github.com/ReviewStage/vespin/pull/13930),
+  [#13905](https://github.com/ReviewStage/vespin/pull/13905))
+
+### Fixes
+
+- Fixed local Gemini agents on a Mac failing every turn after 20 seconds
+  ([#13995](https://github.com/ReviewStage/vespin/pull/13995))
+- Fixed custom MCP servers losing tools and opening sign-in in the wrong tab
+  ([#13966](https://github.com/ReviewStage/vespin/pull/13966),
+  [#13965](https://github.com/ReviewStage/vespin/pull/13965),
+  [#13961](https://github.com/ReviewStage/vespin/pull/13961),
+  [#13964](https://github.com/ReviewStage/vespin/pull/13964))
+- Fixed the Environments filter on New issue triggers blocking every run
+  ([#13932](https://github.com/ReviewStage/vespin/pull/13932))
+- Fixed questions staying open after the person asked had replied
+  ([#13968](https://github.com/ReviewStage/vespin/pull/13968))
+- Fixed a workspace drive's files going stale
+  ([#13956](https://github.com/ReviewStage/vespin/pull/13956))
+- Fixed background work running under the wrong name
+  ([#13939](https://github.com/ReviewStage/vespin/pull/13939),
+  [#13940](https://github.com/ReviewStage/vespin/pull/13940))
+- Fixed list rows and the agent rail's lines drawing a beat late
+  ([#13978](https://github.com/ReviewStage/vespin/pull/13978),
+  [#13975](https://github.com/ReviewStage/vespin/pull/13975))
+- Fixed loop animations failing to load
+  ([#13942](https://github.com/ReviewStage/vespin/pull/13942))
+- Fixed profile pictures loading more than once
+  ([#13977](https://github.com/ReviewStage/vespin/pull/13977))
+- Fixed a held mention chip opening when let go on iPhone
+  ([#13967](https://github.com/ReviewStage/vespin/pull/13967))
+
+### Misc
+
+- Updated the quickstart around the Chief of Staff
+  ([#13950](https://github.com/ReviewStage/vespin/pull/13950))
+- Updated dependencies to close security advisories
+  ([#13979](https://github.com/ReviewStage/vespin/pull/13979))
+
 ## 0.60.0 — 2026-12-09
 
 ### Gemini on your own machine
@@ -85,14 +176,22 @@ and Gemini's models show up for it when you pick where an agent runs.
 [#13880](https://github.com/ReviewStage/vespin/pull/13880),
 [#13879](https://github.com/ReviewStage/vespin/pull/13879)
 
+### Slack handles for Managers
+
+You now pick a Manager's Slack handle before you create its Slack app. The
+field starts from the Manager's name, and you can change it before you press
+Create.
+
+[#13895](https://github.com/ReviewStage/vespin/pull/13895)
+
+![The Review manager's settings, where the Slack app row's handle field reads Review manager, filled in from its name, beside a Create button](apps/web/public/changelog/0.60.0/pick-a-managers-slack-handle.png)
+
 ### Improvements
 
 - Managers now hear back when an agent they started finishes its turn
   ([#13890](https://github.com/ReviewStage/vespin/pull/13890))
 - A Manager's replies in Slack now link back to the chat in Vespin
   ([#13886](https://github.com/ReviewStage/vespin/pull/13886))
-- You now pick a Manager's Slack handle when you set up its Slack app
-  ([#13895](https://github.com/ReviewStage/vespin/pull/13895))
 - The Slack chip on a mirrored thread now opens that thread in Slack
   ([#13885](https://github.com/ReviewStage/vespin/pull/13885),
   [#13874](https://github.com/ReviewStage/vespin/pull/13874))
@@ -191,6 +290,8 @@ picker.
 [#13745](https://github.com/ReviewStage/vespin/pull/13745),
 [#13749](https://github.com/ReviewStage/vespin/pull/13749)
 
+![Cursor's mark, large and centered on a plain dark background](apps/web/public/changelog/0.58.0/cursor.png)
+
 ### Change your answer
 
 Edit your answer to an agent's question to change what you picked, not just
@@ -199,6 +300,8 @@ your words. The agent hears what you changed.
 [#13660](https://github.com/ReviewStage/vespin/pull/13660),
 [#13636](https://github.com/ReviewStage/vespin/pull/13636),
 [#13729](https://github.com/ReviewStage/vespin/pull/13729)
+
+![A Release manager thread about #128. Dean Stratakos's answer is open in place for editing: the question's choices, Merge now and Wait, stand above his words, with Wait now picked and the words changed to Hold it until the audit log line lands., above Cancel and Save](apps/web/public/changelog/0.58.0/change-your-answer.png)
 
 ### See what a message started
 
@@ -209,6 +312,8 @@ requests it started right under it, after a ↳ Started label.
 [#13462](https://github.com/ReviewStage/vespin/pull/13462),
 [#13465](https://github.com/ReviewStage/vespin/pull/13465),
 [#13730](https://github.com/ReviewStage/vespin/pull/13730)
+
+![Dean Stratakos's message in the Release manager's chat. Under each of its three lines a muted ↳ Started label leads what that line started: the Weekly digest email task, the Docs manager, and the agent Find why the rounding test flakes](apps/web/public/changelog/0.58.0/see-what-a-message-started.png)
 
 ### Improvements
 
@@ -251,6 +356,8 @@ the desktop notifies you when a reminder comes due.
 [#13397](https://github.com/ReviewStage/vespin/pull/13397),
 [#13470](https://github.com/ReviewStage/vespin/pull/13470),
 [#13681](https://github.com/ReviewStage/vespin/pull/13681)
+
+![A conversation in acme with the hover toolbar showing on the message "Left before it ships: the Resend button and the audit log line." Its More menu is open beside the message with Later highlighted, and Later's choices are open beside it: Just set aside, In 1 hour, Tomorrow, Next week, and Pick a time](apps/web/public/changelog/0.57.0/later.png)
 
 ### Improvements
 
@@ -672,6 +779,8 @@ experiment.
 [#12862](https://github.com/ReviewStage/vespin/pull/12862),
 [#12867](https://github.com/ReviewStage/vespin/pull/12867),
 [#12841](https://github.com/ReviewStage/vespin/pull/12841)
+
+![Gemini's spark in its blue-to-violet gradient, large and centered on a plain dark background](apps/web/public/changelog/0.53.0/gemini-for-everyone.png)
 
 ### Switch providers mid-chat
 

@@ -67,6 +67,7 @@ import {
   GroupHeader,
   INSET,
   InlineEdit,
+  KEPT_SCROLL,
   LAYOUT_ELEMENT,
   PAGE_FRAME,
   PAGE_WIDTH,
@@ -93,6 +94,7 @@ import {
   Time,
   Tooltip,
   useMinute,
+  usePlaceKept,
   useRovingColumns,
   useRovingKeys,
   useRowMenu,
@@ -115,7 +117,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { SquareKanbanIcon } from "lucide-react";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { readFailedShown } from "../failure-report.js";
@@ -125,7 +127,6 @@ import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import { openTaskInTab } from "../tasks/task-menu-items.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { openRepositoryOnGitHub } from "../tasks/task-repository-menus.js";
@@ -167,7 +168,7 @@ import {
   useStandingDoor,
   WaitingCount,
 } from "./task-row-parts.js";
-import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
+import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
@@ -581,6 +582,20 @@ function pressOf(card: Element | undefined): HTMLElement | undefined {
   return card?.querySelector<HTMLElement>(CARD_HANDLE) ?? undefined;
 }
 
+function ColumnScrollKept({
+  scroller,
+  workspaceId,
+  column,
+}: {
+  scroller: RefObject<HTMLDivElement | null>;
+  workspaceId: string | undefined;
+  column: string;
+}): null {
+  usePlaceKept(scroller, KEPT_SCROLL.BOARD_COLUMN, workspaceId, column);
+
+  return null;
+}
+
 function TaskBoardColumnView({
   tasks,
   rowTab,
@@ -797,6 +812,11 @@ function TaskBoardColumnView({
               )}
             </Stack>
           </ScrollArea>
+          <ColumnScrollKept
+            scroller={scroller}
+            workspaceId={tasks.workspace?.id}
+            column={columnValue(column.head)}
+          />
         </div>
       )}
       <OlderCompleted older={column.older} onShow={onShowOlder} />
@@ -823,12 +843,9 @@ export function TasksBoard({
   const columnStore = frame.column ?? ownColumn;
   const chosen = useSelector(columnStore) ?? FIRST_SHOWN;
   const setChosen = (next: string) => columnStore.setState(() => next);
-  const listed = useNamedTasks(tasks.typedNames, NAMED_ORDER.PINNED_FIRST, tasks.workspace?.id);
+  const { filter, display, listed, managers } = frame;
   const subTasksOf = useMemo(() => childTaskCounts(listed), [listed]);
-  const { filter, display } = frame;
   const directory = useMemberDirectory();
-
-  const managers = useGroupedManagers(tasks.workspace?.id, listed);
 
   const people: ColumnPeople = {
     mark: (userId) => (
@@ -852,6 +869,7 @@ export function TasksBoard({
         managers: managers.grouped,
         now,
       }),
+    [filter, display, tasks.me, directory, managers, now],
   );
 
   const standingDoor = useStandingDoor(tasks);
@@ -923,6 +941,7 @@ export function TasksBoard({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      subject={tasks.workspace?.id}
       label={title}
       toolbar={frame.toolbar}
       filters={filters}

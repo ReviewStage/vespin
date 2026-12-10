@@ -520,6 +520,7 @@ export function ConversationRows({
         return lines.bringIn(key, then);
       },
       rowElement: (key) => now()?.rowElement(key),
+      blockElement: () => now()?.blockElement(),
       drawnKeys: () => now()?.drawnKeys() ?? [],
       keys: () => now()?.keys() ?? [],
       scrollToEnd: stick,

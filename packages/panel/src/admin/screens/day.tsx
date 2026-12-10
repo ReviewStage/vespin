@@ -298,13 +298,18 @@ export function DayScreen({
       ),
     failed: (error) =>
       frame(
-        <AdminPage title={formatDayHeading(day)} back={back} controls={controls}>
+        <AdminPage title={formatDayHeading(day)} back={back} subject={day} controls={controls}>
           {error}
         </AdminPage>,
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={formatDayHeading(detail.day)} back={back} controls={controls}>
+        <AdminPage
+          title={formatDayHeading(detail.day)}
+          back={back}
+          subject={day}
+          controls={controls}
+        >
           {refreshed(
             <DaySections day={detail.day} detail={detail} onOpenAccount={onOpenAccount} />,
           )}
