@@ -3,7 +3,6 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
-      "agent/parallel-web-build": true,
       "**": false
     }
   },
