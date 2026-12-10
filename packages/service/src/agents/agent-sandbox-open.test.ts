@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, writeFileSync } from "node:fs";
-import { mkdir, readlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -58,9 +58,11 @@ import {
   recordedSandboxName,
   recordedSandboxRunning,
   reopenedOf,
+  SESSION_TAG,
   settledSandboxName,
 } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
+import { DRIVE_TO_DISK, ownDriveOf } from "./drive-era.js";
 import { githubCredentialSetup } from "./github-credential.js";
 import { homeOf } from "./sandbox-home.js";
 
@@ -132,15 +134,16 @@ const reopened = (
 const run = promisify(execFile);
 
 const STUBBED_MOUNT = {
-  mountpoint: "#!/bin/sh\nexit 0\n",
-  umount: '#!/bin/sh\nfind "$2" -mindepth 1 -delete\n',
+  mountpoint: '#!/bin/sh\n[ ! -e "$2.unmounted" ]\n',
+  umount: '#!/bin/sh\nfind "$2" -mindepth 1 -delete\n: > "$2.unmounted"\n',
 } as const;
 
-const mountedDrive = (root: string) =>
+const KEPT_STATE = "kept";
+
+const stubbedMount = (root: string) =>
   Effect.promise(async () => {
     const bin = join(root, "bin");
-    await mkdir(join(root, "workspace", ".luke"), { recursive: true });
-    await writeFile(join(root, "workspace", ".luke", "state"), "kept");
+    await mkdir(join(root, "workspace"), { recursive: true });
     await mkdir(bin);
 
     for (const [name, script] of Object.entries(STUBBED_MOUNT)) {
@@ -149,13 +152,22 @@ const mountedDrive = (root: string) =>
 
     return memorySandbox({
       run: (command) => {
-        if (command.ask.command !== "sudo" || !command.ask.args.includes("move")) return undefined;
-        const [, flag, script, name, ...paths] = command.ask.args;
+        if (command.ask.command !== "sudo" || !command.ask.args.includes(DRIVE_TO_DISK.MIGRATION)) {
+          return undefined;
+        }
+
+        const [, , flag, script, name, workspace, kept, mark, mode] = command.ask.args;
 
         return (async () => {
           const ran = await run(
             "bash",
-            [flag ?? "", script ?? "", name ?? "", ...paths.map((path) => join(root, path))],
+            [
+              flag ?? "",
+              script ?? "",
+              name ?? "",
+              ...[workspace, kept, mark].map((path) => join(root, path ?? "")),
+              mode ?? "",
+            ],
             { cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` } },
           );
 
@@ -164,6 +176,38 @@ const mountedDrive = (root: string) =>
       },
     });
   });
+
+const mountedDrive = (root: string) =>
+  Effect.tap(stubbedMount(root), () =>
+    Effect.promise(async () => {
+      await mkdir(join(root, "workspace", ".luke"), { recursive: true });
+      await writeFile(join(root, "workspace", ".luke", "state"), KEPT_STATE);
+    }),
+  );
+
+const standing = (path: string) =>
+  Effect.promise(() =>
+    access(path).then(
+      () => true,
+      () => false,
+    ),
+  );
+
+const cutOffAfterUnmount = (root: string, marked: boolean) =>
+  Effect.promise(async () => {
+    const kept = join(root, DRIVE_TO_DISK.KEPT);
+    await mkdir(join(kept, ".luke"), { recursive: true });
+    await writeFile(join(kept, ".luke", "state"), KEPT_STATE);
+    await writeFile(join(root, "workspace.unmounted"), "");
+
+    if (marked) {
+      await mkdir(dirname(join(root, DRIVE_TO_DISK.MARK)), { recursive: true });
+      await writeFile(join(root, DRIVE_TO_DISK.MARK), "moved\n");
+    }
+  });
+
+const keptState = (root: string) =>
+  Effect.promise(() => readFile(join(root, "workspace", ".luke", "state"), "utf8"));
 
 const HOME_FILES = {
   AGENT: {
@@ -1250,37 +1294,100 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "whose own drive is moved onto its disk links a bare .luke as .agent, as a launch would",
+    "whose own drive is moved onto its disk links a bare .luke as .agent, as a launch would, and deletes the drive only once the snapshot after the move is recorded",
     (t) =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
         const root = yield* Effect.promise(() => temporaryDirectory(t, "own-drive-"));
         const sandboxes = yield* mountedDrive(root);
         sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+        const context = yield* Effect.context<DatabaseServices>();
+        const savedWhenDeleted: (string | undefined)[] = [];
 
-        yield* putAway(sandboxes, sessionId, name);
+        const watched: SandboxService = {
+          ...sandboxes.service,
+          deleteVolume: (volume) =>
+            Effect.andThen(
+              inProduction(recordedSandbox(sessionId)).pipe(
+                Effect.map((held) => savedWhenDeleted.push(held?.savedAs)),
+                Effect.provideContext(context),
+              ),
+              sandboxes.service.deleteVolume(volume),
+            ),
+        };
 
+        yield* putAway(sandboxes, sessionId, name, watched);
+
+        const saved = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
+        assert.ok(saved !== undefined);
         assert.equal(
           yield* Effect.promise(() => readlink(join(root, "workspace", ".agent"))),
           ".luke",
+        );
+        assert.deepEqual(savedWhenDeleted, [saved]);
+        assert.deepEqual(sandboxes.state.deletedVolumes, [ownDriveOf(name)]);
+      }),
+  );
+
+  it.effect.each([
+    { cut: "after the unmount", merged: false, marked: false },
+    { cut: "after its mark but before the kept copy was cleared", merged: true, marked: true },
+  ])(
+    "whose move onto its disk was cut off $cut finishes it, so no repository is stranded and the drive goes",
+    ({ merged, marked }, t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "cut-off-move-"));
+        const sandboxes = yield* merged ? mountedDrive(root) : stubbedMount(root);
+        const kept = join(root, DRIVE_TO_DISK.KEPT);
+        yield* cutOffAfterUnmount(root, marked);
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.deepEqual(
+          [yield* keptState(root), yield* standing(kept), sandboxes.state.deletedVolumes],
+          [KEPT_STATE, false, [ownDriveOf(name)]],
         );
       }),
   );
 
   it.effect(
-    "whose own drive could not be moved onto its disk takes no snapshot and keeps its sandbox",
+    "opens again from its snapshot and deletes the drive its earlier name left, whose work the snapshot holds",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.deepEqual(sandboxes.state.deletedVolumes, []);
+
+        const resumed = yield* reopened(sandboxes, sessionId);
+
+        assert.deepEqual(sandboxes.state.sandboxes.get(resumed.name)?.mounts, {});
+        assert.deepEqual(sandboxes.state.deletedVolumes, [ownDriveOf(name)]);
+      }),
+  );
+
+  it.effect(
+    "whose own drive could not be moved onto its disk takes no snapshot and keeps its sandbox and its drive",
     () =>
       Effect.gen(function* () {
         const { sessionId, agentId, name } = yield* openRecordedSandbox;
 
         const sandboxes = memorySandbox({
           run: (command) =>
-            command.ask.command === "sudo" && command.ask.args.includes("move")
+            command.ask.command === "sudo" && command.ask.args.includes(DRIVE_TO_DISK.MIGRATION)
               ? { exitCode: 1, stdout: "", stderr: "umount: target is busy" }
               : undefined,
         });
 
         sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
 
         const failure = yield* Effect.flip(putAway(sandboxes, sessionId, name));
 
@@ -1288,6 +1395,85 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(sandboxes.state.snapshots.length, 0);
         assert.equal(sandboxes.state.sandboxes.has(name), true);
         assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
+        assert.deepEqual(sandboxes.state.deletedVolumes, []);
+      }),
+  );
+});
+
+it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to disk", (it) => {
+  it.effect(
+    "whose move was cut off after the unmount, still running, has the move finished by the next open rather than opening half-moved",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "running-cut-off-"));
+        const sandboxes = yield* stubbedMount(root);
+        yield* cutOffAfterUnmount(root, false);
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+
+        const opened = yield* reopened(sandboxes, sessionId);
+
+        assert.deepEqual(
+          [opened.name, yield* keptState(root), yield* standing(join(root, DRIVE_TO_DISK.KEPT))],
+          [name, KEPT_STATE, false],
+        );
+        assert.deepEqual(sandboxes.state.deletedVolumes, []);
+      }),
+  );
+
+  it.effect(
+    "whose recorded sandbox is gone opens on its own drive even when a workspace seed is offered, so its work is not replaced by the seed",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "seeded-drive-era-"));
+        const sandboxes = yield* mountedDrive(root);
+        sandboxes.state.volumes.add(ownDriveOf(name));
+
+        const seed = yield* sandboxes.service.snapshot(
+          sandboxes.stand({ name: "seed-build" }).name,
+        );
+
+        const { sandbox } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: { [SESSION_TAG]: sessionId },
+          vcpus: undefined,
+          snapshot: { snapshotId: seed.id },
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        assert.deepEqual(sandboxes.state.sandboxes.get(sandbox.name)?.mounts, {
+          "/workspace": ownDriveOf(name),
+        });
+        assert.equal(yield* keptState(root), KEPT_STATE);
+      }),
+  );
+
+  it.effect(
+    "opens again on its own drive at /workspace, with its work intact and moved onto the new sandbox's disk, keeping the drive until a snapshot is recorded",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "stopped-drive-era-"));
+        const sandboxes = yield* mountedDrive(root);
+        sandboxes.stand({ name, tags: { sessionId, agentId }, status: SANDBOX_STATUS.STOPPED });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+
+        const opened = yield* reopened(sandboxes, sessionId);
+
+        assert.deepEqual(sandboxes.state.sandboxes.get(opened.name)?.mounts, {
+          "/workspace": ownDriveOf(name),
+        });
+        assert.equal(yield* keptState(root), KEPT_STATE);
+        assert.equal(
+          yield* Effect.promise(() => readlink(join(root, "workspace", ".agent"))),
+          ".luke",
+        );
+        assert.deepEqual(sandboxes.state.deletedVolumes, []);
       }),
   );
 });

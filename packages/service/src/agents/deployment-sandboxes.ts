@@ -75,6 +75,18 @@ export function deploymentSandboxNamespace(
 
 const RECORDS_UNREAD = "this deployment's record of its sandboxes could not be read";
 
+export function deploymentSandboxNamespaceKnown(
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const named = environment[NAMESPACE_ENVIRONMENT.ENVIRONMENT]?.trim();
+
+  if (named === DEPLOYMENT_ENVIRONMENT.PRODUCTION) return "";
+
+  return named === DEPLOYMENT_ENVIRONMENT.PREVIEW
+    ? deploymentSandboxNamespace(environment)
+    : undefined;
+}
+
 const PREVIEW_ID = new RegExp(
   `^${PREVIEW_NAMESPACE.MARK}[0-9a-f]{${PREVIEW_NAMESPACE.DIGEST_LENGTH}}${PREVIEW_NAMESPACE.SEPARATOR}`,
 );

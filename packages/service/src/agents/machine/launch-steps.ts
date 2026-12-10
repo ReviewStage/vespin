@@ -3,6 +3,7 @@ import { Clock, Effect, Exit, Ref } from "effect";
 export const LAUNCH_STEP = {
   SANDBOX_OPENED: "sandbox opened",
   HOST_NAME: "host name",
+  DRIVE_TO_DISK: "drive to disk",
   CHECKOUT: "checkout",
   REPOSITORY_COPY_START: "repository copy start",
   HOME_FILES: "home files",

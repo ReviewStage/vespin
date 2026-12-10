@@ -6,6 +6,7 @@ import {
   SANDBOX_IDS,
   type SandboxActivity,
   type SandboxCall,
+  type SandboxCreate,
   type SandboxError,
   type SandboxSource,
   type SandboxTarget,
@@ -152,26 +153,51 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
             within(SANDBOX_CALL.ACTIVITY, name, () => activity.release(name, leaseId)),
         };
 
+  const ownVolume = <A>(name: string, act: () => Effect.Effect<A, SandboxError>) => {
+    if (scope.holds(name)) return act();
+
+    const refused = new SandboxUnavailable({
+      call: SANDBOX_CALL.VOLUME,
+      retryable: false,
+      detail: `${name} is not this deployment's volume`,
+    });
+
+    return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
+  };
+
+  const ownMounts = <A>(
+    ask: SandboxCreate,
+    act: () => Effect.Effect<A, SandboxError>,
+  ): Effect.Effect<A, SandboxError> => {
+    const foreign = (ask.volumes ?? []).find((mount) => !scope.holds(mount.volume));
+
+    return foreign === undefined ? act() : ownVolume(foreign.volume, act);
+  };
+
   return {
     ...sandbox,
     namespace: scope.namespace,
     get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
     create: (ask) =>
       restoring(SANDBOX_CALL.CREATE, ask.from, () =>
-        keptOrUndone(
-          sandbox.create({ ...ask, label: labeled(ask.label) }),
-          SANDBOX_RECORD_KIND.SANDBOX,
-          (opened) => boxOf(opened.name),
-          sandbox.delete,
+        ownMounts(ask, () =>
+          keptOrUndone(
+            sandbox.create({ ...ask, label: labeled(ask.label) }),
+            SANDBOX_RECORD_KIND.SANDBOX,
+            (opened) => boxOf(opened.name),
+            sandbox.delete,
+          ),
         ),
       ),
     getOrCreate: (ask) => {
       const opened = () =>
-        keptOrUndone(
-          sandbox.getOrCreate({ ...ask, label: labeled(ask.label) }),
-          SANDBOX_RECORD_KIND.SANDBOX,
-          (got) => (got.created ? boxOf(got.sandbox.name) : undefined),
-          sandbox.delete,
+        ownMounts(ask, () =>
+          keptOrUndone(
+            sandbox.getOrCreate({ ...ask, label: labeled(ask.label) }),
+            SANDBOX_RECORD_KIND.SANDBOX,
+            (got) => (got.created ? boxOf(got.sandbox.name) : undefined),
+            sandbox.delete,
+          ),
         );
 
       const restored = () => restoring(SANDBOX_CALL.GET_OR_CREATE, ask.from, opened);
@@ -239,5 +265,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
           () => Effect.void,
         ),
       ),
+    volumeStands: (name) => ownVolume(name, () => sandbox.volumeStands(name)),
+    deleteVolume: (name) => ownVolume(name, () => sandbox.deleteVolume(name)),
+    volumeNames: Effect.map(sandbox.volumeNames, (names) => names.filter(scope.holds)),
   };
 }

@@ -91,6 +91,9 @@ export interface SandboxService {
     taking: SnapshotTaking,
   ) => Effect.Effect<SnapshotProgress, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
+  readonly volumeStands: (name: string) => Effect.Effect<boolean, SandboxError>;
+  readonly deleteVolume: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly volumeNames: Effect.Effect<readonly string[], SandboxError>;
 }
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}

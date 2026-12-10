@@ -3,6 +3,7 @@ import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
 import { Sandbox } from "@insforge/instabox-sdk";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
+import { Drive, DriveAPIError } from "@vercel/sandbox";
 import { Config, Duration, Effect } from "effect";
 import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
@@ -42,6 +43,7 @@ const VERCEL_CAPABILITIES: SandboxCapabilities = {
   sizes: true,
   pause: true,
   stdin: true,
+  volumes: true,
 };
 
 const SAIL_CAPABILITIES: SandboxCapabilities = {
@@ -52,6 +54,7 @@ const SAIL_CAPABILITIES: SandboxCapabilities = {
   sizes: true,
   pause: true,
   stdin: true,
+  volumes: false,
 };
 
 const INSTABOX_CAPABILITIES: SandboxCapabilities = {
@@ -62,6 +65,7 @@ const INSTABOX_CAPABILITIES: SandboxCapabilities = {
   sizes: true,
   pause: true,
   stdin: false,
+  volumes: false,
 };
 
 const INSTABOX_PLAN_ENVIRONMENT = "INSTABOX_PLAN";
@@ -85,6 +89,21 @@ const INSTABOX_CALLS_AT_ONCE = {
 const instaboxPlan = Config.Literals(Object.values(INSTABOX_PLAN), INSTABOX_PLAN_ENVIRONMENT).pipe(
   Config.withDefault(INSTABOX_PLAN.FREE),
 );
+
+const NOT_FOUND_STATUS = 404;
+
+function vercelDriveStands(name: string): Promise<boolean> {
+  return Drive.get({ name }).then(
+    () => true,
+    (cause: unknown) => {
+      if (cause instanceof DriveAPIError && cause.response.status === NOT_FOUND_STATUS) {
+        return false;
+      }
+
+      throw cause;
+    },
+  );
+}
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
@@ -116,6 +135,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
   snapshotExpiry: VERCEL_SNAPSHOT_EXPIRY,
+  volumeStands: vercelDriveStands,
 };
 
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {

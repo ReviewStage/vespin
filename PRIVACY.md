@@ -853,7 +853,12 @@ minute. Deleting an agent deletes its transcript at once. Deleting an agent asks
 its sandbox and the drive holding its checkout; where that fails or does not
 finish in time, the delete goes ahead anyway, and the sandbox and drive may
 remain. Sandboxes and drives are deleted shortly after an agent is archived, or
-after 7 days of inactivity. Where an agent's
+after 7 days of inactivity, but for a drive still holding an agent's checkout:
+an agent's checkout still on a drive of its own is moved onto its sandbox's
+disk the next time the agent opens it or its turn ends, and that drive is
+deleted once the snapshot taken after the move is saved, or with the agent or
+its workspace; until then it is kept, even once its sandbox is deleted, and
+where the move fails, the drive is kept and the move tried again. Where an agent's
 sandbox provider keeps snapshots, a sandbox put away at the end of a turn is
 kept as a snapshot of its disk to open again from: on Vercel each such
 snapshot expires thirty days after it was last used, on Sail thirty days after
@@ -866,8 +871,9 @@ removed thirty days after they were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace
 is deleted. A repository's default-branch drive made before workspace drives
 is no longer read; deleting its workspace asks Vercel to delete it where one of
-the workspace's agents still names its repository, and where none does, or the
-delete fails or does not finish in time, it may remain. A repository snapshot
+the workspace's agents still names its repository or the workspace's drive
+holds it, and where neither does, or the delete fails or does not finish in
+time, it may remain. A repository snapshot
 made before default-branch drives expires thirty days after its last use. When you delete your account:
 
 - **Account data** (profile, sessions, OAuth tokens, saved credentials,
@@ -886,7 +892,7 @@ made before default-branch drives expires thirty days after its last use. When y
   Vercel to delete every one of their agents' sandboxes and the drives holding
   their checkouts, the workspace's drive of every repository it connects, and
   the default-branch drive made before it of each repository one of their
-  agents still names, and to stop their scheduled automations;
+  agents still names or their workspace's drive holds, and to stop their scheduled automations;
   where that fails or does not finish in time, the workspace is deleted anyway
   and a drive may remain. Their GitHub, Slack, and Sentry
   connections are removed on our side; our apps stay installed at those

@@ -149,6 +149,8 @@ export function memorySandbox(
     sessions: { opened: 0 },
     shellTierJobs: [],
     published: [],
+    volumes: new Set(),
+    deletedVolumes: [],
   };
 
   const clock = { now: () => Date.now() };
@@ -204,6 +206,7 @@ export function memorySandbox(
         vcpus: undefined,
         env: {},
         lifetimeMs: undefined,
+        mounts: {},
         ...sandbox,
         createdAt,
         running: sandbox.running ?? memorySessionOpened(state),
