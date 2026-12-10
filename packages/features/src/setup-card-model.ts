@@ -1,0 +1,264 @@
+import { answerOf } from "./inbox-draft.js";
+import { knownAsk } from "./inbox-list-model.js";
+import {
+  fieldValueWords,
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_REPLY,
+  type InboxFieldValue,
+  type InboxMessage,
+  type InboxReadAsk,
+  type InboxReplyKind,
+  SETUP_CARD,
+  type SetupCard,
+} from "./inbox-wire.js";
+import {
+  INTEGRATION_NAME,
+  type IntegrationProvider,
+  integrationProviderFromWire,
+} from "./integration-wire.js";
+import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
+
+export type InboxSetupReadAsk = Extract<InboxReadAsk, { type: typeof INBOX_ASK.SETUP }>;
+
+export const SETUP_STANDING = {
+  OPEN: "open",
+  CONNECTED: "connected",
+  APPLIED: "applied",
+  DECLINED: "declined",
+  CLOSED: "closed",
+  DONE: "done",
+  CANT: "cant",
+} as const;
+
+export type SetupStanding = (typeof SETUP_STANDING)[keyof typeof SETUP_STANDING];
+
+export const SETUP_ACT = {
+  CONNECT: "connect",
+  DOWNLOAD: "download",
+  CHANGE: "change",
+  OPEN_SETTINGS: "open-settings",
+  UNDO: "undo",
+} as const;
+
+export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
+
+export const SETUP_ACT_WORDS = {
+  [SETUP_ACT.CONNECT]: "Connect",
+  [SETUP_ACT.DOWNLOAD]: "Download",
+  [SETUP_ACT.CHANGE]: "Change",
+  [SETUP_ACT.OPEN_SETTINGS]: "Open in Settings",
+  [SETUP_ACT.UNDO]: "Undo",
+} as const satisfies Record<SetupAct, string>;
+
+export const SETUP_CARD_WORDS = {
+  LABEL: "Setup",
+  NOT_NOW: "Not now",
+  SETTINGS: "Open in Settings",
+  YOUR_MAC: "Your Mac",
+} as const;
+
+const OPEN_ACT = {
+  [SETUP_CARD.CONNECT]: SETUP_ACT.CONNECT,
+  [SETUP_CARD.MAC]: SETUP_ACT.DOWNLOAD,
+  [SETUP_CARD.CONFIRM]: SETUP_ACT.CHANGE,
+  [SETUP_CARD.HAND_OFF]: SETUP_ACT.OPEN_SETTINGS,
+} as const satisfies Record<SetupCard, SetupAct>;
+
+const DISMISSED_LINE = {
+  [SETUP_CARD.CONNECT]: "You dismissed this. Connect it anytime.",
+  [SETUP_CARD.MAC]: "You dismissed this. Connect it anytime.",
+  [SETUP_CARD.CONFIRM]: "You dismissed this. Nothing changed.",
+  [SETUP_CARD.HAND_OFF]: "You dismissed this.",
+} as const satisfies Record<SetupCard, string>;
+
+export interface SetupCardView {
+  readonly key: string;
+  readonly provider: IntegrationProvider | undefined;
+  readonly standing: SetupStanding;
+  readonly title: string;
+  readonly account: string | undefined;
+  readonly detail: string | undefined;
+  readonly act: SetupAct | undefined;
+  readonly quiet: boolean;
+  readonly dismissable: boolean;
+}
+
+export interface SetupCardWords {
+  readonly account?: string | undefined;
+  readonly valueLabel?: ((key: string, value: InboxFieldValue) => string) | undefined;
+}
+
+interface SetupCardFacts {
+  readonly key: string;
+  readonly card: SetupCard;
+  readonly title: string;
+  readonly detail?: string | undefined;
+  readonly change?: { readonly from: InboxFieldValue; readonly to: InboxFieldValue } | undefined;
+}
+
+function valueWords(words: SetupCardWords, key: string, value: InboxFieldValue): string {
+  return words.valueLabel?.(key, value) ?? fieldValueWords(value);
+}
+
+function subjectOf(facts: SetupCardFacts, provider: IntegrationProvider | undefined): string {
+  if (provider !== undefined) return INTEGRATION_NAME[provider];
+
+  return facts.card === SETUP_CARD.MAC ? SETUP_CARD_WORDS.YOUR_MAC : facts.title;
+}
+
+function changeWords(facts: SetupCardFacts, words: SetupCardWords): string | undefined {
+  const { change, key } = facts;
+
+  return change === undefined
+    ? facts.detail
+    : `${valueWords(words, key, change.from)} → ${valueWords(words, key, change.to)}`;
+}
+
+function cardOf(
+  facts: SetupCardFacts,
+  standing: SetupStanding,
+  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account"> & {
+    readonly account?: string | undefined;
+  },
+): SetupCardView {
+  return {
+    key: facts.key,
+    provider: integrationProviderFromWire(facts.key),
+    standing,
+    account: rest.account,
+    title: rest.title,
+    detail: rest.detail,
+    act: rest.act,
+    quiet: rest.quiet,
+    dismissable: rest.dismissable,
+  };
+}
+
+function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
+  return cardOf(facts, SETUP_STANDING.OPEN, {
+    title: facts.title,
+    detail: facts.card === SETUP_CARD.CONFIRM ? changeWords(facts, words) : facts.detail,
+    act: OPEN_ACT[facts.card],
+    quiet: false,
+    dismissable: true,
+  });
+}
+
+function declinedCard(facts: SetupCardFacts): SetupCardView {
+  const provider = integrationProviderFromWire(facts.key);
+  const connects = facts.card === SETUP_CARD.CONNECT || facts.card === SETUP_CARD.MAC;
+
+  return cardOf(facts, SETUP_STANDING.DECLINED, {
+    title: `${SETUP_CARD_WORDS.NOT_NOW}: ${subjectOf(facts, provider)}`,
+    detail: DISMISSED_LINE[facts.card],
+    act: connects ? OPEN_ACT[facts.card] : undefined,
+    quiet: true,
+    dismissable: false,
+  });
+}
+
+function doneTitle(facts: SetupCardFacts, words: SetupCardWords): string {
+  const provider = integrationProviderFromWire(facts.key);
+
+  switch (facts.card) {
+    case SETUP_CARD.CONNECT:
+    case SETUP_CARD.MAC:
+      return `${subjectOf(facts, provider)} connected`;
+    case SETUP_CARD.CONFIRM:
+      return facts.change === undefined
+        ? `${facts.title}: changed in Settings`
+        : `${facts.title}: ${valueWords(words, facts.key, facts.change.to)}`;
+    case SETUP_CARD.HAND_OFF:
+      return `${facts.title}: done in Settings`;
+  }
+}
+
+function settledCard(
+  facts: SetupCardFacts,
+  reply: InboxReplyKind,
+  words: SetupCardWords,
+): SetupCardView {
+  if (reply === INBOX_REPLY.DECLINED) return declinedCard(facts);
+
+  const applied = reply === INBOX_REPLY.APPROVED;
+  const change = facts.change;
+
+  const title =
+    applied && change !== undefined
+      ? `${facts.title} set to ${valueWords(words, facts.key, change.to)}`
+      : doneTitle(facts, words);
+
+  return cardOf(facts, applied ? SETUP_STANDING.APPLIED : SETUP_STANDING.CONNECTED, {
+    title,
+    account: facts.card === SETUP_CARD.CONNECT ? words.account : undefined,
+    detail:
+      applied && change !== undefined
+        ? `Was ${valueWords(words, facts.key, change.from)}`
+        : undefined,
+    act: undefined,
+    quiet: false,
+    dismissable: false,
+  });
+}
+
+function closedCard(facts: SetupCardFacts): SetupCardView {
+  return cardOf(facts, SETUP_STANDING.CLOSED, {
+    title: facts.title,
+    detail: facts.detail,
+    act: undefined,
+    quiet: false,
+    dismissable: false,
+  });
+}
+
+export function setupAskOf(ask: InboxReadAsk | undefined): InboxSetupReadAsk | undefined {
+  return ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.SETUP ? ask : undefined;
+}
+
+export function setupAskCard(
+  ask: InboxSetupReadAsk,
+  reply: InboxReplyKind | undefined,
+  words: SetupCardWords = {},
+): SetupCardView {
+  if (ask.status === INBOX_ASK_STATUS.OPEN) return openCard(ask, words);
+
+  return reply === undefined ? closedCard(ask) : settledCard(ask, reply, words);
+}
+
+export interface SetupThreadCard {
+  readonly messageId: string;
+  readonly ask: InboxSetupReadAsk;
+  readonly reply: InboxReplyKind | undefined;
+}
+
+export function setupThreadCard(thread: readonly InboxMessage[]): SetupThreadCard | undefined {
+  const asked = thread.findLast((message) => message.ask !== undefined);
+  const ask = setupAskOf(asked?.ask);
+
+  if (asked === undefined || ask === undefined) return undefined;
+
+  return { messageId: asked.id, ask, reply: answerOf(thread, asked.id)?.answers?.reply };
+}
+
+export function setupResultCard(result: SetupResult, words: SetupCardWords = {}): SetupCardView {
+  const facts = { ...result, card: SETUP_CARD.CONFIRM };
+
+  if (result.kind === SETUP_RESULT.CANT) {
+    return cardOf(facts, SETUP_STANDING.CANT, {
+      title: result.title,
+      detail: result.reason,
+      act: undefined,
+      quiet: false,
+      dismissable: false,
+    });
+  }
+
+  return cardOf(facts, SETUP_STANDING.DONE, {
+    title: `${result.title}: ${valueWords(words, result.key, result.change.to)}`,
+    detail: result.detail ?? `Was ${valueWords(words, result.key, result.change.from)}`,
+    act: SETUP_ACT.UNDO,
+    quiet: false,
+    dismissable: false,
+  });
+}

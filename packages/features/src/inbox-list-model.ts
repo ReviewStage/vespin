@@ -81,19 +81,14 @@ export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-const DRAWN_ASKS: readonly string[] = [INBOX_ASK.DECIDE, INBOX_ASK.DO, INBOX_ASK.ANSWER];
-
-export type InboxKnownAsk = Extract<
-  InboxReadAsk,
-  { type: Exclude<InboxAsk["type"], typeof INBOX_ASK.SETUP> }
->;
+export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 
 export type InboxDecideAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.DECIDE }>;
 
 export type InboxDoAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.DO }>;
 
 export function knownAsk(ask: InboxReadAsk): ask is InboxKnownAsk {
-  return DRAWN_ASKS.includes(ask.type);
+  return Object.values<string>(INBOX_ASK).includes(ask.type);
 }
 
 export function awaitsNod(row: Pick<InboxRow, "status" | "digest">): boolean {
@@ -274,6 +269,8 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
       return ask.fields === undefined
         ? WRITE_AN_ANSWER
         : fillInWords(ask.fields.map((field) => field.label));
+    case INBOX_ASK.SETUP:
+      return ask.title;
   }
 }
 
@@ -281,6 +278,7 @@ const ASK_LINE = {
   [INBOX_ASK.DECIDE]: INBOX_LINE.DECIDE,
   [INBOX_ASK.DO]: INBOX_LINE.DO,
   [INBOX_ASK.ANSWER]: INBOX_LINE.ANSWER,
+  [INBOX_ASK.SETUP]: INBOX_LINE.DO,
 } as const satisfies Record<InboxKnownAsk["type"], InboxLineKind>;
 
 interface ItemLine {
@@ -653,6 +651,8 @@ function askWords(ask: InboxReadAsk | undefined): readonly string[] {
   if (ask.type === INBOX_ASK.DECIDE) return optionWords(ask.options);
 
   if (ask.type === INBOX_ASK.DO) return ask.steps.map(plainWords);
+
+  if (ask.type === INBOX_ASK.SETUP) return [ask.title, ask.detail ?? ""];
 
   return fieldWords(ask.fields ?? []);
 }

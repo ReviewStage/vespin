@@ -283,6 +283,12 @@ import {
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import {
+  fixtureSetupChat,
+  fixtureSetupIntegrations,
+  fixtureSetupItems,
+  fixtureSetupTranscript,
+} from "./fixture-setup-cards.js";
+import {
   FIXTURE_IDS,
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
@@ -1218,9 +1224,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
 
 const DEVICE_ITEMS = [...DEVICE_INBOXES.values(), AGENT_INBOXES[AGENT.MANAGER]].flat();
 
+const SETUP_STARTED = LANDED - 3 * HOUR;
+
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
   [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
+  [AGENT.CHIEF_OF_STAFF]: fixtureSetupItems(AGENT.CHIEF_OF_STAFF, ADA, SETUP_STARTED),
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 const LARGE_THREADS = 600;
@@ -3536,6 +3545,14 @@ function stagedTranscripts(
         { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
       ]),
     ),
+    ...(profile === RUN_PROFILE.INBOX_ASKS
+      ? {
+          [AGENT.CHIEF_OF_STAFF]: {
+            ...held[AGENT.CHIEF_OF_STAFF],
+            [OWN_TRANSCRIPT]: { rows: fixtureSetupTranscript(ADA, SETUP_STARTED) },
+          },
+        }
+      : undefined),
   };
 
   STAGED_TRANSCRIPTS.set(held, staged);
@@ -4082,7 +4099,12 @@ function stagedInboxAppState(
                   ? TOP_RELEASE_MANAGER.chat
                   : reactedManagerChat(),
       },
-      [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+      [AGENT.CHIEF_OF_STAFF]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
+            : CHIEF_OF_STAFF_CHAT,
+      },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
@@ -4107,7 +4129,14 @@ function stagedInboxAppState(
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
+    [LIVE_READ.INTEGRATIONS]: {
+      [ADA.userId]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupIntegrations(INTEGRATIONS)
+            : INTEGRATIONS,
+      },
+    },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {

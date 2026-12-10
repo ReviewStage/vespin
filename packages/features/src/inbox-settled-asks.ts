@@ -33,6 +33,8 @@ export interface InboxAnsweredAsk {
 }
 
 function askHasControls(ask: InboxAsk): boolean {
+  if (ask.type === INBOX_ASK.SETUP) return false;
+
   return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
 }
 
