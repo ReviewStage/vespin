@@ -199,6 +199,7 @@ import {
 } from "./manager-chat-thread-delete.js";
 import {
   ChatSlackMark,
+  MessageSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
@@ -274,6 +275,9 @@ interface RowThread {
 
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
   if (message.slackMirrored === true) return <ChatSlackMark message={message} />;
+
+  if (message.slackMessageUrl !== undefined)
+    return <MessageSlackMark href={message.slackMessageUrl} />;
 
   return message.slackWritten === true ? <SlackThreadMark /> : null;
 }
