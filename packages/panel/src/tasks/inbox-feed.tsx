@@ -2843,7 +2843,6 @@ interface FeedLaying {
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly landedKeys: { current: readonly string[] | undefined };
-  readonly focused: { current: string | undefined };
 }
 
 const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
@@ -2863,7 +2862,6 @@ function feedLaying(
       current:
         session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
     },
-    focused: { current: undefined },
   };
 }
 
@@ -3187,7 +3185,8 @@ function OpenedFeed({
 
   const feedFrame = useRef<HTMLDivElement>(null);
   const centering = useRef(false);
-  const { landedKeys, focused } = laying;
+  const { landedKeys } = laying;
+  const focused = useRef<string | undefined>(undefined);
   const countedKeys = landed ? cardKeys : (landedKeys.current ?? cardKeys);
 
   useLayoutEffect(() => {
@@ -3287,7 +3286,7 @@ function OpenedFeed({
     for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
-  }, [landed, focusKey, focused]);
+  }, [landed, focusKey]);
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
