@@ -275,12 +275,29 @@ function installRun(stalls: boolean) {
   });
 }
 
+function usageRun(output: string | undefined) {
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(2),
+    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(output === undefined ? 1 : 0)),
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    stdin: Sink.drain,
+    stdout: output === undefined ? Stream.empty : Stream.make(encoder.encode(output)),
+    stderr: Stream.empty,
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
+}
+
 export function fakeAgy(
   scripts: readonly FakeAgyScript[],
-  install: { readonly stalls?: boolean } = {},
+  install: { readonly stalls?: boolean; readonly usage?: string | undefined } = {},
 ) {
   const spawned: SpawnedAgy[] = [];
   const installs: string[][] = [];
+  const usages: (Readonly<Record<string, string | undefined>> | undefined)[] = [];
   const installing = Deferred.makeUnsafe<void>();
 
   const spawn = (command: ChildProcess.Command) =>
@@ -293,6 +310,12 @@ export function fakeAgy(
         yield* Deferred.succeed(installing, undefined);
 
         return installRun(install.stalls === true);
+      }
+
+      if (command.args[0] === "usage") {
+        usages.push(command.options.env);
+
+        return usageRun(install.usage);
       }
 
       const script = scripts[spawned.length];
@@ -554,6 +577,7 @@ export function fakeAgy(
     layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     spawned,
     installs,
+    usages,
     installing: Deferred.await(installing),
   };
 }
