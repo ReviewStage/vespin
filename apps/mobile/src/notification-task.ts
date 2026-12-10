@@ -60,7 +60,7 @@ function keepAgentsWidget(contentState: string): Promise<BackgroundNotificationT
 
 defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   if (error !== null && error !== undefined) {
-    console.error("Failed to read the background push.", error);
+    console.error("Failed to read the settled push task payload.", error);
 
     return Promise.resolve(BackgroundNotificationTaskResult.Failed);
   }
@@ -89,5 +89,5 @@ defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
 });
 
 registerTaskAsync(SETTLED_PUSH_TASK).catch((cause: unknown) =>
-  console.error("Failed to register the background push task.", cause),
+  console.error("Failed to register the settled push task.", cause),
 );
