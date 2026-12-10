@@ -28,6 +28,8 @@ import {
   inboxPostInputSchema,
   inboxThreadPostReadSchema,
   recommendedLabels,
+  SETUP_WORDS,
+  setupChangeSchema,
 } from "./inbox-wire.js";
 import {
   INTEGRATION_NAME,
@@ -322,6 +324,28 @@ export function macConnectOf(
   return stringAt(output, "status") === MACHINE_COMMAND_NOT_RUN
     ? personOf(output.owner)
     : undefined;
+}
+
+export const SETUP_RESULT = {
+  DONE: "done",
+  CANT: "cant",
+} as const;
+
+const setupResultSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(SETUP_RESULT.DONE),
+    ...SETUP_WORDS,
+    change: setupChangeSchema,
+  }),
+  Schema.Struct({ kind: Schema.Literal(SETUP_RESULT.CANT), ...SETUP_WORDS, reason: Schema.String }),
+]);
+
+export type SetupResult = typeof setupResultSchema.Type;
+
+const isSetupResult = Schema.is(setupResultSchema);
+
+export function setupResultOf(output: WireValue | undefined): SetupResult | undefined {
+  return isRecord(output) && isSetupResult(output.setup) ? output.setup : undefined;
 }
 
 export function machineCommandMachineId(output: WireValue | undefined): string | undefined {
