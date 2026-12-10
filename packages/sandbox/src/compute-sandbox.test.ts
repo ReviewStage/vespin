@@ -31,18 +31,34 @@ const BOX_FILES: readonly (readonly [string, number])[] = [
 
 const FILES_LEFT = ["/tmp/.sandbox-env/in-flight", "/home/agent/.config/kept"];
 
-function boxOfAgedFiles() {
-  const left = new Map(BOX_FILES);
+const LINK_FOLLOWING = new Set(["-L", "-H"]);
+
+function boxOfAgedFiles(
+  files: readonly (readonly [string, number])[] = BOX_FILES,
+  links: Readonly<Record<string, string>> = {},
+) {
+  const left = new Map(files);
 
   const run = (command: MemoryCommand) => {
     const { args } = command.ask;
 
-    if (command.ask.command !== "find") return undefined;
-    const folders = args.slice(args.indexOf("-P") + 1, args.indexOf("-mindepth"));
+    if (command.ask.command !== "find" || !args.includes("-delete")) return undefined;
+    const start = args.findIndex((arg) => arg.startsWith("/"));
+    const follows = args.slice(0, start).some((arg) => LINK_FOLLOWING.has(arg));
+    const named = args.slice(start, args.indexOf("-mindepth"));
+
+    const folders = named.flatMap((folder) => {
+      const target = links[folder];
+
+      if (target === undefined) return [folder];
+
+      return follows ? [target] : [];
+    });
+
     const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
 
     for (const [path, minutes] of left) {
-      if (folders.some((folder) => path.startsWith(folder)) && minutes > olderThan) {
+      if (folders.some((folder) => path.startsWith(`${folder}/`)) && minutes > olderThan) {
         left.delete(path);
       }
     }
@@ -173,7 +189,7 @@ it.effect.each([
 );
 
 it.effect(
-  "a paused sandbox on a provider that keeps no snapshots is resumed in place, never replaced",
+  "a paused sandbox on a provider that keeps no snapshots is resumed in place as a new session of the sandbox it was, never replaced",
   () =>
     Effect.gen(function* () {
       const memory = memorySandbox({ keepsNoSnapshots: true, pauses: true });
@@ -183,9 +199,15 @@ it.effect(
       const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
       assert.deepEqual(
-        { created: again.created, name: again.sandbox.name, deleted: memory.state.deleted },
-        { created: false, name: NAME, deleted: [] },
+        {
+          created: again.created,
+          name: again.sandbox.name,
+          createdAt: again.sandbox.createdAt,
+          deleted: memory.state.deleted,
+        },
+        { created: false, name: NAME, createdAt: opened.createdAt, deleted: [] },
       );
+      assert.notEqual(again.sandbox.running, opened.running);
       assert.deepEqual(
         memory.state.resumed.map((each) => each.name),
         [NAME],
@@ -655,7 +677,7 @@ it.effect.each([
       memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
 
       const read = yield* memory.service.get(NAME);
-      const probed = memory.state.sent.length;
+      const afterRead = memory.state.sandboxes.get(NAME)?.status;
 
       const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
         Effect.map((each) => String(each.exitCode)),
@@ -664,7 +686,7 @@ it.effect.each([
 
       const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-      assert.equal(probed, 0);
+      assert.equal(afterRead, SANDBOX_STATUS.STOPPED);
       assert.deepEqual(memory.state.resumed, []);
       assert.deepEqual(
         {
@@ -865,4 +887,23 @@ it.effect("a run interrupted while its command runs stops the command", () =>
 
     assert.deepEqual(memory.state.commands[0]?.signals, ["SIGTERM"]);
   }),
+);
+
+it.effect.each([
+  { status: SANDBOX_STATUS.STARTING, answered: { opened: "reused", deleted: [] } },
+  { status: SANDBOX_STATUS.STOPPING, answered: { opened: "SandboxEnding", deleted: [] } },
+])(
+  "a reopen of a sandbox its provider reports $status is answered as it stands",
+  ({ status, answered }) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      memory.stand({ name: NAME, status });
+
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
+        Effect.map((each) => (each.created ? "created" : "reused")),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
+
+      assert.deepEqual({ opened, deleted: memory.state.deleted }, answered);
+    }),
 );

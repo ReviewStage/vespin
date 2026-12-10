@@ -15,9 +15,12 @@ import {
   type MemorySandboxHooks,
   type MemorySandboxRecord,
   type MemorySandboxState,
+  memoryCreatedAt,
   memoryProvider,
   memoryRefusal,
-  memorySessionStart,
+  memorySessionOf,
+  memorySessionOpened,
+  memorySnapshotCreated,
   memoryStateOf,
 } from "./memory-provider.js";
 
@@ -31,7 +34,7 @@ export interface MemorySandbox {
   readonly provider: Provider;
   readonly commands: NativeCommands;
   readonly stand: (
-    sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
+    sandbox: Partial<MemorySandboxRecord> & { readonly name: string },
   ) => MemorySandboxRecord;
   readonly exited: (commandId: string, code: number) => void;
 }
@@ -50,6 +53,8 @@ export function memorySandboxEntry(
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     stateOf: memoryStateOf,
+    sessionOf: memorySessionOf,
+    snapshotCreated: memorySnapshotCreated,
     vcpusOf: undefined,
     createOptions: { tags: true, restoreEnv: true, sizes: true },
     declared: { ports: [], billed: false },
@@ -99,6 +104,7 @@ export function memorySandbox(
     resumed: [],
     sent: [],
     started: { last: 0 },
+    sessions: { opened: 0 },
     shellTierJobs: [],
   };
 
@@ -110,6 +116,8 @@ export function memorySandbox(
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     stateOf: memoryStateOf,
+    sessionOf: memorySessionOf,
+    snapshotCreated: memorySnapshotCreated,
     commands,
     ...config,
   });
@@ -136,7 +144,7 @@ export function memorySandbox(
     provider,
     commands,
     stand: (sandbox) => {
-      const createdAt = memorySessionStart(state, sandbox.createdAt ?? clock.now());
+      const createdAt = memoryCreatedAt(state, sandbox.createdAt ?? clock.now());
 
       const record: MemorySandboxRecord = {
         status: SANDBOX_STATUS.RUNNING,
@@ -149,7 +157,7 @@ export function memorySandbox(
         lifetimeMs: undefined,
         ...sandbox,
         createdAt,
-        running: String(createdAt),
+        running: sandbox.running ?? memorySessionOpened(state),
       };
 
       state.sandboxes.set(record.name, record);
