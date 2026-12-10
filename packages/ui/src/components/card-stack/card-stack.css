@@ -104,8 +104,7 @@
 
   .ui-card-stack-hint {
     position: absolute;
-    top: var(--ui-space-4);
-    right: var(--ui-space-12);
+    top: calc(-1 * var(--ui-space-12));
     z-index: 4;
     padding: var(--ui-space-2) var(--ui-space-8);
     border-radius: var(--ui-radius-8);
@@ -116,12 +115,14 @@
   }
 
   .ui-card-stack-hint[data-side="on"] {
+    left: var(--ui-space-12);
     color: var(--ui-color-working);
     background: var(--ui-color-working-tint);
     opacity: clamp(0, calc(var(--ui-card-stack-lean) * 4), 1);
   }
 
   .ui-card-stack-hint[data-side="back"] {
+    right: var(--ui-space-12);
     color: var(--ui-color-text-muted);
     background: var(--ui-color-fill-hover);
     opacity: clamp(0, calc(var(--ui-card-stack-lean) * -4), 1);
