@@ -28,6 +28,7 @@ export const MEMORY_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 export const MEMORY_CALL = {
   CREATE: "create",
   GET: "get",
+  INFO: "info",
   RESUME: "resume",
   DESTROY: "destroy",
   RUN: "run",
@@ -86,6 +87,8 @@ export interface MemorySandboxHooks {
     sandbox: MemorySandboxRecord,
   ) => CommandRun | undefined | Promise<CommandRun | undefined>;
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void | Promise<void>;
+  readonly creating?: (label: string) => Promise<void>;
+  readonly destroying?: (name: string) => Promise<void>;
   readonly refuse?: (
     call: MemoryCall,
     name: string,
@@ -716,6 +719,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       instances: {
         create: async (_config, options) => {
           const label = options?.name ?? "";
+          await hooks.creating?.(label);
           refused(MEMORY_CALL.CREATE, label);
           const name = hooks.idOf?.(label) ?? label;
 
@@ -762,6 +766,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
         list: async () =>
           [...state.sandboxes.keys()].map((name) => ({ instance: { name }, instanceId: name })),
         destroy: async (_config, name) => {
+          await hooks.destroying?.(name);
           refused(MEMORY_CALL.DESTROY, name);
 
           if (state.sandboxes.delete(name)) state.deleted.push(name);
@@ -777,7 +782,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
               },
             }
           : undefined),
-        getInfo: async (handle) => infoOf(handle),
+        getInfo: async (handle) => {
+          refused(MEMORY_CALL.INFO, handle.name);
+
+          return infoOf(handle);
+        },
         getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
         filesystem: {
           readFile: async (handle, path) => filesOf(resumed(recordOf(handle))).get(path) ?? "",
