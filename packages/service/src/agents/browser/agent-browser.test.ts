@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { markSessionSnapshotTaking } from "@repo/database/models/agent-session-sandboxes";
 import { getTestDB, openAccount } from "@repo/database/testing";
 import {
   SANDBOX_STATUS,
@@ -9,7 +10,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { Context, Duration, Effect, Fiber, Layer } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import {
   FAKE_IMAGE,
@@ -26,6 +27,10 @@ import { startBrowser } from "./sandbox-browser.js";
 const SESSION = "wrun_browser_connect";
 
 const RETRIED_SESSION = "wrun_browser_retried";
+
+const TAKING_SESSION = "wrun_browser_taking";
+
+const RECORDED_NAME = "agent-sandbox-browser-fixture";
 
 const REFUSED_SESSION = "wrun_browser_refused_fixture";
 
@@ -135,5 +140,34 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
           2,
         );
       }),
+  );
+});
+
+it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a put-away's browser", (it) => {
+  it.effect("never starts in a running sandbox whose put-away's snapshot is marked", () =>
+    Effect.gen(function* () {
+      const sandbox = fakeSandboxApi({ status: SANDBOX_STATUS.RUNNING, sessionId: TAKING_SESSION });
+      yield* recordedFakeSandbox(yield* openAccount, TAKING_SESSION);
+
+      yield* markSessionSnapshotTaking(
+        { sessionId: TAKING_SESSION, source: "put-away-fixture" },
+        RECORDED_NAME,
+        new Date(yield* Clock.currentTimeMillis),
+      );
+
+      const browser = agentBrowserOver(
+        sandbox.api,
+        fakeCdpDialer(yield* fakeCdpPeer()),
+        FAKE_IMAGE,
+        Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+      );
+
+      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(TAKING_SESSION)));
+
+      while (ensuring.pollUnsafe() === undefined) yield* TestClock.adjust(Duration.seconds(2));
+      yield* Fiber.join(ensuring);
+
+      assert.deepEqual(sandbox.ran, []);
+    }),
   );
 });

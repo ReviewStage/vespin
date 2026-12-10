@@ -52,6 +52,7 @@ export interface SandboxCapabilities {
   readonly extendTimeout: boolean;
   readonly snapshot: boolean;
   readonly snapshotKeepsSource: boolean;
+  readonly snapshotEventual: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
   readonly stdin: boolean;
@@ -69,6 +70,24 @@ export interface SandboxActivity {
     ttl: Duration.Duration,
   ) => Effect.Effect<void, SandboxError>;
   readonly release: (name: string, leaseId: string) => Effect.Effect<void, SandboxError>;
+}
+
+export const SNAPSHOT_PROGRESS = {
+  TAKING: "taking",
+  TAKEN: "taken",
+  FAILED: "failed",
+  NONE: "none",
+} as const;
+
+export type SnapshotProgress =
+  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKING }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.TAKEN; readonly snapshotId: string }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.FAILED; readonly snapshotId: string | undefined }
+  | { readonly status: typeof SNAPSHOT_PROGRESS.NONE };
+
+export interface SnapshotTaking {
+  readonly source: string;
+  readonly snapshotId: string | undefined;
 }
 
 export const COMMAND_GONE = "gone";

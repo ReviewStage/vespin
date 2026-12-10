@@ -11,10 +11,15 @@ import {
   RUNNER_EVENT,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
+import {
+  openedSessionSandbox,
+  sessionSandboxOf,
+  sessionSnapshotTakingOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
   createAgent,
@@ -62,7 +67,12 @@ import {
   SandboxUnavailable,
   sandboxRegistry,
 } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
+import {
+  MEMORY_PROVIDER,
+  MEMORY_SNAPSHOT_STATUS,
+  memorySandbox,
+  memorySandboxEntry,
+} from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
@@ -117,6 +127,7 @@ import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
+import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, recordedSandboxUse, recordedTerminalOpened } from "../sandbox-use.js";
 import { releasedAtNextSweep, releaseUnusedSandboxes } from "../session-sandboxes.js";
 import {
@@ -465,10 +476,10 @@ const registrySlowed = (slowed: (api: SandboxService) => SandboxService) =>
 const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
   registrySlowed((api) => ({
     ...api,
-    snapshot: (target) =>
+    snapshotStarted: (target, source) =>
       Deferred.succeed(reached, undefined).pipe(
         Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
-        Effect.andThen(api.snapshot(target)),
+        Effect.andThen(api.snapshotStarted(target, source)),
       ),
   }));
 
@@ -1899,6 +1910,82 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect.each([
+    {
+      name: "records and deletes the sandbox once its snapshot is taken",
+      status: MEMORY_SNAPSHOT_STATUS.READY,
+      saved: true,
+      later: Duration.minutes(2),
+    },
+    {
+      name: "forgets and releases once its snapshot failed",
+      status: MEMORY_SNAPSHOT_STATUS.FAILED,
+      saved: false,
+      later: Duration.minutes(2),
+    },
+    {
+      name: "forgets and releases a snapshot still being taken past the limit",
+      status: MEMORY_SNAPSHOT_STATUS.PENDING,
+      saved: false,
+      later: Duration.minutes(30),
+    },
+  ])("a put-away whose snapshot outlives the sweep that started it: a later sweep $name", (row) =>
+    Effect.gen(function* () {
+      const { api, sessionId } = yield* openedIdleOn({ snapshotsPending: true });
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+      const after = keptAfterResponse();
+      const polled = yield* Deferred.make<void>();
+
+      const polling = registrySlowed((sandbox) => ({
+        ...sandbox,
+        snapshotProgress: (name, taking) =>
+          Effect.andThen(
+            Deferred.succeed(polled, undefined),
+            sandbox.snapshotProgress(name, taking),
+          ),
+      }));
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Effect.andThen(putAwayIdleSandboxes(now), after.run),
+      ).pipe(Effect.provide(polling), Effect.provide(Layer.merge(api.layer, after.layer)));
+
+      const first = yield* Effect.forkChild(swept);
+      yield* Deferred.await(polled);
+      yield* TestClock.adjust(Duration.minutes(5));
+      yield* Fiber.join(first);
+
+      const taken = api.memory.state.snapshots.at(-1);
+      assert.ok(taken !== undefined);
+
+      const takingAfterFirst = Option.isSome(
+        yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+      );
+
+      taken.status = row.status;
+      yield* TestClock.adjust(row.later);
+      yield* swept;
+
+      assert.deepEqual(
+        {
+          takingAfterFirst,
+          taking: Option.isSome(
+            yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+          ),
+          savedAs: Option.getOrUndefined(yield* sessionSandboxOf(sessionId))?.snapshotId,
+          deleted: api.sandboxes.every((each) => each.deleted),
+          released: api.memory.state.goneSnapshots.has(taken.id),
+        },
+        {
+          takingAfterFirst: true,
+          taking: false,
+          savedAs: row.saved ? taken.id : null,
+          deleted: row.saved,
+          released: !row.saved,
+        },
+      );
+    }),
+  );
+
   it.effect(
     "the sweep leaves for its next run an idle sandbox it reaches too late to snapshot",
     () =>
@@ -2080,6 +2167,59 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(api.memory.state.snapshots.length, 1);
         assert.deepEqual([...api.memory.state.goneSnapshots], []);
         assert.ok(api.sandboxes.some((each) => each.name === recorded && !each.deleted));
+      }),
+  );
+
+  it.effect(
+    "a chat beat that lands while the end-of-turn snapshot runs keeps no runner on a replacement opened once the sandbox is deleted",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn({
+          snapshotLeaves: SANDBOX_STATUS.RUNNING,
+        });
+
+        const reached = yield* Deferred.make<void>();
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+        const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
+        const context = yield* Effect.context<DatabaseServices>();
+        const replacement = `sbx_replacement_${randomUUID()}`;
+        const recordedAt = new Date(yield* Clock.currentTimeMillis);
+
+        const reopened = (sandbox: SandboxService) =>
+          Effect.andThen(
+            Effect.sync(() => api.memory.stand({ name: replacement })),
+            openedSessionSandbox(
+              { sessionId, agentId: agent.id, recordedAt },
+              homeOf(sandbox),
+              () => Effect.succeed({ instanceId: replacement, created: true }),
+            ),
+          ).pipe(Effect.provideContext(context), Effect.orDie);
+
+        const reopening = registrySlowed((sandbox) => ({
+          ...sandbox,
+          snapshotStarted: (target, source) =>
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
+              Effect.andThen(sandbox.snapshotStarted(target, source)),
+            ),
+          delete: (name) => Effect.andThen(sandbox.delete(name), reopened(sandbox)),
+        }));
+
+        const putAway = yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(Effect.provide(reopening), Effect.provide(provided), Effect.forkChild);
+
+        yield* Deferred.await(reached);
+        yield* withRecordedSandbox(sessionId, (name) => recordedSandboxBeat(name, beat)).pipe(
+          Effect.andThen(after.run),
+          Effect.provide(provided),
+        );
+        yield* TestClock.adjust(Duration.sum(SLOW_SNAPSHOT, Duration.seconds(1)));
+
+        assert.equal(yield* Fiber.join(putAway), true);
       }),
   );
 

@@ -34,6 +34,8 @@ import {
   recordedSandbox,
   recordedSandboxName,
   reopenedOf,
+  snapshotTakingStands,
+  withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
@@ -441,7 +443,14 @@ function agentSandboxOver(
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
       const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
-      const state = stateOf(sandbox);
+      const listed = stateOf(sandbox);
+
+      const state =
+        listed === SANDBOX_STATE.RUNNING &&
+        (yield* Effect.provideContext(snapshotTakingStands(api, sessionId), context))
+          ? SANDBOX_STATE.STOPPED
+          : listed;
+
       const sandboxSessionId = state === SANDBOX_STATE.RUNNING ? sandbox?.running : undefined;
 
       const running: SandboxRunning | undefined =
@@ -771,20 +780,24 @@ function agentSandboxOver(
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
-      api.writeFiles(
-        { name: session.name, running: session.sandboxSessionId },
-        githubCredentialFiles(credential).flatMap(({ path, contents }) =>
-          contents === undefined
-            ? []
-            : [
-                {
-                  path: `${TERMINAL_HOME}/${path}`,
-                  contents: new TextEncoder().encode(Redacted.value(contents)),
-                  mode: TERMINAL_CREDENTIAL_MODE,
-                },
-              ],
+      withNoSnapshotTaking(
+        api,
+        session.sessionId,
+        api.writeFiles(
+          { name: session.name, running: session.sandboxSessionId },
+          githubCredentialFiles(credential).flatMap(({ path, contents }) =>
+            contents === undefined
+              ? []
+              : [
+                  {
+                    path: `${TERMINAL_HOME}/${path}`,
+                    contents: new TextEncoder().encode(Redacted.value(contents)),
+                    mode: TERMINAL_CREDENTIAL_MODE,
+                  },
+                ],
+          ),
         ),
-      ),
+      ).pipe(Effect.provideContext(context)),
     resume: resumed,
   };
 }

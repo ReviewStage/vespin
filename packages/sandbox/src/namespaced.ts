@@ -83,5 +83,11 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
       within(SANDBOX_CALL.FS_READ, target, () => sandbox.readFile(target, path, maxBytes)),
     snapshot: (target) => within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshot(target)),
     activity: activityWithin(sandbox.activity),
+    snapshotSource: (target) =>
+      within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshotSource(target)),
+    snapshotStarted: (target, source) =>
+      within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshotStarted(target, source)),
+    snapshotProgress: (name, taking) =>
+      within(SANDBOX_CALL.SNAPSHOT, name, () => sandbox.snapshotProgress(name, taking)),
   };
 }

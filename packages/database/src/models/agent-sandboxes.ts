@@ -28,9 +28,10 @@ import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import {
-  recordSessionSnapshot,
+  recordSessionSnapshotTaken,
   type SandboxHome,
-  type SessionSnapshotRecord,
+  type SessionSnapshotTake,
+  type SessionSnapshotTaken,
 } from "./agent-session-sandboxes.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
@@ -398,6 +399,7 @@ const findIdle = SqlSchema.findAll({
             isNull(agentSandboxTable.bootingSince),
             lte(agentSandboxTable.usedAt, usedBy),
             usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
+            isNull(agentSessionSandboxTable.takingSource),
             or(
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
@@ -618,15 +620,14 @@ export function runningAgentSandboxesOf(
 }
 
 export function recordAgentSandboxPutAway(
-  sessionId: string,
-  sandboxName: string,
-  snapshotId: string,
-  at: Date,
-): SandboxUseEffect<SessionSnapshotRecord> {
+  take: SessionSnapshotTake,
+): SandboxUseEffect<SessionSnapshotTaken> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.tap(recordSessionSnapshot(sessionId, sandboxName, snapshotId, at), (saved) =>
-        saved.kept ? markDeletePending({ sandboxName, at }) : Effect.void,
+      Effect.tap(recordSessionSnapshotTaken(take), (saved) =>
+        saved.claimed && saved.kept
+          ? markDeletePending({ sandboxName: take.instanceId, at: take.at })
+          : Effect.void,
       ),
     ),
   );

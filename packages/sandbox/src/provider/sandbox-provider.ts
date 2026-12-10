@@ -18,6 +18,12 @@ import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { sailCommands } from "./sail-commands.js";
 import {
+  instaboxSnapshotProgressOf,
+  sailSnapshotProgressOf,
+  vercelSnapshotProgressOf,
+  vercelSnapshotSourceOf,
+} from "./snapshot-progress.js";
+import {
   instaboxStateOf,
   sailStateOf,
   vercelSessionOf,
@@ -69,6 +75,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
+  snapshotSourceOf: vercelSnapshotSourceOf,
+  snapshotProgressOf: vercelSnapshotProgressOf,
   createOptions: { tags: true, restoreEnv: true, sizes: true },
   declared: {
     ports: [SANDBOX_ROUTED_PORT],
@@ -90,6 +98,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   files: sailFileBytes,
   stateOf: sailStateOf,
   vcpusOf: sailVcpusOf,
+  snapshotProgressOf: sailSnapshotProgressOf,
   createOptions: { tags: false, restoreEnv: false, sizes: true },
   declared: {
     ports: [SANDBOX_ROUTED_PORT],
@@ -119,6 +128,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   files: instaboxFileBytes,
   stateOf: instaboxStateOf,
   vcpusOf: instaboxVcpusOf,
+  snapshotProgressOf: instaboxSnapshotProgressOf,
   createOptions: { tags: true, restoreEnv: false, sizes: false },
   declared: {
     ports: [SANDBOX_ROUTED_PORT],

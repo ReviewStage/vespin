@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
-import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import {
+  adoptedSessionSandbox,
+  markSessionSnapshotTaking,
+  recordSessionSnapshotTaken,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import {
   type CommandAsk,
   type CommandRun,
@@ -19,9 +24,10 @@ import {
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { DateTime, Effect, Layer, Redacted, Result } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
+import { SqlClient } from "effect/sql";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
@@ -280,6 +286,138 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           [GIT_CONFIG]: `[http "https://github.com/"]\n\textraheader = Authorization: Basic ${basic}\n`,
         });
       }),
+  );
+
+  it.effect(
+    "a renewal while a put-away's snapshot is marked writes nothing, and writes once the put-away is recorded",
+    () =>
+      Effect.gen(function* () {
+        const api = standing(SANDBOX_STATUS.RUNNING);
+        const userId = yield* openAccount;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        const at = yield* DateTime.nowAsDate;
+        const taking = { sessionId: SESSION_RUNNING.sessionId, source: "put-away-fixture" };
+
+        yield* adoptedSessionSandbox(
+          { sessionId: taking.sessionId, agentId, recordedAt: at },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
+
+        yield* markSessionSnapshotTaking(taking, SANDBOX, at);
+
+        const renewed = Effect.flatMap(AgentSandbox, (sandbox) =>
+          sandbox.setCredential(SESSION_RUNNING, {
+            token: Redacted.make("ghs_fixture"),
+            fullName: REPOSITORY,
+            access: { kind: GITHUB_ACCESS.APP },
+          }),
+        ).pipe(Effect.provide(api.layer));
+
+        const whileTaking = yield* Effect.flip(renewed);
+        const writtenWhileTaking = Object.keys(writtenFiles(api));
+
+        yield* recordSessionSnapshotTaken({
+          ...taking,
+          instanceId: SANDBOX,
+          snapshotId: "snap_fixture",
+          at,
+        });
+
+        yield* renewed;
+
+        assert.deepEqual(
+          {
+            whileTaking: whileTaking._tag,
+            writtenWhileTaking,
+            written: Object.keys(writtenFiles(api)).sort(),
+          },
+          {
+            whileTaking: "SandboxEnding",
+            writtenWhileTaking: [],
+            written: [GIT_CONFIG, GH_TOKEN].sort(),
+          },
+        );
+      }),
+  );
+
+  it.effect("a renewal writes its files outside any transaction", () =>
+    Effect.gen(function* () {
+      const api = standing(SANDBOX_STATUS.RUNNING);
+      const inTransaction: boolean[] = [];
+
+      const probed: SandboxService = {
+        ...api.sandbox.service,
+        writeFiles: (target, files) =>
+          Effect.andThen(
+            Effect.serviceOption(SqlClient.SqlClient).pipe(
+              Effect.flatMap((client) =>
+                Option.isNone(client)
+                  ? Effect.die("the renewal's write ran with no database")
+                  : Effect.serviceOption(client.value.transactionService),
+              ),
+              Effect.map((transaction) => inTransaction.push(Option.isSome(transaction))),
+            ),
+            api.sandbox.service.writeFiles(target, files),
+          ),
+      };
+
+      yield* Effect.flatMap(AgentSandbox, (sandbox) =>
+        sandbox.setCredential(SESSION_RUNNING, {
+          token: Redacted.make("ghs_fixture"),
+          fullName: REPOSITORY,
+          access: { kind: GITHUB_ACCESS.APP },
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.provide(
+            agentSandboxLayer,
+            Layer.mergeAll(
+              LOCAL_AGENT_ENVIRONMENT,
+              Layer.succeed(AgentImage, FIXTURE_IMAGE),
+              Layer.succeed(Sandbox, probed),
+              Layer.succeed(SandboxRegistry, sandboxRegistryOver(probed)),
+            ),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        { inTransaction, written: Object.keys(writtenFiles(api)).sort() },
+        { inTransaction: [false], written: [GIT_CONFIG, GH_TOKEN].sort() },
+      );
+    }),
+  );
+
+  it.effect("a running sandbox whose put-away's snapshot is marked reads as stopped", () =>
+    Effect.gen(function* () {
+      const api = standing(SANDBOX_STATUS.RUNNING);
+      const userId = yield* openAccount;
+      const task = yield* startTask(userId, { name: "Billing export" });
+      const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+      const at = yield* DateTime.nowAsDate;
+
+      yield* adoptedSessionSandbox(
+        { sessionId: SESSION, agentId, recordedAt: at },
+        { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+      );
+
+      const opened = Effect.flatMap(AgentSandbox, (sandbox) => sandbox.open(SESSION)).pipe(
+        Effect.provide(api.layer),
+      );
+
+      const before = (yield* opened).state;
+      yield* markSessionSnapshotTaking(
+        { sessionId: SESSION, source: "put-away-fixture" },
+        SANDBOX,
+        at,
+      );
+
+      assert.deepEqual(
+        { before, marked: (yield* opened).state },
+        { before: SANDBOX_STATE.RUNNING, marked: SANDBOX_STATE.STOPPED },
+      );
+    }),
   );
 
   it.effect("a member's own token is held to the repository's git address under their login", () =>
