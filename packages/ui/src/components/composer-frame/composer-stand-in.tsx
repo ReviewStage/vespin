@@ -10,7 +10,7 @@ export function ComposerStandIn({
   placeholder,
   onOpen,
 }: {
-  className: string;
+  className?: string | undefined;
   label: string;
   placeholder: string;
   onOpen: () => void;

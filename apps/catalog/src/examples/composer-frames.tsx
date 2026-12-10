@@ -5,6 +5,7 @@ import {
   COMPOSER_LOOK,
   ComposerFrame,
   type ComposerLook,
+  ComposerStandIn,
   GAP,
   IconButton,
   Inline,
@@ -70,6 +71,15 @@ function ComposerFrames(): React.JSX.Element {
       <CatalogSection id="composer-dropping" title="Files dragged over it">
         <div className="catalog-column">
           <Box look={COMPOSER_LOOK.CARD} dropping />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="composer-stand-in" title="Unopened, until focused">
+        <div className="catalog-column">
+          <ComposerFrame look={COMPOSER_LOOK.INPUT}>
+            <div className="catalog-composer">
+              <ComposerStandIn label="Reply" placeholder="Reply to the agent" onOpen={ignore} />
+            </div>
+          </ComposerFrame>
         </div>
       </CatalogSection>
       <CatalogSection id="composer-invalid" title="Stopping its form">
