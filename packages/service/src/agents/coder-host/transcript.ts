@@ -162,6 +162,7 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
   phase: wireBootOf(row.phase),
   since: row.phaseAt.getTime(),
   ...(row.failure === undefined ? undefined : { failure: row.failure }),
+  ...(row.step === undefined ? undefined : { step: row.step }),
 });
 
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>

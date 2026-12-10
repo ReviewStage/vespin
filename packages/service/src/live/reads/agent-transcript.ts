@@ -468,6 +468,7 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
         attempt: agentBootTable.attempt,
         phase: agentBootTable.phase,
         failure: agentBootTable.failure,
+        step: agentBootTable.step,
       },
     },
     (selection) =>

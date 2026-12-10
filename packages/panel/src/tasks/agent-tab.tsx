@@ -3059,7 +3059,7 @@ function AgentTabView({
           : undefined;
 
   const bootLine: BootLine | undefined = firstBoot
-    ? { kind: BOOT_LINE.STARTING, since: agent.createdAt }
+    ? { kind: BOOT_LINE.STARTING, since: agent.createdAt, step: transcript.boot?.step }
     : bootLineOf(transcript.boot, firstHeld);
 
   const bootDrawn =
