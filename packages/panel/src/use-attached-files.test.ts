@@ -103,7 +103,7 @@ function uploading(options: { readonly most?: number; readonly held?: boolean } 
   const uploaded: [string, string, number][] = [];
   const refusals: (string | undefined)[] = [];
   const landing: (() => void)[] = [];
-  const written: (readonly unknown[])[] = [];
+  const written: (readonly (AgentAttachment | UploadedAttachment)[])[] = [];
   let attached: AttachedFiles<UploadedAttachment> | undefined;
 
   function Probe() {
@@ -163,7 +163,7 @@ it("holds a video past the message's room as the upload it went to storage by, a
   const box = uploading();
   await box.attach([videoFile("clip.mov", 1_000_000), videoFile("recording.mov", 10_000_000)]);
   box.unmount();
-  const held = box.written.at(-1) as readonly (AgentAttachment | UploadedAttachment)[] | undefined;
+  const held = box.written.at(-1);
 
   assert.deepEqual(box.uploaded, [["recording.mov", "video/mp4", 10_000_000]]);
   assert.deepEqual(
