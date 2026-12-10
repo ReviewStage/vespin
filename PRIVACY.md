@@ -1001,7 +1001,7 @@ machine-learning model, ours or anyone's, and no person at Vespin reads it
 unless you ask us to, for security, or where the law requires it.
 
 You can stop our access at any time: disconnect the integration in Settings ›
-Integrations, which revokes the grant, or remove Vespin at
+Integrations, which deletes the access Vespin holds, or remove Vespin at
 https://myaccount.google.com/permissions. Deleting a task deletes its
 transcripts with what Google answered in them, and deleting your account
 deletes all of it.
