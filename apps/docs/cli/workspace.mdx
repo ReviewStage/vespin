@@ -82,7 +82,7 @@ vespin workspace remove [flags] <member>
 | Argument or flag | What it does |
 | --- | --- |
 | `member string` | The member, by account id or email, as members prints them |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -229,7 +229,7 @@ vespin workspace leave [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Leave without asking; required where stdin is no terminal |
+| `--yes, -y` | Leave without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -250,7 +250,7 @@ vespin workspace transfer [flags] <member>
 | Argument or flag | What it does |
 | --- | --- |
 | `member string` | The admin to hand it to, by account id or email |
-| `--yes, -y` | Hand it over without asking; required where stdin is no terminal |
+| `--yes, -y` | Hand it over without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -270,7 +270,7 @@ vespin workspace delete [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Delete without asking; required where stdin is no terminal |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -327,7 +327,7 @@ vespin env delete [flags] <name>
 | Argument or flag | What it does |
 | --- | --- |
 | `name string` | The variable's name, such as DATABASE_URL |
-| `--yes, -y` | Delete without asking; required where stdin is no terminal |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # Delete it, after you confirm
@@ -393,7 +393,7 @@ vespin github token remove [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # Remove it from a script
@@ -737,7 +737,7 @@ vespin slack disconnect [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # Disconnect without asking
@@ -842,7 +842,7 @@ vespin integrations disconnect [flags] <connection>
 | Argument or flag | What it does |
 | --- | --- |
 | `connection string` | The account, by its connection name as list prints it, such as notion |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -876,7 +876,7 @@ vespin sentry disconnect [flags] <installation>
 | Argument or flag | What it does |
 | --- | --- |
 | `installation string` | The installation, by its id as list prints it |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -971,7 +971,7 @@ vespin keys remove [flags] <provider>
 | `provider choice` | anthropic or openai |
 | `--plan` | The provider's plan (a Claude setup-token or a ChatGPT sign-in), not its API key |
 | `--id string` | Which one, by the id keys list prints, where several are set (default: the first) |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # Remove your OpenAI API key

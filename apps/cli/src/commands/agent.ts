@@ -86,7 +86,7 @@ export function startAgent(taskId: string, choice: AgentStartChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
       choice,
-      "The prompt is empty or too long, the model and effort do not read, or the branch is no name git takes.",
+      "The prompt is empty or too long, the model or effort is not valid, or the branch is not a valid branch name.",
     );
 
     const { hosted } = yield* session;
@@ -105,7 +105,7 @@ function continueAgent(choice: AgentContinueChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
       choice,
-      "The agent or message id is no id, the note is empty or too long, or the model and effort do not read.",
+      "The agent or message id is not valid, the note is empty or too long, or the model or effort is not valid.",
     );
 
     const { hosted } = yield* session;
@@ -615,7 +615,7 @@ const listCommand = Command.make(
             ? []
             : [
                 "",
-                `More agents stand: vespin agent list -w ${workspace?.slug ?? workspace?.id} --offset ${nextOffset}`,
+                `More results: vespin agent list -w ${workspace?.slug ?? workspace?.id} --offset ${nextOffset}`,
               ]),
         ],
         ids: agents.map((agent) => agent.id),
@@ -894,7 +894,7 @@ const queueAnswer = (id: string, queue: AgentQueue) =>
 
 const QUEUE_CHANGE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]:
-    "No agent of yours has that id, or its queue holds no message of that id, which may have gone already; `vespin agent queue <id>` lists the queue.",
+    "No agent of yours has that id, or its queue has no message with that id, which may already have been sent; `vespin agent queue <id>` lists the queue.",
   [HOSTED_API_ERROR.INVALID_REQUEST]:
     "Name every message the queue holds, each once, in the order they are to go; `vespin agent queue <id>` lists them.",
 };
