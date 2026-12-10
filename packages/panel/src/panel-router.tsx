@@ -1,6 +1,7 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { ReloadState } from "@repo/ui/error-boundary";
+import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -110,6 +111,10 @@ const LAZY_ROUTE = {
 
 const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: App });
 
+function markdownFirst(): Promise<void> | undefined {
+  return markdownLoaded() ? undefined : loadMarkdown();
+}
+
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "places",
@@ -156,6 +161,7 @@ const taskRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "task/$taskId",
   component: StatePlace,
+  loader: markdownFirst,
 });
 
 const taskIndexRoute = createRoute({
@@ -201,6 +207,7 @@ const agentRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "agent/$agentId",
   component: AgentPlace,
+  loader: markdownFirst,
 });
 
 const agentIndexRoute = createRoute({ getParentRoute: () => agentRoute, path: "/" });
@@ -245,6 +252,7 @@ const inboxRoute = createRoute({
     });
   },
   component: InboxPlace,
+  loader: markdownFirst,
 });
 
 const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/" });
@@ -271,6 +279,7 @@ const automationPagesRoute = createRoute({
     throw redirect({ href: pathUnder(location.pathname, listed), replace: true });
   },
   pendingComponent: AutomationsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/automations-route.lazy.js").then((loaded) => loaded.automationsLazyRoute),
@@ -329,6 +338,7 @@ const personRoute = createRoute({
     });
   },
   pendingComponent: PersonRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/person-route.lazy.js").then((loaded) => loaded.personLazyRoute));
 
@@ -360,6 +370,7 @@ const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$workspace/settings",
   pendingComponent: SettingsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/settings-route.lazy.js").then((loaded) => loaded.settingsLazyRoute),
@@ -405,6 +416,7 @@ const versionHistoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "version-history",
   pendingComponent: VersionHistoryRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/version-history-route.lazy.js").then(
@@ -438,6 +450,7 @@ const appSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/app/settings" satisfies `${typeof PANEL_PATH}/settings`,
   pendingComponent: SettingsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/settings-route.lazy.js").then((loaded) => loaded.appSettingsLazyRoute),
@@ -624,8 +637,12 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
     .find((place) => place !== undefined);
 
   if (landing !== undefined) void prefetchAgentPlaces(landing);
+  const drawsMarkdown = matchedRoutes.some((route) => route.options.loader === markdownFirst);
 
-  return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
+  return Promise.all([
+    ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
+    ...(drawsMarkdown ? [loadMarkdown()] : []),
+  ]).then(
     () => undefined,
     () => undefined,
   );

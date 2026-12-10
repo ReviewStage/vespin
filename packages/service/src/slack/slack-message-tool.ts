@@ -16,6 +16,7 @@ import { sniffMediaType } from "@repo/features/media-signature";
 import {
   decodeMention,
   MENTION_KIND,
+  type Mention,
   memberMentionOf,
   mentionLinksIn,
   mentionName,
@@ -139,6 +140,30 @@ function namedMember(named: string): string {
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : named;
 }
 
+const writtenInSlack = Effect.fnUntraced(function* (
+  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
+  organizationId: string,
+  found: Map<string, Option.Option<string>>,
+  mention: Mention | undefined,
+  label: string,
+) {
+  if (mention?.kind === MENTION_KIND.SLACK_USER) return `<@${mention.slackUserId}>`;
+
+  if (mention?.kind !== MENTION_KIND.PERSON) return undefined;
+  let slackId = found.get(mention.userId);
+
+  if (slackId === undefined) {
+    const member = yield* isWorkspaceMember(mention.userId, organizationId);
+    slackId = member ? yield* bot.memberSlackId(mention.userId) : Option.none<string>();
+    found.set(mention.userId, slackId);
+  }
+
+  return Option.match(slackId, {
+    onNone: () => mentionName(label),
+    onSome: (id) => `<@${id}>`,
+  });
+});
+
 export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
   bot: Pick<SlackWorkspaceBot, "memberSlackId">,
   organizationId: string,
@@ -150,21 +175,9 @@ export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
 
   for (const link of mentionLinksIn(text)) {
     const mention = decodeMention(link.target, null);
+    const written = yield* writtenInSlack(bot, organizationId, found, mention, link.label);
 
-    if (mention?.kind !== MENTION_KIND.PERSON) continue;
-    let slackId = found.get(mention.userId);
-
-    if (slackId === undefined) {
-      const member = yield* isWorkspaceMember(mention.userId, organizationId);
-      slackId = member ? yield* bot.memberSlackId(mention.userId) : Option.none<string>();
-      found.set(mention.userId, slackId);
-    }
-
-    const written = Option.match(slackId, {
-      onNone: () => mentionName(link.label),
-      onSome: (id) => `<@${id}>`,
-    });
-
+    if (written === undefined) continue;
     out += text.slice(at, link.start) + written;
     at = link.end;
   }

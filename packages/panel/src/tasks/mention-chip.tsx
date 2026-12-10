@@ -157,6 +157,7 @@ const WHOLE_KINDS: ReadonlySet<Mention["kind"]> = new Set([
   MENTION_KIND.MAC_APP,
   MENTION_KIND.COMPUTER,
   MENTION_KIND.MACHINE,
+  MENTION_KIND.SLACK_USER,
 ]);
 
 const GONE_WORDS = "No longer in the description";
@@ -198,6 +199,7 @@ function pressOf(
     case MENTION_KIND.MAC_APP:
     case MENTION_KIND.COMPUTER:
     case MENTION_KIND.MACHINE:
+    case MENTION_KIND.SLACK_USER:
       return undefined;
     case MENTION_KIND.TASK:
       return () => doors.onOpenTask(mention);

@@ -9,6 +9,7 @@ import {
   type KnownNames,
 } from "@repo/features/entity-kind";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
@@ -236,6 +237,7 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.MACHINE]: (machine, at) => (
     <MachineMark machineId={machine.machineId} workspace={at.workspace} />
   ),
+  [ENTITY_KIND.SLACK_USER]: () => <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />,
 };
 
 function markOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityMarkAt): ReactNode {

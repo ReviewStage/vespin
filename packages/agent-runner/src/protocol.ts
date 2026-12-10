@@ -873,6 +873,7 @@ export type CursorMessage = CursorSdkMessage | CursorModelCall;
 export const GEMINI_EVENT = {
   SESSION: "gemini_session",
   PROMPT_ENDED: "gemini_prompt_ended",
+  QUOTA: "gemini_quota",
 } as const;
 
 export interface GeminiSessionOpened {
@@ -888,6 +889,19 @@ export interface GeminiPromptEnded {
   readonly stopReason: string;
   readonly usage?: WireValue;
   readonly compact?: true;
+}
+
+export interface GeminiQuotaWindow {
+  readonly usedPercent: number;
+  readonly windowMins: number;
+  readonly model?: string;
+  readonly resetsAt?: number;
+}
+
+export interface GeminiQuotaRead {
+  readonly type: typeof GEMINI_EVENT.QUOTA;
+  readonly windows: readonly GeminiQuotaWindow[];
+  readonly failed?: true;
 }
 
 export const GEMINI_SESSION_UPDATE = "session/update";
@@ -907,7 +921,11 @@ export interface GeminiNotification {
   readonly params: { readonly sessionId: string; readonly update: WireValue };
 }
 
-export type GeminiMessage = GeminiNotification | GeminiSessionOpened | GeminiPromptEnded;
+export type GeminiMessage =
+  | GeminiNotification
+  | GeminiSessionOpened
+  | GeminiPromptEnded
+  | GeminiQuotaRead;
 
 export type RunnerMessage =
   | ClaudeCodeMessage
