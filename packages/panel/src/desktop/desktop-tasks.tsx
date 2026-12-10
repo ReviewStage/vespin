@@ -967,12 +967,12 @@ function DescriptionDocument({
         waiting={waitingOf}
         shown={tasks.shown}
         onOpenAgent={(agentId) => openAgentTab(agentTab(agentId))}
-        onOpenArchived={openAgent}
         onOpenPullRequest={openPullRequestDoor}
         newAgent={newAgentStarts(mainTabs, agents)[0]}
         phone={
           room === SHELL_ROOM.NARROW
             ? {
+                onOpenArchived: openAgent,
                 onOpenInbox: () => {
                   if (openedId !== undefined) tasks.onShowInbox({ taskId: openedId });
                 },
