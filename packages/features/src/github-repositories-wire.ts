@@ -37,7 +37,7 @@ export const githubRepositorySchema = EffectSchema.Struct({
 
 export type GitHubRepository = typeof githubRepositorySchema.Type;
 
-export function lastPushedAt(repository: Pick<GitHubRepository, "updatedAt" | "pushedAt">): number {
+function lastPushedAt(repository: Pick<GitHubRepository, "updatedAt" | "pushedAt">): number {
   return repository.pushedAt ?? repository.updatedAt;
 }
 
