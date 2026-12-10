@@ -19,6 +19,7 @@ import {
 import { SETUP_AUDIENCE, SETUP_STEP, type SetupAudience, type SetupStep } from "@repo/settings";
 import { useEffect, useRef } from "react";
 import { appPlatform } from "../app-platform.js";
+import type { GitHubReached } from "./setup-github.js";
 
 const STEP_COUNTED = {
   [SETUP_STEP.WELCOME]: PRODUCT_SETUP_STEP.WELCOME,
@@ -56,7 +57,7 @@ interface CountedStep {
 interface SetupStepLeft {
   readonly skipped: boolean;
   readonly keys: ProviderKeysAnswer | undefined;
-  readonly github: GitHubAccess | undefined;
+  readonly github: GitHubReached | undefined;
 }
 
 interface StandingCredential {
@@ -104,17 +105,19 @@ function leftWay(step: SetupStep, left: SetupStepLeft): ProductSetupWay | undefi
 
   if (step === SETUP_STEP.AGENT) return setupAgentWay(left.keys);
 
-  return step === SETUP_STEP.GITHUB && left.github !== undefined
-    ? ACCESS_WAY[left.github]
-    : undefined;
+  const access = left.github?.access;
+
+  return step === SETUP_STEP.GITHUB && access !== undefined ? ACCESS_WAY[access] : undefined;
 }
 
 export function countSetupStepLeft(counted: CountedStep, left: SetupStepLeft): void {
   const way = leftWay(counted.step, left);
-  const unreached = counted.step === SETUP_STEP.GITHUB && way === undefined;
+  const github = counted.step === SETUP_STEP.GITHUB && !left.skipped && way === undefined;
+
+  if (github && left.github?.known !== true) return;
 
   const outcome =
-    left.skipped || unreached ? PRODUCT_SETUP_OUTCOME.SKIPPED : PRODUCT_SETUP_OUTCOME.DONE;
+    left.skipped || github ? PRODUCT_SETUP_OUTCOME.SKIPPED : PRODUCT_SETUP_OUTCOME.DONE;
 
   countSetupStep(counted, outcome, way);
 }

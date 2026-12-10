@@ -1,11 +1,10 @@
-import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { GitHubSetup } from "./setup-github.js";
+import { type GitHubReached, GitHubSetup } from "./setup-github.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 
 const STEP = {
@@ -35,10 +34,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [made, setMade] = useState<string | undefined>(undefined);
   const [reached, setReached] = useState(false);
 
-  const onReached = useCallback(
-    (now: GitHubAccess | undefined) => setReached(now !== undefined),
-    [],
-  );
+  const onReached = useCallback((now: GitHubReached) => setReached(now.access !== undefined), []);
 
   const nameField = useRef<HTMLInputElement | null>(null);
   useEffect(() => nameField.current?.focus(), []);

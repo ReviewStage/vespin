@@ -78,10 +78,13 @@ test("leaving the agent step counts the newest credential that still stands as i
   ]);
 });
 
-test("finishing on GitHub with no repository reached counts it skipped, and one reached counts how", () => {
+test("finishing on GitHub counts it skipped once read with no repository, how once reached, and nothing while unread", () => {
   const github = { step: SETUP_STEP.GITHUB, audience: SETUP_AUDIENCE.TEAM };
-  countSetupStepLeft(github, { skipped: false, keys: undefined, github: undefined });
-  countSetupStepLeft(github, { skipped: false, keys: undefined, github: GITHUB_ACCESS.TOKEN });
+  const left = { skipped: false, keys: undefined };
+  countSetupStepLeft(github, { ...left, github: undefined });
+  countSetupStepLeft(github, { ...left, github: { access: undefined, known: false } });
+  countSetupStepLeft(github, { ...left, github: { access: undefined, known: true } });
+  countSetupStepLeft(github, { ...left, github: { access: GITHUB_ACCESS.TOKEN, known: true } });
 
   assert.deepEqual(counted, [
     {
