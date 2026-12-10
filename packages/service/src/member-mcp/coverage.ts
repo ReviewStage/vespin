@@ -276,7 +276,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     renameTerminal: SCREEN_ONLY,
     endTerminal: SCREEN_ONLY,
     clear: NOT_YET_BUILT,
-    move: RETIRED,
     remindThread: NOT_YET_BUILT,
     doneThread: NOT_YET_BUILT,
     readButton: SCREEN_ONLY,

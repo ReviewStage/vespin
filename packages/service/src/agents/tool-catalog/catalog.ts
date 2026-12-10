@@ -374,7 +374,6 @@ function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValu
     browserSession: session,
     conversationId: admitted.target.conversationId,
     transcript: admitted.target,
-    openSandbox: () => Promise.resolve(),
   };
 
   return runBrowserTool(call, input);

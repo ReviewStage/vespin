@@ -164,7 +164,6 @@ export interface BrowserCall {
   readonly browserSession: string;
   readonly conversationId: string;
   readonly transcript: ConversationTarget;
-  readonly openSandbox: () => PromiseLike<void>;
 }
 
 export function browserNotRun(reason: string): BrowserToolResult {
@@ -519,12 +518,6 @@ export function runBrowserTool(
   const { actions } = read.success;
 
   return Effect.gen(function* () {
-    const opened = yield* Effect.result(
-      Effect.tryPromise({ try: async () => call.openSandbox(), catch: () => "not opened" }),
-    );
-
-    if (Result.isFailure(opened)) return browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX);
-
     const ran = yield* Effect.result(
       Effect.scoped(
         Effect.gen(function* () {

@@ -504,8 +504,6 @@ export const agentRunsOnRequestSchema = EffectSchema.Union([
 
 export type AgentRunsOnRequest = typeof agentRunsOnRequestSchema.Type;
 
-export const agentMoveRequestSchema = EffectSchema.Struct({ runsOn: agentRunsOnRequestSchema });
-
 export const startBranchSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
