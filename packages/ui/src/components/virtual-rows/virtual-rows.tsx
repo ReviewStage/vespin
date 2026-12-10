@@ -618,7 +618,7 @@ export function VirtualRows({
         }
 
         takeFromEnd();
-        virtualizer.scrollToIndex(index, { align: placing ? "auto" : "center" });
+        virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
         if (row === undefined) bringing.current = { key, drawn: then };
@@ -641,7 +641,7 @@ export function VirtualRows({
       },
       placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce],
+    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce, unplaced],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
