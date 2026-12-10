@@ -96,7 +96,7 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
 
     return {
       tab,
-      desktop: yield* desktopLiveDependencies(tab, {
+      desktop: desktopLiveDependencies(tab, {
         readAgent: (userId, agentId) => run(readVisibleAgent(userId, agentId)),
         connect: (sessionId) => connectDesktopLive(sandbox, pty, image, desktop, sessionId),
       }),

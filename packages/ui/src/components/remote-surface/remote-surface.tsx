@@ -233,3 +233,29 @@ export function RemoteSurface({
     />
   );
 }
+
+export function RemoteView({
+  label,
+  width,
+  height,
+  ref,
+}: {
+  label: string;
+  width: number;
+  height: number;
+  ref?: Ref<HTMLCanvasElement> | undefined;
+}): React.JSX.Element {
+  const ratio = window.devicePixelRatio || 1;
+
+  return (
+    <canvas
+      ref={ref}
+      className="ui-remote-surface"
+      aria-label={label}
+      tabIndex={-1}
+      width={Math.round(width * ratio)}
+      height={Math.round(height * ratio)}
+      style={{ width, height }}
+    />
+  );
+}

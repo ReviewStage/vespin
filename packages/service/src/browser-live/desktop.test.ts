@@ -7,8 +7,7 @@ import type { BrowserLiveDependencies } from "./relay.js";
 
 const AGENT = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 const PLACE = { agentId: AGENT };
-const FIRST = "member-1";
-const SECOND = "member-2";
+const OWNER = "member-1";
 const NOW = new Date(1_000_000);
 const HELD = new Date(1_060_000);
 
@@ -29,7 +28,7 @@ const TAB_ROUTE: BrowserLiveDependencies = {
 
 const AGENT_ROW = {
   id: AGENT,
-  userId: FIRST,
+  userId: OWNER,
   conversationId: "conversation-1",
   taskId: "0f9e8d7c-6b5a-4f3e-8d2c-1b0a9f8e7d6c",
   githubAccess: GITHUB_ACCESS.APP,
@@ -37,39 +36,26 @@ const AGENT_ROW = {
 };
 
 it.effect(
-  "one member drives an agent's desktop at a time, and the desktop reads as driven until they hand it back",
+  "no member can take over an agent's desktop, which is reached only through its agent",
   () =>
     Effect.gen(function* () {
-      const desktop = yield* desktopLiveDependencies(TAB_ROUTE, {
+      const desktop = desktopLiveDependencies(TAB_ROUTE, {
         readAgent: (_userId, agentId) =>
           Effect.succeed(agentId === AGENT ? Option.some(AGENT_ROW) : Option.none()),
         connect: unused,
       });
 
-      const driverOf = Effect.map(desktop.readTab(SECOND, PLACE, "desktop"), (read) =>
-        Option.map(read, ({ tab }) => tab.driverUserId),
-      );
-
-      assert.equal(yield* desktop.takeOver(AGENT, FIRST, HELD, NOW), true);
-      assert.deepEqual(yield* driverOf, Option.some(FIRST));
-      assert.equal(
-        yield* desktop.takeOver(AGENT, SECOND, HELD, NOW),
-        false,
-        "a second member is refused while the first drives",
-      );
-      assert.equal(yield* desktop.renew(AGENT, SECOND, HELD, NOW), false);
-      assert.equal(yield* desktop.handBack(AGENT, FIRST), true);
-      assert.deepEqual(yield* driverOf, Option.some(null));
-      assert.equal(yield* desktop.takeOver(AGENT, SECOND, HELD, NOW), true);
-      assert.equal(
-        yield* desktop.takeOver(AGENT, FIRST, new Date(HELD.getTime() + 1), HELD),
-        true,
-        "a hold that lapsed no longer keeps anyone out",
+      assert.equal(yield* desktop.takeOver(AGENT, OWNER, HELD, NOW), false);
+      assert.equal(yield* desktop.renew(AGENT, OWNER, HELD, NOW), false);
+      assert.deepEqual(
+        yield* Effect.map(desktop.readTab(OWNER, PLACE, "desktop"), (read) =>
+          Option.map(read, ({ tab }) => tab.driverUserId),
+        ),
+        Option.some(null),
       );
       assert.deepEqual(
-        yield* desktop.readTab(FIRST, { taskId: AGENT_ROW.taskId }, "desktop"),
+        yield* desktop.readTab(OWNER, { taskId: AGENT_ROW.taskId }, "desktop"),
         Option.none(),
-        "a desktop is reached through its agent, never its task",
       );
     }),
 );

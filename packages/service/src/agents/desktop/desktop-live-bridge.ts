@@ -19,75 +19,17 @@ export const DESKTOP_LIVE = {
   TARGET: "desktop",
   FRAMES_PER_SECOND: 8,
   JPEG_QUALITY: 7,
-  WHEEL_NOTCH: 50,
-  MAX_WHEEL_CLICKS: 20,
-  TYPE_DELAY_MS: 8,
 } as const;
 
 const DESKTOP_BRIDGE_SOURCE = `"use strict";
-const { spawn, execFile } = require("node:child_process");
-const [display, width, height, fps, quality, target, notch, most, typeDelay] = process.argv.slice(-9);
+const { spawn } = require("node:child_process");
+const [display, width, height, fps, quality, target] = process.argv.slice(-6);
 const env = { ...process.env, DISPLAY: display };
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
-const NAMED = {
-  Enter: "Return", Backspace: "BackSpace", Tab: "Tab", Escape: "Escape", " ": "space",
-  ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down",
-  Home: "Home", End: "End", PageUp: "Prior", PageDown: "Next", Delete: "Delete", Insert: "Insert",
-  Shift: "Shift_L", Control: "Control_L", Alt: "Alt_L", Meta: "Control_L", CapsLock: "Caps_Lock",
-  ContextMenu: "Menu",
-};
-const BUTTONS = { left: "1", middle: "2", right: "3" };
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
 const SAME_FRAME_EVERY_MS = 1000;
-const keysHeld = new Set();
-const buttonsHeld = new Set();
-let chain = Promise.resolve();
-const xdo = (args) => {
-  chain = chain.then(() => new Promise((done) => {
-    try { execFile("xdotool", args, { env }, () => done()); } catch { done(); }
-  }));
-};
-const keysymOf = (key) => {
-  if (NAMED[key] !== undefined) return NAMED[key];
-  if (/^F[0-9]{1,2}$/.test(key)) return key;
-  return [...key].length === 1 ? "U" + key.codePointAt(0).toString(16) : undefined;
-};
-const point = (params) => [String(Math.round(params.x)), String(Math.round(params.y))];
-let wheel = { x: 0, y: 0 };
-const clicksOf = (ticks, back, forth) =>
-  ticks === 0 ? [] : ["click", "--repeat", String(Math.min(Math.abs(ticks), Number(most))), ticks > 0 ? forth : back];
-const mouse = (params) => {
-  const move = ["mousemove", ...point(params)];
-  const button = BUTTONS[params.button];
-  if (params.type === "mouseMoved") return xdo(move);
-  if (params.type === "mousePressed" && button !== undefined) {
-    buttonsHeld.add(button);
-    return xdo([...move, "mousedown", button]);
-  }
-  if (params.type === "mouseReleased" && button !== undefined) {
-    buttonsHeld.delete(button);
-    return xdo([...move, "mouseup", button]);
-  }
-  if (params.type !== "mouseWheel") return;
-  wheel = { x: wheel.x + (params.deltaX || 0), y: wheel.y + (params.deltaY || 0) };
-  const across = Math.trunc(wheel.x / Number(notch));
-  const down = Math.trunc(wheel.y / Number(notch));
-  wheel = { x: wheel.x - across * Number(notch), y: wheel.y - down * Number(notch) };
-  const clicks = [...clicksOf(down, "4", "5"), ...clicksOf(across, "6", "7")];
-  if (clicks.length > 0) xdo([...move, ...clicks]);
-};
-const key = (params) => {
-  const keysym = keysymOf(params.key);
-  if (keysym === undefined) return;
-  if (params.type === "keyUp") {
-    keysHeld.delete(keysym);
-    return xdo(["keyup", keysym]);
-  }
-  keysHeld.add(keysym);
-  xdo(["keydown", keysym]);
-};
 let grab;
 let waiting = false;
 let next;
@@ -152,9 +94,6 @@ const answers = {
   "Page.startScreencast": () => (start(), {}),
   "Page.stopScreencast": () => (stop(), {}),
   "Page.screencastFrameAck": () => (acked(), {}),
-  "Input.dispatchMouseEvent": (params) => (mouse(params), {}),
-  "Input.dispatchKeyEvent": (params) => (key(params), {}),
-  "Input.insertText": (params) => (xdo(["type", "--delay", typeDelay, "--", String(params.text).replaceAll("\\0", "")]), {}),
 };
 const heard = (line) => {
   let command;
@@ -167,9 +106,7 @@ const heard = (line) => {
 };
 const leave = () => {
   stop();
-  for (const keysym of keysHeld) xdo(["keyup", keysym]);
-  for (const button of buttonsHeld) xdo(["mouseup", button]);
-  chain.then(() => process.exit(0));
+  process.exit(0);
 };
 say({ bridge: "ready" });
 let pending = "";
@@ -198,9 +135,6 @@ function desktopBridge(display: string): CommandAsk {
       String(DESKTOP_LIVE.FRAMES_PER_SECOND),
       String(DESKTOP_LIVE.JPEG_QUALITY),
       DESKTOP_LIVE.TARGET,
-      String(DESKTOP_LIVE.WHEEL_NOTCH),
-      String(DESKTOP_LIVE.MAX_WHEEL_CLICKS),
-      String(DESKTOP_LIVE.TYPE_DELAY_MS),
     ],
   };
 }

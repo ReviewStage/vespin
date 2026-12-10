@@ -5,6 +5,7 @@ import {
   REMOTE_POINTER_ACTION,
   type RemotePointer,
   RemoteSurface,
+  RemoteView,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -66,8 +67,25 @@ function RemoteSurfaces(): React.JSX.Element {
   );
 }
 
+function RemoteViews(): React.JSX.Element {
+  return (
+    <CatalogSection id="remote-surface-view" title="Watched only">
+      <RemoteView label="The desktop" width={WIDTH} height={HEIGHT} />
+    </CatalogSection>
+  );
+}
+
+function RemoteSurfaceExamples(): React.JSX.Element {
+  return (
+    <>
+      <RemoteSurfaces />
+      <RemoteViews />
+    </>
+  );
+}
+
 export const REMOTE_SURFACE_EXAMPLE: Example = {
   id: "remote-surface",
   title: "Remote surface",
-  Render: RemoteSurfaces,
+  Render: RemoteSurfaceExamples,
 };
