@@ -1,7 +1,5 @@
 mode: shadow
 
-# Files no test reads. A pull request that only changes these doesn't make Turnstile
-# Select run every test. Remove an entry if a test starts reading files from it.
 ignore:
   - ".agents/skills/changelog-screenshots/scripts/**"
   - ".agents/skills/changelog-screenshots/staging/releases/**"
