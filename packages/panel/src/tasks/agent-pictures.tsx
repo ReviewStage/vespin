@@ -608,6 +608,10 @@ export function useLineAttachments(message: AgentTranscriptMessage): UseLineAtta
   return { attachments, reading };
 }
 
+function playsInLine(chip: FileChip): boolean {
+  return isVideoDataUrl(chip.url) || isAudioDataUrl(chip.url);
+}
+
 function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
   const door = useContext(AgentPicturesContext);
 
@@ -658,6 +662,20 @@ export function KeptFileChips({
   const drawn = new Set(useContext(WordFilesContext)?.names);
   const chips = useKeptChips(files.filter((file) => !drawn.delete(file.name)));
   const addToDescription = useAddToDescription();
+  const played = chips.filter(playsInLine);
+  const rest = chips.filter((chip) => !playsInLine(chip));
 
-  return <AttachedFileChips files={chips} uploading={sending} action={addToDescription} />;
+  return (
+    <>
+      {played.map((chip, index) => (
+        <PictureBlock
+          key={index}
+          state={{ kind: PICTURE_STATE.READY, url: chip.url }}
+          alt={chip.name}
+          caption={undefined}
+        />
+      ))}
+      <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />
+    </>
+  );
 }
