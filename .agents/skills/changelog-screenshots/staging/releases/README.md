@@ -146,7 +146,15 @@ When Computer use left Experimental (#12721), the developer asked for a graphic 
 
 0.59.0 has no staging patch. Its Managers in Slack is a mockup, `v0.59.0-slack.html`, built from 0.40.0's page at Dean's ask after he turned down a close-up of a Manager's settings with its Slack app row Installed: acme's Slack with no thread pane, a DM to the Release manager open, which posts as its own app under its own name, APP badge, and face, and the sidebar's Apps section listing each Manager's app beside Vespin. Each face is the PNG the service sets as the app's Slack icon (`/api/slack/manager-face`, kept under `assets/manager-face-*.png`). Lato is laid from `fonts/` as for 0.40.0.
 
-0.58.0 was shot from its tag on the Mac Mini, its display 1920 by 1080, so the window opens at 1060 by 575 points with the page zoomed 1.8 times. `v0.58.0.patch` holds 0.57.0's fixture staging with three steps of its own in `shot-steps.ts`. `started` opens the Release manager's chat. `answer` opens a thread's answer for editing and picks Wait. `cursor` holds the New Manager dialog's model picker open. The fixture loader derives Manager chat threads, since an answer is edited in place only in a thread. The `patch-dist.sh` sed no longer matched the build, so the window was let past the screen with 0.57.0's perl edit. At Dean's ask, Cursor got a card in place of its picker shot: just Cursor's mark on the cards' graphite, after the plain cards other changelogs give a new model. `v0.58.0-provider-mark-card.html` draws it, and its `m=gemini` draws 0.53.0's Gemini for everyone, added then. 0.60.0's Gemini on your own machine has no picture.
+0.58.0 was shot from its tag on the Mac Mini, its display 1920 by 1080, so the window opens at 1060 by 575 points with the page zoomed 1.8 times. `v0.58.0.patch` holds 0.57.0's fixture staging with three steps of its own in `shot-steps.ts`. `started` opens the Release manager's chat. `answer` opens a thread's answer for editing and picks Wait. `cursor` holds the New Manager dialog's model picker open. The fixture loader derives Manager chat threads, since an answer is edited in place only in a thread. The `patch-dist.sh` sed no longer matched the build, so after `build.sh` stopped at that check, 0.57.0's edit was run by hand in `apps/desktop`, and then `patch-dist.sh`'s `changelog-focus` hook was appended, as the script does:
+
+```sh
+perl -pi -e 's/let ([A-Za-z_\$]+)=([A-Za-z_\$]+)\.default\.join\(([A-Za-z_\$]+)\.getPath\("appData"\),([A-Za-z_\$]+)\)/let $1=process.argv.find((a)=>a.startsWith("--user-data-dir="))?.slice(16)??$2.default.join($3.getPath("appData"),$4)/' dist/main.js
+```
+
+Each shot was then taken with `APP_SHOT_SIZE=1060x575 APP_SHOT_ZOOM=1.8 APP_SHOT_SETTLE=14 APP_SHOT_STEP=<step> window.sh <out.png> --profile inbox`.
+
+At Dean's ask, Cursor got a card in place of its picker shot: just Cursor's mark on the cards' graphite, after the plain cards other changelogs give a new model. `v0.58.0-provider-mark-card.html` draws it, and its `m=gemini` draws 0.53.0's Gemini for everyone, added then. 0.60.0's Gemini on your own machine has no picture.
 
 0.12.0 was shot from `6d47d20f`, the head of its version pull request (#2421), before the tag existed; `v0.12.0` itself is `0dec8cda`.
 
