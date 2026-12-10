@@ -279,7 +279,7 @@ export const EDIT_HISTORY_READ = {
   READ: "read",
 } as const;
 
-interface EditVersion {
+export interface EditVersion {
   readonly text: string;
   readonly writtenAt: number;
 }
