@@ -84,6 +84,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
@@ -183,7 +184,7 @@ function fakeSlack(
   };
 }
 
-const FILE_TRANSFER = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+const FILE_TRANSFER = slackFileTransferFake();
 
 function slackRequest(
   contentType: string,
@@ -1624,13 +1625,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         "https://files.slack.test/bundle.zip": Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0xff]),
       } as const satisfies Record<string, Uint8Array>;
 
-      const transfer = {
-        send: () => Effect.void,
-        read: (url: string) =>
-          Effect.succeed(
-            Object.entries(shared).find(([at]) => at === url)?.[1] ?? new Uint8Array(),
-          ),
-      };
+      const transfer = slackFileTransferFake(shared);
 
       const bot = Layer.succeed(
         SlackBot,

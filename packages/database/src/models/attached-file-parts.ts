@@ -18,6 +18,7 @@ import {
   type UIMessage,
 } from "ai";
 import { Schema as EffectSchema, Option } from "effect";
+import type { StoredAttachment } from "./attachment-body.js";
 
 export const MENTIONED_HEADING =
   "Mentioned in this message, as it stood when the message was sent:";
@@ -47,7 +48,10 @@ export type KeptImage =
     }
   | { readonly omitted: PictureOmission };
 
-export type HandedFile = AgentAttachment & { readonly kept?: KeptImage | undefined };
+export type HandedFile = AgentAttachment & {
+  readonly kept?: KeptImage | undefined;
+  readonly stored?: StoredAttachment | undefined;
+};
 
 const OMISSION_WORDS = {
   [PICTURE_OMISSION.LIMIT]: `this transcript already keeps ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION / 1_000_000} MB of pictures`,

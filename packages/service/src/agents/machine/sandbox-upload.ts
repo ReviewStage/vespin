@@ -41,7 +41,7 @@ export interface FileProbe {
   readonly head: Uint8Array;
 }
 
-function assertConfigSafe(url: string): void {
+export function assertConfigSafe(url: string): void {
   if (/["\\\r\n]/.test(url)) {
     throw new Error("sandbox-upload: a presigned URL holds no quote, backslash, or line break.");
   }

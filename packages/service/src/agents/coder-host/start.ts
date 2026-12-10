@@ -17,6 +17,7 @@ import {
   readNewestAgentPlace,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -31,6 +32,7 @@ import { isWorkspaceMember, readAccountNames } from "@repo/database/models/works
 import {
   type AwaitingLineMetadata,
   automationLineMetadata,
+  type ConversationTarget,
   type LineSender,
 } from "@repo/database/models/writer";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -182,6 +184,7 @@ export type StartAsk = StartPlace & {
   readonly idempotencyKey: string;
   readonly choice: ModelChoice | undefined;
   readonly attachments?: readonly AgentAttachment[] | undefined;
+  readonly keptFiles?: KeptFiles | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly automationId?: string | undefined;
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
@@ -205,6 +208,10 @@ export type StartAsk = StartPlace & {
   readonly byTool?: boolean | undefined;
   readonly forTeammate?: boolean | undefined;
 };
+
+export type KeptFiles = (
+  target: ConversationTarget,
+) => Effect.Effect<readonly HandedFile[], never, DatabaseServices>;
 
 export interface StartReach {
   readonly repository: string;
@@ -1058,11 +1065,16 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
       asked = true;
 
+      const kept =
+        ask.keptFiles === undefined
+          ? []
+          : yield* ask.keptFiles({ userId: agent.userId, conversationId: agent.conversationId });
+
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
         sendKey: randomUUID(),
         text: handed,
-        attachments,
+        attachments: [...(attachments ?? []), ...kept],
         line: {
           ...openingOf(agent, ask, brief, rules.startLine),
           ...(serverWords === undefined ? undefined : { serverWords }),

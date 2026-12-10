@@ -15,6 +15,7 @@ export const DEVICE_AGENT_BOUNDS = {
   MAX_LINES_READ_BYTES: 2_000_000,
   MAX_PROBE_HEAD_BYTES: 4_096,
   UPLOAD_WAIT_MS: 100_000,
+  FETCH_WAIT_MS: 120_000,
 } as const;
 
 export const DEVICE_AGENT_LINE_KIND = {
@@ -52,6 +53,7 @@ export const DEVICE_AGENT_REQUEST_KIND = {
   DIFF_CHECKOUT: "diff_checkout",
   PROBE_FILE: "probe_file",
   UPLOAD_FILE: "upload_file",
+  FETCH_FILE: "fetch_file",
 } as const;
 
 export type DeviceAgentRequestKind =
@@ -67,6 +69,7 @@ export const DEVICE_CAPABILITY = {
   SCRUBBED_ACCOUNT_CREDENTIALS: "account-credentials",
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
   UPLOAD_FILE: "upload-file",
+  FETCH_FILE: "fetch-file",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
@@ -160,6 +163,11 @@ const deviceAgentUploadAnswerSchema = EffectSchema.Struct({
   uploaded: EffectSchema.Boolean,
 });
 
+const deviceAgentFetchAnswerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.FETCH_FILE),
+  fetched: EffectSchema.Boolean,
+});
+
 const deviceAgentProbeFields = {
   kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.PROBE_FILE),
   size: EffectSchema.NullOr(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0))),
@@ -182,6 +190,7 @@ export const deviceAgentAnswerSchema = EffectSchema.Union([
     ),
   }),
   deviceAgentUploadAnswerSchema,
+  deviceAgentFetchAnswerSchema,
 ]);
 
 export type DeviceAgentAnswer = typeof deviceAgentAnswerSchema.Type;
@@ -321,6 +330,12 @@ export const deviceAgentUploadArgsSchema = EffectSchema.Struct({
   headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
 });
 
+export const deviceAgentFetchArgsSchema = EffectSchema.Struct({
+  path: EffectSchema.String,
+  url: EffectSchema.String,
+  mode: EffectSchema.Int,
+});
+
 const deviceField = { deviceId: wireUuidSchema };
 
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
@@ -403,6 +418,7 @@ export const deviceAgentAnswerRequestSchema = EffectSchema.Struct({
       ),
     }),
     deviceAgentUploadAnswerSchema,
+    deviceAgentFetchAnswerSchema,
   ]),
 });
 

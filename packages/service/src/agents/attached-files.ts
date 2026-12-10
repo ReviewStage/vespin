@@ -15,8 +15,10 @@ import {
   isInlinedText,
 } from "@repo/features/agent-wire";
 import { placedFiles } from "@repo/features/file-marker";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { WireBoundaryInput } from "@repo/wire";
 import type { UserContent } from "ai";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { keepPictureNote } from "../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 
@@ -53,10 +55,10 @@ function keptImage(
 
 export function keptHandedImages(
   target: ConversationTarget,
-  files: readonly AgentAttachment[],
+  files: readonly HandedFile[],
 ): Effect.Effect<readonly HandedFile[], TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.forEach(files, (file) =>
-    KEPT_IMAGE_TYPES.has(file.mediaType)
+    KEPT_IMAGE_TYPES.has(file.mediaType) && file.kept === undefined
       ? Effect.map(keptImage(target, file), (kept): HandedFile => ({ ...file, kept }))
       : Effect.succeed<HandedFile>(file),
   );
@@ -70,14 +72,37 @@ export function senderLabel(teammate: string): string {
   return `${SENDER_LABEL_LEAD}${teammate}${SENDER_LABEL_TAIL}`;
 }
 
+export const STORED_FILE_OPTION = "vespinStoredFile";
+
+const StoredFileOptionSchema = Schema.Struct({
+  [STORED_FILE_OPTION]: Schema.Struct({ blobKey: Schema.String, byteCount: Schema.Int }),
+});
+
+const readStoredFileOption = Schema.decodeUnknownOption(StoredFileOptionSchema);
+
+export interface StoredFileBody {
+  readonly blobKey: string;
+  readonly byteCount: number;
+}
+
+export function storedFileOf(providerOptions: WireBoundaryInput): StoredFileBody | undefined {
+  return Option.getOrUndefined(
+    Option.map(readStoredFileOption(providerOptions), (read) => read[STORED_FILE_OPTION]),
+  );
+}
+
+function filePartOf(file: HandedFile): ContentPart {
+  const part = { type: "file" as const, mediaType: file.mediaType, filename: file.name };
+
+  if (file.stored === undefined) return { ...part, data: dataUrl(file.mediaType, file.data) };
+  const { blobKey, byteCount } = file.stored;
+
+  return { ...part, data: "", providerOptions: { [STORED_FILE_OPTION]: { blobKey, byteCount } } };
+}
+
 function handedFileParts(file: HandedFile): ContentPart[] {
   return [
-    {
-      type: "file" as const,
-      data: dataUrl(file.mediaType, file.data),
-      mediaType: file.mediaType,
-      filename: file.name,
-    },
+    filePartOf(file),
     ...(file.kept === undefined
       ? []
       : [{ type: "text" as const, text: keptImageLine(file.name, file.kept) }]),
@@ -109,17 +134,21 @@ function headOf(text: string): string {
   return head;
 }
 
-function sizeWords(bytes: Uint8Array): string {
-  return `${bytes.byteLength.toLocaleString("en-US")} bytes`;
+function sizeWords(byteCount: number): string {
+  return `${byteCount.toLocaleString("en-US")} bytes`;
 }
 
 export function writtenFileLine(
   name: string,
   mediaType: string,
   path: string,
-  bytes: Uint8Array,
+  byteCount: number,
 ): string {
-  return `[${name} (${mediaType}, ${sizeWords(bytes)}) was attached: it is at ${path}, read it from there with your own tools]`;
+  return `[${name} (${mediaType}, ${sizeWords(byteCount)}) was attached: it is at ${path}, read it from there with your own tools]`;
+}
+
+export function unreachedFileLine(name: string, mediaType: string, byteCount: number): string {
+  return `[${name} (${mediaType}, ${sizeWords(byteCount)}) was attached, but it is too large to reach this machine; updating ${PRODUCT_NAME} on it lets such files through]`;
 }
 
 export function writtenTextLine(name: string, path: string, bytes: Uint8Array): string {
@@ -127,7 +156,7 @@ export function writtenTextLine(name: string, path: string, bytes: Uint8Array): 
   const head = headOf(text);
   const lines = lineCount(text);
   const shown = lineCount(head);
-  const size = `${sizeWords(bytes)}, ${lines.toLocaleString("en-US")} lines`;
+  const size = `${sizeWords(bytes.byteLength)}, ${lines.toLocaleString("en-US")} lines`;
   const intro = `[${name} (${AGENT_ATTACHMENT_TYPE.TEXT}, ${size}) was attached: it is at ${path}, too large to inline, so read it from there. Its first ${shown === 1 ? "line" : `${shown} lines`}:]`;
 
   return `${intro}\n${inlinedFile(name, head)}`;

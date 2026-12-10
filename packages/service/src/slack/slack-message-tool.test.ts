@@ -17,6 +17,7 @@ import { CODER } from "../agents/coder-host/bounds.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -118,6 +119,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       const sent: Uint8Array[] = [];
 
       const transfer: SlackFileTransfer = {
+        ...slackFileTransferFake(),
         send: (url, bytes) => Effect.sync(() => void (url === UPLOAD_URL && sent.push(bytes))),
         read: () => Effect.die("Slack's files were read"),
       };

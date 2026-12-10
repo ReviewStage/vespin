@@ -26,7 +26,12 @@ import {
   touchSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
-import { type SettledAgentTurn, storeWriter, turnOpeningLine } from "@repo/database/models/writer";
+import {
+  type ConversationTarget,
+  type SettledAgentTurn,
+  storeWriter,
+  turnOpeningLine,
+} from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
@@ -55,7 +60,7 @@ import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/med
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
-import { MAX_VIDEO_BYTES } from "@repo/features/video-signature";
+import { MAX_MEDIA_FILE_BYTES, MAX_VIDEO_BYTES } from "@repo/features/video-signature";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
@@ -82,7 +87,7 @@ import {
   type SummaryModelOf,
 } from "../agents/coder-host/replay-summary.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { placeOfAgent, startAgent } from "../agents/coder-host/start.js";
+import { type KeptFiles, placeOfAgent, startAgent } from "../agents/coder-host/start.js";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -98,6 +103,12 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
+import { keepLandedMedia } from "../storage/attachment-keeps.js";
+import {
+  landStream,
+  reserveAttachmentUpload,
+  withAttachmentUploads,
+} from "../storage/attachment-uploads.js";
 import {
   type SlackAgentBot,
   SlackBot,
@@ -128,11 +139,15 @@ const SHARED_PDF = { TYPE: "application/pdf", EXTENSION: ".pdf" } as const;
 
 const SHARED_FILE_NAME = { IMAGE: "image", PDF: "document.pdf", FILE: "file" } as const;
 
-const SHARED_KIND = { IMAGE: "image", PDF: "pdf", FILE: "file" } as const;
+const SHARED_KIND = { IMAGE: "image", PDF: "pdf", FILE: "file", MEDIA: "media" } as const;
 
 type SharedKind = (typeof SHARED_KIND)[keyof typeof SHARED_KIND];
 
 const SHARED_FILE_BYTES = Math.max(AGENT_BOUNDS.MAX_TEXT_BYTES, AGENT_BOUNDS.MAX_FILE_BYTES);
+
+const PLAYED_MIME_PREFIXES = ["video/", "audio/"] as const;
+
+const UNTYPED_FILE = "application/octet-stream";
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -335,12 +350,23 @@ function sharedFileUrl(file: SharedFile): string | undefined {
   return file.url_private_download;
 }
 
+function storableMedia(file: SharedFile): boolean {
+  return (
+    file.url_private_download !== undefined &&
+    file.size !== undefined &&
+    file.size <= MAX_MEDIA_FILE_BYTES &&
+    PLAYED_MIME_PREFIXES.some((prefix) => file.mimetype?.startsWith(prefix) === true)
+  );
+}
+
 function sharedKindOf(file: SharedFile): SharedKind | undefined {
   if (sharedImageUrls(file).length > 0) return SHARED_KIND.IMAGE;
 
   if (sharedPdfUrl(file) !== undefined) return SHARED_KIND.PDF;
 
-  return sharedFileUrl(file) === undefined ? undefined : SHARED_KIND.FILE;
+  if (sharedFileUrl(file) !== undefined) return SHARED_KIND.FILE;
+
+  return storableMedia(file) ? SHARED_KIND.MEDIA : undefined;
 }
 
 function readableFile(file: SharedFile): boolean {
@@ -506,6 +532,7 @@ const SHARED_UNNAMED = {
   [SHARED_KIND.IMAGE]: SHARED_FILE_NAME.IMAGE,
   [SHARED_KIND.PDF]: SHARED_FILE_NAME.PDF,
   [SHARED_KIND.FILE]: SHARED_FILE_NAME.FILE,
+  [SHARED_KIND.MEDIA]: SHARED_FILE_NAME.FILE,
 } as const satisfies Record<SharedKind, string>;
 
 function readShared(
@@ -523,25 +550,40 @@ function readShared(
   return kind === SHARED_KIND.PDF ? readSharedPdf(bot, url, room) : readSharedFile(bot, url, room);
 }
 
+interface SharedFilesRead {
+  readonly attachments: readonly AgentAttachment[];
+  readonly stored: readonly SharedFile[];
+}
+
+function storedWhenOverRoom(file: SharedFile, kind: SharedKind, room: number): boolean {
+  if (kind === SHARED_KIND.MEDIA) return true;
+
+  return (
+    kind === SHARED_KIND.FILE && storableMedia(file) && file.size !== undefined && file.size > room
+  );
+}
+
 const sharedFiles = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   files: readonly SharedFile[],
 ) {
   const attachments: AgentAttachment[] = [];
+  const stored: SharedFile[] = [];
   let bytesTogether = 0;
 
   for (const file of files) {
-    if (attachments.length === AGENT_BOUNDS.MAX_ATTACHMENTS) break;
+    if (attachments.length + stored.length === AGENT_BOUNDS.MAX_ATTACHMENTS) break;
     const kind = sharedKindOf(file);
 
     if (kind === undefined) continue;
+    const room = AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - bytesTogether;
 
-    const read = yield* readShared(
-      bot,
-      file,
-      kind,
-      AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - bytesTogether,
-    );
+    if (storedWhenOverRoom(file, kind, room)) {
+      stored.push(file);
+      continue;
+    }
+
+    const read = yield* readShared(bot, file, kind, room);
 
     if (Option.isNone(read)) continue;
     const { bytes, mediaType } = read.value;
@@ -550,8 +592,47 @@ const sharedFiles = Effect.fnUntraced(function* (
     attachments.push({ name: sharedFileName(file, SHARED_UNNAMED[kind]), mediaType, data });
   }
 
-  return attachments;
+  return { attachments, stored } satisfies SharedFilesRead;
 });
+
+const keptSharedFile = (bot: SlackWorkspaceBot, target: ConversationTarget, file: SharedFile) =>
+  Effect.gen(function* () {
+    const url = file.url_private_download;
+
+    if (url === undefined) return [];
+    const reserved = yield* reserveAttachmentUpload;
+    const terms = { contentType: file.mimetype ?? UNTYPED_FILE, maxBytes: MAX_MEDIA_FILE_BYTES };
+
+    const landed = Option.flatten(
+      yield* bot.downloadInto(url, MAX_MEDIA_FILE_BYTES, (body) =>
+        landStream(reserved.blobKey, body, terms),
+      ),
+    );
+
+    if (Option.isNone(landed)) return [];
+    const name = sharedFileName(file, SHARED_FILE_NAME.FILE);
+
+    return Option.toArray(yield* keepLandedMedia(target, { name, reserved, landed: landed.value }));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning("a shared Slack file was not kept", { failure: failureKind(failure) }),
+        [],
+      ),
+    ),
+  );
+
+function keptSharedFiles(bot: SlackWorkspaceBot, files: readonly SharedFile[]): KeptFiles {
+  return (target) =>
+    files.length === 0
+      ? Effect.succeed([])
+      : withAttachmentUploads(
+          Effect.map(
+            Effect.forEach(files, (file) => keptSharedFile(bot, target, file)),
+            (kept) => kept.flat(),
+          ),
+        );
+}
 
 function plainReply(text: string): SlackMessageContent {
   return {
@@ -933,7 +1014,7 @@ const sendToAgent = Effect.fnUntraced(function* (
   }
 
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
-  const attachments = yield* sharedFiles(bot, addressed.files);
+  const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const manager = agent.value.kind === AGENT_KIND.MANAGER;
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
 
@@ -968,6 +1049,11 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
+  const storedFiles = yield* keptSharedFiles(
+    bot,
+    stored,
+  )({ userId: agent.value.userId, conversationId: agent.value.conversationId });
+
   const sent = yield* Effect.result(
     steerAgent(
       yield* routedSessions(userId),
@@ -985,7 +1071,7 @@ const sendToAgent = Effect.fnUntraced(function* (
                 teammate,
                 earlierLines,
               ),
-        attachments,
+        attachments: [...attachments, ...storedFiles],
         serverWords: addressed.text,
         clientKey: addressed.eventId,
         sender:
@@ -1094,7 +1180,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   const naming = yield* mentionNaming(bot, heard, organizationId, userId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
-  const attachments = yield* sharedFiles(bot, addressed.files);
+  const { attachments, stored } = yield* sharedFiles(bot, addressed.files);
   const made = yield* Effect.result(slackTaskOf(addressed, organizationId, userId, repository));
 
   if (Result.isFailure(made)) {
@@ -1118,6 +1204,7 @@ const startFromSlack = Effect.fnUntraced(function* (
       choice: undefined,
       prompt: startPrompt(addressed, earlierLines, permalink),
       attachments,
+      keptFiles: keptSharedFiles(bot, stored),
       carried: slackLine(
         addressed,
         permalink,

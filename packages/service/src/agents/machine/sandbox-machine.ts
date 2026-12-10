@@ -162,6 +162,7 @@ import {
   WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
+import { fetchFileAsk, fetchMissed, fileFetched, fileFetches } from "./stored-file-fetch.js";
 
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
@@ -212,6 +213,7 @@ const SANDBOX_LAYOUT: MachineLayout = {
   linesRead: true,
   diskSessions: false,
   permissionModes: true,
+  fetchesFiles: true,
 };
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
@@ -670,6 +672,18 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
     writeFiles: (place, files) => api.writeFiles(place, files),
 
     writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
+
+    fetchFiles: (place, files) =>
+      Effect.flatMap(fileFetches(files), (fetches) =>
+        Effect.forEach(
+          fetches,
+          (fetch) =>
+            Effect.flatMap(api.run(place, fetchFileAsk(fetch)), (ran) =>
+              fileFetched(ran) ? Effect.void : fetchMissed(fetch),
+            ),
+          { discard: true },
+        ),
+      ),
 
     writeLine: () => Effect.die(new Error("a sandbox's runner reads its lines from the service")),
 

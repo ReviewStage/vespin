@@ -3,6 +3,7 @@ import type { LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
@@ -16,6 +17,7 @@ import {
   type Option,
   type Redacted,
 } from "effect";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
 import type {
   AgentRepositoryRead,
@@ -60,6 +62,7 @@ export interface MachineLayout {
   readonly linesRead: boolean;
   readonly diskSessions: boolean;
   readonly permissionModes: boolean;
+  readonly fetchesFiles: boolean;
 }
 
 export interface RunnerMark {
@@ -269,6 +272,10 @@ export interface AgentMachineService {
     place: MachinePlace,
     files: readonly HomeFile[],
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
+  readonly fetchFiles: (
+    place: MachinePlace,
+    files: readonly StoredRunnerLineFile[],
+  ) => Effect.Effect<void, SandboxError | LaunchRefused | BlobStoreFailure>;
   readonly checkOutMissing: (
     place: MachinePlace,
     target: ConversationTarget,

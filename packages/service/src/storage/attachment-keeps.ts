@@ -1,7 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
+  keepConversationPicture,
   keepConversationPictures,
   type PictureToKeep,
+  readConversationStoredFile,
 } from "@repo/database/models/conversation-pictures";
 import {
   type DescriptionAttachmentKeep,
@@ -9,21 +12,26 @@ import {
 } from "@repo/database/models/description-attachments";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
 import {
   CONVERSATION_PICTURE_BOUNDS,
   type ConversationMediaType,
+  isPlayedType,
   type KeptPicture,
   PICTURE_OMISSION,
   type PictureOmission,
 } from "@repo/features/conversation-picture-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
+import { type MeasuredMedia, measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import {
   type AttachmentUploads,
+  type LandedUpload,
   phoneCopyType,
   putAttachment,
+  type ReservedUpload,
   withAttachmentUploads,
 } from "./attachment-uploads.js";
 import type { BlobStoreFailure } from "./blob-store.js";
@@ -145,4 +153,51 @@ export function keepDescriptionFileBytes(
         keepDescriptionAttachment(userId, taskId, { contentType: file.contentType, stored }),
     ),
   );
+}
+
+export interface LandedFile {
+  readonly name: string;
+  readonly reserved: ReservedUpload;
+  readonly landed: LandedUpload;
+}
+
+function landedMedia(sample: Uint8Array): MeasuredMedia | undefined {
+  const sniffed = sniffMediaType(sample);
+
+  if (sniffed === undefined || !isPlayedType(sniffed)) return undefined;
+
+  return measuredMedia(sample, sniffed) ?? { contentType: sniffed, width: 0, height: 0 };
+}
+
+export function keepLandedMedia(
+  target: ConversationTarget,
+  file: LandedFile,
+): Effect.Effect<Option.Option<HandedFile>, TaskStoreFailure, DatabaseServices> {
+  const { reserved, landed } = file;
+  const media = landedMedia(landed.sample);
+
+  if (media === undefined) return Effect.succeedNone;
+
+  return Effect.gen(function* () {
+    const kept = yield* keepConversationPicture(target, {
+      stored: { id: reserved.id, blobKey: reserved.blobKey, byteCount: landed.byteCount },
+      sha256: landed.sha256,
+      ...media,
+    });
+
+    if (Option.isNone(kept)) return Option.none();
+    const { id, width, height, mediaType } = kept.value;
+    const stored = yield* readConversationStoredFile(target.conversationId, id);
+
+    return Option.map(
+      stored,
+      (body): HandedFile => ({
+        name: file.name,
+        mediaType: agentAttachmentTypeOf(mediaType),
+        data: "",
+        kept: { id, width, height },
+        stored: body,
+      }),
+    );
+  });
 }

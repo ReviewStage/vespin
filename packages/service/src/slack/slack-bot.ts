@@ -32,6 +32,8 @@ import {
   Result,
   Schedule,
   Schema,
+  type Scope,
+  Stream,
 } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { readAccountPerson } from "../accounts/account-person.js";
@@ -137,9 +139,18 @@ class SlackFileFailure extends Data.TaggedError("SlackFileFailure") {
   }
 }
 
+export interface SlackFileBody {
+  readonly stream: ReadableStream<Uint8Array>;
+  readonly size: number;
+}
+
 export interface SlackFileTransfer {
   readonly send: (url: string, bytes: Uint8Array) => Effect.Effect<void, SlackFileFailure>;
   readonly read: (url: string, maxBytes: number) => Effect.Effect<Uint8Array, SlackFileFailure>;
+  readonly open: (
+    url: string,
+    maxBytes: number,
+  ) => Effect.Effect<SlackFileBody, SlackFileFailure, Scope.Scope>;
 }
 
 export type SlackWebApi = (
@@ -215,6 +226,11 @@ export interface SlackWorkspaceBot {
     text: string,
   ) => Effect.Effect<boolean>;
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
+  readonly downloadInto: <A, E>(
+    url: string,
+    maxBytes: number,
+    into: (body: SlackFileBody) => Effect.Effect<A, E>,
+  ) => Effect.Effect<Option.Option<A>, E>;
 }
 
 export interface SlackTeammate {
@@ -782,6 +798,7 @@ function slackWorkspaceBotOver(
       unreact: () => Effect.succeed(false),
       whisper: () => Effect.succeed(false),
       download: () => Effect.succeedNone,
+      downloadInto: () => Effect.succeedNone,
     };
   }
 
@@ -1007,6 +1024,23 @@ function slackWorkspaceBotOver(
               Effect.map(Option.some),
               Effect.catch(swallowed<Uint8Array>("read a shared file")),
             ),
+    downloadInto: (url, maxBytes, into) =>
+      transfer === undefined
+        ? Effect.succeedNone
+        : Effect.scoped(
+            Effect.flatMap(
+              transfer
+                .open(url, maxBytes)
+                .pipe(
+                  Effect.map(Option.some),
+                  Effect.catch(swallowed<SlackFileBody>("read a shared file")),
+                ),
+              (opened) =>
+                Option.isNone(opened)
+                  ? Effect.succeedNone
+                  : Effect.map(into(opened.value), Option.some),
+            ),
+          ),
   };
 }
 
@@ -1162,6 +1196,23 @@ function slackFileTransfer(
         if (bytes.byteLength > maxBytes) return yield* Effect.fail(failed());
 
         return new Uint8Array(bytes);
+      }),
+    open: (url, maxBytes) =>
+      Effect.gen(function* () {
+        if (!isHttpsOn(url, SLACK_FILE_HOST)) return yield* Effect.fail(failed());
+        const request = HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(token));
+
+        const response = yield* client
+          .execute(request)
+          .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.mapError(failed));
+
+        const size = Number(response.headers["content-length"]);
+
+        if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes) {
+          return yield* Effect.fail(failed());
+        }
+
+        return { stream: Stream.toReadableStream(response.stream), size };
       }),
   };
 }

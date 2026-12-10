@@ -6,10 +6,12 @@ import {
   type DeviceAgentLayout,
   type DeviceAgentRequest,
   deviceAgentDiffArgsSchema,
+  deviceAgentFetchArgsSchema,
   deviceAgentProbeArgsSchema,
   deviceAgentReadArgsSchema,
   deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
@@ -22,12 +24,17 @@ const decodeReadArgs = Schema.decodeUnknownOption(deviceAgentReadArgsSchema);
 const decodeDiffArgs = Schema.decodeUnknownOption(deviceAgentDiffArgsSchema);
 const decodeProbeArgs = Schema.decodeUnknownOption(deviceAgentProbeArgsSchema);
 const decodeUploadArgs = Schema.decodeUnknownOption(deviceAgentUploadArgsSchema);
+const decodeFetchArgs = Schema.decodeUnknownOption(deviceAgentFetchArgsSchema);
 
 const DIFF_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS);
 
 const DIFF_KILL_GRACE = Duration.seconds(3);
 
 const UPLOAD_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.UPLOAD_WAIT_MS);
+
+const FETCH_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS);
+
+const HTTP_OK = 200;
 
 export interface LocalAgentRequestBox {
   readonly env: Readonly<Record<string, string>>;
@@ -369,6 +376,74 @@ const answeredUpload = (
     return answer(yield* putFile(file.value.path, upload.value));
   });
 
+const gotFile = (url: string, staged: string, mode: number) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const answered = yield* client.execute(HttpClientRequest.get(url));
+
+    if (
+      answered.status !== HTTP_OK ||
+      Number(answered.headers["content-length"] ?? 0) > MAX_MEDIA_FILE_BYTES
+    ) {
+      return false;
+    }
+
+    yield* Stream.run(answered.stream, fileSystem.sink(staged, { flag: "wx", mode }));
+
+    return true;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(FETCH_DEADLINE),
+    Effect.map(Option.getOrElse(() => false)),
+    Effect.orElseSucceed(() => false),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+  );
+
+export const fetchedAgentFile = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  fetch: typeof deviceAgentFetchArgsSchema.Type,
+): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    if (!fetch.path.startsWith("/")) return false;
+    const target = path.normalize(fetch.path);
+
+    if (!target.startsWith(`${layout.attachments}/`)) return false;
+    const name = target.slice(target.lastIndexOf("/") + 1);
+    const folder = yield* walkedFolder(anchors, parentOf(target), true);
+    const written = `${folder}/${name}`;
+
+    if (name === "" || (yield* isLink(written))) return false;
+    const staged = `${folder}/.${name}.vespin-fetch`;
+    yield* Effect.ignore(fileSystem.remove(staged));
+
+    if (!(yield* gotFile(fetch.url, staged, fetch.mode))) {
+      yield* Effect.ignore(fileSystem.remove(staged));
+
+      return false;
+    }
+
+    yield* fileSystem
+      .rename(staged, written)
+      .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(staged))));
+
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
+
+const answeredFetch = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  fetch: Option.Option<typeof deviceAgentFetchArgsSchema.Type>,
+) =>
+  Effect.map(
+    Option.isNone(fetch) ? Effect.succeed(false) : fetchedAgentFile(layout, anchors, fetch.value),
+    (fetched): DeviceAgentAnswer => ({ kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE, fetched }),
+  );
+
 export const answeredLocalAgentRequest = (
   layout: DeviceAgentLayout,
   anchors: HostAnchors,
@@ -377,7 +452,10 @@ export const answeredLocalAgentRequest = (
 ): Effect.Effect<
   DeviceAgentAnswer,
   never,
-  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner
+  | HttpClient.HttpClient
 > => {
   if (request.kind === DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) {
     return answeredDiff(layout, box, decodeDiffArgs(request.args));
@@ -389,6 +467,10 @@ export const answeredLocalAgentRequest = (
 
   if (request.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
     return answeredUpload(layout, anchors, decodeUploadArgs(request.args));
+  }
+
+  if (request.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
+    return answeredFetch(layout, anchors, decodeFetchArgs(request.args));
   }
 
   return answeredRead(layout, anchors, decodeReadArgs(request.args));
