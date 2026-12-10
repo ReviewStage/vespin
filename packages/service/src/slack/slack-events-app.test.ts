@@ -47,6 +47,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { m4aBytes, mp4Bytes } from "@repo/wire/testing";
 import { and, eq, isNotNull } from "drizzle-orm";
 import {
   Clock,
@@ -1002,49 +1003,6 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in the DM thread of an ask sent before chat asks starts nothing and says to answer in Vespin",
-    () => {
-      const calls: SlackCall[] = [];
-      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
-
-      return Effect.gen(function* () {
-        const dmThread = "1700000000.000060";
-        const { owner, askId, slackUserId } = yield* openAskedMember(bot);
-        yield* (yield* Database)
-          .update(inboxMessage)
-          .set({ slackDm: { channel: "D0001", ts: PRESSED_TS, to: owner, thread: dmThread } })
-          .where(eq(inboxMessage.id, askId));
-
-        const kept = keptAfterResponse();
-        yield* answer(
-          bot,
-          threadReply(slackUserId, "A month.", "1700000004.000100", dmThread, {
-            channel: "D0001",
-            type: "im",
-          }),
-          kept.layer,
-        );
-        yield* kept.run;
-
-        const agents = yield* (yield* Database)
-          .select({ id: agentTable.id })
-          .from(agentTable)
-          .where(eq(agentTable.userId, owner));
-
-        assert.equal(agents.length, 1);
-        assert.deepEqual(
-          calls.flatMap((call) =>
-            call.method === "chat.postMessage" && call.args.thread_ts === dmThread
-              ? [call.args.text]
-              : [],
-          ),
-          ["Replies here no longer reach this ask, so I didn't act on that. Answer it in Vespin."],
-        );
-      });
-    },
-  );
-
-  it.effect(
     "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
@@ -1661,7 +1619,9 @@ it.layer(SUITE)("our Slack route", (it) => {
       const shared = {
         "https://files.slack.test/brief.pdf": new TextEncoder().encode("%PDF-1.7\n%%EOF\n"),
         "https://files.slack.test/notes.txt": new TextEncoder().encode("ship it Friday\n"),
-        "https://files.slack.test/demo.mp4": Uint8Array.from([0, 0, 0, 24, 102, 116, 121, 112]),
+        "https://files.slack.test/demo.mp4": mp4Bytes(4, 3),
+        "https://files.slack.test/voice.m4a": m4aBytes(),
+        "https://files.slack.test/bundle.zip": Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0xff]),
       } as const satisfies Record<string, Uint8Array>;
 
       const transfer = {
@@ -1723,6 +1683,8 @@ it.layer(SUITE)("our Slack route", (it) => {
                 file("brief.pdf", "application/pdf"),
                 file("notes.txt", "text/plain"),
                 file("demo.mp4", "video/mp4"),
+                file("voice.m4a", "audio/mp4"),
+                file("bundle.zip", "application/zip"),
               ],
             },
           }),
@@ -1730,19 +1692,23 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
         yield* kept.run;
 
-        const [asked] = yield* (yield* Database)
+        const lines = yield* (yield* Database)
           .select({ parts: messages.parts })
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
 
-        const handed = (asked?.parts ?? []).flatMap((part) =>
-          part.type === "file" ? [[part.filename, part.mediaType]] : [],
+        const handed = lines.flatMap((line) =>
+          line.parts.flatMap((part) =>
+            part.type === "file" ? [[part.filename, part.mediaType]] : [],
+          ),
         );
 
         assert.deepEqual(handed, [
           ["brief.pdf", AGENT_ATTACHMENT_TYPE.PDF],
           ["notes.txt", AGENT_ATTACHMENT_TYPE.TEXT],
-          ["demo.mp4", AGENT_ATTACHMENT_TYPE.OTHER],
+          ["demo.mp4", AGENT_ATTACHMENT_TYPE.MP4],
+          ["voice.m4a", AGENT_ATTACHMENT_TYPE.M4A],
+          ["bundle.zip", AGENT_ATTACHMENT_TYPE.OTHER],
         ]);
       });
     },

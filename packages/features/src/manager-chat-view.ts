@@ -107,7 +107,7 @@ export function chatMessageLanding(
 
 export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
-  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
+  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored" | "slackWritten"
 > & {
   readonly authorHandle?: string | undefined;
 };
@@ -126,6 +126,8 @@ function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
 
 function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   if (next.slackMirrored === true) return false;
+
+  if (before.slackWritten === true || next.slackWritten === true) return false;
 
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }

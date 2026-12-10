@@ -439,7 +439,6 @@ export function Tab({
       data-anchored={String(anchored)}
       data-unread={String(unread)}
       data-marked={String(endMark !== undefined)}
-      data-glyph={String(icon !== undefined)}
     >
       {editor === undefined ? (
         hung

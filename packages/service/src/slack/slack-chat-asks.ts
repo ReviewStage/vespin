@@ -256,31 +256,6 @@ export function itemWorkspace(
   return findItemPlace(itemId);
 }
 
-const findAskDmThread = SqlSchema.findOneOption({
-  Request: Schema.Struct({ channel: Schema.String, threadTs: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ channel, threadTs }) =>
-    Database.use((db) =>
-      db
-        .select({ id: inboxMessage.id })
-        .from(inboxMessage)
-        .where(
-          and(
-            sql`${inboxMessage.slackDm} ->> 'channel' = ${channel}`,
-            sql`coalesce(${inboxMessage.slackDm} ->> 'thread', ${inboxMessage.slackDm} ->> 'ts') = ${threadTs}`,
-          ),
-        )
-        .limit(1),
-    ),
-});
-
-export function isAskDmThread(
-  channel: string,
-  threadTs: string,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(findAskDmThread({ channel, threadTs }), Option.isSome);
-}
-
 const findOpenChatAskInThread = SqlSchema.findOneOption({
   Request: Schema.Struct({
     agentId: Schema.String,

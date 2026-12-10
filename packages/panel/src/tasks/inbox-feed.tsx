@@ -164,6 +164,13 @@ import {
   TAB_WORDS,
   type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
+import {
+  useVirtualRuns,
+  type VirtualRowMeasurements,
+  VirtualRows,
+  type VirtualRowsHandle,
+  type VirtualRuns,
+} from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
 import { absurd } from "effect";
@@ -172,6 +179,7 @@ import {
   Fragment,
   memo,
   type ReactNode,
+  type RefObject,
   startTransition,
   useCallback,
   useContext,
@@ -265,7 +273,7 @@ import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reac
 import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { ThreadOpening } from "./manager-chat-tab.js";
 import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
-import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
+import { ChatSlackMark, THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   chatLaterSubject,
@@ -317,7 +325,11 @@ const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-const FEED_PAGE = 20;
+const FEED_CARD_ESTIMATE_PX = 400;
+
+const FEED_ROW_ESTIMATE_PX = 40;
+
+const FEED_CARD_GAP_PX = 12;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
@@ -2060,6 +2072,9 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      mark={
+        thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined
+      }
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
       fold={handling.fold}
@@ -2296,50 +2311,26 @@ function FeedEntryCard({
   }
 }
 
-const OPEN_WITHIN = '[aria-expanded="true"]:not([data-feed-card-fold] *)';
-
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
-
-function cardHeld(card: HTMLElement): boolean {
-  return card.contains(document.activeElement) || card.querySelector(OPEN_WITHIN) !== null;
-}
-
-const FeedFindAllContext = createContext(false);
 
 const FeedSlot = memo(function FeedSlot({
   entry,
   whole,
   doors,
-  kept,
-  farHeights,
-  onNear,
+  found,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
-  kept: boolean;
-  farHeights: Map<string, number>;
-  onNear: (() => void) | undefined;
+  found: boolean;
 }): React.JSX.Element {
-  const [place, { near, height }] = useNearView(cardHeld, farHeights.get(entry.key));
   const viewed = useViewedCard(entry.key);
-  const placed = useMemo(() => joinRefs(place, viewed), [place, viewed]);
-  const current = useCurrentCard(entry.key);
-  const findAll = useContext(FeedFindAllContext);
-  const drawn = near || height === undefined || kept || current || findAll;
-
-  useEffect(() => {
-    if (near) onNear?.();
-  }, [near, onNear]);
-
-  useEffect(() => {
-    if (near) farHeights.delete(entry.key);
-    else if (height !== undefined) farHeights.set(entry.key, height);
-  }, [near, height, farHeights, entry.key]);
+  const [place, { near }] = useNearView();
+  const placed = useMemo(() => (found ? joinRefs(place, viewed) : viewed), [found, place, viewed]);
 
   return (
-    <div ref={placed} data-place-key={entry.key} style={drawn ? undefined : { height }}>
-      {drawn ? <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} /> : null}
+    <div ref={placed} data-place-key={entry.key}>
+      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={!found || near} />
     </div>
   );
 });
@@ -2358,6 +2349,53 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
+interface FeedRunPlace {
+  readonly scroller: RefObject<HTMLElement | null>;
+  readonly shiftedBy: RefObject<HTMLDivElement | null>;
+  readonly runs: VirtualRuns;
+  readonly measured: Map<FeedSection, VirtualRowMeasurements>;
+  readonly all: boolean;
+}
+
+function FeedRun({
+  section,
+  entries,
+  place,
+  slot,
+}: {
+  section: FeedSection;
+  entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  place: FeedRunPlace;
+  slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
+}): React.JSX.Element {
+  const keys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  const run = useRef<VirtualRowsHandle>(null);
+  const { runs, measured } = place;
+  useLayoutEffect(() => runs.hold(run), [runs]);
+
+  return (
+    <VirtualRows
+      scroller={place.scroller}
+      shiftedBy={place.shiftedBy}
+      keys={keys}
+      estimate={section === FEED_SECTION.HANDLED ? FEED_ROW_ESTIMATE_PX : FEED_CARD_ESTIMATE_PX}
+      gap={FEED_CARD_GAP_PX}
+      overscan={place.all ? keys.length : undefined}
+      holdsFocus
+      className="inbox-feed-cards min-w-0"
+      handle={run}
+      measurements={measured.get(section)}
+      onMeasurements={(rows) => measured.set(section, rows)}
+    >
+      {(index) => {
+        const entry = entries[index];
+
+        return entry === undefined ? null : slot(entry);
+      }}
+    </VirtualRows>
+  );
+}
+
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2373,13 +2411,13 @@ function sectionHolding<Entry extends { readonly key: string }>(
 }
 
 function InboxSections({
-  drawn,
   laidOut,
   folds,
   sections,
+  place,
   slot,
 }: {
-  drawn: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  place: FeedRunPlace;
   laidOut: FeedLaidOut<FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
   folds: CardFolds;
   sections: {
@@ -2389,12 +2427,6 @@ function InboxSections({
   slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
 }): React.JSX.Element {
   const { needsYou, fresh, earlier } = laidOut;
-
-  const drawnIn = (section: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[]) => {
-    const keys = new Set(section.map((entry) => entry.key));
-
-    return drawn.filter((entry) => keys.has(entry.key));
-  };
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
   const handledPlace = useMemo(() => ({ folds, openAtFirst: false }), [folds]);
@@ -2411,7 +2443,7 @@ function InboxSections({
   const shownIn = (
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
-  ) => (finding ? entries : sections.open[section] ? drawnIn(entries) : []);
+  ) => (finding || sections.open[section] ? entries : []);
 
   const cardsIn = (
     section: FeedSection,
@@ -2419,14 +2451,17 @@ function InboxSections({
   ) => (
     <ReplayMask>
       <GroupSectionBody>
-        <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
+        <FeedRun section={section} entries={shownIn(section, entries)} place={place} slot={slot} />
       </GroupSectionBody>
     </ReplayMask>
   );
 
   return (
     <CardFoldsContext.Provider value={inPlace}>
-      <div className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap">
+      <div
+        ref={place.shiftedBy}
+        className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap"
+      >
         <ReplayUnmask>
           <GroupHeader
             look={GROUP_LOOK.SECTION}
@@ -2661,6 +2696,31 @@ function wordsSelected(): boolean {
   return selection !== null && !selection.isCollapsed;
 }
 
+function useHeldDrawn(
+  from: KeptPlace | undefined,
+  lines: RefObject<HTMLElement | null>,
+  runs: VirtualRuns,
+): KeptPlace | undefined {
+  const [drawn, setDrawn] = useState<KeptPlace | undefined>(undefined);
+  const opened = useRef(false);
+
+  useLayoutEffect(() => {
+    const key = from?.held?.key;
+    const opening = !opened.current;
+    opened.current ||= from !== undefined;
+
+    if (opening || key === undefined || cardElement(lines.current, key) !== undefined) {
+      setDrawn(from);
+
+      return;
+    }
+
+    if (!runs.bringIn(key, () => setDrawn(from))) setDrawn(from);
+  }, [from, lines, runs]);
+
+  return drawn;
+}
+
 function cardElement(lines: HTMLElement | null, key: string): HTMLElement | undefined {
   return [...(lines?.querySelectorAll<HTMLElement>("[data-place-key]") ?? [])].find(
     (each) => each.dataset.placeKey === key,
@@ -2713,8 +2773,10 @@ function useFeedTriage({
   folds,
   onFeedKeys,
   laying,
+  runs,
 }: {
   readerId: string | undefined;
+  runs: VirtualRuns;
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   lines: React.RefObject<HTMLDivElement | null>;
   frame: React.RefObject<HTMLDivElement | null>;
@@ -2738,11 +2800,10 @@ function useFeedTriage({
 
     if (key === undefined) return;
     onFeedKeys?.();
-    requestAnimationFrame(() => {
+    runs.bringIn(key, (row) => {
       const scroller = lines.current;
-      const card = cardElement(scroller, key);
 
-      if (scroller !== null && card !== undefined) topWithin(scroller, card, STOOD_ON_INSET);
+      if (scroller !== null) topWithin(scroller, row, STOOD_ON_INSET);
     });
   };
 
@@ -2783,7 +2844,10 @@ function useFeedTriage({
     }
 
     folds.onChoose(entry.key, true);
-    requestAnimationFrame(() => editor()?.focus());
+    const focusDrawn = () => requestAnimationFrame(() => editor()?.focus());
+
+    if (cardElement(lines.current, entry.key) === undefined) runs.bringIn(entry.key, focusDrawn);
+    else focusDrawn();
   };
 
   const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
@@ -2893,7 +2957,6 @@ interface FeedLaying {
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly landedKeys: { current: readonly string[] | undefined };
-  readonly focused: { current: string | undefined };
 }
 
 const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
@@ -2913,7 +2976,6 @@ function feedLaying(
       current:
         session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
     },
-    focused: { current: undefined },
   };
 }
 
@@ -2922,7 +2984,7 @@ interface FeedSession {
   order: FeedOrder | undefined;
   laid: FeedLaid;
   readonly seen: Map<string, number>;
-  readonly farHeights: Map<string, number>;
+  readonly measured: Map<FeedSection, VirtualRowMeasurements>;
 }
 
 const sessionsByReader = new Map<string | undefined, Map<string | undefined, FeedSession>>();
@@ -2939,7 +3001,7 @@ function holderSession(readerId: string | undefined, holderId: string | undefine
     order: undefined,
     laid: FEED_NOTHING_LAID,
     seen: new Map(),
-    farHeights: new Map(),
+    measured: new Map(),
   };
 
   byHolder.set(holderId, session);
@@ -3114,16 +3176,7 @@ function OpenedFeed({
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
-  const [paged, setPaged] = useState(FEED_PAGE);
-  const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
-  const from = landed && focusKey === undefined ? laying.opened : undefined;
-  const fromKey = from?.held?.key;
-  const fromAt = fromKey === undefined ? -1 : cards.findIndex((entry) => entry.key === fromKey);
-  const reach = Math.max(focusAt, fromAt) + 1;
-
-  if (reach > paged) setPaged(reach);
-  const drawn = cards.slice(0, Math.max(paged, reach));
-  const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
+  const opened = landed && focusKey === undefined ? laying.opened : undefined;
   const waiting = !landed && ordered.entries.length === 0;
 
   useInboxOpenSpan({
@@ -3131,7 +3184,7 @@ function OpenedFeed({
     shown,
     landed,
     waiting,
-    rows: drawn.length,
+    rows: cards.length,
     subject: managerId ?? workspaceId ?? readerId ?? "",
   });
 
@@ -3144,6 +3197,9 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  const sectionsBox = useRef<HTMLDivElement>(null);
+  const runs = useVirtualRuns();
+  const from = useHeldDrawn(opened, stream, runs);
   usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
@@ -3191,20 +3247,15 @@ function OpenedFeed({
 
   const [seenTick, setSeenTick] = useState(0);
 
-  const { changed, undrawn } = useMemo(() => {
-    const drawing = new Set(drawn.map((entry) => entry.key));
+  const changed = useMemo(
+    () =>
+      cards.flatMap((entry) => {
+        const seenAt = session.seen.get(entry.key) ?? Number.NEGATIVE_INFINITY;
 
-    const unseen = cards.flatMap((entry) => {
-      const seenAt = session.seen.get(entry.key) ?? Number.NEGATIVE_INFINITY;
-
-      return fresh.has(entry.key) && entry.activityAt > seenAt ? [entry.key] : [];
-    });
-
-    return {
-      changed: unseen.filter((key) => drawing.has(key)),
-      undrawn: unseen.filter((key) => !drawing.has(key)),
-    };
-  }, [cards, drawn, fresh, session, seenTick, laying]);
+        return fresh.has(entry.key) && entry.activityAt > seenAt ? [entry.key] : [];
+      }),
+    [cards, fresh, session, seenTick, laying],
+  );
 
   const onSeen = useCallback(
     (key: string) => {
@@ -3233,8 +3284,9 @@ function OpenedFeed({
     [placeNames],
   );
 
-  const around = useChangedAround({ scroller: stream, changed, onSeen });
-  const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
+  const cardKeys = useMemo(() => cards.map((entry) => entry.key), [cards]);
+  const around = useChangedAround({ scroller: stream, changed, order: cardKeys, onSeen });
+  const { below } = around;
   const belowName = usePlaceNameOf(placeNames, below[0]);
 
   const repliesTo = (keys: readonly string[]): number =>
@@ -3245,21 +3297,17 @@ function OpenedFeed({
 
   const showChanged = (key: string | undefined) => {
     if (key === undefined) return;
-    const at = cards.findIndex((entry) => entry.key === key);
-
-    if (at >= drawn.length) setPaged(at + 1);
-    around.onShow(key);
+    runs.bringIn(key, () => around.onShow(key));
   };
 
   const feedFrame = useRef<HTMLDivElement>(null);
   const centering = useRef(false);
-  const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
-
-  const { landedKeys, focused } = laying;
-  const countedKeys = landed ? drawnKeys : (landedKeys.current ?? drawnKeys);
+  const { landedKeys } = laying;
+  const focused = useRef<string | undefined>(undefined);
+  const countedKeys = landed ? cardKeys : (landedKeys.current ?? cardKeys);
 
   useLayoutEffect(() => {
-    if (landed) landedKeys.current = drawnKeys;
+    if (landed) landedKeys.current = cardKeys;
   });
 
   const narrowing = useMemo(() => ({ sectionsOpen, laying }), [sectionsOpen, laying]);
@@ -3269,7 +3317,7 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing,
     holding: centering,
-    anchor: SCROLL_ANCHOR.BROWSER,
+    anchor: SCROLL_ANCHOR.HELD,
     keeping: {
       from,
       onKeep: (place) => {
@@ -3305,6 +3353,7 @@ function OpenedFeed({
     folds,
     onFeedKeys,
     laying,
+    runs,
   });
 
   useLayoutEffect(() => {
@@ -3329,7 +3378,12 @@ function OpenedFeed({
         (each) => each.dataset.placeKey === focusKey,
       );
 
-      if (card === undefined) return;
+      if (card === undefined) {
+        runs.bringIn(focusKey);
+
+        return;
+      }
+
       focused.current = focusKey;
       centerWithin(lines, card);
     };
@@ -3349,28 +3403,24 @@ function OpenedFeed({
     for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
-  }, [landed, focusKey, focused]);
+  }, [landed, focusKey]);
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
       <OlderThreadsReach onNear={olderThreads} />
     ) : null;
 
-  const lastDrawn = drawn.at(-1)?.key;
-
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
-    <FeedSlot
-      key={entry.key}
-      entry={entry}
-      whole={whole}
-      doors={doors}
-      kept={entry.key === focusKey}
-      farHeights={session.farHeights}
-      onNear={
-        entry.key !== lastDrawn ? undefined : drawn.length < cards.length ? nextPage : olderThreads
-      }
-    />
+    <FeedSlot entry={entry} whole={whole} doors={doors} found={findAll} />
   );
+
+  const runPlace: FeedRunPlace = {
+    scroller: stream,
+    shiftedBy: sectionsBox,
+    runs,
+    measured: session.measured,
+    all: findAll,
+  };
 
   return (
     <div className="inbox-feed flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-feed="">
@@ -3426,24 +3476,22 @@ function OpenedFeed({
                 <NewLinesContext.Provider value={laying.newLines}>
                   <ShownRepliesContext.Provider value={laying.shownReplies}>
                     <EarlierOpenContext.Provider value={earlierOpened}>
-                      <FeedFindAllContext.Provider value={findAll}>
-                        <CurrentCardContext.Provider value={triage.current}>
-                          <KeysAsideContext.Provider value={keysAside}>
-                            <FreshRepliesContext.Provider value={fresh}>
-                              <PlaceNamesContext.Provider value={placeNamed}>
-                                <InboxSections
-                                  drawn={drawn}
-                                  laidOut={laidOut}
-                                  folds={folds}
-                                  sections={{ open: sectionsOpen, onOpenChange: openSection }}
-                                  slot={slot}
-                                />
-                                {drawn.length === 0 ? olderReach : null}
-                              </PlaceNamesContext.Provider>
-                            </FreshRepliesContext.Provider>
-                          </KeysAsideContext.Provider>
-                        </CurrentCardContext.Provider>
-                      </FeedFindAllContext.Provider>
+                      <CurrentCardContext.Provider value={triage.current}>
+                        <KeysAsideContext.Provider value={keysAside}>
+                          <FreshRepliesContext.Provider value={fresh}>
+                            <PlaceNamesContext.Provider value={placeNamed}>
+                              <InboxSections
+                                laidOut={laidOut}
+                                folds={folds}
+                                sections={{ open: sectionsOpen, onOpenChange: openSection }}
+                                place={runPlace}
+                                slot={slot}
+                              />
+                              {olderReach}
+                            </PlaceNamesContext.Provider>
+                          </FreshRepliesContext.Provider>
+                        </KeysAsideContext.Provider>
+                      </CurrentCardContext.Provider>
                     </EarlierOpenContext.Provider>
                   </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>

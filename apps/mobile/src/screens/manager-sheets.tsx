@@ -4,6 +4,7 @@ import { agentName } from "@repo/features/model-label";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   BAR_TITLE,
   CHOICE_MARK,
@@ -42,6 +43,7 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
@@ -64,6 +66,9 @@ const WORDS = {
   CANCEL: "Cancel",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
+  ASK_FOR_GITHUB:
+    "This workspace reaches no repositories yet. Ask an owner or admin to connect GitHub or give it access to a repository.",
+  SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
 } as const;
 
@@ -194,6 +199,7 @@ export function NewManagerScreen() {
   const leave = useCloseSheet();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
+  const manages = workspace !== undefined && managesWorkspace(workspace);
   const model = useModelPick(workspace?.id);
 
   const create = useCreateManager(workspace?.id, (agentId) =>
@@ -275,7 +281,9 @@ export function NewManagerScreen() {
             footer={
               repositories.failed ??
               (repositories.live && repositories.options.length === 0
-                ? WORDS.NO_REPOSITORIES
+                ? manages
+                  ? WORDS.NO_REPOSITORIES
+                  : WORDS.ASK_FOR_GITHUB
                 : WORDS.REPOSITORIES_HINT)
             }
             footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
@@ -290,6 +298,13 @@ export function NewManagerScreen() {
                 onPress={repositories.retry}
               />
             )}
+            {manages && repositories.live && repositories.options.length === 0 ? (
+              <PushRow
+                label={WORDS.SET_UP_GITHUB}
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={() => router.push(SETTINGS_ROUTE.GITHUB)}
+              />
+            ) : null}
             <PickRows
               options={[...repositories.options, NO_REPOSITORY_OPTION]}
               picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}

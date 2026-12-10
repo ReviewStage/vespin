@@ -182,7 +182,8 @@ export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
     input: tasksWorkspaceSlackBotChannelParamsSchema,
     output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change that Slack channel on this system.",
+    refusal:
+      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),

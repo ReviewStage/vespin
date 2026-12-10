@@ -80,3 +80,12 @@ test.each([
   assert.ok(sniffed !== undefined);
   assert.deepEqual(measuredMedia(sample, sniffed), expected);
 });
+
+test("a WebM whose doc type is too long to be one is not measured, and nothing throws", () => {
+  const docType = ebmlElement([0x42, 0x82], new Uint8Array(1_000_000).fill(0x77));
+  const bytes = ebmlElement([0x1a, 0x45, 0xdf, 0xa3], docType);
+  const sniffed = sniffMediaType(bytes);
+
+  assert.ok(sniffed !== undefined);
+  assert.equal(measuredMedia(bytes, sniffed), undefined);
+});

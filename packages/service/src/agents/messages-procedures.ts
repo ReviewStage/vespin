@@ -111,7 +111,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
-import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
+import { agentBesideOf, transcriptHeadOfPage } from "./transcript-head.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -441,7 +441,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             };
 
       const titled = yield* hostedStoreOrUnavailable(readAgent(context.userId, agent.id));
-      const calls = yield* hostedStoreOrUnavailable(standingCallsOf(context.userId, agent.id));
+      const calls = yield* hostedStoreOrUnavailable(agentBesideOf(context.userId, agent.id));
 
       return {
         ...transcriptAnswer(
@@ -882,7 +882,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         Effect.all(
           {
             titled: gate(readAgent(context.userId, agent.id)),
-            calls: gate(standingCallsOf(context.userId, agent.id)),
+            calls: gate(agentBesideOf(context.userId, agent.id)),
           },
           { concurrency: "unbounded" },
         );

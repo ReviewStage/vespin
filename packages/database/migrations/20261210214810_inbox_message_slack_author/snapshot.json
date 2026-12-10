@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "4614ac22-64f3-458b-817a-8fe4be10160b",
-  "prevIds": ["2db1118e-2f5a-4622-9f57-6859bc7911bd", "bb99a8f4-c06e-4201-887f-ed2b1c4db862"],
+  "id": "93e7f179-704e-4c35-b7eb-2b7c73a97e6e",
+  "prevIds": ["678fce7c-c117-42fe-b28c-d92cbf6acb39"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -79,6 +79,12 @@
     {
       "isRlsEnabled": false,
       "name": "agent_follower",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "agent_message_reaction",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2938,6 +2944,84 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_follower"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sender_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "line_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "reactor_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "emoji",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
     },
     {
       "type": "text",
@@ -10305,19 +10389,6 @@
       "generated": null,
       "identity": null,
       "name": "client_key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "inbox_message"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "slack_dm",
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"
@@ -19126,6 +19197,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "reactor_agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_message_reaction_reactor",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "agent_id",
           "isExpression": false,
           "asc": true,
@@ -24383,6 +24475,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["sender_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_message_reaction_sender_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["reactor_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_message_reaction_reactor_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -27713,6 +27831,14 @@
       "table": "agent_follower"
     },
     {
+      "columns": ["sender_agent_id", "line_id", "reactor_agent_id", "kind"],
+      "nameExplicit": true,
+      "name": "agent_message_reaction_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
       "columns": ["user_id", "agent_id"],
       "nameExplicit": false,
       "name": "agent_pin_pkey",
@@ -29072,6 +29198,13 @@
       "table": "account_sound_choice"
     },
     {
+      "value": "\"kind\" <> '' and \"emoji\" <> ''",
+      "name": "agent_message_reaction_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
       "value": "(num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 1 or (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0)) and (\"inbox_message_id\" is null or \"inbox_item_id\" is not null)",
       "name": "attachment_one_owner",
       "entityType": "checks",
@@ -29079,7 +29212,7 @@
       "table": "attachment"
     },
     {
-      "value": "(\"conversation_id\" is null or \"byte_count\" <= 4000000) and (not (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0) or \"byte_count\" <= 1500000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 4000000) or (\"content_type\" = 'application/pdf' and \"byte_count\" <= 3000000))",
+      "value": "(\"conversation_id\" is null or \"byte_count\" <= 4000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000)) and (not (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0) or \"byte_count\" <= 1500000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000) or (\"content_type\" = 'application/pdf' and \"byte_count\" <= 3000000))",
       "name": "attachment_bytes_bound",
       "entityType": "checks",
       "schema": "public",
@@ -29114,7 +29247,7 @@
       "table": "attachment"
     },
     {
-      "value": "(\"inbox_item_id\" is null and \"kind\" is null) or (\"inbox_item_id\" is not null and ((\"kind\" = 'image' and \"byte_count\" <= 1500000 and \"name\" is null and \"position\" is null and \"inbox_message_id\" is null) or (\"kind\" = 'answer' and \"byte_count\" <= 3000000 and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is null) or (\"kind\" = 'message' and (\"byte_count\" <= 3000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 4000000)) and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is not null)))",
+      "value": "(\"inbox_item_id\" is null and \"kind\" is null) or (\"inbox_item_id\" is not null and ((\"kind\" = 'image' and \"byte_count\" <= 1500000 and \"name\" is null and \"position\" is null and \"inbox_message_id\" is null) or (\"kind\" = 'answer' and \"byte_count\" <= 3000000 and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is null) or (\"kind\" = 'message' and (\"byte_count\" <= 3000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000)) and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is not null)))",
       "name": "attachment_inbox_kind",
       "entityType": "checks",
       "schema": "public",

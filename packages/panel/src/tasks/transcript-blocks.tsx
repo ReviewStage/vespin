@@ -16,7 +16,13 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
 import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import { machineName } from "@repo/features/machine-name";
+import {
+  chatReactionCard,
+  chatReactionEmoji,
+  chatReactionWords,
+} from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
+import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import {
@@ -82,6 +88,8 @@ import {
   NoteLine,
   OneLine,
   ProviderMark,
+  ReactionChip,
+  ReactionRow,
   RollingNumber,
   Stack,
   TEXT_ELEMENT,
@@ -201,6 +209,7 @@ import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
 import type { CallRoute } from "./agent-machines.js";
+import { agentActor } from "./agent-model.js";
 import { KeptAppIcon } from "./agent-pictures.js";
 import { useDescriptionPictureDrawer } from "./description-pictures.js";
 import { useInboxPictureDrawer } from "./inbox-pictures.js";
@@ -209,9 +218,11 @@ import {
   type InlineCodeTarget,
   inlineCodeTarget,
 } from "./inline-code-target.js";
+import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
+import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
 import { ServerCard } from "./server-card.js";
@@ -1055,6 +1066,7 @@ const CALL_ICON = {
   [CALL_KIND.CHAT_THREAD_READ]: ScrollTextIcon,
   [CALL_KIND.CHAT_SEARCH]: SearchIcon,
   [CALL_KIND.CHAT_REACT]: SmilePlusIcon,
+  [CALL_KIND.AGENT_REACT]: SmilePlusIcon,
   [CALL_KIND.CHAT_EDIT]: PencilLineIcon,
   [CALL_KIND.LIST_TASKS]: () => <EntityGlyph kind={ENTITY_KIND.PLAN} />,
   [CALL_KIND.REMEMBER]: () => <GLYPH.MEMORY />,
@@ -1571,6 +1583,65 @@ function SentCall({
         )}
       </ToolContent>
     </Tool>
+  );
+}
+
+function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
+  return {
+    kind,
+    emoji,
+    count: reactors.length,
+    reacted: false,
+    by: reactors.map(({ name }) => name),
+  };
+}
+
+function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {
+  const listed = agentOf(useListedAgent(reactor.agentId));
+
+  const actor =
+    listed !== undefined
+      ? agentActor(listed, reactor.name)
+      : {
+          kind: ACTOR_KIND.AGENT,
+          name: reactor.name,
+          provider: reactor.model === undefined ? undefined : providerOf(reactor.model),
+          state: ACTOR_STATE.REST,
+          ...(reactor.face === undefined ? undefined : { face: reactor.face }),
+        };
+
+  return <ActorRef actor={{ ...actor, agentId: reactor.agentId }} chip />;
+}
+
+export function CallReactions({
+  reactions,
+}: {
+  reactions: readonly MessageReactionShown[];
+}): ReactNode {
+  return (
+    <div className="tool-reactions mb-item-gap ml-transcript-gutter">
+      <ReactionRow>
+        {reactions.map((reaction) => {
+          const counted = reactionCountOf(reaction);
+
+          return (
+            <ReactionChip
+              key={reaction.kind}
+              emoji={chatReactionEmoji(counted)}
+              count={counted.count}
+              label={chatReactionWords(counted)}
+              card={{
+                ...chatReactionCard(counted),
+                reactors: reaction.reactors.map((reactor) => (
+                  <ReactorRef key={reactor.agentId} reactor={reactor} />
+                )),
+              }}
+              reacted={false}
+            />
+          );
+        })}
+      </ReactionRow>
+    </div>
   );
 }
 
