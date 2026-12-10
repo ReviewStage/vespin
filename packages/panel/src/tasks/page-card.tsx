@@ -8,6 +8,8 @@ import { useRef } from "react";
 import { PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { agentActor } from "./agent-model.js";
 import { PAGE_SANDBOX } from "./page-pane.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -34,21 +36,22 @@ function PagePreview({ place, page }: CardPage): React.JSX.Element {
   );
 }
 
-function showerActor(
-  shownBy: PageShower | undefined,
-  place: PagePlace,
-  agents: ReadonlyMap<string, string>,
-): Actor | undefined {
-  if (shownBy === undefined) return undefined;
+function useShowerActor(shownBy: PageShower | undefined, place: PagePlace): Actor | undefined {
+  const known = useKnownNames();
+  const listed = useTaskListRow(useTaskListCollections().agents, shownBy?.agentId);
 
-  return {
-    kind: ACTOR_KIND.AGENT,
-    agentId: shownBy.agentId,
-    taskId: "taskId" in place ? place.taskId : undefined,
-    name: agents.get(shownBy.agentId) ?? TAB_WORDS.AGENT,
-    provider: undefined,
-    state: ACTOR_STATE.REST,
-  };
+  if (shownBy === undefined) return undefined;
+  const { agentId } = shownBy;
+  const name = known.agents.get(agentId) ?? TAB_WORDS.AGENT;
+  const model = listed?.model ?? known.agentModels.get(agentId);
+  const taskId = "taskId" in place ? place.taskId : undefined;
+
+  const drawn =
+    model === undefined
+      ? { kind: ACTOR_KIND.AGENT, name, provider: undefined, state: ACTOR_STATE.REST }
+      : agentActor({ model, status: listed?.status, face: listed?.face }, name);
+
+  return { ...drawn, agentId, taskId };
 }
 
 function useShowerDoor(shower: Actor | undefined): (() => void) | undefined {
@@ -69,7 +72,7 @@ function useShowerDoor(shower: Actor | undefined): (() => void) | undefined {
 
 export function PageCard({ place, page }: CardPage): React.JSX.Element {
   const now = useMinute();
-  const shower = showerActor(page.shownBy, place, useKnownNames().agents);
+  const shower = useShowerActor(page.shownBy, place);
   const openShower = useShowerDoor(shower);
 
   return (
