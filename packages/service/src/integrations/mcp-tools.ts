@@ -1,5 +1,4 @@
 import {
-  type CallToolResult,
   Client,
   type ListToolsResult,
   ProtocolError,
@@ -278,7 +277,7 @@ interface McpSession {
     name: string,
     input: WireRecord,
     answers?: Omit<McpCallRound, "dialect">,
-  ) => Effect.Effect<CallToolResult, McpToolsFailure>;
+  ) => Effect.Effect<unknown, McpToolsFailure>;
 }
 
 function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
@@ -389,10 +388,12 @@ function inMcpSession<A>(
               ),
             callTool: (name, input, answers) =>
               sdk((signal) =>
-                client.callTool(
-                  { name, arguments: input, ...answers },
-                  { ...options, signal, allowInputRequired: stateless },
-                ),
+                stateless
+                  ? client.request(
+                      { method: "tools/call", params: { name, arguments: input, ...answers } },
+                      { ...options, signal, allowInputRequired: true },
+                    )
+                  : client.callTool({ name, arguments: input }, { ...options, signal }),
               ),
           });
         }),

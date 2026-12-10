@@ -250,7 +250,10 @@ const GMAIL_CONNECT = integrationConnectOf((provider) =>
 
 const SEND_STATE = "bound-to-these-arguments";
 
-const SENT = { content: [{ type: "text", text: "Sent." }] };
+const SENT = {
+  content: [{ type: "text", text: "Sent." }],
+  structuredContent: { id: "sent-message" },
+};
 
 const GoogleParamsSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -330,7 +333,13 @@ const DISCOVERED = {
 
 const TOOLS_PAGE = {
   ...LISTED_PAGE,
-  tools: [{ name: "send_message", inputSchema: { type: "object" } }],
+  tools: [
+    {
+      name: "send_message",
+      inputSchema: { type: "object" },
+      outputSchema: { type: "object", properties: { id: { type: "string" } } },
+    },
+  ],
 };
 
 const GOOGLE_LISTED = new Map<string, object>([
