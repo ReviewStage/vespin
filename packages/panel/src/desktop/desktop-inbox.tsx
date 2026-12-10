@@ -56,7 +56,13 @@ import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
 
+const THREAD_PANE_COLUMN = "[data-thread-pane]";
+
 type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
+
+function heldThread(tab: SidePanelTab): boolean {
+  return inboxPaneTab(tab) !== undefined;
+}
 
 function inboxPaneTab(tab: SidePanelTab | undefined): InboxPaneTab | undefined {
   if (tab === undefined || Predicate.isString(tab)) return undefined;
@@ -177,10 +183,16 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const phone = room === SHELL_ROOM.NARROW;
   const { sidePanel } = tasks;
-  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
+
+  const { onArea, focus, setFocus } = useColumnFocus(
+    tasks.tabKeys,
+    tasks.takeTabKeys,
+    THREAD_PANE_COLUMN,
+  );
+
   const paneTab = sidePanel.open ? inboxPaneTab(sidePanel.tab) : undefined;
 
-  const split = useSideSplit({
+  const measured = useSideSplit({
     open: paneTab !== undefined,
     width: sidePanel.width,
     bounds: SIDE_PANEL_WIDTH,
@@ -189,7 +201,8 @@ const DrawnInbox = memo(function DrawnInbox({
     onResize: sidePanel.onResize,
   });
 
-  const sideFocused = split.open && (split.sideHeld || focus === COLUMN.SIDE);
+  const split = phone && measured.open ? { ...measured, alone: true, sideHeld: true } : measured;
+  const sideFocused = split.open && (split.alone || focus === COLUMN.SIDE);
   const area = useRef<HTMLDivElement | null>(null);
   const optionKeys = useOptionKeysIn(area);
 
@@ -230,7 +243,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const openOnly = useCallback((tab: InboxPaneTab) => {
     const { sidePanel: panel } = pressing.current;
 
-    for (const each of panel.strip) panel.onClose(each);
+    for (const each of panel.strip.filter(heldThread)) panel.onClose(each);
     pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
   }, []);
 
@@ -258,7 +271,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const closeThread = useCallback(() => {
     const { sidePanel: panel } = pressing.current;
 
-    for (const each of panel.strip) panel.onClose(each);
+    for (const each of panel.strip.filter(heldThread)) panel.onClose(each);
     panel.onSetOpen(false);
     setFocus(COLUMN.MAIN);
   }, [setFocus]);

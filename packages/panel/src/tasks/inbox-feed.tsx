@@ -3705,6 +3705,20 @@ function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): str
   }
 }
 
+function entryHoldsItem(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  itemId: string,
+): boolean {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.id === itemId;
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.asks.some(({ item }) => item.id === itemId);
+    case FEED_ENTRY.AGENT_FAILED:
+      return false;
+  }
+}
+
 function paneHoldsFocus(mark: HTMLElement | null): boolean {
   const pane = mark?.closest(THREAD_PANE);
   const focused = document.activeElement;
@@ -3790,8 +3804,10 @@ export function FeedThreadStanding({
 }): React.JSX.Element | null {
   const holds = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
     tab.kind === STRIP_TAB_KIND.THREAD
-      ? entryRoot(entry) === tab.thread
-      : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
+      ? entry.kind === FEED_ENTRY.MANAGER_THREAD &&
+        entry.thread.agentId === tab.manager &&
+        entry.thread.rootId === tab.thread
+      : entryHoldsItem(entry, tab.inboxThread);
 
   return workspaceId === undefined ? null : (
     <GroupsStanding
