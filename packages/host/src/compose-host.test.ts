@@ -931,6 +931,52 @@ describe("the account's local database", () => {
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
+  it.effect("asks the service to greet as a Manager's chat is opened from the device's rows", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const fileSystem = yield* FileSystem.FileSystem;
+
+      yield* fileSystem.writeFileString(
+        `${stateRoot}/settings.json`,
+        JSON.stringify({
+          version: 2,
+          experiments: {
+            accountEmail: SIGNED_IN.email,
+            choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
+          },
+        }),
+      );
+
+      const service = recordingHttpClient((request) =>
+        request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES
+          ? polled(WORKSPACES.queries)
+          : new Response(null, { status: 503 }),
+      );
+
+      const greeted = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* tab(stateRoot, hostStandingLayer, service);
+
+          const greetsOf = () =>
+            service.requests.filter(
+              (request) => request.pathname === `${HOSTED_SERVICE_PATH.AGENTS}/manager-new/greet`,
+            );
+
+          yield* host.acts.POOL_ROWS_FOLLOW.hold({
+            kind: POOL_KIND.MESSAGE,
+            index: POOL_INDEX.CHAT,
+            value: "manager-new",
+          });
+          yield* settled(() => greetsOf().length > 0);
+
+          return greetsOf().length;
+        }),
+      );
+
+      assert.equal(greeted, 1);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
   it.effect("draws a Manager the service no longer finds with no pinned threads", () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");

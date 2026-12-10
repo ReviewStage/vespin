@@ -991,6 +991,10 @@ export const agentWarmAnswerSchema = EffectSchema.Struct({
   warm: EffectSchema.Literal(true),
 });
 
+export const agentGreetAnswerSchema = EffectSchema.Struct({
+  greeted: EffectSchema.Boolean,
+});
+
 export const agentDeleteAnswerSchema = EffectSchema.Struct({
   deleted: EffectSchema.Literal(true),
   txid: EffectSchema.optionalKey(agentTxidSchema),

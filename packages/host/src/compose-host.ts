@@ -1333,7 +1333,16 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     };
 
     const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
-      POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
+      POOL_ROWS_FOLLOW: {
+        hold: (follow) =>
+          Effect.andThen(
+            follow.kind === POOL_KIND.MESSAGE && follow.index === POOL_INDEX.CHAT
+              ? Effect.forkScoped(served(agentClient.greet(follow.value)))
+              : Effect.void,
+            poolRows.hold(follow),
+          ),
+        retry: poolRows.retry,
+      },
       POOL_ROWS_OLDER: (key) => olderAnswered(olderOf(key)),
       POOL_THREAD_FOLLOW: { hold: poolThreads.hold, retry: poolThreads.retry },
       POOL_THREAD_OLDER: (thread) => olderAnswered(messages.olderThread(thread)),

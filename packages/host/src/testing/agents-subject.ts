@@ -860,6 +860,12 @@ function fakeService() {
         return { agent: AGENT };
       }),
     warm: () => Effect.succeed({ warm: true as const }),
+    greet: (agentId) =>
+      Effect.sync(() => {
+        asked.push(`greet:${agentId}`);
+
+        return { greeted: true };
+      }),
     runAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     stopRunAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     boot: (agentId) =>

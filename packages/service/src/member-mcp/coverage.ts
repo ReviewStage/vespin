@@ -266,6 +266,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   agents: {
     answerApproval: SECURITY,
     boot: SCREEN_ONLY,
+    greet: SCREEN_ONLY,
     reviewOptions: SCREEN_ONLY,
     turnChanges: SCREEN_ONLY,
     workspaceTools: SCREEN_ONLY,
