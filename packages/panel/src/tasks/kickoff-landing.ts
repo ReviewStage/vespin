@@ -26,7 +26,7 @@ function letGo(agentId: string): void {
   });
 }
 
-export const KICKOFF_LANDING = {
+const KICKOFF_LANDING = {
   WAITING: "waiting",
   OPEN: "open",
   SETTLED: "settled",
