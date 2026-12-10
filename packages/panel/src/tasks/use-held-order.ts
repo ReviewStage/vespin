@@ -13,7 +13,7 @@ function samePlaces<P>(was: ReadonlyMap<string, P>, now: ReadonlyMap<string, P>)
 interface Held<V, P, L> {
   readonly view: V;
   readonly places: ReadonlyMap<string, P>;
-  readonly from: L;
+  readonly from: L | undefined;
 }
 
 interface Drawn<P, L> {
@@ -63,8 +63,9 @@ export function useHeldOrder<V, P, L>(
   useLayoutEffect(() => {
     made.current = { inputs: order.inputs, places, drawn };
     const now = order.placesOf(drawn, places);
+    const whole = [...places.keys()].every((row) => now.has(row));
     held.current = shown
-      ? { view, places: samePlaces(places, now) ? places : now, from: drawn }
+      ? { view, places: samePlaces(places, now) ? places : now, from: whole ? drawn : undefined }
       : undefined;
 
     if (pointer !== undefined) pointer.heldBack.current = places.size > 0;
