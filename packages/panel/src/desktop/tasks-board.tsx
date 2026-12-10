@@ -93,6 +93,7 @@ import {
   Time,
   Tooltip,
   useMinute,
+  usePlaceKept,
   useRovingColumns,
   useRovingKeys,
   useRowMenu,
@@ -115,12 +116,13 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { SquareKanbanIcon } from "lucide-react";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -581,6 +583,18 @@ function pressOf(card: Element | undefined): HTMLElement | undefined {
   return card?.querySelector<HTMLElement>(CARD_HANDLE) ?? undefined;
 }
 
+function ColumnScrollKept({
+  scroller,
+  column,
+}: {
+  scroller: RefObject<HTMLDivElement | null>;
+  column: string;
+}): null {
+  usePlaceKept(scroller, PANEL_SCROLL.BOARD_COLUMN, column);
+
+  return null;
+}
+
 function TaskBoardColumnView({
   tasks,
   rowTab,
@@ -797,6 +811,7 @@ function TaskBoardColumnView({
               )}
             </Stack>
           </ScrollArea>
+          <ColumnScrollKept scroller={scroller} column={columnValue(column.head)} />
         </div>
       )}
       <OlderCompleted older={column.older} onShow={onShowOlder} />

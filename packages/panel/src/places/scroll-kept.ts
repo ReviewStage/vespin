@@ -10,6 +10,8 @@ export const PANEL_SCROLL = {
   VERSION_LOG: "version-log",
   VERSION_SECTIONS: "version-sections",
   VERSION_DOCUMENT: "version-document",
+  BOARD_COLUMN: "board-column",
+  AUTOMATION_RUNS: "automation-runs",
 } as const;
 
 type EntryPlaces = Map<string, Map<string | undefined, ScrollPlace>>;
@@ -24,14 +26,17 @@ function sameIndex(one: HistoryLocation, other: HistoryLocation): boolean {
 
 export class DocumentPlaces implements ScrollPlaces {
   readonly #entries = new Map<string, EntryPlaces>();
+  readonly #listeners = new Set<() => void>();
   readonly #history: RouterHistory;
+  #placedAt: HistoryLocation | undefined;
 
   constructor(history: RouterHistory) {
     this.#history = history;
   }
 
   #entryHere(): EntryPlaces {
-    const entry = entryKeyOf(this.#history.location);
+    this.#placedAt = this.#history.location;
+    const entry = entryKeyOf(this.#placedAt);
     const places: EntryPlaces = this.#entries.get(entry) ?? new Map();
     this.#entries.delete(entry);
     this.#entries.set(entry, places);
@@ -43,20 +48,47 @@ export class DocumentPlaces implements ScrollPlaces {
     return places;
   }
 
-  follow(): () => void {
+  #carry(left: HistoryLocation, standing: HistoryLocation): void {
+    const leftKey = entryKeyOf(left);
+    const standingKey = entryKeyOf(standing);
+    const places = this.#entries.get(leftKey);
+
+    if (!sameIndex(left, standing) || places === undefined || leftKey === standingKey) return;
+    this.#entries.delete(leftKey);
+    this.#entries.set(standingKey, places);
+  }
+
+  follow(rendered: (heard: () => void) => () => void): () => void {
     let standing = this.#history.location;
 
-    return this.#history.subscribe(() => {
+    if (this.#placedAt !== undefined) this.#carry(this.#placedAt, standing);
+
+    const stopHistory = this.#history.subscribe(() => {
       const left = standing;
       standing = this.#history.location;
-      const leftKey = entryKeyOf(left);
-      const standingKey = entryKeyOf(standing);
-      const places = this.#entries.get(leftKey);
-
-      if (!sameIndex(left, standing) || places === undefined || leftKey === standingKey) return;
-      this.#entries.delete(leftKey);
-      this.#entries.set(standingKey, places);
+      this.#carry(left, standing);
     });
+
+    const stopRendered = rendered(() => {
+      for (const heard of [...this.#listeners]) heard();
+    });
+
+    return () => {
+      stopHistory();
+      stopRendered();
+    };
+  }
+
+  entry(): string {
+    return entryKeyOf(this.#history.location);
+  }
+
+  listen(heard: () => void): () => void {
+    this.#listeners.add(heard);
+
+    return () => {
+      this.#listeners.delete(heard);
+    };
   }
 
   here(name: string, document: string | undefined, first: () => number): ScrollPlace {

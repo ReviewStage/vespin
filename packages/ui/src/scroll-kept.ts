@@ -3,10 +3,15 @@ import { useKeptOnScreen, whileKeptShown } from "./components/kept-pane/kept-pan
 
 export const KEPT_SCROLL = {
   COLLECTION: "collection-page",
+  DETAIL_BODY: "detail-page-body",
   DETAIL_MAIN: "detail-page-main",
   DETAIL_SIDE: "detail-page-side",
   SETTINGS: "settings-page",
 } as const;
+
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+const LANDING_MS = 1000;
 
 export class ScrollPlace {
   top = 0;
@@ -14,6 +19,8 @@ export class ScrollPlace {
 
 export interface ScrollPlaces {
   readonly here: (name: string, document: string | undefined, first: () => number) => ScrollPlace;
+  readonly entry: () => string;
+  readonly listen: (heard: () => void) => () => void;
 }
 
 interface Held {
@@ -23,6 +30,7 @@ interface Held {
 
 interface Hold {
   readonly place: ScrollPlace;
+  readonly fresh: boolean;
   readonly standing: boolean;
 }
 
@@ -39,56 +47,101 @@ function holdOf(
   const last = lastHeld.get(box);
   const same = last?.name === name && last.document === document;
   lastHeld.set(box, { name, document });
-  let made = false;
+  let fresh = false;
 
   const place = places.here(name, document, () => {
-    made = true;
+    fresh = true;
 
     return 0;
   });
 
-  return { place, standing: made && same };
+  return { place, fresh, standing: fresh && same };
 }
 
-function holdPlace(box: HTMLElement, { place, standing }: Hold): () => void {
+function holdPlace(box: HTMLElement, { place, fresh, standing }: Hold): () => void {
   let ours: number | undefined;
+  let moved = false;
   let held = true;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const growth = new ResizeObserver(() => land());
 
   const letGo = () => {
     held = false;
     growth.disconnect();
+    clearTimeout(deadline);
   };
 
   const land = () => {
     if (!held) return;
 
-    if (standing) place.top = box.scrollTop;
-    else if (Math.abs(box.scrollTop - place.top) > 1) box.scrollTop = place.top;
+    if (fresh && (standing || moved)) {
+      place.top = box.scrollTop;
+      ours = place.top;
+      letGo();
 
+      return;
+    }
+
+    if (Math.abs(box.scrollTop - place.top) > 1) box.scrollTop = place.top;
     ours = box.scrollTop;
 
     if (ours >= place.top - 1) letGo();
   };
 
   const keep = () => {
-    if (ours === undefined || (held && box.scrollTop === ours)) return;
+    if (ours === undefined) {
+      moved = true;
+
+      return;
+    }
+
+    if (held && box.scrollTop === ours) return;
     letGo();
     place.top = box.scrollTop;
   };
 
+  deadline = setTimeout(letGo, LANDING_MS);
+
   for (const watched of [box, ...box.children]) growth.observe(watched);
   box.addEventListener("scroll", keep, { passive: true });
 
+  for (const kind of READER_MOVES) box.addEventListener(kind, letGo, { passive: true });
+
   return () => {
-    growth.disconnect();
+    letGo();
     box.removeEventListener("scroll", keep);
+
+    for (const kind of READER_MOVES) box.removeEventListener(kind, letGo);
+  };
+}
+
+function holdAcrossEntries(
+  box: HTMLElement,
+  hold: (box: HTMLElement) => Hold,
+  places: ScrollPlaces | undefined,
+): () => void {
+  let at = places?.entry();
+  let stop = holdPlace(box, hold(box));
+
+  const unlisten = places?.listen(() => {
+    const now = places.entry();
+
+    if (now === at) return;
+    at = now;
+    stop();
+    stop = holdPlace(box, hold(box));
+  });
+
+  return () => {
+    unlisten?.();
+    stop();
   };
 }
 
 function useHold(
   scroller: RefObject<HTMLElement | null>,
   hold: ((box: HTMLElement) => Hold) | undefined,
+  places: ScrollPlaces | undefined,
 ): void {
   const onScreen = useKeptOnScreen();
 
@@ -97,8 +150,8 @@ function useHold(
 
     if (box === null || hold === undefined) return undefined;
 
-    return whileKeptShown(onScreen, () => holdPlace(box, hold(box)));
-  }, [scroller, hold, onScreen]);
+    return whileKeptShown(onScreen, () => holdAcrossEntries(box, hold, places));
+  }, [scroller, hold, places, onScreen]);
 }
 
 export function useScrollKept(
@@ -109,11 +162,11 @@ export function useScrollKept(
     () =>
       place === undefined
         ? undefined
-        : (box: HTMLElement) => ({ place: place(box), standing: false }),
+        : (box: HTMLElement) => ({ place: place(box), fresh: false, standing: false }),
     [place],
   );
 
-  useHold(scroller, hold);
+  useHold(scroller, hold, undefined);
 }
 
 export function usePlaceKept(
@@ -129,5 +182,5 @@ export function usePlaceKept(
     [places, name, document],
   );
 
-  useHold(scroller, hold);
+  useHold(scroller, hold, places);
 }

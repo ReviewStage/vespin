@@ -676,7 +676,10 @@ export function PanelRouterProvider({
   }, [router, access]);
 
   const [documentPlaces] = useState(() => new DocumentPlaces(router.history));
-  useEffect(() => documentPlaces.follow(), [documentPlaces]);
+  useEffect(
+    () => documentPlaces.follow((heard) => router.subscribe("onRendered", heard)),
+    [documentPlaces, router],
+  );
 
   return (
     <ScrollPlacesContext value={documentPlaces}>

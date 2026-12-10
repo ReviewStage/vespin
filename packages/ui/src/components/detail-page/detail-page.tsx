@@ -81,6 +81,7 @@ export function DetailPage({
   const mainContent = useRef<HTMLDivElement>(null);
   const sideContent = useRef<HTMLDivElement>(null);
   usePlaceKept(main, KEPT_SCROLL.DETAIL_MAIN);
+  usePlaceKept(body, KEPT_SCROLL.DETAIL_BODY);
   const [mainScroll] = useState((): PageScroll => ({ scroller: main, shiftedBy: mainContent }));
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;

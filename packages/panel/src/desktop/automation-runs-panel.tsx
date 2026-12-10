@@ -39,6 +39,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -50,6 +51,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
+import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -254,6 +256,8 @@ function RunsBody({
   onOpenSetup,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const runsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(runsScroll, PANEL_SCROLL.AUTOMATION_RUNS, automationId);
   const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
 
   const linkedDrawn =
@@ -264,7 +268,7 @@ function RunsBody({
   }, [linkedRun, reached, linkedDrawn, onOlder]);
 
   return (
-    <ScrollArea>
+    <ScrollArea ref={runsScroll}>
       <div className="automation-runs-body flex min-h-full flex-col gap-control-gap p-ui-16">
         {headed ? (
           <div className="automation-runs-head px-ui-2">
