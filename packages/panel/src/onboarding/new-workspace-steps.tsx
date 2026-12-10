@@ -1,3 +1,4 @@
+import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
@@ -33,7 +34,12 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
   const [at, setAt] = useState<Step>(STEP.TEAM);
   const [made, setMade] = useState<string | undefined>(undefined);
   const [reached, setReached] = useState(false);
-  const onReached = useCallback((now: boolean) => setReached(now), []);
+
+  const onReached = useCallback(
+    (now: GitHubAccess | undefined) => setReached(now !== undefined),
+    [],
+  );
+
   const nameField = useRef<HTMLInputElement | null>(null);
   useEffect(() => nameField.current?.focus(), []);
   const { onChooseWorkspace, onGoHome } = tasks;

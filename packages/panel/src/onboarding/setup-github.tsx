@@ -489,7 +489,7 @@ export function GitHubSetup({
   onReached,
 }: {
   workspaceId: string;
-  onReached: (reached: boolean) => void;
+  onReached: (reached: GitHubAccess | undefined) => void;
 }): React.JSX.Element {
   const listing = useQuery(repositoryListsQuery(workspaceId));
   const tokens = useTokenRepositories(workspaceId);
@@ -499,7 +499,13 @@ export function GitHubSetup({
   const token = tokenChecklist(listing, tokens, onApp);
   const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
   const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
-  const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
+
+  const reached =
+    confirmedOf(app.checked, appChecks) > 0
+      ? GITHUB_ACCESS.APP
+      : confirmedOf(token.checked, tokenChecks) > 0
+        ? GITHUB_ACCESS.TOKEN
+        : undefined;
 
   const rereading =
     useIsMutating({ mutationKey: tokenRepositoriesRetryMutation().mutationKey }) > 0;
