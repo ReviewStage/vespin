@@ -125,6 +125,7 @@ const SEND_TO_USER_WORDS =
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
   pictureWords({ pdf: false }) +
+  "Draw the picture a message or its ask is about in it, since its reader never sees a transcript. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
