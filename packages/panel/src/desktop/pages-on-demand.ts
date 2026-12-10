@@ -248,8 +248,14 @@ export const prefetchManagerSettings = managerSettings.prefetch;
 
 export const releasePullRequestTabPrefetch = pullRequestTabGate.open;
 
-export function prefetchPullRequestTab(): void {
+function prefetchPullRequestTab(): void {
   void pullRequestTabGate.opened.then(() => pullRequestTab.load()).catch(() => undefined);
+}
+
+export function usePullRequestTabAsked(asked: boolean): void {
+  useEffect(() => {
+    if (asked) prefetchPullRequestTab();
+  }, [asked]);
 }
 
 export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
