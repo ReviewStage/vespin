@@ -13,7 +13,13 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, APP_ACTOR } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  APP_ACTOR,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 
 import type { ReactNode } from "react";
@@ -110,6 +116,19 @@ function PersonFace({ userId, name }: { userId: string; name: string }): React.J
   const person = usePerson({ userId, name });
 
   return <ActorMark actor={person} size={ACTOR_SIZE.INLINE} />;
+}
+
+function SlackUserMark({ name, avatar }: { name: string; avatar: string | undefined }): ReactNode {
+  if (avatar === undefined) return <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />;
+
+  const actor: Actor = {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name,
+    pictureUrl: avatar,
+  };
+
+  return <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />;
 }
 
 function PersonMark({
@@ -237,7 +256,9 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.MACHINE]: (machine, at) => (
     <MachineMark machineId={machine.machineId} workspace={at.workspace} />
   ),
-  [ENTITY_KIND.SLACK_USER]: () => <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />,
+  [ENTITY_KIND.SLACK_USER]: (slackUser, at) => (
+    <SlackUserMark name={at.name} avatar={slackUser.avatar} />
+  ),
 };
 
 function markOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityMarkAt): ReactNode {

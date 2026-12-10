@@ -190,6 +190,7 @@ export interface SlackWorkspaceBot {
     userId: string,
   ) => Effect.Effect<Option.Option<string>, never, DatabaseServices>;
   readonly userName: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly userCard: (slackUserId: string) => Effect.Effect<Option.Option<SlackTeammate>>;
   readonly message: (
     channel: string,
     ts: string,
@@ -296,9 +297,7 @@ function fullMemberOf(user: SlackUserInfo, teamId: string): boolean {
   );
 }
 
-function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
-  if (!fullMemberOf(user, teamId)) return Option.none();
-
+function cardOf(user: SlackUserInfo): Option.Option<SlackTeammate> {
   return Option.map(
     firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
     (name): SlackTeammate => {
@@ -307,6 +306,10 @@ function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTea
       return avatar === undefined ? { name } : { name, avatar };
     },
   );
+}
+
+function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
+  return fullMemberOf(user, teamId) ? cardOf(user) : Option.none();
 }
 
 const ChannelsSchema = Schema.Struct({
@@ -759,6 +762,7 @@ function slackWorkspaceBotOver(
         Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.CONVERSATIONS_HISTORY })),
       memberSlackId: () => Effect.succeedNone,
       userName: () => Effect.succeedNone,
+      userCard: () => Effect.succeedNone,
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
@@ -865,6 +869,12 @@ function slackWorkspaceBotOver(
           firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
         ),
         Effect.catch(swallowed<string>("read a member's name")),
+      ),
+    userCard: (slackUserId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map(({ user }) => cardOf(user)),
+        Effect.catch(swallowed<SlackTeammate>("read a member's name")),
       ),
     message: (channel, ts) =>
       api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
