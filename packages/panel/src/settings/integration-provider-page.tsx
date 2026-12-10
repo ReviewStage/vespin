@@ -11,7 +11,7 @@ import {
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   BUTTON_VARIANT,
   Button,
@@ -88,7 +88,7 @@ export function IntegrationProviderPage({
   if (status === undefined && !statuses.readFailed) {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords("the integrations")}
+        label={loadingWords("the integrations")}
         sections={PROVIDER_SKELETON}
       />
     );

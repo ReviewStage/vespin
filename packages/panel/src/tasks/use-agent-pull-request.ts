@@ -4,6 +4,7 @@ import { type NumberedAddress, pullRequestAddressOf } from "@repo/features/link-
 import type { ListedPullRequest } from "@repo/features/task-wire";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 
@@ -30,7 +31,8 @@ export function useAgentPullRequest(input: {
   known?: AgentPullRequest | undefined;
 }): AgentPublished {
   const { agentId, shown, known } = input;
-  const held = useQuery(pullRequestPublishedQuery(shown ? agentId : undefined)).data;
+  const reads = useShownWhileKept(shown);
+  const held = useQuery(pullRequestPublishedQuery(reads ? agentId : undefined)).data;
 
   return useMemo(() => ({ published: publishedOf(held, known) }), [held, known]);
 }

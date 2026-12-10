@@ -3,7 +3,7 @@ import { readNativeProjection } from "@repo/database/models/native-projection-st
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
-import { DateTime, Duration, Effect, Option, Result } from "effect";
+import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
 import {
@@ -23,7 +23,6 @@ import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
-  evictGrantToken,
   grantAccessToken,
   type IntegrationAdmission,
   type IntegrationGrantRef,
@@ -31,14 +30,19 @@ import {
   integrationUnavailable,
 } from "./integration-token.js";
 import { readStoredTools, storeTools } from "./integration-tool-store.js";
-import { INTEGRATION, integrationInstructions } from "./integrations.js";
+import {
+  INTEGRATION,
+  type IntegrationDefinition,
+  integrationInstructions,
+} from "./integrations.js";
 import {
   bearerCredential,
   callMcpTool,
   listMcpToolSchemas,
   MCP_TOOLS_FAILURE,
+  type McpToolCall,
   type McpToolSchema,
-  type McpToolsFailure,
+  McpToolsFailure,
 } from "./mcp-tools.js";
 
 export type ConnectionDoorServices =
@@ -165,10 +169,11 @@ function connectionGrant(
 function grantToken(
   connection: HandedConnection,
   grant: IntegrationGrantRef,
+  fresh: boolean,
 ): Effect.Effect<Result.Result<string, ConnectionRefusal>, never, ConnectionDoorServices> {
   const { connectionName } = connection;
 
-  return grantAccessToken(grant).pipe(
+  return grantAccessToken(grant, { fresh }).pipe(
     Effect.map((answer) =>
       Result.isSuccess(answer)
         ? Result.succeed(answer.success.token)
@@ -197,25 +202,50 @@ function onGrantToken<A>(
   never,
   ConnectionDoorServices
 > {
-  const attempt = Effect.gen(function* () {
-    const bearer = yield* grantToken(connection, grant);
+  const attempt = (fresh: boolean) =>
+    Effect.gen(function* () {
+      const bearer = yield* grantToken(connection, grant, fresh);
 
-    if (Result.isFailure(bearer)) return Result.fail(bearer.failure);
+      if (Result.isFailure(bearer)) return Result.fail(bearer.failure);
 
-    return Result.succeed(yield* Effect.result(work(bearer.success)));
-  });
+      return Result.succeed(yield* Effect.result(work(bearer.success)));
+    });
 
-  return Effect.flatMap(attempt, (first) => {
+  return Effect.flatMap(attempt(false), (first) => {
     if (Result.isFailure(first)) return Effect.succeed(first);
     const done = first.success;
 
     const refusedByProvider =
       Result.isFailure(done) && done.failure.reason === MCP_TOOLS_FAILURE.REFUSED;
 
-    return refusedByProvider
-      ? Effect.andThen(evictGrantToken(grant), attempt)
-      : Effect.succeed(first);
+    return refusedByProvider ? attempt(true) : Effect.succeed(first);
   });
+}
+
+const decodeFailedAnswer = Schema.decodeUnknownOption(
+  Schema.Struct({
+    isError: Schema.Literal(true),
+    content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+  }),
+);
+
+function answerRefusesCredential(provider: IntegrationProvider, call: McpToolCall): boolean {
+  const { REFUSED_CREDENTIAL_ANSWER: pattern }: IntegrationDefinition = INTEGRATION[provider];
+
+  if (pattern === undefined || !call.called) return false;
+
+  return Option.exists(decodeFailedAnswer(call.result), ({ content }) =>
+    content.some(({ text }) => text !== undefined && pattern.test(text)),
+  );
+}
+
+function refusedInAnswer(
+  provider: IntegrationProvider,
+  call: McpToolCall,
+): Effect.Effect<McpToolCall, McpToolsFailure> {
+  return answerRefusesCredential(provider, call)
+    ? Effect.fail(new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.REFUSED, listed: call.tools }))
+    : Effect.succeed(call);
 }
 
 function keepTools(
@@ -410,8 +440,12 @@ export function callConnectionTool(
     const from = yield* DateTime.nowAsDate;
     const url = INTEGRATION[connection.value.provider].MCP_URL;
 
+    const { provider } = connection.value;
+
     const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      callMcpTool(url, bearerCredential(token), tool, input),
+      Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input), (call) =>
+        refusedInAnswer(provider, call),
+      ),
     );
 
     if (Result.isFailure(read)) return Result.fail(read.failure);

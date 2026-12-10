@@ -24,6 +24,7 @@ import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
+  GEMINI_SILENT_DETAIL,
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UPDATE,
   type GeminiConfig,
@@ -34,6 +35,7 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
+  RUNNER_PLACE,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
@@ -137,7 +139,7 @@ function launch(
   scripts: readonly FakeAgyScript[],
   service: ReturnType<typeof fakeService>,
   env: Record<string, string> = sandboxEnv(),
-  install: { readonly stalls?: boolean } = {},
+  install: { readonly stalls?: boolean; readonly usage?: string } = {},
 ) {
   return Effect.gen(function* () {
     const agy = fakeAgy(scripts, install);
@@ -188,7 +190,7 @@ it.effect(
       yield* service.seen;
       assert.match(
         readFileSync(agy.spawned[0]?.env.BASH_ENV ?? "", "utf8"),
-        /^unset GEMINI_API_KEY VESPIN_AGY_MCP_BEARER BASH_ENV$/m,
+        /^unset GEMINI_API_KEY BASH_ENV$/m,
       );
       yield* write({ type: INPUT_LINE.RETIRE });
 
@@ -202,6 +204,8 @@ it.effect(
         "--disable-telemetry",
         "--log-file",
         join(env.HOME ?? "", ".gemini/antigravity-cli/vespin-acp.log"),
+        "--gemini-dir",
+        join(env.HOME ?? "", ".gemini"),
       ]);
       assert.equal(process?.cwd, CONFIG.cwd);
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], GEMINI_KEY);
@@ -229,8 +233,8 @@ it.effect(
         timeoutSeconds: 800,
         tools: { chat_send: { eager: true } },
       });
-      assert.ok(!mcpConfig.includes(BEARER));
-      assert.equal(process?.env[AGY_RELAY_BEARER], BEARER);
+      assert.ok(!mcpConfig.includes(BEARER), "the launch clears the relays' bearer as it ends");
+      assert.equal(process?.env[AGY_RELAY_BEARER], undefined);
       assert.deepEqual(receivedParams(process, "session/set_config_option"), [
         { sessionId: FAKE_SESSION, configId: "model", value: "gemini-4-neon" },
         { sessionId: FAKE_SESSION, configId: "thought_level", value: "high" },
@@ -283,6 +287,125 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "on a host, runs the machine's own agy on its own sign-in, copied afresh into a folder of the agent's own, with no key from the machine's shell, and leaves the machine's agy config untouched",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const machine = sandboxEnv();
+      const agentFolder = mkdtempSync(join(tmpdir(), "gemini-agent-"));
+      homes.push(agentFolder);
+      const cwd = join(agentFolder, "repository");
+      mkdirSync(cwd);
+      const signedIn = join(machine.HOME, ".gemini/antigravity-cli");
+      mkdirSync(join(signedIn, "cache"), { recursive: true });
+      writeFileSync(join(signedIn, AGY_PIN.LOGIN_FILES.TOKEN), "machine-sign-in");
+
+      const stale = join(
+        agentFolder,
+        "agy/.gemini/antigravity-cli",
+        AGY_PIN.LOGIN_FILES.AUTH_STATE,
+      );
+
+      mkdirSync(dirname(stale), { recursive: true });
+      writeFileSync(stale, '{"methodId":"oauth-personal"}');
+
+      const env = {
+        ...machine,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        GOOGLE_API_KEY: "machine-google-key",
+      };
+
+      const { agy, write, run } = yield* launch(
+        [{ prompts: [{ updates: RECORDED_TURN }] }],
+        service,
+        env,
+      );
+
+      const executable = "/Users/fixture/.local/bin/agy";
+
+      yield* write({ ...CONFIG, cwd, executable, warm: true });
+      yield* write(message("Run the tests.", LINE.FIRST));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+
+      const [process] = agy.spawned;
+      const geminiDir = join(agentFolder, "agy", ".gemini");
+      assert.deepEqual(agy.installs, []);
+      assert.equal(process?.program, executable);
+      assert.deepEqual(process?.args.slice(-2), ["--gemini-dir", geminiDir]);
+      assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
+      assert.equal(process?.env.GOOGLE_API_KEY, undefined);
+      assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, undefined);
+      assert.equal(
+        readFileSync(join(geminiDir, "antigravity-cli", AGY_PIN.LOGIN_FILES.TOKEN), "utf8"),
+        "machine-sign-in",
+      );
+      assert.ok(!existsSync(stale), "a sign-in file the machine no longer holds is not kept");
+      assert.ok(existsSync(join(geminiDir, "config/mcp_config.json")));
+      assert.ok(!existsSync(join(machine.HOME, ".gemini/config")));
+    }),
+);
+
+it.effect(
+  "on a host, runs a turn through a #!/bin/bash launcher, as Homebrew installs agy, whose relays still reach the service once the launcher's BASH_ENV clears the runner's secrets",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const machine = sandboxEnv();
+      const bin = mkdtempSync(join(tmpdir(), "gemini-bin-"));
+      homes.push(bin);
+      const target = join(bin, "antigravity");
+      const executable = join(bin, "agy");
+      const cwd = join(bin, "agent", "repository");
+      mkdirSync(cwd, { recursive: true });
+
+      writeFileSync(
+        target,
+        `#!/bin/sh\nexec "${globalThis.process.execPath}" -e 'process.stdout.write(JSON.stringify(process.env))'\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        executable,
+        `#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE="true" exec "${target}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      mkdirSync(join(machine.HOME, ".gemini/antigravity-cli"), { recursive: true });
+      writeFileSync(
+        join(machine.HOME, ".gemini/antigravity-cli", AGY_PIN.LOGIN_FILES.TOKEN),
+        "machine-sign-in",
+      );
+
+      const { agy, write, run } = yield* launch(
+        [{ launcher: true, prompts: [{ updates: RECORDED_TURN }] }],
+        service,
+        { ...machine, [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST },
+      );
+
+      yield* write({ ...CONFIG, cwd, executable, warm: true });
+      yield* write(message("Run the tests.", LINE.FIRST));
+
+      for (
+        let second = 0;
+        second < 30 &&
+        run.pollUnsafe() === undefined &&
+        !JSON.stringify(messagesOf(service.applied)).includes(RUNNER_EVENT.IDLE);
+        second += 1
+      ) {
+        yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+        yield* TestClock.adjust("1 second");
+      }
+
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.deepEqual(
+        [yield* Fiber.join(run), receivedParams(agy.spawned[0], "session/prompt").length],
+        [RUNNER_END.IDLED, 1],
+      );
     }),
 );
 
@@ -374,7 +497,20 @@ it.effect(
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, "settings.json"), '{"modelProvider":"gemini","theme":"kept"}');
 
-      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      const service = fakeService();
+
+      const usage = JSON.stringify({
+        groups: [
+          {
+            name: "Gemini",
+            buckets: [
+              { window: "5h", remaining_fraction: 0.75, reset_time: "2026-12-10T02:00:00Z" },
+            ],
+          },
+        ],
+      });
+
+      const ran = yield* launch([{ prompts: [{}] }], service, planEnv, { usage });
       yield* ran.write({ ...CONFIG, plan: true });
       yield* ran.write(message("Go on.", LINE.FIRST));
 
@@ -382,6 +518,26 @@ it.effect(
       const process = ran.agy.spawned[0];
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
       assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+      assert.equal(ran.agy.usages[0]?.[RUNNER_ENV.GEMINI_API_KEY], undefined);
+
+      assert.deepEqual(
+        messagesOf(service.applied).filter(
+          (each) => "type" in each && each.type === GEMINI_EVENT.QUOTA,
+        ),
+        [
+          {
+            type: GEMINI_EVENT.QUOTA,
+            windows: [
+              {
+                usedPercent: 25,
+                windowMins: 300,
+                model: "Gemini",
+                resetsAt: Date.UTC(2026, 11, 10, 2),
+              },
+            ],
+          },
+        ],
+      );
 
       assert.deepEqual(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")), {
         theme: "kept",
@@ -496,6 +652,72 @@ it.effect.each([
         spawned,
       ],
     );
+  }),
+);
+
+const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
+
+const WAITING = {
+  sessionUpdate: "agent_message_chunk",
+  content: { type: "text", text: "Started `sleep 1500`; waiting for it to finish." },
+};
+
+it.effect.each([
+  {
+    name: "keeps a turn under way past Gemini's silence limit while a command agy moved to the background still runs, though the model wrote after it",
+    updates: [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: RUN_COMMAND.toolCallId,
+        kind: RUN_COMMAND.kind,
+        title: "sleep 1500",
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "in_progress",
+      },
+      WAITING,
+    ],
+    end: undefined,
+  },
+  {
+    name: "fails a turn agy holds open silently past Gemini's silence limit once its last command has answered",
+    updates: [
+      { sessionUpdate: "tool_call", ...BACKGROUNDED },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "completed",
+        content: [
+          { type: "content", content: { type: "text", text: "Command exited with code 0." } },
+        ],
+      },
+      WAITING,
+    ],
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_SILENT_DETAIL },
+  },
+])("$name", ({ updates, end }) =>
+  Effect.gen(function* () {
+    const service = fakeService(GEMINI_UPDATE.AGENT_MESSAGE_CHUNK);
+    const { write, run } = yield* launch([{ prompts: [{ updates, hang: true }] }], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Run the job and wait for it.", LINE.FIRST));
+    yield* service.seen;
+
+    for (let minute = 0; minute <= 13 && run.pollUnsafe() === undefined; minute += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 minute");
+    }
+
+    const endedSilent = run.pollUnsafe() !== undefined;
+
+    if (!endedSilent) yield* write({ type: INPUT_LINE.STOP });
+    yield* Fiber.join(run);
+    const last = messagesOf(service.applied).at(-1);
+
+    assert.deepEqual(endedSilent ? last : undefined, end);
   }),
 );
 

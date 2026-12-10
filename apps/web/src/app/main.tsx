@@ -1,3 +1,4 @@
+import "./session-asked-early";
 import "./app.css";
 import { mountWebApp } from "./web-root";
 

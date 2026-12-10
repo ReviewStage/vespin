@@ -8,7 +8,8 @@
     display: flow-root;
   }
 
-  .ui-virtual-rows[data-row-contain="paint"] > * {
+  .ui-virtual-rows[data-row-contain="paint"] > *,
+  .ui-virtual-row[data-row-contain="paint"] {
     contain: layout style paint;
     overflow-clip-margin: var(--ui-card-shadow-room);
   }

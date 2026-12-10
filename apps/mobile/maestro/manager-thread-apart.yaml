@@ -22,7 +22,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "(Reading e|E)arlier messages"
+      ELEMENT: "(Loading e|E)arlier messages"
       DIRECTION: UP
 - takeScreenshot: manager-thread-apart-gap
 - repeat:
@@ -31,10 +31,10 @@ appId: dev.vespin.ios
     commands:
       - tapOn: "Earlier messages"
       - extendedWaitUntil:
-          notVisible: "Reading earlier messages"
+          notVisible: "Loading earlier messages"
           timeout: 60000
 - extendedWaitUntil:
-    notVisible: "(Reading e|E)arlier messages"
+    notVisible: "(Loading e|E)arlier messages"
     timeout: 150000
 - extendedWaitUntil:
     visible: "Reply ([1-9]|1[0-9]|2[0-8]): .*"

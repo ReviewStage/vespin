@@ -112,13 +112,11 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
 
-export function harnessesDrawn(cursor: boolean): readonly CredentialProvider[] {
-  return [
-    ...HARNESSES,
-    ...(cursor ? [PROVIDER_KEY_PROVIDER.CURSOR] : []),
-    PROVIDER_KEY_PROVIDER.GOOGLE,
-  ];
-}
+export const HARNESSES_DRAWN: readonly CredentialProvider[] = [
+  ...HARNESSES,
+  PROVIDER_KEY_PROVIDER.CURSOR,
+  PROVIDER_KEY_PROVIDER.GOOGLE,
+];
 
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",

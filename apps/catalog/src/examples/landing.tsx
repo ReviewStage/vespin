@@ -66,13 +66,18 @@ function Landing(): React.JSX.Element {
       footer={<Foot />}
     >
       <LandingSection
+        title="Chief of Staff"
+        lead="One chat for all your work."
+        scene={LANDING_SCENE.CHIEF}
+      />
+      <LandingSection
         title="Monitor all your agents with one inbox."
         lead="Agents only post to your inbox when something needs your attention."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
         aside={
           <LandingFacts
@@ -83,7 +88,7 @@ function Landing(): React.JSX.Element {
               },
               {
                 title: `Nothing billed by ${PRODUCT_NAME}`,
-                detail: "Anthropic or OpenAI bills your plan or key for model calls.",
+                detail: "Anthropic, OpenAI, or Google bills your plan or key for model calls.",
               },
             ]}
           />

@@ -12,7 +12,7 @@
       "baseline": {
         "packages/panel/src/settings/mcp-clients-section.tsx": 1,
         "packages/panel/src/settings/pages.tsx": 1,
-        "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1
+        "packages/panel/src/tasks/pull-request-check-rows.tsx": 1
       }
     },
     {
@@ -85,8 +85,7 @@
       "baseline": {
         "packages/panel/src/command-items.tsx": 1,
         "packages/panel/src/tasks/agent-published.tsx": 1,
-        "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1,
-        "packages/ui/src/components/landing/landing-scenes.tsx": 1
+        "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1
       }
     },
     {
@@ -226,8 +225,6 @@
       "baseline": {
         "packages/panel/src/admin/chrome/places.tsx": 1,
         "packages/panel/src/desktop/person-page.tsx": 1,
-        "packages/panel/src/member-rows.tsx": 1,
-        "packages/panel/src/tasks/inbox-list.tsx": 1,
         "packages/panel/src/tasks/mention-picker.tsx": 1
       }
     }
@@ -247,7 +244,6 @@
         "packages/panel/src/tasks/agent-menu-row.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/panel/src/tasks/inbox-item-parts.tsx": 1,
-        "packages/panel/src/tasks/inbox-list.tsx": 1,
         "packages/panel/src/tasks/terminal-tab.tsx": 1,
         "packages/panel/src/tasks/transcript-blocks.tsx": 1
       }

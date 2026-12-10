@@ -1,5 +1,10 @@
 import { Clock, Duration, Effect, Layer, Predicate, Redacted, Result } from "effect";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxService } from "../sandbox.js";
+import {
+  EndedSessionsOnDelete,
+  SANDBOX_LEASE_TTL,
+  Sandbox,
+  type SandboxService,
+} from "../sandbox.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -133,7 +138,7 @@ function listedOf(record: MemorySandboxRecord): OpenedSandbox {
     tags: record.tags,
     snapshotId: record.snapshotId,
     createdAt: record.createdAt,
-    timeout: Duration.toMillis(SANDBOX_IDLE),
+    timeout: Duration.toMillis(SANDBOX_LEASE_TTL),
     vcpus: record.vcpus,
     expiresAt: record.expiresAt,
     routes: record.routes,
@@ -626,7 +631,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             return false;
           }
 
-          const wanted = Math.max(now + Duration.toMillis(SANDBOX_IDLE), until ?? now);
+          const wanted = Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now);
 
           if (endsAt !== undefined && wanted <= endsAt) return false;
           record.expiresAt = wanted;

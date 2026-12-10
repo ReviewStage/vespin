@@ -414,7 +414,6 @@ const findCommentFile = SqlSchema.findOneOption({
       db
         .select({
           contentType: attachment.contentType,
-          bytes: attachment.bytes,
           blobKey: attachment.blobKey,
         })
         .from(attachment)

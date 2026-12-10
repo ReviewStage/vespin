@@ -18,8 +18,10 @@ enum AgentsWidgetSnapshot {
     return try? JSONDecoder().decode(AgentsActivityAttributes.ContentState.self, from: data)
   }
 
-  static func keep(_ state: AgentsActivityAttributes.ContentState?) {
-    guard let file, read() != state else { return }
+  @discardableResult
+  static func keep(_ state: AgentsActivityAttributes.ContentState?) -> Bool {
+    guard let file else { return false }
+    guard read() != state else { return true }
     do {
       if let state {
         try JSONEncoder().encode(state).write(to: file, options: .atomic)
@@ -27,8 +29,9 @@ enum AgentsWidgetSnapshot {
         try FileManager.default.removeItem(at: file)
       }
     } catch {
-      return
+      return false
     }
     WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    return true
   }
 }

@@ -6,14 +6,15 @@ import {
   type SqliteValue,
   WEB_COLLECTIONS_BUDGET_BYTES,
 } from "@repo/host/kept-sqlite";
-import { warmStringCollation } from "@repo/host/local-database";
 import {
   type BrowserWASQLiteDatabase,
   openBrowserWASQLiteOPFSDatabase,
 } from "@tanstack/browser-db-sqlite-persistence";
-import type { CollectionsDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
+import type { RawDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
 
 const DATABASE_OPENED = "<database opened>";
+
+const COLLECTIONS_FILE = "collections.sqlite";
 
 export interface SqlCall {
   readonly file: string;
@@ -24,10 +25,6 @@ export interface SqlCall {
 }
 
 export const sqlCalls: SqlCall[] = [];
-
-const UNSET_PRAGMAS = /^PRAGMA (page_size|auto_vacuum) =/;
-
-const setsPragmas = !new URLSearchParams(location.search).has("unset-pragmas");
 
 function primitivesOver(file: string, database: BrowserWASQLiteDatabase): SqlitePrimitives {
   const execute = async (sql: string, params: readonly SqliteValue[] = []) => {
@@ -40,7 +37,6 @@ function primitivesOver(file: string, database: BrowserWASQLiteDatabase): Sqlite
 
   return {
     exec: async (sql) => {
-      if (!setsPragmas && UNSET_PRAGMAS.test(sql)) return;
       await execute(sql);
     },
     all: (sql, params) => execute(sql, params),
@@ -53,28 +49,40 @@ function primitivesOver(file: string, database: BrowserWASQLiteDatabase): Sqlite
   };
 }
 
-export const TIMED_DISK: CollectionsDisk = {
-  root: () => navigator.storage.getDirectory(),
-  open: async (path) => {
-    const start = performance.now();
-    const opening = openBrowserWASQLiteOPFSDatabase({ databaseName: path });
-    warmStringCollation();
-    const database = await opening;
-    sqlCalls.push({
-      file: "collections",
-      sql: DATABASE_OPENED,
-      start,
-      end: performance.now(),
-      rows: 0,
-    });
+interface TimedRaw {
+  readonly database: BrowserWASQLiteDatabase;
+  readonly close: () => Promise<void>;
+}
 
-    return keptCollectionsOver(
+export const TIMED_RAW: RawDisk<TimedRaw> = {
+  root: () => navigator.storage.getDirectory(),
+  raw: async (path) => {
+    const start = performance.now();
+    const database = await openBrowserWASQLiteOPFSDatabase({ databaseName: path });
+
+    if (path.endsWith(COLLECTIONS_FILE)) {
+      sqlCalls.push({
+        file: "collections",
+        sql: DATABASE_OPENED,
+        start,
+        end: performance.now(),
+        rows: 0,
+      });
+    }
+
+    return {
+      database,
+      close: async () => {
+        await database.close?.();
+      },
+    };
+  },
+  collections: async ({ database }) =>
+    keptCollectionsOver(
       await keptSqliteStore(primitivesOver("collections", database), {
         budgetBytes: WEB_COLLECTIONS_BUDGET_BYTES,
         pageBytes: 16 * 1024,
       }),
-    );
-  },
-  words: async (path) =>
-    primitivesOver("words", await openBrowserWASQLiteOPFSDatabase({ databaseName: path })),
+    ),
+  words: async ({ database }) => primitivesOver("words", database),
 };

@@ -27,6 +27,7 @@ import {
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentPayer,
+  type AgentRunsOnRequest,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
@@ -53,7 +54,11 @@ import {
   type HostedRefusal,
   localAgentRefused,
 } from "../../http/http-effect.js";
-import { type ModelChoiceRefused, modelCatalogOf } from "../../providers/model-catalog.js";
+import {
+  ModelChoiceRefused,
+  modelCatalogLayer,
+  modelCatalogOf,
+} from "../../providers/model-catalog.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -905,6 +910,31 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
         }),
     );
 
+    it.effect("a host offers Google's models only once it reports an agy to run them", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openStarter(true);
+        const withAgy = randomUUID();
+        const without = randomUUID();
+        yield* registerDevice(owner, {
+          id: withAgy,
+          name: "Studio",
+          ...HOST_LAYOUT,
+          agyExecutable: "/Users/fixture/.local/bin/agy",
+        });
+
+        yield* registerDevice(owner, { id: without, name: "Laptop", ...HOST_LAYOUT });
+
+        const offers = yield* macOffers(owner);
+
+        const google = (deviceId: string) =>
+          offers
+            .find((offer) => offer.deviceId === deviceId)
+            ?.providers.includes(MODEL_PROVIDER.GOOGLE);
+
+        assert.deepEqual([google(withAgy), google(without)], [true, false]);
+      }),
+    );
+
     it.effect(
       "a device paused from running agents is refused by name when named and offered to clients as paused, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
       () =>
@@ -1047,6 +1077,67 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             assert.equal(started.agent.model, each.model, each.name);
             assert.deepEqual([heard(agentSessions), heard(claudeCode)], [[], ["open"]], each.name);
           }
+        }),
+    );
+
+    it.effect(
+      "a Start of a model its payer cannot run, an Ultrafast version on a ChatGPT plan or a Mac's own Codex sign-in, is refused naming the model before any agent is made, and one naming a retired model runs on its family's current one",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openStarter(false, "signed_in");
+          const { native } = runtimes();
+
+          const layers = Layer.mergeAll(
+            githubReaching(INSTALLATIONS).layer,
+            modelCatalogLayer,
+            environment(),
+            native,
+          );
+
+          const unpaid = yield* openStarter(false);
+          const studio = randomUUID();
+
+          yield* registerDevice(unpaid.owner, {
+            id: studio,
+            name: "Studio",
+            ...HOST_LAYOUT,
+            codexExecutable: "/Users/fixture/codex",
+          });
+
+          const start = (model: string, runsOn?: AgentRunsOnRequest) =>
+            Effect.gen(function* () {
+              const starter = runsOn === undefined ? { owner, workspaceId } : unpaid;
+              const made = yield* startIn(starter.owner, starter.workspaceId, model);
+              const ask = { ...made, runsOn };
+
+              const started = yield* Effect.result(
+                startAgent(routedSessions(starter.owner), starter.owner, ask).pipe(
+                  Effect.provide(layers),
+                ),
+              );
+
+              return { ask, started };
+            });
+
+          const ultrafast = yield* start("openai/gpt-6.2-sol-ultrafast");
+          assert.ok(Result.isFailure(ultrafast.started));
+          const refused = ultrafast.started.failure;
+          assert.ok(refused instanceof ModelChoiceRefused);
+          assert.equal(refused.unrunnable?.id, "openai/gpt-6.2-sol-ultrafast");
+          assert.ok(Option.isNone(yield* readAgentByKey(owner, ultrafast.ask.idempotencyKey)));
+
+          const onMac = yield* start("openai/gpt-6.2-sol-ultrafast", {
+            machine: AGENT_MACHINE.DEVICE,
+            deviceId: studio,
+          });
+
+          assert.ok(Result.isFailure(onMac.started));
+          assert.ok(onMac.started.failure instanceof ModelChoiceRefused);
+          assert.ok(Option.isNone(yield* readAgentByKey(unpaid.owner, onMac.ask.idempotencyKey)));
+
+          const retired = yield* start("openai/gpt-6.1-sol-fast");
+          assert.ok(Result.isSuccess(retired.started), JSON.stringify(retired.started));
+          assert.equal(retired.started.success.agent.model, "openai/gpt-6.2-sol-fast");
         }),
     );
   },

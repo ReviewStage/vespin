@@ -11,7 +11,8 @@ import { workspaceSchema } from "@repo/features/workspace-wire";
 import type { KeepCollection, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { placedInboxItemSchema } from "./inbox-collections.js";
+import { INBOX_THREAD, placedInboxItemSchema } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { KEPT_KIND } from "./kept-lists.js";
 import type { Parking } from "./kept-parking.js";
 import {
@@ -247,6 +248,14 @@ export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
 export const keepsNoKind = (kept: KeptKinds, keeps: KeepsKind) =>
   kept !== KEPT_KINDS.EVERY && ![...kept].some(keeps);
 
+export const keepsInboxWords = (kept: KeptKinds, keeps: KeepsKind) =>
+  [INBOX_THREAD.stored, INBOX_MESSAGE.stored].every(
+    (stored) => stored !== undefined && keepsKind(kept, stored) && keeps(stored.name),
+  );
+
+export const sqliteFilesOf = (name: string): readonly string[] =>
+  SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`);
+
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
   readonly collections?: KeptCollectionsDriver | undefined;
@@ -388,6 +397,7 @@ function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): 
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
   connection.exec("PRAGMA synchronous = NORMAL;");
+  connection.exec("PRAGMA temp_store = MEMORY;");
   connection.exec("BEGIN IMMEDIATE;");
 
   try {
@@ -638,13 +648,15 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const folder = yield* accountFolder(stateRoot, accountId);
   const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
 
+  const removed = (names: readonly string[]) =>
+    Effect.forEach(names.flatMap(sqliteFilesOf), (name) =>
+      fileSystem.remove(path.join(folder, name), { force: true }),
+    );
+
   if (keepsNoKind(collections.kept, keeps)) {
     const file = path.join(folder, COLLECTIONS_FILE);
 
-    yield* Effect.forEach(
-      KEPT_FILES.flatMap((name) => SQLITE_SIDECARS.map((sidecar) => `${name}${sidecar}`)),
-      (name) => fileSystem.remove(path.join(folder, name), { force: true }),
-    ).pipe(
+    yield* removed(KEPT_FILES).pipe(
       Effect.catch(() =>
         Effect.flatMap(fileSystem.exists(file), (there) =>
           there
@@ -678,7 +690,13 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     }).pipe(Effect.mapError(failed));
 
   const file = yield* placedFile(COLLECTIONS_FILE);
-  const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
+
+  const wordsFile = keepsInboxWords(collections.kept, keeps)
+    ? yield* placedFile(WORDS_FILE).pipe(Effect.option)
+    : yield* removed([WORDS_FILE]).pipe(
+        Effect.catch(() => Effect.logWarning("the Inbox's unkept words store was not removed")),
+        Effect.as(Option.none<string>()),
+      );
 
   const kept = yield* keptCollectionsAt(
     collections,

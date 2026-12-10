@@ -34,6 +34,7 @@ const threadRowSchema = EffectSchema.Struct({
   remindAt: EffectSchema.NullOr(countedNumber),
   remindThrough: EffectSchema.NullOr(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   doneThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 

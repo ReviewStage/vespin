@@ -1,4 +1,4 @@
-import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView } from "@repo/host/app-state-reads";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
@@ -48,7 +48,7 @@ export function useUsageDataSwitch(): UsageDataSwitch {
 
   const row =
     settings === undefined ? (
-      <LoadingRow words={readingWords("your settings")} />
+      <LoadingRow words={loadingWords("your settings")} />
     ) : (
       <ToggleRow
         key={round}

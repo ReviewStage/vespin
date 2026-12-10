@@ -1,5 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
+  editManagerSaid,
+  MANAGER_SAID_EDIT,
   type ManagerChatMessage,
   type ManagerChatReplies,
   queryManagerChat,
@@ -16,13 +19,22 @@ import {
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
+import type { SlackBot } from "../../slack/slack-bot.js";
+import { editChatReplyInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
+import { chatAnswerWords } from "./manager-chat-line.js";
+
+const EDIT_CHAT_CHARS = 8_000;
+
+const SLACK_EDITED = "Also edited in the Slack thread it was posted to.";
 
 const CHAT_LIMIT = {
   DEFAULT: 20,
@@ -57,6 +69,12 @@ const CHAT_REFUSAL = {
   BAD_TIME: (field: string) => `Not read: ${field} is not a time in ISO 8601.`,
   UNKNOWN: (id: string) =>
     `No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
+  UNEDITED: "Not edited: your chat could not be written; try again.",
+  NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
+  ASKED: `Not edited: that message has an ask on it; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  GROWING: "Not edited: that message is still being written; try again once it is done.",
+  REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
 const LIMIT = Schema.optionalKey(
@@ -148,6 +166,17 @@ const REACT_CHAT_INPUT = Schema.Struct({
   ),
 });
 
+const EDIT_CHAT_INPUT = Schema.Struct({
+  message_id: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty()),
+    `The id of your message, as ${AGENT_TOOL.SEND_TO_USER} answered it.`,
+  ),
+  text: describeWire(
+    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(EDIT_CHAT_CHARS)),
+    "The message's new words in Markdown, replacing its old words whole.",
+  ),
+});
+
 export const READ_CHAT_MESSAGES_TOOL = {
   name: AGENT_TOOL.READ_CHAT_MESSAGES,
   description:
@@ -182,16 +211,32 @@ export const REACT_CHAT_TOOL = {
   inputSchema: REACT_CHAT_INPUT,
 } as const;
 
+export const EDIT_CHAT_TOOL = {
+  name: AGENT_TOOL.EDIT_CHAT,
+  description:
+    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE}, to keep a status ` +
+    "message of yours current, such as `On it` becoming `Done, PR merged`, rather than sending a " +
+    "second message. In a thread that mirrors a Slack thread, post one status reply when you " +
+    "take the work on and edit it as the work moves, rather than staying silent until it is " +
+    `done: the reply you posted there, like a message you sent with ${AGENT_TOOL.SEND_SLACK_MESSAGE}, is edited in Slack too. People see the new words marked ` +
+    "(edited), but nobody is told: the chat is not marked unread and no one is notified, in " +
+    `${PRODUCT_NAME} or Slack. So anything a person must see, answer, or act on goes in a new ${AGENT_TOOL.SEND_TO_USER} ` +
+    "message, with an ask where they must act. You edit only your own messages, and never one " +
+    "with an ask on it, with replies, or spoken on a voice call.",
+  inputSchema: EDIT_CHAT_INPUT,
+} as const;
+
 interface ChatOwner {
   readonly userId: string;
   readonly agentId: string;
+  readonly manager: Agent;
 }
 
 function ownerOf(call: AgentCall): ChatOwner | undefined {
   const manager = callerAgent(call.caller);
 
   return manager?.kind === AGENT_KIND.MANAGER
-    ? { userId: manager.userId, agentId: manager.id }
+    ? { userId: manager.userId, agentId: manager.id, manager }
     : undefined;
 }
 
@@ -217,6 +262,7 @@ function shown(
   format: string | undefined,
   replies: ManagerChatReplies | undefined,
   reactions: readonly ManagerChatReactionGiven[] | undefined,
+  answer: string | undefined,
 ): WireRecord {
   const from = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? YOU : message.authorName;
   const thread = message.threadRoot === null ? undefined : { thread_ts: message.threadRoot };
@@ -224,6 +270,7 @@ function shown(
   const concise = {
     message_id: message.id,
     from,
+    ...(answer === undefined ? undefined : { answer }),
     text: message.text,
     ...thread,
     ...(message.editedAt === null ? undefined : { edited: true }),
@@ -276,15 +323,12 @@ function windowOf(
   });
 }
 
-function readChatWith<Input>(
+function readChatWith<Input, Requires = DatabaseServices>(
   call: AgentCall,
   input: UnparsedWireValue,
   decode: (input: UnparsedWireValue) => Result.Result<Input, unknown>,
-  answer: (
-    owner: ChatOwner,
-    input: Input,
-  ) => Effect.Effect<WireRecord, StoreFailure, DatabaseServices>,
-): Effect.Effect<WireRecord, never, DatabaseServices> {
+  answer: (owner: ChatOwner, input: Input) => Effect.Effect<WireRecord, StoreFailure, Requires>,
+): Effect.Effect<WireRecord, never, Requires> {
   const read = decode(input);
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(CHAT_REFUSAL.UNREADABLE));
@@ -296,6 +340,15 @@ function readChatWith<Input>(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNREAD)),
   );
+}
+
+function answerOf(
+  message: ManagerChatMessage,
+  answers: ReadonlyMap<string, ChatAnswer>,
+): string | undefined {
+  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
+
+  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
 }
 
 const answered = (
@@ -317,13 +370,26 @@ const answered = (
           owner.agentId,
           messages.map((message) => message.id),
         ),
+        answers: readChatAnswers(
+          owner.userId,
+          owner.agentId,
+          messages.flatMap((message) =>
+            message.inboxMessageId === null ? [] : [message.inboxMessageId],
+          ),
+        ),
       },
       { concurrency: "unbounded" },
     ),
-    ({ replies, reactions }): WireRecord => ({
+    ({ replies, reactions, answers }): WireRecord => ({
       status: ACTION_RESULT_STATUS.ACCEPTED,
       messages: messages.map((message) =>
-        shown(message, format, replies.get(message.id), reactions.get(message.id)),
+        shown(
+          message,
+          format,
+          replies.get(message.id),
+          reactions.get(message.id),
+          answerOf(message, answers),
+        ),
       ),
       ...(next === undefined ? undefined : { next_cursor: next }),
     }),
@@ -511,6 +577,53 @@ export function runReactChat(
     }).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNREACTED)),
+    ),
+  );
+}
+
+export function runEditChat(
+  call: AgentCall,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
+  return readChatWith(call, input, Schema.decodeUnknownResult(EDIT_CHAT_INPUT), (owner, edit) =>
+    Effect.gen(function* () {
+      const outcome = yield* editManagerSaid({
+        userId: owner.userId,
+        managerId: owner.agentId,
+        messageId: edit.message_id,
+        text: edit.text,
+        now: yield* DateTime.nowAsDate,
+      });
+
+      switch (outcome.status) {
+        case MANAGER_SAID_EDIT.EDITED: {
+          const answer = { status: ACTION_RESULT_STATUS.ACCEPTED, message_id: outcome.message.id };
+
+          const inSlack = yield* editChatReplyInSlack(
+            owner.manager,
+            outcome.message.id,
+            outcome.message.text,
+          );
+
+          return inSlack ? { ...answer, slack: SLACK_EDITED } : answer;
+        }
+
+        case MANAGER_SAID_EDIT.NOT_OWN:
+          return agentToolRejected(CHAT_REFUSAL.NOT_YOURS);
+        case MANAGER_SAID_EDIT.ASKED:
+          return agentToolRejected(CHAT_REFUSAL.ASKED);
+        case MANAGER_SAID_EDIT.REPLIED:
+          return agentToolRejected(CHAT_REFUSAL.REPLIED);
+        case MANAGER_SAID_EDIT.SPOKEN:
+          return agentToolRejected(CHAT_REFUSAL.SPOKEN);
+        case MANAGER_SAID_EDIT.GROWING:
+          return agentToolRejected(CHAT_REFUSAL.GROWING);
+        case MANAGER_SAID_EDIT.NO_MESSAGE:
+          return agentToolRejected(CHAT_REFUSAL.UNKNOWN(edit.message_id));
+      }
+    }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNEDITED)),
     ),
   );
 }

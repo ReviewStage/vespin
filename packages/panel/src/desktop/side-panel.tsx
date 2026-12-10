@@ -21,6 +21,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -30,7 +31,7 @@ import {
   TRANSCRIPT_COPY,
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -50,6 +51,7 @@ import {
   type MenuRow,
   MenuRowList,
   ONE_LINE_END,
+  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -69,10 +71,13 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
+  useKeptShown,
+  useKeptShownNow,
   useResizeEdge,
+  whileKeptShown,
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
-import { LazyBoundary } from "@repo/ui/lazy-boundary";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
@@ -106,6 +111,7 @@ import { createStore, useSelector } from "@tanstack/react-store";
 import { absurd, Predicate } from "effect";
 import {
   Activity,
+  type ComponentProps,
   Fragment,
   memo,
   type ReactNode,
@@ -135,7 +141,7 @@ import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { agentName, subagentActor } from "../tasks/agent-model.js";
 import { AgentActorRef, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
-import { AgentSubagentTab, type BriefTask, type TranscriptCards } from "../tasks/agent-tab.js";
+import type { BriefTask, TranscriptCards } from "../tasks/agent-tab.js";
 import {
   AgentTabCard,
   type CardReading,
@@ -144,6 +150,7 @@ import {
   heldLatest,
   lastFinished,
 } from "../tasks/agent-tab-card.js";
+import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
@@ -228,7 +235,13 @@ import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
 import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
-import { PULL_REQUEST_TAB, pullRequestTabLoaded, TURN_CHANGES_TAB } from "./pages-on-demand.js";
+import {
+  AGENT_SUBAGENT_TAB,
+  agentTabLoaded,
+  PULL_REQUEST_TAB,
+  pullRequestTabLoaded,
+  TURN_CHANGES_TAB,
+} from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
@@ -252,6 +265,10 @@ import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
+
+const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
+
+const NO_SURFACES = [] as const;
 
 interface StripActivity {
   readonly slot: HTMLElement | null;
@@ -355,7 +372,7 @@ function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
 
-export interface TaskOfTab {
+interface TaskOfTab {
   readonly typedNames: TaskNames;
   readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
 }
@@ -431,18 +448,23 @@ export interface ColumnFocus {
 
 export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
-  useLayoutEffect(() => {
-    const hear = () => {
-      const asked = keys.now();
+  const shown = useKeptShown();
+  useLayoutEffect(
+    () =>
+      whileKeptShown(shown, () => {
+        const hear = () => {
+          const asked = keys.now();
 
-      if (asked === undefined || !take(asked.ask)) return;
-      setFocus(asked.column);
-    };
+          if (asked === undefined || !take(asked.ask)) return;
+          setFocus(asked.column);
+        };
 
-    hear();
+        hear();
 
-    return keys.listen(hear);
-  }, [keys, take]);
+        return keys.listen(hear);
+      }),
+    [keys, take, shown],
+  );
 
   const onArea = useCallback((area: HTMLDivElement | null) => {
     if (area === null) return undefined;
@@ -1261,7 +1283,7 @@ function stripTabs(input: {
   ];
 }
 
-export interface TranscriptDoors {
+interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
   readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
@@ -1459,7 +1481,7 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet
-        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
+        mark={TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -1488,7 +1510,7 @@ function PanelTabs({
               agents={agents}
               look={look}
               doors={doorsOf(entry, at)}
-              shown={shown}
+              surfaceOpen={shown}
               keys={keys}
               terminals={{ onOpenTerminal: transcriptDoors.onOpenTerminal }}
               onShown={onShown}
@@ -1618,7 +1640,8 @@ function ToggleOffers({
   entries: readonly AddEntry[];
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const toggle = useSelector(panelToggleRoomStore);
+  const toggleRoom = useSelector(panelToggleRoomStore);
+  const toggle = useKeptShownNow() ? toggleRoom : null;
   const [corner, setCorner] = useState<HTMLElement | null>(null);
   const room = toggle ?? corner;
   const [open, setOpen] = useState(true);
@@ -2000,7 +2023,11 @@ function UnlistedPageTab({
     if (gone) goneNow();
   }, [gone, goneNow]);
 
-  return <SpinnerRegion delay label={readingWords("the page")} />;
+  return (
+    <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
+      <SpinnerRegion delay label={loadingWords("the page")} />
+    </PlaceholderScope>
+  );
 }
 
 function TabContent({
@@ -2085,7 +2112,7 @@ function TabContent({
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
-      if (drawn === undefined) return <SpinnerRegion delay label={readingWords("the browser")} />;
+      if (drawn === undefined) return <SpinnerRegion delay label={loadingWords("the browser")} />;
 
       if ("draft" in drawn) {
         return (
@@ -2143,7 +2170,7 @@ function TabContent({
       return (
         <LazyBoundary
           key={tabKey(tab)}
-          fallback={<SpinnerRegion delay label={readingWords("the turn's changes")} />}
+          fallback={<SpinnerRegion delay label={loadingWords("the turn's changes")} />}
           loaded={pullRequestTabLoaded}
         >
           <TURN_CHANGES_TAB
@@ -2156,7 +2183,7 @@ function TabContent({
       );
     case STRIP_TAB_KIND.CHANGES: {
       if (workspaceId === undefined) {
-        return <SpinnerRegion delay label={readingWords("the pull request")} />;
+        return <SpinnerRegion delay label={loadingWords("the pull request")} />;
       }
 
       return (
@@ -2166,7 +2193,7 @@ function TabContent({
               value={codeFilesRead ? (path) => onBrowseFile(undefined, path, true) : undefined}
             >
               <LazyBoundary
-                fallback={<SpinnerRegion delay label={readingWords("the pull request")} />}
+                fallback={<SpinnerRegion delay label={loadingWords("the pull request")} />}
                 loaded={pullRequestTabLoaded}
               >
                 <PULL_REQUEST_TAB
@@ -2192,7 +2219,7 @@ function TabContent({
     case STRIP_TAB_KIND.FILE: {
       const file = files.find((each) => each.path === tab.file);
 
-      if (file === undefined) return <SpinnerRegion delay label={readingWords("the file")} />;
+      if (file === undefined) return <SpinnerRegion delay label={loadingWords("the file")} />;
       const reads = fileReadsOf(file, { place: { taskId }, repository });
       const { place } = reads;
 
@@ -2223,33 +2250,39 @@ function TabContent({
         const { subagent } = tab;
 
         return (
-          <AgentSubagentTab
+          <LazyBoundary
             key={tab.subagent}
-            sender={
-              <AgentActorRef
-                subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
-                models={agents.models}
-                onOpen={() => {
-                  onOpenTarget(parent);
-                  seekCall(subagent);
-                }}
-              />
-            }
-            agentId={tab.delegation.agent}
-            callId={tab.subagent}
-            task={tab.delegation.task}
-            status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
-            control={agents}
-            shown={shown}
-            onStatus={(status) => onWorkerStatus(tab.subagent, status)}
-            onHeld={onWorkerHeld}
-            onOpenTarget={onOpenTarget}
-            cards={cards.agent(tab.delegation.agent)}
-          />
+            fallback={<AgentTabSkeleton reading />}
+            loaded={agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <AGENT_SUBAGENT_TAB
+              sender={
+                <AgentActorRef
+                  subject={agentSubject(agents, parent.agent, NOTHING_HELD, false)}
+                  models={agents.models}
+                  onOpen={() => {
+                    onOpenTarget(parent);
+                    seekCall(subagent);
+                  }}
+                />
+              }
+              agentId={tab.delegation.agent}
+              callId={tab.subagent}
+              task={tab.delegation.task}
+              status={standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING}
+              control={agents}
+              shown={shown}
+              onStatus={(status) => onWorkerStatus(tab.subagent, status)}
+              onHeld={onWorkerHeld}
+              onOpenTarget={onOpenTarget}
+              cards={cards.agent(tab.delegation.agent)}
+            />
+          </LazyBoundary>
         );
       }
 
-      return <SpinnerRegion delay label={readingWords("the worker")} />;
+      return <SpinnerRegion delay label={loadingWords("the worker")} />;
     }
 
     default:
@@ -2340,7 +2373,15 @@ export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
   return { panel: panel.open ? panel : undefined, edge };
 }
 
-export function SidePanel({
+export function SidePanel(props: ComponentProps<typeof SidePanelBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={NO_SURFACES}>
+      <SidePanelBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function SidePanelBody({
   panel,
   edge,
   unread,
@@ -2967,7 +3008,8 @@ function PanelFrame({
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const beside = useSelector(fullScreenRoomStore);
+  const room = useSelector(fullScreenRoomStore);
+  const beside = useKeptShownNow() ? room : null;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 

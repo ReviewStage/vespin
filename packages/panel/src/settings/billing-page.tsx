@@ -5,7 +5,7 @@ import {
 } from "@repo/features/billing-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -253,7 +253,7 @@ function UsageMonthSections({
       <>
         <UsageByDaySkeleton />
         <SettingsRowsSkeleton
-          label={readingWords(manages ? WORDS.MEMBERS_READING : WORDS.OWN_READING)}
+          label={loadingWords(manages ? WORDS.MEMBERS_READING : WORDS.OWN_READING)}
           rows={[manages ? MEMBER_ROW_SKELETON : OWN_ROW_SKELETON]}
         />
       </>
@@ -456,7 +456,7 @@ function ManagedBillingPage({
   }
 
   if (status === undefined) {
-    return <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
+    return <SettingsRowsSkeleton label={loadingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
   }
 
   return (

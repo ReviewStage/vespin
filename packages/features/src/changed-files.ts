@@ -11,7 +11,7 @@ import { countWords, TERM } from "./words.js";
 const LARGE_FILE_LINES = 1000;
 
 export const CHANGES_WORDS = {
-  READING: "Reading changes",
+  READING: "Loading changes",
   FAILED: "The changes could not be read.",
   NO_PULL_REQUEST: "No pull request yet.",
   EMPTY: "This pull request changes no files.",

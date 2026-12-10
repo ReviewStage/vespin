@@ -1,6 +1,7 @@
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { land } from "@repo/ui/landed";
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useReducer, useRef } from "react";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 
 export interface MessageReveal {
@@ -84,10 +85,23 @@ export function useMessageReveal(input: {
   const seen = useRef(new Map<number, number>());
   const bringing = useRef<number | undefined>(undefined);
   const answered = useRef<number | undefined>(undefined);
+  const page = useKeptShown();
+  const [, wake] = useReducer((woken: number) => woken + 1, 0);
+  const pending = useRef(false);
+  pending.current = asked !== undefined && answered.current !== asked.ask;
 
   if (asked !== undefined && !seen.current.has(asked.ask)) seen.current.set(asked.ask, pages);
+  useEffect(
+    () =>
+      whileKeptShown(page, () => {
+        if (pending.current) wake();
+
+        return undefined;
+      }),
+    [page],
+  );
   useEffect(() => {
-    if (asked === undefined || !shown || answered.current === asked.ask) return;
+    if (asked === undefined || !shown || !page.now() || answered.current === asked.ask) return;
 
     const lit = (element: HTMLElement, centered: boolean) => {
       answered.current = asked.ask;
@@ -110,7 +124,8 @@ export function useMessageReveal(input: {
 
       const brought = input.bringIn(asked.messageId, (row) => {
         bringing.current = undefined;
-        lit(messageElement(row, asked.messageId) ?? row, true);
+
+        if (page.now()) lit(messageElement(row, asked.messageId) ?? row, true);
       });
 
       if (brought) {

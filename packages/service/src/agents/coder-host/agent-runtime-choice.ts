@@ -253,6 +253,8 @@ const runsCodex = (device: Device): boolean => device.codexExecutable !== null;
 
 const runsCursor = (device: Device): boolean => device.cursorSdk !== null;
 
+const runsGemini = (device: Device): boolean => device.agyExecutable !== null;
+
 function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   switch (provider) {
     case MODEL_PROVIDER.ANTHROPIC:
@@ -262,7 +264,7 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
     case MODEL_PROVIDER.CURSOR:
       return runsCursor(device);
     case MODEL_PROVIDER.GOOGLE:
-      return false;
+      return runsGemini(device);
   }
 }
 
@@ -288,6 +290,15 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
+});
+
+export const macProvidersOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+): Effect.fn.Return<readonly ModelProvider[], StoreFailure, DatabaseServices> {
+  const offer = (yield* macOffers(userId)).find((each) => each.deviceId === deviceId);
+
+  return offer?.providers ?? [];
 });
 
 export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -824,20 +835,51 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   return kinds;
 });
 
-export const markedUnconnected = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Model extends { readonly provider: ModelProvider },
+function payerCredentialOf(provider: ModelProvider, kind: PayerKind): ProviderKeyKind {
+  return kind === PAYER_KIND.SUBSCRIPTION
+    ? (HARNESS_SPEC[harnessOfProvider(provider)].plan ?? PROVIDER_KEY_KIND.API_KEY)
+    : PROVIDER_KEY_KIND.API_KEY;
+}
+
+function payingCredentialOf(
+  provider: ModelProvider,
+  kinds: readonly PayerKind[],
+): ProviderKeyKind | undefined {
+  const paying = kinds[0];
+
+  return paying === undefined ? undefined : payerCredentialOf(provider, paying);
+}
+
+export function modelPayerKinds(
+  model: { readonly provider: ModelProvider; readonly credentials?: readonly ProviderKeyKind[] },
+  kinds: readonly PayerKind[],
+): readonly PayerKind[] {
+  const { credentials } = model;
+
+  if (credentials === undefined) return kinds;
+
+  return kinds.filter((kind) => credentials.includes(payerCredentialOf(model.provider, kind)));
+}
+
+export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
+  Model extends {
+    readonly provider: ModelProvider;
+    readonly credentials?: readonly ProviderKeyKind[];
+  },
 >(
   userId: string,
   offered: readonly Model[],
   rows?: AccountKeyRows,
 ): Effect.fn.Return<readonly Model[], StoreFailure, DatabaseServices> {
-  const missing = yield* unconnectedProviders(userId, rows);
+  const payers = yield* providerPayerKinds(userId, rows);
 
-  if (missing.size === 0) return offered;
+  return offered.flatMap((model) => {
+    const paying = payingCredentialOf(model.provider, payers.get(model.provider) ?? []);
 
-  return offered.map((model) =>
-    missing.has(model.provider) ? { ...model, credentialMissing: true } : model,
-  );
+    if (paying === undefined) return [{ ...model, credentialMissing: true }];
+
+    return model.credentials === undefined || model.credentials.includes(paying) ? [model] : [];
+  });
 });
 
 export const accountFastOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -851,8 +893,5 @@ export const accountFastOffer = /* @__PURE__ */ Effect.fnUntraced(function* (
       row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC,
   )?.fastAccess;
 
-  const ring = (yield* deploymentEnvironment)?.providerKeyEncryptionKeys;
-  const plans = keptPlans(userId, MODEL_PROVIDER.OPENAI, ring, rows);
-
-  return { anthropic: anthropic ?? undefined, chatGptPlan: plans.length > 0 };
+  return { anthropic: anthropic ?? undefined };
 });

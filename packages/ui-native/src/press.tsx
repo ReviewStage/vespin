@@ -12,6 +12,13 @@ const PRESSED_OPACITY = 0.35;
 
 const PRESSED = { opacity: PRESSED_OPACITY } as const;
 
+const MENU_HOLD_MS = 350;
+
+export const HOLD_UNDER_MENU = {
+  onLongPress: () => undefined,
+  delayLongPress: MENU_HOLD_MS,
+} as const;
+
 export function Press({
   style,
   ...props

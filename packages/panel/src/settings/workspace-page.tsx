@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { IRREVERSIBLE_WORDS, readFailedWords, readingWords } from "@repo/features/words";
+import { IRREVERSIBLE_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -101,6 +101,7 @@ import { PHOTO_ACCEPT, photoOfFile } from "../workspace-photo.js";
 import { useInviteDialog } from "./invite-dialog.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
+import { PullRequestFooterSection } from "./pull-request-footer-section.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import {
@@ -700,7 +701,7 @@ function TeamMembers({
   if (members === undefined) {
     return (
       <SettingsRowsSkeleton
-        label={readingWords("the members")}
+        label={loadingWords("the members")}
         rows={Array.from(
           { length: Math.min(workspace.memberCount ?? 1, MEMBERS_SKELETON_MOST) },
           () => MEMBER_ROW_SKELETON,
@@ -814,7 +815,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
         />
       ) : pending === undefined ? (
         <SettingsRowsSkeleton
-          label={readingWords("the invitations")}
+          label={loadingWords("the invitations")}
           rows={[INVITATION_ROW_SKELETON]}
         />
       ) : null}
@@ -1136,7 +1137,7 @@ export function WorkspacePage({
       </SettingsSection>
     ) : (
       <SettingsSectionsSkeleton
-        label={readingWords("your workspaces")}
+        label={loadingWords("your workspaces")}
         sections={WORKSPACE_SKELETON}
       />
     );
@@ -1190,6 +1191,7 @@ function ShownWorkspace({
       <SettingsSection {...settingsSectionHead(SECTION_HEAD.WORKSPACE_CONNECTIONS)}>
         <WorkspaceConnectionRows workspace={workspace} onOpen={onOpen} />
       </SettingsSection>
+      <PullRequestFooterSection workspace={workspace} />
       <LeaveGroup
         workspace={workspace}
         members={members.read}

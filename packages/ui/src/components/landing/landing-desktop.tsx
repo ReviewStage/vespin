@@ -1,20 +1,21 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
-import { createContext, type ReactNode, useContext } from "react";
-import { ChevronDownIcon, GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
 import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  GearIcon,
-  SearchIcon,
-  SidebarIcon,
-  SidePanelIcon,
-} from "../../icons/lucide-glyphs.js";
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace as ManagerFaceValue,
+} from "@repo/features/manager-face";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  type ManagerTemplateDraft,
+} from "@repo/features/manager-templates";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { STATUS_TONE } from "@repo/features/status-tone";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { createContext, useContext } from "react";
+import { ChevronDownIcon, GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, GearIcon, SidebarIcon } from "../../icons/lucide-glyphs.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
 import { ProductMark } from "../../marks/product-mark.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
-import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
 import { IconButton } from "../button/button.js";
 import { GROUP_HEADING, GroupHeader } from "../group-header/group-header.js";
@@ -24,66 +25,125 @@ import {
   LIST_ROW_INK,
   List,
   ListRow,
+  type ListRowFold,
+  type ListRowNest,
 } from "../list-row/list-row.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  type ManagerFaceSize,
+} from "../manager-face/manager-face.js";
 import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
+import { RowCount } from "../row-count/row-count.js";
+import { Shortcut } from "../shortcut/shortcut.js";
 import { SidebarPlaces, SidebarRule } from "../sidebar/sidebar.js";
 import { TEXT_ELEMENT, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { Time } from "../time/time.js";
+import { TitleSearch } from "../title-search/title-search.js";
 import { WorkingMark } from "../working-mark/working-mark.js";
 import { MINUTE, STORY_NOW, still } from "./landing-story.js";
 
 export const DESKTOP_PLACE = {
-  HOME: "home",
   INBOX: "inbox",
-  TASK: "task",
+  TASKS: "tasks",
   AUTOMATIONS: "automations",
+  MANAGER: "manager",
 } as const;
 
 export type DesktopPlace = (typeof DESKTOP_PLACE)[keyof typeof DESKTOP_PLACE];
 
-type SidebarTask = {
+export const MANAGER = {
+  CHIEF: "chief",
+  BACKEND: "backend",
+  FRONTEND: "frontend",
+  QA: "qa",
+} as const;
+
+export type ManagerId = (typeof MANAGER)[keyof typeof MANAGER];
+
+export type TeamMember = { readonly name: string; readonly face: ManagerFaceValue };
+
+function templateMember(draft: ManagerTemplateDraft): TeamMember {
+  return { name: draft.name, face: draft.face };
+}
+
+export const TEAM: Readonly<Record<ManagerId, TeamMember>> = {
+  [MANAGER.CHIEF]: {
+    name: "Chief of Staff",
+    face: {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.BLUE,
+      emoji: "👨‍💼",
+    },
+  },
+  [MANAGER.BACKEND]: templateMember(MANAGER_TEMPLATE_DRAFT.backend),
+  [MANAGER.FRONTEND]: templateMember(MANAGER_TEMPLATE_DRAFT.frontend),
+  [MANAGER.QA]: templateMember(MANAGER_TEMPLATE_DRAFT.qa),
+};
+
+const MANAGERS_LISTED: readonly ManagerId[] = [MANAGER.BACKEND, MANAGER.FRONTEND, MANAGER.QA];
+
+export type RosterAgent = {
   readonly id: string;
   readonly name: string;
-  readonly status: TaskStatus;
+  readonly manager: ManagerId;
+  readonly provider: ModelProvider;
   readonly working: boolean;
+  readonly waits: number;
   readonly ago: number;
 };
 
-const MY_TASKS: readonly { readonly repository: string; readonly tasks: readonly SidebarTask[] }[] =
-  [
-    {
-      repository: "vespin",
-      tasks: [
-        {
-          id: "invites",
-          name: "Teammate invitations",
-          status: TASK_STATUS.IN_PROGRESS,
-          working: true,
-          ago: 1,
-        },
-        {
-          id: "digest",
-          name: "Weekly digest email",
-          status: TASK_STATUS.IN_PROGRESS,
-          working: true,
-          ago: 25,
-        },
-      ],
-    },
-    {
-      repository: "stage-cli",
-      tasks: [
-        {
-          id: "export",
-          name: "Billing export",
-          status: TASK_STATUS.TODO,
-          working: false,
-          ago: 180,
-        },
-      ],
-    },
-  ];
+export const ROSTER_AGENTS: readonly RosterAgent[] = [
+  {
+    id: "rate-limit",
+    name: "Stay under GitHub's rate limit",
+    manager: MANAGER.BACKEND,
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    working: true,
+    waits: 0,
+    ago: 3,
+  },
+  {
+    id: "digest",
+    name: "Weekly digest email",
+    manager: MANAGER.BACKEND,
+    provider: MODEL_PROVIDER.OPENAI,
+    working: false,
+    waits: 0,
+    ago: 40,
+  },
+  {
+    id: "onboarding",
+    name: "Onboarding checklist",
+    manager: MANAGER.FRONTEND,
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    working: true,
+    waits: 0,
+    ago: 12,
+  },
+  {
+    id: "flaky",
+    name: "Quarantine the billing export test",
+    manager: MANAGER.QA,
+    provider: MODEL_PROVIDER.GOOGLE,
+    working: false,
+    waits: 0,
+    ago: 95,
+  },
+];
+
+export function ManagerMark({
+  manager,
+  size = MANAGER_FACE_SIZE.ROW,
+  working = false,
+}: {
+  manager: ManagerId;
+  size?: ManagerFaceSize | undefined;
+  working?: boolean | undefined;
+}): React.JSX.Element {
+  return <ManagerFace face={TEAM[manager].face} size={size} working={working} />;
+}
 
 export type LandingPerson = {
   readonly name: string;
@@ -108,10 +168,6 @@ export function useLandingMember(): LandingPerson {
   return useContext(LandingCastContext).member;
 }
 
-export function useLandingTeammate(): LandingPerson {
-  return useContext(LandingCastContext).teammate;
-}
-
 export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element {
   return (
     <Avatar
@@ -120,20 +176,6 @@ export function WorkspaceFace({ size }: { size: AvatarSize }): React.JSX.Element
       outline={AVATAR_OUTLINE.TILE}
       glyph={<ProductMark inherit />}
       branded
-      decorative
-    />
-  );
-}
-
-export const REPOSITORY = "ReviewStage/vespin";
-
-export function agentFace(name: string, size: AvatarSize): ReactNode {
-  return (
-    <Avatar
-      name={name}
-      outline={AVATAR_OUTLINE.SQUARE}
-      size={size}
-      glyph={<HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />}
       decorative
     />
   );
@@ -153,21 +195,17 @@ function TitleBarControls(): React.JSX.Element {
   );
 }
 
-export function SidePanelToggle(): React.JSX.Element {
-  return (
-    <span className="ui-landing-title-bar-end">
-      <IconButton icon={<SidePanelIcon />} label="Hide side panel" onClick={still} />
-    </span>
-  );
-}
+const MANAGER_IDLE_MINUTES = 60 * 24;
+
+const MANAGER_FOLD = { open: true, onOpenChange: still } as const;
 
 export function DesktopPlaces({
   place,
-  needYou = 2,
+  unread = false,
   go,
 }: {
   place: DesktopPlace;
-  needYou?: number | undefined;
+  unread?: boolean | undefined;
   go?: ((place: DesktopPlace) => void) | undefined;
 }): React.JSX.Element {
   const current = (shown: DesktopPlace) => (place === shown ? NAV_CURRENT.PAGE : undefined);
@@ -175,23 +213,17 @@ export function DesktopPlaces({
 
   return (
     <SidebarPlaces label="Places">
-      <NavItem icon={<SearchIcon />}>Search</NavItem>
-      <NavItem
-        icon={<GLYPH.HOME />}
-        current={current(DESKTOP_PLACE.HOME)}
-        onClick={press(DESKTOP_PLACE.HOME)}
-      >
-        Home
-      </NavItem>
       <NavItem
         icon={<InboxIcon />}
         current={current(DESKTOP_PLACE.INBOX)}
-        count={{ value: needYou, noun: "need you", tone: STATUS_TONE.ATTENTION }}
+        unread={unread}
         onClick={press(DESKTOP_PLACE.INBOX)}
       >
         Inbox
       </NavItem>
-      <NavItem icon={<ListTodoIcon />}>Tasks</NavItem>
+      <NavItem icon={<ListTodoIcon />} current={current(DESKTOP_PLACE.TASKS)}>
+        Tasks
+      </NavItem>
       <NavItem icon={<ZapIcon />} current={current(DESKTOP_PLACE.AUTOMATIONS)}>
         Automations
       </NavItem>
@@ -199,12 +231,143 @@ export function DesktopPlaces({
   );
 }
 
+function RosterAgentRow({
+  agent,
+  current,
+  nest,
+  onOpen,
+}: {
+  agent: RosterAgent;
+  current: boolean;
+  nest: ListRowNest;
+  onOpen?: (() => void) | undefined;
+}): React.JSX.Element {
+  return (
+    <ListRow
+      density={LIST_DENSITY.DENSE}
+      ink={LIST_ROW_INK.SIDEBAR}
+      depth={1}
+      nest={nest}
+      leading={agent.working ? <WorkingMark /> : <HarnessMark provider={agent.provider} />}
+      title={agent.name}
+      meta={
+        <span className="ui-landing-row-time">
+          <RowCount value={agent.waits} noun="needs you" tone={STATUS_TONE.ATTENTION} />
+          <Time at={STORY_NOW - agent.ago * MINUTE} now={STORY_NOW} hint={false} />
+        </span>
+      }
+      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+      onPress={onOpen ?? still}
+    />
+  );
+}
+
+function ManagerRow({
+  manager,
+  current,
+  working,
+  ago,
+  fold,
+  onOpen,
+}: {
+  manager: ManagerId;
+  current: boolean;
+  working: boolean;
+  ago: number;
+  fold?: ListRowFold | undefined;
+  onOpen?: (() => void) | undefined;
+}): React.JSX.Element {
+  return (
+    <ListRow
+      density={LIST_DENSITY.DENSE}
+      ink={LIST_ROW_INK.SIDEBAR}
+      fold={fold}
+      leading={<ManagerMark manager={manager} working={working} />}
+      title={TEAM[manager].name}
+      meta={
+        <span className="ui-landing-row-time">
+          <Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} hint={false} />
+        </span>
+      }
+      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+      onPress={onOpen ?? still}
+    />
+  );
+}
+
+export function TeamRoster({
+  current,
+  agents = ROSTER_AGENTS,
+  working = [],
+  openAgent,
+  onManager,
+}: {
+  current?: ManagerId | undefined;
+  agents?: readonly RosterAgent[] | undefined;
+  working?: readonly ManagerId[] | undefined;
+  openAgent?: string | undefined;
+  onManager?: ((manager: ManagerId) => void) | undefined;
+}): React.JSX.Element {
+  const open = (manager: ManagerId) =>
+    onManager === undefined ? undefined : () => onManager(manager);
+
+  const latest = (manager: ManagerId) =>
+    Math.min(
+      ...agents.filter((agent) => agent.manager === manager).map((agent) => agent.ago),
+      MANAGER_IDLE_MINUTES,
+    );
+
+  return (
+    <nav className="ui-landing-roster" aria-label="Managers">
+      <List label="Chief of Staff" density={LIST_DENSITY.DENSE}>
+        <ManagerRow
+          manager={MANAGER.CHIEF}
+          current={current === MANAGER.CHIEF}
+          working={working.includes(MANAGER.CHIEF)}
+          ago={0}
+          onOpen={open(MANAGER.CHIEF)}
+        />
+      </List>
+      <GroupHeader heading={GROUP_HEADING.NONE} glyph={<GLYPH.MANAGER />} label="Managers" />
+      <List label="Managers" density={LIST_DENSITY.DENSE}>
+        {MANAGERS_LISTED.flatMap((manager) => {
+          const owned = agents.filter((agent) => agent.manager === manager);
+
+          return [
+            <ManagerRow
+              key={manager}
+              manager={manager}
+              current={current === manager}
+              working={working.includes(manager)}
+              ago={latest(manager)}
+              fold={
+                owned.length === 0
+                  ? undefined
+                  : { ...MANAGER_FOLD, label: `Agents of ${TEAM[manager].name}` }
+              }
+              onOpen={open(manager)}
+            />,
+            ...owned.map((agent, at) => (
+              <RosterAgentRow
+                key={agent.id}
+                agent={agent}
+                current={agent.id === openAgent}
+                nest={{ position: at + 1, size: owned.length }}
+              />
+            )),
+          ];
+        })}
+      </List>
+    </nav>
+  );
+}
+
 export function DesktopSidebar({
   place,
-  openTask,
+  manager,
 }: {
   place: DesktopPlace;
-  openTask?: string | undefined;
+  manager?: ManagerId | undefined;
 }): React.JSX.Element {
   const member = useLandingMember();
 
@@ -223,37 +386,7 @@ export function DesktopSidebar({
       </div>
       <DesktopPlaces place={place} />
       <SidebarRule />
-      <nav className="ui-landing-sidebar-group" aria-label="My tasks">
-        <GroupHeader heading={GROUP_HEADING.NONE} label="My tasks" />
-        {MY_TASKS.map((group) => (
-          <div key={group.repository} className="ui-landing-repository">
-            <GroupHeader
-              heading={GROUP_HEADING.NONE}
-              glyph={<GLYPH.REPOSITORY />}
-              label={group.repository}
-            />
-            <List label={group.repository} density={LIST_DENSITY.DENSE}>
-              {group.tasks.map((task) => (
-                <ListRow
-                  key={task.id}
-                  density={LIST_DENSITY.DENSE}
-                  ink={LIST_ROW_INK.SIDEBAR}
-                  leading={<TaskStatusMark status={task.status} />}
-                  title={task.name}
-                  meta={
-                    <span className="ui-landing-row-time">
-                      {task.working ? <WorkingMark /> : null}
-                      <Time at={STORY_NOW - task.ago * MINUTE} now={STORY_NOW} hint={false} />
-                    </span>
-                  }
-                  current={task.id === openTask ? LIST_ROW_CURRENT.PAGE : undefined}
-                  onPress={still}
-                />
-              ))}
-            </List>
-          </div>
-        ))}
-      </nav>
+      <TeamRoster current={place === DESKTOP_PLACE.MANAGER ? manager : undefined} />
       <div className="ui-landing-sidebar-foot">
         <NavItem
           variant={NAV_ITEM_VARIANT.IDENTITY}
@@ -266,5 +399,16 @@ export function DesktopSidebar({
         <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
       </div>
     </aside>
+  );
+}
+
+export function LandingSearch(): React.JSX.Element {
+  return (
+    <TitleSearch
+      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+      onPress={still}
+    >
+      {`Search ${PRODUCT_NAME}`}
+    </TitleSearch>
   );
 }

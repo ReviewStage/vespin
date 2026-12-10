@@ -11,13 +11,14 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
-import { and, eq, exists, inArray, sql, sum } from "drizzle-orm";
+import { and, eq, exists, inArray, lt, notInArray, sql, sum } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messages } from "../schemas/storage.js";
+import { attachmentBlobPurgeNudged } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -28,6 +29,7 @@ import {
   StoredAttachmentSchema,
   storedAttachmentColumns,
 } from "./attachment-body.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
@@ -44,6 +46,8 @@ export interface StoredPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
 }
+
+const PICTURE_LOCK_SEED = 61;
 
 const KeptRowSchema = Schema.Struct({
   id: Schema.String,
@@ -88,6 +92,53 @@ const sumKept = SqlSchema.findAll({
         .select({ kept: sum(attachment.byteCount).mapWith(Number) })
         .from(attachment)
         .where(eq(attachment.conversationId, conversationId)),
+    ),
+});
+
+const rollOffOldest = SqlSchema.void({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    held: Schema.Array(Schema.String),
+    over: Schema.Number,
+  }),
+  execute: ({ conversationId, held, over }) =>
+    Database.use((db) => {
+      const oldest = db
+        .select({
+          id: attachment.id,
+          before:
+            sql<number>`sum(${attachment.byteCount}) over (order by ${attachment.createdAt}, ${attachment.id}) - ${attachment.byteCount}`.as(
+              "before",
+            ),
+        })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.conversationId, conversationId),
+            held.length === 0 ? undefined : notInArray(attachment.id, [...held]),
+          ),
+        )
+        .as("oldest");
+
+      return db
+        .delete(attachment)
+        .where(
+          inArray(
+            attachment.id,
+            db.select({ id: oldest.id }).from(oldest).where(lt(oldest.before, over)),
+          ),
+        );
+    }),
+});
+
+const touchPictures = SqlSchema.void({
+  Request: Schema.Struct({ ids: Schema.Array(Schema.String), now: Schema.Date }),
+  execute: ({ ids, now }) =>
+    Database.use((db) =>
+      db
+        .update(attachment)
+        .set({ createdAt: now })
+        .where(inArray(attachment.id, [...ids])),
     ),
 });
 
@@ -183,61 +234,88 @@ function byHash(
   return new Map(found.map((row) => [row.sha256, keptPicture(row)]));
 }
 
+function lockPictures(conversationId: string): TaskStoreEffect<void> {
+  return Effect.asVoid(
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) =>
+        client`select pg_advisory_xact_lock(hashtextextended(${conversationId}, ${PICTURE_LOCK_SEED}))`,
+    ),
+  );
+}
+
+function madeRoom(
+  conversationId: string,
+  held: ReadonlyMap<string, KeptPicture>,
+  freshBytes: number,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const [summed] = yield* sumKept({ conversationId });
+    const keptBytes = summed?.kept ?? 0;
+    const over = keptBytes + freshBytes - CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION;
+
+    if (over <= 0) return true;
+    const heldBytes = [...held.values()].reduce((total, picture) => total + picture.byteCount, 0);
+
+    if (keptBytes - heldBytes < over) return false;
+    yield* rollOffOldest({ conversationId, held: [...held.values()].map(({ id }) => id), over });
+    yield* attachmentBlobPurgeNudged;
+
+    return true;
+  });
+}
+
 export function keepConversationPictures(
   target: ConversationTarget,
   pictures: readonly PictureToKeep[],
 ): TaskStoreEffect<Option.Option<readonly KeptPicture[]>> {
-  return Effect.gen(function* () {
-    const { conversationId } = target;
-    const sha256s = [...new Set(pictures.map((picture) => picture.sha256))];
-    const held = byHash(yield* findByHashes({ conversationId, sha256s }));
+  const { conversationId } = target;
 
-    const fresh = [
-      ...new Map(
-        pictures.flatMap((picture) =>
-          held.has(picture.sha256) ? [] : [[picture.sha256, picture] as const],
-        ),
-      ).values(),
-    ];
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      yield* lockPictures(conversationId);
+      const sha256s = [...new Set(pictures.map((picture) => picture.sha256))];
+      const held = byHash(yield* findByHashes({ conversationId, sha256s }));
 
-    let kept = held;
+      const fresh = [
+        ...new Map(
+          pictures.flatMap((picture) =>
+            held.has(picture.sha256) ? [] : [[picture.sha256, picture] as const],
+          ),
+        ).values(),
+      ];
 
-    if (fresh.length > 0) {
-      const [summed] = yield* sumKept({ conversationId });
-      const keptBytes = summed?.kept ?? 0;
-      const freshBytes = fresh.reduce((total, picture) => total + picture.stored.byteCount, 0);
-
-      if (keptBytes + freshBytes > CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION) {
-        return Option.none();
-      }
-
+      let kept = held;
       const now = yield* DateTime.nowAsDate;
 
-      const inserted = byHash(
-        yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
-      );
+      if (held.size > 0) {
+        yield* touchPictures({ ids: [...held.values()].map(({ id }) => id), now });
+      }
 
-      const raced = fresh.flatMap(({ sha256 }) => (inserted.has(sha256) ? [] : [sha256]));
+      if (fresh.length > 0) {
+        const freshBytes = fresh.reduce((total, picture) => total + picture.stored.byteCount, 0);
 
-      const winners =
-        raced.length === 0
-          ? new Map<string, KeptPicture>()
-          : byHash(yield* findByHashes({ conversationId, sha256s: raced }));
+        if (!(yield* madeRoom(conversationId, held, freshBytes))) return Option.none();
 
-      kept = new Map([...held, ...inserted, ...winners]);
-    }
+        const inserted = byHash(
+          yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
+        );
 
-    const answered: KeptPicture[] = [];
+        kept = new Map([...held, ...inserted]);
+      }
 
-    for (const { sha256 } of pictures) {
-      const one = kept.get(sha256);
+      const answered: KeptPicture[] = [];
 
-      if (one === undefined) return Option.none();
-      answered.push(one);
-    }
+      for (const { sha256 } of pictures) {
+        const one = kept.get(sha256);
 
-    return Option.some(answered);
-  });
+        if (one === undefined) return Option.none();
+        answered.push(one);
+      }
+
+      return Option.some(answered);
+    }),
+  );
 }
 
 export function keepConversationPicture(
@@ -303,9 +381,7 @@ function shownByShowMedia(pictureId: string) {
 
 const copiedColumns = {
   contentType: attachment.contentType,
-  bytes: attachment.bytes,
   blobKey: attachment.blobKey,
-  mp4Bytes: attachment.mp4Bytes,
   phoneBlobKey: attachment.phoneBlobKey,
 };
 

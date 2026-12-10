@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -16,7 +15,6 @@ import {
 import { agentAnswerSchema } from "@repo/features/agent-wire";
 import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -129,7 +127,6 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
     () =>
       Effect.gen(function* () {
         const { ask, owner, task } = yield* openTask();
-        yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.CURSOR]: true } });
 
         const started = readAnswer(
           agentAnswerSchema,

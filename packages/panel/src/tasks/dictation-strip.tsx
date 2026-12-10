@@ -5,6 +5,7 @@ import {
   CloseIcon,
   IconButton,
   MicrophoneIcon,
+  SPINNER_MEANS,
   Spinner,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -154,7 +155,7 @@ export function DictationStrip({ dictation }: { dictation: DictationControl }): 
     >
       {transcribing ? (
         <span className="dictation-transcribing flex min-w-0 flex-1 items-center gap-icon-gap">
-          <Spinner delay={false} label={LABEL.TRANSCRIBING} />
+          <Spinner delay={false} label={LABEL.TRANSCRIBING} means={SPINNER_MEANS.PROGRESS} />
           <span aria-hidden="true">
             <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
               {LABEL.TRANSCRIBING}

@@ -4,6 +4,7 @@ import { type AppHeldById, NO_KEYS_HELD } from "./app-state.js";
 import type { ComputerUseStatus } from "./contract/index.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import type { ActRefused } from "./host-acts.js";
 import type { WindowFocus } from "./window-focus.js";
 
 const KEPT_ACCOUNTS = 4;
@@ -13,7 +14,7 @@ const computerUseStatusSchema = Schema.Struct({
 });
 
 export interface ComputerUseReadDependencies {
-  readonly status: Effect.Effect<ComputerUseStatus>;
+  readonly status: Effect.Effect<ComputerUseStatus, ActRefused>;
   readonly accountId: () => string | undefined;
   readonly focus: WindowFocus;
   readonly held?: HeldKeptStore | undefined;
@@ -44,7 +45,9 @@ export function computerUseRead(
     focus: dependencies.focus,
     fetch: (userId) =>
       userId === accountId()
-        ? Effect.map(dependencies.status, Option.some)
+        ? Effect.map(dependencies.status, Option.some).pipe(
+            Effect.orElseSucceed(() => Option.none()),
+          )
         : Effect.succeed(Option.none()),
     tell: dependencies.tell,
   });

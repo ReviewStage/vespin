@@ -14,6 +14,7 @@ import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
   slackChannelRepository,
+  slackChatMessage,
   slackInstallation,
   slackMember,
 } from "../schemas/slack-installation.js";
@@ -180,13 +181,19 @@ const deleteInstallation = SqlSchema.findAll({
 });
 
 const deleteTeamInstallations = SqlSchema.findAll({
-  Request: Schema.Struct({ teamId: Schema.String, before: Schema.Date }),
+  Request: Schema.Struct({ teamId: Schema.String, appId: Schema.String, before: Schema.Date }),
   Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ teamId, before }) =>
+  execute: ({ teamId, appId, before }) =>
     Database.use((db) =>
       db
         .delete(slackInstallation)
-        .where(and(eq(slackInstallation.teamId, teamId), lte(slackInstallation.createdAt, before)))
+        .where(
+          and(
+            eq(slackInstallation.teamId, teamId),
+            eq(slackInstallation.appId, appId),
+            lte(slackInstallation.createdAt, before),
+          ),
+        )
         .returning({ organizationId: slackInstallation.organizationId }),
     ),
 });
@@ -617,6 +624,51 @@ const findThreadOfChatRoot = SqlSchema.findOneOption({
     ),
 });
 
+const ChatMessageKeySchema = Schema.Struct({ agentId: Schema.String, chatId: Schema.String });
+
+const SlackPostSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+  managerApp: Schema.Boolean,
+  direct: Schema.Boolean,
+});
+
+export type SlackPost = typeof SlackPostSchema.Type;
+
+const insertChatMessage = SqlSchema.void({
+  Request: Schema.Struct({
+    ...ChatMessageKeySchema.fields,
+    ...SlackPostSchema.fields,
+    now: Schema.Date,
+  }),
+  execute: ({ now, ...row }) =>
+    Database.use((db) =>
+      db
+        .insert(slackChatMessage)
+        .values({ ...row, createdAt: now })
+        .onConflictDoNothing(),
+    ),
+});
+
+const findChatMessage = SqlSchema.findOneOption({
+  Request: ChatMessageKeySchema,
+  Result: SlackPostSchema,
+  execute: ({ agentId, chatId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: slackChatMessage.organizationId,
+          channelId: slackChatMessage.channelId,
+          ts: slackChatMessage.ts,
+          managerApp: slackChatMessage.managerApp,
+          direct: slackChatMessage.direct,
+        })
+        .from(slackChatMessage)
+        .where(and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId))),
+    ),
+});
+
 const setChatRoot = SqlSchema.findOneOption({
   Request: Schema.Struct({
     ...ThreadOfAgentSchema.fields,
@@ -792,9 +844,10 @@ export function deleteSlackInstallation(
 
 export function deleteSlackTeamInstallations(
   teamId: string,
+  appId: string,
   uninstalledAt: Date,
 ): TaskStoreEffect<readonly string[]> {
-  return Effect.map(deleteTeamInstallations({ teamId, before: uninstalledAt }), (rows) =>
+  return Effect.map(deleteTeamInstallations({ teamId, appId, before: uninstalledAt }), (rows) =>
     rows.map((row) => row.organizationId),
   );
 }
@@ -976,6 +1029,19 @@ export function slackThreadOfChatRoot(
   root: string,
 ): TaskStoreEffect<Option.Option<SlackThread>> {
   return findThreadOfChatRoot({ agentId, root });
+}
+
+export function recordSlackChatMessage(
+  message: typeof ChatMessageKeySchema.Type & SlackPost,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => insertChatMessage({ ...message, now }));
+}
+
+export function slackPostOfChatMessage(
+  agentId: string,
+  chatId: string,
+): TaskStoreEffect<Option.Option<SlackPost>> {
+  return findChatMessage({ agentId, chatId });
 }
 
 export function claimSlackThreadChatRoot(

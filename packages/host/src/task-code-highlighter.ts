@@ -21,35 +21,66 @@ import langTypescript from "@shikijs/langs/typescript";
 import langYaml from "@shikijs/langs/yaml";
 import githubDarkDefault from "@shikijs/themes/github-dark-default";
 import githubLightDefault from "@shikijs/themes/github-light-default";
-import { createHighlighterCoreSync, type HighlighterCore } from "shiki/core";
+import {
+  createHighlighterCoreSync,
+  type HighlighterCore,
+  type LanguageRegistration,
+} from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-export function createTaskCodeHighlighter(): HighlighterCore {
-  return createHighlighterCoreSync({
+const GRAMMARS: readonly (readonly LanguageRegistration[])[] = [
+  langBash,
+  langC,
+  langCpp,
+  langCss,
+  langGo,
+  langHtml,
+  langJava,
+  langJavascript,
+  langJson,
+  langJsx,
+  langKotlin,
+  langMarkdown,
+  langPython,
+  langRuby,
+  langRust,
+  langSql,
+  langSwift,
+  langToml,
+  langTsx,
+  langTypescript,
+  langYaml,
+];
+
+const GRAMMAR_NAMED: ReadonlyMap<string, readonly LanguageRegistration[]> = new Map(
+  GRAMMARS.flatMap((grammar) =>
+    grammar.flatMap((language) =>
+      [language.name, ...(language.aliases ?? [])].map((name) => [name, grammar] as const),
+    ),
+  ),
+);
+
+export interface TaskCodeHighlighter {
+  readonly core: HighlighterCore;
+  readonly languageNamed: (name: string) => string | undefined;
+}
+
+export function createTaskCodeHighlighter(): TaskCodeHighlighter {
+  const core = createHighlighterCoreSync({
     themes: [githubDarkDefault, githubLightDefault],
-    langs: [
-      langBash,
-      langC,
-      langCpp,
-      langCss,
-      langGo,
-      langHtml,
-      langJava,
-      langJavascript,
-      langJson,
-      langJsx,
-      langKotlin,
-      langMarkdown,
-      langPython,
-      langRuby,
-      langRust,
-      langSql,
-      langSwift,
-      langToml,
-      langTsx,
-      langTypescript,
-      langYaml,
-    ],
+    langs: [],
     engine: createJavaScriptRegexEngine(),
   });
+
+  const languageNamed = (name: string): string | undefined => {
+    const grammar = GRAMMAR_NAMED.get(name);
+
+    if (grammar === undefined) return undefined;
+
+    if (!core.getLoadedLanguages().includes(name)) core.loadLanguageSync([...grammar]);
+
+    return name;
+  };
+
+  return { core, languageNamed };
 }

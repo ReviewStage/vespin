@@ -126,12 +126,12 @@ import { provenanceText } from "@repo/features/time-format";
 import {
   CHIEF_OF_STAFF_WORDS,
   countWords,
+  loadingWords,
   NO_RESULTS_HINT,
   noneYetWords,
   noResultsForWords,
   noSelectionWords,
   readFailedWords,
-  readingWords,
   TERM,
   VERB,
 } from "@repo/features/words";
@@ -364,7 +364,7 @@ function useHomeStands(): boolean {
   return compact && !APP_SIDEBAR;
 }
 
-const READING_TASKS = readingWords(TERM.TASK.many);
+const READING_TASKS = loadingWords(TERM.TASK.many);
 
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
 
@@ -396,7 +396,7 @@ const WORDS = {
   NEW_SUB_TASK: "New sub-task",
   COMMENTS: "Comments",
   DESCRIPTION_UNREAD: readFailedWords("the description"),
-  DESCRIPTION_READING: readingWords("the description"),
+  DESCRIPTION_READING: loadingWords("the description"),
   COMMENTS_UNREAD: readFailedWords("the comments"),
   DELETE: "Permanently delete",
   NO_TASKS: "No tasks",

@@ -2,7 +2,11 @@
   "notAComponent": {
     "DisclosureFind": "A context provider: draws only its children.",
     "DisclosureScope": "A context provider: draws only its children.",
+    "KeptPane": "Keeps a page mounted and hidden beside the shown one: draws its children in a pane with no look of its own.",
     "PageScrollContext": "A React context a page provides its scroller in: draws nothing.",
+    "PlaceholderScope": "A context provider: names the surfaces a placeholder reports to and draws only its children.",
+    "ScrollPlace": "A class holding one kept scroll offset: draws nothing.",
+    "ScrollPlacesContext": "A React context the panel provides its kept scroll places in: draws nothing.",
     "TimeTicks": "Runs the window's minute tick: draws only its children."
   },
   "awaitingAnExample": [

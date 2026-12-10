@@ -773,7 +773,7 @@ function MentionMenu({
         note={
           noted ? (
             <>
-              {reading ? <Spinner delay label="Reading" /> : null}
+              {reading ? <Spinner delay label="Loading" /> : null}
               {failures.map((failure) => (
                 <ErrorState
                   failure={unreadShown(FAILURE_SURFACE.MENTIONS_READ)}

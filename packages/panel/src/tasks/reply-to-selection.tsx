@@ -1,6 +1,14 @@
 import { replyOf } from "@repo/features/reply-quote";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Button, MENU_SURFACE_FLOW, MenuSurface, Tooltip, useWait } from "@repo/ui";
+import {
+  Button,
+  MENU_SURFACE_FLOW,
+  MenuSurface,
+  Tooltip,
+  useKeptShown,
+  useWait,
+  whileKeptShown,
+} from "@repo/ui";
 import { clipsAround, cutTo as cutToClips } from "@repo/ui/clip-room";
 import { type ViewportBox, visibleViewport } from "@repo/ui/visible-viewport";
 import { Duration, Effect } from "effect";
@@ -189,6 +197,8 @@ export const ReplyToSelection = memo(function ReplyToSelection({
   const [picked, setPicked] = useState<Picked | undefined>(undefined);
   const shown = picked !== undefined;
   const settle = useWait();
+  const page = useKeptShown();
+  useEffect(() => whileKeptShown(page, () => () => setPicked(undefined)), [page]);
 
   useEffect(() => {
     const element = scope.current;

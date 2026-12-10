@@ -1,4 +1,4 @@
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { useEffect, useRef } from "react";
@@ -16,7 +16,6 @@ export interface SidebarDrawn {
   readonly subject: string | undefined;
   readonly shown: boolean;
   readonly standing: HeldStanding;
-  readonly kept: boolean;
   readonly rows: number;
 }
 
@@ -26,12 +25,12 @@ function drawnFrom(standing: HeldStanding) {
   return standing === HELD_STANDING.LIVE ? FIRST_DRAW.LIVE : undefined;
 }
 
-export function useSidebarOpenSpan({ subject, shown, standing, kept, rows }: SidebarDrawn): void {
+export function useSidebarOpenSpan({ subject, shown, standing, rows }: SidebarDrawn): void {
   const applied = useAppStateSlice(SELECT_TASKS_APPLIED) === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
   const settledFor = useRef<string | undefined>(undefined);
-  const drawnNow = useRef({ standing, kept, applied });
-  drawnNow.current = { standing, kept, applied };
+  const drawnNow = useRef({ standing, applied });
+  drawnNow.current = { standing, applied };
 
   useEffect(() => {
     if (subject === undefined) {
@@ -53,7 +52,6 @@ export function useSidebarOpenSpan({ subject, shown, standing, kept, rows }: Sid
         switched: drawn.applied,
         heldSome: false,
         heldNewest: false,
-        placeholder: drawn.kept ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
       },
       subject,
     );

@@ -41,11 +41,19 @@ const RunnerLineSchema = Schema.Struct({ seq: Schema.Number, text: Schema.String
 
 export type RunnerLine = typeof RunnerLineSchema.Type;
 
-const RunnerLineFileSchema = Schema.Struct({
-  path: Schema.String,
-  contents: Schema.String,
-  mode: Schema.Number,
-});
+const RunnerLineFileSchema = Schema.Union([
+  Schema.Struct({
+    path: Schema.String,
+    mode: Schema.Number,
+    blobKey: Schema.String,
+    byteCount: Schema.Number,
+  }),
+  Schema.Struct({
+    path: Schema.String,
+    contents: Schema.String,
+    mode: Schema.Number,
+  }),
+]);
 
 const insertLine = SqlSchema.findAll({
   Request: Schema.Struct({

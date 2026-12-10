@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
   createAgent,
@@ -11,9 +12,11 @@ import {
 import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import { runnerLinesPast } from "@repo/database/models/runner-line-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
@@ -27,12 +30,13 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { GOAL_PART } from "@repo/wire/ui-messages";
-import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
-import { transcriptRow } from "../../testing/agents-app-support.js";
+import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   RIG_ENVIRONMENT,
@@ -46,9 +50,11 @@ import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
+import { geminiSessions } from "./gemini-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { switchedAgent } from "./switch.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -56,6 +62,8 @@ const CLAUDE = "anthropic/claude-opus-5.5";
 const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
 const GEMINI = "google/gemini-4-neon";
+
+const PG_MESSAGE_LIMIT_BYTES = 16 * 1024 * 1024;
 
 function runtimeOfModel(model: string) {
   if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
@@ -172,6 +180,7 @@ const harnessesOf = (userId: string) =>
 
     const claude = yield* claudeCodeSessions(options).pipe(Effect.provide(built));
     const codex = yield* codexSessions(options).pipe(Effect.provide(built));
+    const gemini = yield* geminiSessions(options).pipe(Effect.provide(built));
 
     const reached = Layer.succeed(NativeAgentSessions, {
       sessions: (runtime, account) =>
@@ -181,12 +190,14 @@ const harnessesOf = (userId: string) =>
             ? Option.some(Effect.succeed(codex))
             : runtime === CONVERSATION_RUNTIME.CLAUDE_CODE
               ? Option.some(Effect.succeed(claude))
-              : Option.none(),
+              : runtime === CONVERSATION_RUNTIME.GEMINI
+                ? Option.some(Effect.succeed(gemini))
+                : Option.none(),
     });
 
     const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
 
-    return { api, sequence, claude, codex, reached, launches };
+    return { api, sequence, claude, codex, gemini, reached, launches };
   });
 
 const agentNow = (agent: Agent) =>
@@ -339,5 +350,93 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         row.kept,
       );
     }),
+  );
+
+  it.effect(
+    "switches a very long conversation to Gemini and back, each launch carrying the newest steps that fit as plain text, the oldest cut, no reasoning, and no file",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({ keys: EVERY_KEY, model: CLAUDE });
+        const harnesses = yield* harnessesOf(userId);
+        const steps = 200;
+
+        yield* Effect.forEach(
+          Array.from({ length: steps }, (_, index) => index + 1),
+          (seq) =>
+            transcriptRow(agent, seq, MESSAGE_ROLE.ASSISTANT, [
+              { type: "reasoning", text: `hidden thought ${seq}` },
+              text(`step ${seq}: ${"a long answer ".repeat(4_300)}`),
+            ]),
+          { discard: true },
+        );
+
+        const turnOn = (sessions: typeof harnesses.claude, model: string, words: string) =>
+          Effect.gen(function* () {
+            yield* agentChoiceWritten(userId, yield* agentNow(agent), {
+              model,
+              effort: "high",
+            }).pipe(Effect.provide(harnesses.reached));
+
+            const clientKey = randomUUID();
+            const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+            const target = { userId, conversationId: agent.conversationId };
+
+            yield* writer.writeAwaitingLine(
+              target,
+              { text: words, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+              Effect.succeed(true),
+            );
+
+            const opened = yield* sessions.open({
+              conversationId: agent.conversationId,
+              turn: "typed",
+              message: words,
+              lineId: sentLineId(clientKey),
+            });
+
+            assert.ok("sessionId" in opened, JSON.stringify(opened));
+            yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+            const command = harnesses.api.commands.at(-1) ?? assert.fail("nothing launched");
+            const launched = yield* sandboxLaunch(harnesses.api, userId, command);
+
+            const lines = yield* runnerLinesPast(userId, agent.id, {
+              launch: launched.firstSequence,
+              after: 0,
+              limit: 50,
+            });
+
+            yield* settleRunnerLostTurns(
+              writer,
+              agent.conversationId,
+              yield* Clock.currentTimeMillis,
+            );
+
+            return lines.map((line) => line.text).join("\n");
+          });
+
+        const told = [
+          yield* turnOn(harnesses.gemini, GEMINI, "Carry on with the invitations."),
+          yield* turnOn(harnesses.claude, CLAUDE, "Now the emails."),
+        ];
+
+        const filed = harnesses.api.uploads.flatMap((files) =>
+          [...files.keys()].filter((path) => path.endsWith(".md")),
+        );
+
+        assert.deepEqual(
+          told.map((each) => ({
+            newest: each.includes(`step ${steps}:`),
+            oldest: each.includes("step 1:"),
+            cut: /The oldest \d+ steps are left out/u.test(each),
+            reasoning: each.includes("hidden thought"),
+            readable: Buffer.byteLength(each) < PG_MESSAGE_LIMIT_BYTES,
+          })),
+          [
+            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
+            { newest: true, oldest: false, cut: true, reasoning: false, readable: true },
+          ],
+        );
+        assert.deepEqual(filed, []);
+      }),
   );
 });

@@ -31,6 +31,8 @@ import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
 import { repositoryPinsContract } from "./repository-pins.js";
+import { slackConfigTokenContract } from "./slack-config-token.js";
+import { slackManagerAppContract } from "./slack-manager-app.js";
 import { supportAccessContract } from "./support-access.js";
 import { taskFilesContract } from "./task-files.js";
 import { taskFollowersContract } from "./task-followers.js";
@@ -50,7 +52,7 @@ export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports
 
 export { AGENT_START_STATUS } from "./agents.js";
 
-export { bodyCap, getBodyCap } from "./base.js";
+export { bodyCap, getBodyCap, isNavigable, navigable } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
 
@@ -96,6 +98,8 @@ export type HostedContract = {
   pullRequests: typeof pullRequestsContract;
   pushDevices: typeof pushDevicesContract;
   repositoryPins: typeof repositoryPinsContract;
+  slackConfigToken: typeof slackConfigTokenContract;
+  slackManagerApp: typeof slackManagerAppContract;
   supportAccess: typeof supportAccessContract;
   taskFiles: typeof taskFilesContract;
   taskFollowers: typeof taskFollowersContract;
@@ -146,6 +150,8 @@ export const hostedContract: HostedContract = {
   pullRequests: pullRequestsContract,
   pushDevices: pushDevicesContract,
   repositoryPins: repositoryPinsContract,
+  slackConfigToken: slackConfigTokenContract,
+  slackManagerApp: slackManagerAppContract,
   supportAccess: supportAccessContract,
   taskFiles: taskFilesContract,
   taskFollowers: taskFollowersContract,

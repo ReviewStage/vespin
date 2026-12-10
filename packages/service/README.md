@@ -842,7 +842,7 @@ deployment without the App, and a turn is handed GitHub's server wherever the
 App is configured. The token is read afresh at every call, through
 `userToken`, which refreshes it if need be before it lapses. What the agents reach is what the App reaches
 for the account, under the App's permissions, on the repositories it is
-installed on. Settings › Integrations' GitHub row is where an account links its own GitHub, through the connect
+installed on. Settings › Connected accounts' GitHub row is where an account links its own GitHub, through the connect
 page, or disconnects it, under the Mac's session; that link reaches no
 repository of a workspace's, which comes from the workspace's installation
 alone. The grant ends with the account's GitHub, when the developer
@@ -954,7 +954,7 @@ more than one sees exactly what it saw before:
 - `GET /api/account/integrations/{provider}/tools` answers the tools the
   provider's server offers the account's agents, `{ tools: [{ name, title?,
   description, annotations?, parameters? }] }`, for the composer's MCP
-  popover and Settings › Integrations. It reads them as an MCP client does
+  popover and Settings › Connected accounts. It reads them as an MCP client does
   (`src/integrations/mcp-tools.ts`: `initialize`, then `tools/list` page by
   page, JSON or event-stream answers), with the account's token from
   Connect. A title is the tool's own, else its annotations', the spec's
@@ -1594,22 +1594,25 @@ only where granted). The token is set at the firewall for the session's own
 `gh` and `git`, never in the sandbox's filesystem or environment, and is
 minted again at each launch and each message to a running runner. Who the
 agent writes as is settled once, as its first session starts, and kept on its
-row (`coder-host/checkout.ts`, `AGENT_AUTHOR`): an agent a developer started
-writes as them where their GitHub sign-in may push to the repository and
-their Commit author choice (`@repo/settings`'s `COMMIT_AUTHOR`) has them
-author, its commits authored as their GitHub account and ending on a
-`Co-authored-by` trailer naming the App's bot where the choice credits it;
-an automation's agent, and one whose developer chose the bot, has no GitHub
-sign-in, or may not push, writes as the App's bot, its commits ending on a
-trailer naming the developer's GitHub account where they chose the bot with
-themselves credited. Whether a trailer is written is read as each session
-starts. The agent
-opens its pull request with `open_pull_request` (`coder-host/pull-request.ts`),
-which the service runs with the developer's own GitHub App token where the
-agent writes as them, in one `POST /repos/{owner}/{name}/pulls` on the
-agent's repository, and with the App's token otherwise; where GitHub refuses
-the developer's token the App opens it in their place and the row records
-why. No developer's token stands at the firewall, because the sandbox is the
+row (`coder-host/checkout.ts`, `AGENT_AUTHOR`). It writes as its requester:
+the member its first origin with one names (`@repo/database/models/origins`),
+the member who wrote the line a Manager started it from, inherited by its
+workers, else the agent's owner. An agent writes as its requester where their
+GitHub sign-in may push to the repository and their Commit author choice
+(`@repo/settings`'s `COMMIT_AUTHOR`) has them author, its commits authored as
+their GitHub account and ending on a `Co-authored-by` trailer naming the App's
+bot where the choice credits it; an automation's agent, and one whose
+requester chose the bot, has no GitHub sign-in, or may not push, writes as the
+App's bot, its commits ending on a trailer naming the requester's GitHub
+account where they chose the bot with themselves credited. Every other member
+among its origins' requesters is credited in a `Co-authored-by` trailer of
+their own, unless their choice is the bot alone. Whether a trailer is written is read as each session starts. The
+agent opens its pull request with `open_pull_request`
+(`coder-host/pull-request.ts`), which the service runs with the requester's
+own GitHub App token where the agent writes as them, in one
+`POST /repos/{owner}/{name}/pulls` on the agent's repository, and with the
+App's token otherwise; where GitHub refuses the requester's token the App
+opens it in their place and the row records why. No developer's token stands at the firewall, because the sandbox is the
 workspace's: any member may steer the agent or open a terminal in it. The
 session's instructions say whether the CI read was granted
 (`repositoryCiReadable`): where it was, the agent watches its pull request's
@@ -1627,7 +1630,7 @@ writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
 Sync. The runner stays warm past its turn, and the sandbox, its credential
 on the firewall, stops five minutes after anything last touched it
-(`@repo/sandbox`'s `SANDBOX_IDLE`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
+(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
 harness and handed to it at every launch) tell the agent to read `AGENTS.md`
 and `CLAUDE.md` first, reread the code the description names and say where it no
 longer fits, run the repository's checks, work on an `agent/<slug>` branch and
@@ -2901,8 +2904,8 @@ Preview, and anywhere else each message is delivered in the process. Unless
 `METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
 (`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
-ledger is written all the same: each delivery is acknowledged with its charges
-left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+ledger is written all the same: a check publishes no send, a delete's
+delivery is acknowledged with its charges left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
 rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under

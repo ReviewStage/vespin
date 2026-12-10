@@ -33,6 +33,10 @@ import {
   readBodyBytesEffect,
 } from "../../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
+import {
+  restoredSessionEntries,
+  writtenSessionEntries,
+} from "../../storage/session-entry-blobs.js";
 import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
@@ -59,13 +63,20 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
 ) {
   switch (call.call) {
     case RUNNER_TRANSCRIPTS.CALL.APPEND:
-      yield* appendSessionEntries(userId, conversationId, call.key, call.entries);
+      yield* appendSessionEntries(
+        userId,
+        conversationId,
+        call.key,
+        yield* writtenSessionEntries(call.entries),
+      );
 
       return {};
     case RUNNER_TRANSCRIPTS.CALL.LOAD: {
-      const entries = yield* loadSessionEntries(userId, conversationId, call.key);
+      const stored = yield* loadSessionEntries(userId, conversationId, call.key);
 
-      return { entries: Option.getOrNull(entries) } satisfies RunnerTranscriptLoad;
+      const entries = Option.isNone(stored) ? null : yield* restoredSessionEntries(stored.value);
+
+      return { entries } satisfies RunnerTranscriptLoad;
     }
 
     case RUNNER_TRANSCRIPTS.CALL.LOAD_PAGE: {
@@ -73,7 +84,10 @@ const answerOf = Effect.fn("web/runnerTranscriptAnswer")(function* (
         fromLatestCompaction: call.fromLatestCompaction === true,
       });
 
-      return page satisfies RunnerTranscriptPage;
+      return {
+        entries: yield* restoredSessionEntries(page.entries),
+        next: page.next,
+      } satisfies RunnerTranscriptPage;
     }
 
     case RUNNER_TRANSCRIPTS.CALL.LIST_SESSIONS: {

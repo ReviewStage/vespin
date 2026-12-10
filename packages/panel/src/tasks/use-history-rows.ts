@@ -1,4 +1,4 @@
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -92,7 +92,6 @@ export function useHistoryOpenSpan(
         switched: applied,
         heldSome: some,
         heldNewest: some && local,
-        placeholder: some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
       },
       taskId,
     );

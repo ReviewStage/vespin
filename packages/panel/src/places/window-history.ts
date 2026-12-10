@@ -588,6 +588,7 @@ export function useWindowHistory(input: {
     | "sidePanel"
     | "mainTabs"
     | "activeTaskId"
+    | "hostTaskId"
     | "agents"
     | "pages"
     | "workspaces"
@@ -607,7 +608,7 @@ export function useWindowHistory(input: {
   const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
-  const stripsKnown = boundFor !== undefined && tasks.activeTaskId === boundFor;
+  const stripsKnown = boundFor !== undefined && tasks.hostTaskId === boundFor;
   const columnKnown = stripsKnown && tasks.mainTabs.openAgents !== undefined;
   const columnTab = columnKnown ? tasks.mainTabs.tab : undefined;
   const columnAgent = narrow ? undefined : agentOfTab(columnTab);
@@ -654,7 +655,7 @@ export function useWindowHistory(input: {
 
   const known = input.known;
   const [linked, setLinked] = useState<{ readonly taskId: string; readonly address: string }>();
-  const openNow = tasks.activeTaskId;
+  const openNow = tasks.hostTaskId;
 
   const linkedStands =
     linked !== undefined &&

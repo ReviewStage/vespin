@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
@@ -34,7 +35,7 @@ import {
 } from "@repo/features/agent-parts";
 import type { QueuedMessage } from "@repo/features/agent-queue-wire";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
-import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
+import { noticeHarnessOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import {
   agentAtWork,
@@ -155,7 +156,6 @@ import type { AppTranscriptGap } from "@repo/host/app-state";
 import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
-  announce,
   CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
@@ -176,6 +176,7 @@ import {
   MovedLine,
   NewSessionLine,
   OneLine,
+  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -185,6 +186,7 @@ import {
   Text,
   USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
+  useKeptAnnounce,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -243,6 +245,7 @@ import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -359,7 +362,7 @@ import {
   ReplyToSelection,
   useBoxReplyDoor,
 } from "./reply-to-selection.js";
-import { RewindProvider, useMessageEdit } from "./rewind-action.js";
+import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
 import { ShownPage } from "./shown-page.js";
@@ -410,6 +413,8 @@ import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
 interface TranscriptLead {
   label: string;
@@ -2256,6 +2261,7 @@ function useReplySaid({
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
+  const say = useKeptAnnounce();
   useEffect(() => {
     if (status === undefined || statusKept) return;
     const was = writing.current;
@@ -2268,8 +2274,8 @@ function useReplySaid({
     said.current = reply.messageId;
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
-    announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, statusKept, name, tab]);
+    say(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
+  }, [messages, status, statusKept, name, tab, say]);
 }
 
 function transcriptPlacing(
@@ -2356,6 +2362,7 @@ function AgentTranscriptView({
   ended: turnEnded,
   endReason = FAILURE_REASON.OTHER,
   keyProvider,
+  noticeHarness,
   onOpenApiKeys,
   onRetry,
   onOlder,
@@ -2405,6 +2412,7 @@ function AgentTranscriptView({
   ended?: EndLineParts | undefined;
   endReason?: FailureReason;
   keyProvider?: ModelProvider | undefined;
+  noticeHarness?: Harness | undefined;
   onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
@@ -2448,12 +2456,13 @@ function AgentTranscriptView({
     lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
 
   const limitEnded = turnEnded?.failure === AGENT_FAILURE.PLAN_LIMIT;
-  const ended = endsOnNotice || limitEnded ? undefined : turnEnded;
 
   const limitNotice =
-    limitEnded && !endsOnNotice ? (
-      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(keyProvider), resetsAt: null }} />
+    limitEnded && !endsOnNotice && noticeHarness !== undefined ? (
+      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
     ) : undefined;
+
+  const ended = endsOnNotice || limitNotice !== undefined ? undefined : turnEnded;
 
   useTurnEndSaid(ended, working);
 
@@ -2512,6 +2521,16 @@ function AgentTranscriptView({
         : `${LOG_ROW_CLASS} agent-log-row-next`;
     },
     [entries],
+  );
+
+  const editingId = useEditingMessageId();
+
+  const rowContainOf = useCallback(
+    (index: number) =>
+      editingId !== undefined && entries[index]?.row.message.id === editingId
+        ? VIRTUAL_ROW_CONTAIN.NONE
+        : VIRTUAL_ROW_CONTAIN.PAINT,
+    [editingId, entries],
   );
 
   useVirtualFind({
@@ -2675,7 +2694,7 @@ function AgentTranscriptView({
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
                   gap={0}
-                  contain={VIRTUAL_ROW_CONTAIN.PAINT}
+                  contain={rowContainOf}
                   rowClassName={rowClassOf}
                   handle={rowsHandle}
                   ownLast={ownLast}
@@ -3040,7 +3059,7 @@ function AgentTabView({
           : undefined;
 
   const bootLine: BootLine | undefined = firstBoot
-    ? { kind: BOOT_LINE.STARTING, since: agent.createdAt }
+    ? { kind: BOOT_LINE.STARTING, since: agent.createdAt, step: transcript.boot?.step }
     : bootLineOf(transcript.boot, firstHeld);
 
   const bootDrawn =
@@ -3066,6 +3085,7 @@ function AgentTabView({
 
   const name = agentName(agent, models);
   const keyProvider = providerOf(agent.model);
+  const noticeHarness = noticeHarnessOf(agent.runtime, agent.model);
   const tab = useRef<HTMLElement>(null);
   useReplySaid({
     messages: transcript.messages,
@@ -3272,6 +3292,7 @@ function AgentTabView({
                                 }
                                 endReason={endLineReason(standing.failure, starter)}
                                 keyProvider={keyProvider}
+                                noticeHarness={noticeHarness}
                                 onOpenApiKeys={
                                   onOpenApiKeys === undefined
                                     ? undefined
@@ -3389,6 +3410,14 @@ type AgentTabProps = AgentTabDoors &
   );
 
 export function AgentTab(props: AgentTabProps): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+      <AgentTabScoped {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function AgentTabScoped(props: AgentTabProps): React.JSX.Element {
   const { agent, control, shown, onHeld, agentId: _agentId, ...rest } = props;
   const agentId = props.agentId === undefined ? props.agent.id : props.agentId;
 
@@ -3426,6 +3455,7 @@ function AgentTabBody({
   agent: AgentSummary;
   transcript: AgentTranscriptControl;
 }): React.JSX.Element {
+  const drawsShown = useShownWhileKept(shown);
   const { messages } = transcript;
 
   const run = useQuery(
@@ -3562,8 +3592,8 @@ function AgentTabBody({
           openPullRequest: onOpenPullRequest,
         }}
         startedAt={agent.runStartedAt}
-        counts={shown}
-        delegationStarts={shown ? transcript.delegations : undefined}
+        counts={drawsShown}
+        delegationStarts={drawsShown ? transcript.delegations : undefined}
         onStop={() => control.onStop(agent.id)}
         onRetry={() => control.onRetry(agent.id, RETRY_LINE)}
         onUnarchive={unarchive}

@@ -211,10 +211,12 @@ export function SentWords({
   text,
   asDocument = false,
   line = false,
+  autolinks = true,
 }: {
   text: string;
   asDocument?: boolean | undefined;
   line?: boolean | undefined;
+  autolinks?: boolean | undefined;
 }): ReactNode {
   const skills = useKnownSkills(holdsSlashWord(text));
   const files = useContext(WordFilesContext);
@@ -232,7 +234,15 @@ export function SentWords({
   ].sort((first, second) => first.start - second.start);
 
   if (chips.length === 0) {
-    return <TranscriptWords text={text} typed asDocument={asDocument} line={line} />;
+    return (
+      <TranscriptWords
+        text={text}
+        typed
+        asDocument={asDocument}
+        line={line}
+        autolinks={autolinks}
+      />
+    );
   }
 
   const element: TranscriptElement = {
@@ -242,7 +252,14 @@ export function SentWords({
   };
 
   return (
-    <TranscriptWords text={text} element={element} typed asDocument={asDocument} line={line} />
+    <TranscriptWords
+      text={text}
+      element={element}
+      typed
+      asDocument={asDocument}
+      line={line}
+      autolinks={autolinks}
+    />
   );
 }
 

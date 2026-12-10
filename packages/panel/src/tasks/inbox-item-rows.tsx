@@ -11,6 +11,7 @@ import { useInboxRowPresses } from "./inbox-columns.js";
 import { INBOX_ROW_ESTIMATE_PX, InboxItemRow, inboxRowDraft } from "./inbox-list.js";
 import { useInboxRowActs } from "./inbox-row-acts.js";
 import { useOpenManagerAsk } from "./manager-chat-ask.js";
+import { useItemLaters } from "./message-later.js";
 import { anyChoiceOf } from "./use-inbox-listing.js";
 import { useInboxReadMarks } from "./use-inbox-read-marks.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -45,13 +46,14 @@ export function InboxItemRows({
   );
 
   const marks = useInboxReadMarks({ workspaceId: tasks.workspace?.id, readerId: tasks.me });
+  const laters = useItemLaters();
   const resolve = useInboxResolver();
 
   const acts = useInboxRowActs({
     doors: {
       onMark: (each, unread, saying) => marks.onMark(each.item, unread, saying),
       onResolve: resolve,
-      onRemind: marks.onRemind,
+      laters,
     },
     room,
     rowOf: rows.find,

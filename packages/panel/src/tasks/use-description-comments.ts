@@ -10,7 +10,7 @@ import {
   FAILURE_SURFACE,
   type FailureSurface,
 } from "@repo/features/shown-failure";
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   DESCRIPTION_COMMENT_CALL_FAILURE,
@@ -144,7 +144,6 @@ function useCommentsOpenSpan(
         switched: applied,
         heldSome: read,
         heldNewest: read && local,
-        placeholder: read ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.BLANK,
       },
       taskId,
     );

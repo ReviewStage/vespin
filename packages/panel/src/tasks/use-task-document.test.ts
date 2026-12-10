@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -135,7 +134,7 @@ test.each([
   {
     opened: "with its kept row drawn",
     draws: [{ onScreen: true, document: KEPT_DOCUMENT }],
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     opened: "reading, then answered by the service",
@@ -143,7 +142,7 @@ test.each([
       { onScreen: true, document: READING_DOCUMENT },
       { onScreen: true, document: ANSWERED_DOCUMENT },
     ],
-    recorded: [{ source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+    recorded: [{ source: SURFACE_SOURCE.NETWORK }],
   },
   {
     opened: "reading, then drawn from the row the device keeps",
@@ -151,7 +150,7 @@ test.each([
       { onScreen: true, document: READING_DOCUMENT },
       { onScreen: true, document: KEPT_DOCUMENT },
     ],
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     opened: "behind another view until it is shown",
@@ -159,7 +158,7 @@ test.each([
       { onScreen: false, document: KEPT_DOCUMENT },
       { onScreen: true, document: KEPT_DOCUMENT },
     ],
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     opened: "reading, then failed, then answered on a retry",
@@ -192,7 +191,6 @@ test.each([
 
         return {
           source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
         };
       }),
       recorded,

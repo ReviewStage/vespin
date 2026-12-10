@@ -84,14 +84,21 @@ env:
 - runFlow:
     file: subflows/bar-act.yaml
     env:
-      ACT: Remind me
-- tapOn: "Remind me"
-- assertVisible: "Pick a date and time…"
+      ACT: Later
+- tapOn: "Later"
+- assertVisible: "Just set aside"
+- assertVisible: "Pick a time…"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-thread-remind
 - runFlow:
     file: subflows/dismiss.yaml
     env:
       POINT: "94%, 75%"
-- assertNotVisible: "Pick a date and time…"
+- runFlow:
+    when:
+      visible: "Pick a time…"
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "3%, 75%"
+- assertNotVisible: "Pick a time…"
 - assertVisible: "invite-test-plan.pdf, PDF.*"

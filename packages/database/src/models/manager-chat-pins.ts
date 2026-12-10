@@ -1,15 +1,23 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { agentReachableBy } from "./workspace-store.js";
+import {
+  type HeldMessage,
+  holdChatMessage,
+  holdMessage,
+  MESSAGE_AGENT,
+  messageIdsOf,
+  messageReachableBy,
+  reachedManager,
+} from "./manager-chat-reactions.js";
 
 export const MANAGER_CHAT_PIN_OUTCOME = {
   DONE: "done",
@@ -17,6 +25,14 @@ export const MANAGER_CHAT_PIN_OUTCOME = {
 } as const;
 
 export interface ManagerChatPinWrite {
+  readonly agentId: string;
+  readonly messageId: string;
+  readonly by: ManagerChatAuthor;
+  readonly pinned: boolean;
+  readonly now: Date;
+}
+
+export interface MessagePinWrite {
   readonly agentId: string;
   readonly messageId: string;
   readonly by: ManagerChatAuthor;
@@ -38,124 +54,153 @@ const ManagerChatPinGivenSchema = Schema.Struct({
 
 export type ManagerChatPinGiven = typeof ManagerChatPinGivenSchema.Type;
 
-const MessageKeySchema = Schema.Struct({
-  userId: Schema.String,
-  agentId: Schema.String,
-  messageId: Schema.String,
-});
+const PinnedSchema = Schema.Struct({ id: Schema.String });
 
-const PinKeySchema = Schema.Struct({
-  agentId: Schema.String,
-  messageId: Schema.String,
-});
+function pinOfMessage(): SQL {
+  return sql`(${managerChatPin.inboxMessageId} = ${inboxMessage.id} or (${managerChatPin.agentId} = ${inboxMessage.agentId} and ${managerChatPin.messageId} = ${inboxMessage.chatId}))`;
+}
 
-function reachedManager(userId: string, agentId: string, ...rest: (SQL | undefined)[]) {
-  return and(
-    eq(agentTable.id, agentId),
-    eq(agentTable.kind, AGENT_KIND.MANAGER),
-    agentReachableBy(userId),
-    ...rest,
+function insertPin(held: HeldMessage, by: ManagerChatAuthor, userId: string, now: Date) {
+  return Database.use((db) =>
+    db
+      .insert(managerChatPin)
+      .values({
+        agentId: held.agentId,
+        messageId: held.chatId,
+        inboxMessageId: held.id,
+        pinnedByKind: by,
+        pinnedByUserId: by === MANAGER_CHAT_AUTHOR.PERSON ? userId : null,
+        pinnedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: sql<string>`${managerChatPin.id}::text` }),
   );
 }
 
-const holdMessage = SqlSchema.findAll({
-  Request: MessageKeySchema,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, messageId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: sql<string>`${inboxMessage.chatId}` })
-        .from(inboxMessage)
-        .innerJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
-        .where(
-          reachedManager(
-            userId,
-            agentId,
-            eq(inboxMessage.agentId, agentId),
-            eq(inboxMessage.chatId, messageId),
-          ),
-        )
-        .limit(1)
-        .for("key share", { of: inboxMessage }),
-    ),
-});
+function deletePin(held: HeldMessage) {
+  return Database.use((db) =>
+    db
+      .delete(managerChatPin)
+      .where(
+        or(
+          eq(managerChatPin.inboxMessageId, held.id),
+          held.chatId === null
+            ? undefined
+            : and(
+                eq(managerChatPin.agentId, held.agentId),
+                eq(managerChatPin.messageId, held.chatId),
+              ),
+        ),
+      )
+      .returning({ id: sql<string>`${managerChatPin.id}::text` }),
+  );
+}
 
-const insertPin = SqlSchema.findAll({
+const writePin = SqlSchema.findAll({
   Request: Schema.Struct({
-    ...PinKeySchema.fields,
-    pinnedByKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-    pinnedByUserId: Schema.NullOr(Schema.String),
+    userId: Schema.String,
+    held: Schema.Struct({
+      id: Schema.String,
+      agentId: Schema.String,
+      chatId: Schema.NullOr(Schema.String),
+    }),
+    by: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+    pinned: Schema.Boolean,
     now: Schema.Date,
   }),
-  Result: Schema.Struct({ messageId: Schema.String }),
-  execute: ({ now, ...row }) =>
-    Database.use((db) =>
-      db
-        .insert(managerChatPin)
-        .values({ ...row, pinnedAt: now })
-        .onConflictDoNothing()
-        .returning({ messageId: managerChatPin.messageId }),
-    ),
-});
-
-const deletePin = SqlSchema.findAll({
-  Request: PinKeySchema,
-  Result: Schema.Struct({ messageId: Schema.String }),
-  execute: ({ agentId, messageId }) =>
-    Database.use((db) =>
-      db
-        .delete(managerChatPin)
-        .where(and(eq(managerChatPin.agentId, agentId), eq(managerChatPin.messageId, messageId)))
-        .returning({ messageId: managerChatPin.messageId }),
-    ),
+  Result: PinnedSchema,
+  execute: ({ userId, held, by, pinned, now }) =>
+    pinned ? insertPin(held, by, userId, now) : deletePin(held),
 });
 
 const findPins = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: ManagerChatPinGivenSchema,
   execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          messageId: managerChatPin.messageId,
-          pinnedAt: managerChatPin.pinnedAt,
-          pinnedByKind: managerChatPin.pinnedByKind,
-          pinnedByUserId: managerChatPin.pinnedByUserId,
-          pinnedByName: user.name,
-        })
-        .from(managerChatPin)
-        .innerJoin(agentTable, eq(agentTable.id, managerChatPin.agentId))
-        .leftJoin(user, eq(user.id, managerChatPin.pinnedByUserId))
-        .where(reachedManager(userId, agentId, eq(managerChatPin.agentId, agentId)))
-        .orderBy(desc(managerChatPin.pinnedAt), managerChatPin.messageId),
+    pinsQuery(
+      userId,
+      sql<string>`${inboxMessage.chatId}`,
+      and(
+        reachedManager(userId, agentId),
+        eq(managerChatPin.agentId, agentId),
+        eq(inboxMessage.agentId, agentId),
+        isNotNull(inboxMessage.chatId),
+      ),
     ),
 });
+
+const findMessagePins = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, messageIds: Schema.Array(Schema.String) }),
+  Result: ManagerChatPinGivenSchema,
+  execute: ({ userId, messageIds }) =>
+    pinsQuery(
+      userId,
+      sql<string>`${inboxMessage.id}::text`,
+      inArray(inboxMessage.id, [...messageIds]),
+    ),
+});
+
+function pinsQuery(userId: string, messageId: SQL<string>, where: SQL | undefined) {
+  return Database.use((db) =>
+    db
+      .select({
+        messageId,
+        pinnedAt: managerChatPin.pinnedAt,
+        pinnedByKind: managerChatPin.pinnedByKind,
+        pinnedByUserId: managerChatPin.pinnedByUserId,
+        pinnedByName: user.name,
+      })
+      .from(inboxMessage)
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .innerJoin(agentTable, eq(agentTable.id, MESSAGE_AGENT))
+      .innerJoin(managerChatPin, pinOfMessage())
+      .leftJoin(user, eq(user.id, managerChatPin.pinnedByUserId))
+      .where(and(where, messageReachableBy(userId)))
+      .orderBy(desc(managerChatPin.pinnedAt), managerChatPin.id),
+  );
+}
+
+function pinWritten(
+  userId: string,
+  held: HeldMessage | undefined,
+  write: Omit<MessagePinWrite, "agentId" | "messageId">,
+): AgentStoreEffect<ManagerChatPinOutcome> {
+  if (held === undefined) {
+    return Effect.succeed({ status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const);
+  }
+
+  return Effect.map(
+    writePin({ userId, held, ...write }),
+    (written) => ({ status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: written.length > 0 }) as const,
+  );
+}
 
 export function pinManagerChat(
   userId: string,
   write: ManagerChatPinWrite,
 ): AgentStoreEffect<ManagerChatPinOutcome> {
-  const { agentId, messageId, by, pinned, now } = write;
+  const { agentId, messageId, ...rest } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.gen(function* () {
-        const [held] = yield* holdMessage({ userId, agentId, messageId });
+      Effect.flatMap(holdChatMessage({ userId, agentId, messageId }), ([held]) =>
+        pinWritten(userId, held, rest),
+      ),
+    ),
+  );
+}
 
-        if (held === undefined) return { status: MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE } as const;
+export function pinMessage(
+  userId: string,
+  write: MessagePinWrite,
+): AgentStoreEffect<ManagerChatPinOutcome> {
+  const { agentId, messageId, ...rest } = write;
 
-        const written = pinned
-          ? yield* insertPin({
-              agentId,
-              messageId,
-              pinnedByKind: by,
-              pinnedByUserId: by === MANAGER_CHAT_AUTHOR.PERSON ? userId : null,
-              now,
-            })
-          : yield* deletePin({ agentId, messageId });
-
-        return { status: MANAGER_CHAT_PIN_OUTCOME.DONE, changed: written.length > 0 } as const;
-      }),
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.flatMap(holdMessage({ userId, agentId, messageId }), ([held]) =>
+        pinWritten(userId, held, rest),
+      ),
     ),
   );
 }
@@ -165,4 +210,15 @@ export function readManagerChatPins(
   agentId: string,
 ): AgentStoreEffect<readonly ManagerChatPinGiven[]> {
   return findPins({ userId, agentId });
+}
+
+export function readMessagePins(
+  userId: string,
+  messageIds: readonly string[],
+): AgentStoreEffect<readonly ManagerChatPinGiven[]> {
+  const ids = messageIdsOf(messageIds);
+
+  if (ids.length === 0) return Effect.succeed([]);
+
+  return findMessagePins({ userId, messageIds: ids });
 }

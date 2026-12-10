@@ -128,8 +128,16 @@ export function useMessageActs(input: {
           params: { task: taskId, forkOf: agentId, at: messageId, opening: messageOpening(words) },
         });
 
-      const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] =>
-        standing && !item.received && held.has(item.place.row) && item.words.trim() !== ""
+      const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] => {
+        const edit = item.answer?.edit;
+
+        const answer =
+          edit === undefined ? undefined : { edit, title: item.answer?.ask?.title ?? "" };
+
+        return standing &&
+          !item.received &&
+          held.has(item.place.row) &&
+          (item.words.trim() !== "" || answer !== undefined)
           ? [
               {
                 label: REWIND_WORDS.EDIT,
@@ -140,10 +148,12 @@ export function useMessageActs(input: {
                     words: item.words,
                     cuts: false,
                     takes: undefined,
+                    answer,
                   }),
               },
             ]
           : [];
+      };
 
       const lineActs = (item: SaidItem): readonly HeldAct[] => {
         if (chatMessages !== undefined) return chatActs(item, chatMessages);

@@ -26,7 +26,7 @@ export const SETTINGS_ROUTE = {
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   VARIABLE_VALUE: "/variable-value",
   GITHUB: "/settings/github",
-  INTEGRATIONS: "/settings/integrations",
+  CONNECTED_ACCOUNTS: "/settings/connected-accounts",
   INTEGRATION: "/settings/integration",
   MACHINES: "/settings/machines",
   MACHINE_CONNECT: "/settings/machine-connect",

@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  readRunActions,
+  setRunActions,
+} from "@repo/database/models/workspace-sandbox-script-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, OPEN_INTERNET, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect, Layer, Redacted } from "effect";
+import { DateTime, Effect, Layer, Redacted } from "effect";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
+import { agentSandboxName, agentSandboxTags } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { TMUX_EXIT } from "./tmux.js";
@@ -81,6 +85,23 @@ function standing(
   return { layer, state: sandbox.state, sandbox };
 }
 
+function woken(kept: string) {
+  const sandbox = memorySandbox({
+    run: ({ ask }) => (ask.command === "ls" ? ran(0, `${kept}\n`) : ran(0)),
+  });
+
+  const layer = Layer.provide(
+    agentSandboxLayer,
+    Layer.mergeAll(
+      LOCAL_AGENT_ENVIRONMENT,
+      Layer.succeed(AgentImage, FIXTURE_IMAGE),
+      sandbox.layer,
+    ),
+  );
+
+  return { layer, sandbox };
+}
+
 it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect(
     "an installation's token is set at the firewall on GitHub's two hosts alone, every other host left open",
@@ -139,6 +160,47 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
             },
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a woken sandbox runs again the run action that was running when it stopped, and nothing else",
+    () =>
+      Effect.gen(function* () {
+        const { userId } = yield* ownSession;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        yield* setRunActions(
+          task.workspaceId,
+          "acme/api",
+          [
+            { label: "Dev server", command: "pnpm dev:cloud" },
+            { label: "Seed", command: "pnpm db:seed" },
+          ],
+          yield* DateTime.nowAsDate,
+        );
+        const [devServer] = yield* readRunActions(task.workspaceId, "acme/api");
+        assert.ok(devServer !== undefined);
+
+        const { layer, sandbox } = woken(devServer.id);
+        sandbox.stand({
+          name: SANDBOX,
+          status: SANDBOX_STATUS.STOPPED,
+          tags: agentSandboxTags(SESSION, { id: agentId, organizationId: task.workspaceId }),
+        });
+
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(SESSION)).pipe(
+          Effect.provide(layer),
+        );
+
+        const asked = sandbox.state.commands.map((each) => each.ask.args.join(" "));
+        assert.deepEqual(
+          asked.filter((each) => each.includes("new-session") || each.includes("respawn-pane")),
+          asked.filter((each) => each.includes("pnpm dev:cloud")),
+        );
+        assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);
+        assert.equal(asked.filter((each) => each.includes("pnpm db:seed")).length, 0);
+        assert.equal(asked.filter((each) => each.includes("vespin-setup")).length, 0);
       }),
   );
 });

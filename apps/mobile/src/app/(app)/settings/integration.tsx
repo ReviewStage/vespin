@@ -5,7 +5,7 @@ import {
 } from "@repo/features/integration-settings-words";
 import { INTEGRATION_STATUS_WORDS } from "@repo/features/integration-status-words";
 import { INTEGRATION_PURPOSE, INTEGRATION_STATUS } from "@repo/features/integration-wire";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ActionRow,
   ConfirmAsk,
@@ -29,7 +29,7 @@ import {
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-const READING = readingWords("the integrations");
+const READING = loadingWords("the integrations");
 
 const NO_BAR_TITLE = "";
 

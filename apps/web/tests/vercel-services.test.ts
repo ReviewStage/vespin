@@ -46,7 +46,9 @@ type Served =
   | ({ readonly file: string | undefined; readonly forced?: number } & AnswerHeaders)
   | { readonly status: number; readonly location: string };
 
-const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes;
+const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes.flatMap((route) =>
+  "src" in route ? [route] : [],
+);
 
 function servedBy(path: string, host = APP_HOST): Served {
   const headers = new Map<string, string>();
@@ -109,7 +111,7 @@ function directivesOf(policy: string): ReadonlyMap<string, readonly string[]> {
   );
 }
 
-test("every path the web app is served at sends its own Content Security Policy and no other, refuses to be framed, keeps the connect tabs it opens, and is never sniffed", () => {
+test("every path the web app is served at sends its own Content Security Policy and no other, runs only its own scripts and the boot scripts it inlines by digest, refuses to be framed, keeps the connect tabs it opens, and is never sniffed", () => {
   const app = WEB_ROUTES.filter((route) => route.dest === "/app.html");
   assert.ok(app.length > 0);
 
@@ -119,7 +121,13 @@ test("every path the web app is served at sends its own Content Security Policy 
     assert.deepEqual([...policiesSent(answer)], [headers.get("content-security-policy")], path);
     const directives = directivesOf(headers.get("content-security-policy") ?? "");
     assert.deepEqual(directives.get("default-src"), ["'self'"], path);
-    assert.deepEqual(directives.get("script-src"), ["'self'", "'wasm-unsafe-eval'"], path);
+    const [self, wasm, ...inlined] = directives.get("script-src") ?? [];
+    assert.deepEqual([self, wasm], ["'self'", "'wasm-unsafe-eval'"], path);
+    assert.equal(inlined.length, 3, path);
+    assert.ok(
+      inlined.every((source) => /^'sha256-[A-Za-z0-9+/]{43}='$/u.test(source)),
+      path,
+    );
     assert.deepEqual(directives.get("object-src"), ["'none'"], path);
     assert.deepEqual(directives.get("base-uri"), ["'self'"], path);
     assert.deepEqual(directives.get("form-action"), ["'self'"], path);
@@ -182,4 +190,21 @@ test("PostHog's path passes what the browser sends on to PostHog, without this o
       path,
     );
   }
+});
+
+test("an asset chunk is cached for good only once its file is found, so a 404 under its URL is never kept", () => {
+  const routes = vercel.services[SERVICE.WEB].routes;
+  const found = routes.findIndex((route) => "handle" in route && route.handle === "hit");
+
+  const cachedForGood = routes.flatMap((route, at) =>
+    "src" in route &&
+    new RegExp(`^${route.src}$`, "u").test("/assets/app-CJFYRXq1.js") &&
+    Object.values(route.headers ?? {}).some((value) => value.includes("immutable"))
+      ? [at]
+      : [],
+  );
+
+  assert.ok(found >= 0);
+  assert.ok(cachedForGood.length > 0);
+  assert.ok(cachedForGood.every((at) => at > found));
 });

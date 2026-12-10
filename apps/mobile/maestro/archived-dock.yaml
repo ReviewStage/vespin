@@ -51,16 +51,16 @@ env:
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "The Resend button lands today.*"
+      ELEMENT: "Ship invites without the audit log line\\?"
 - scrollUntilVisible:
     element:
       text: "Answer…"
-      below: "The Resend button lands today.*"
+      below: "Ship invites without the audit log line\\?"
     direction: DOWN
     timeout: 30000
 - tapOn:
     text: "Answer…"
-    below: "The Resend button lands today.*"
+    below: "Ship invites without the audit log line\\?"
     index: 0
 - extendedWaitUntil:
     visible:

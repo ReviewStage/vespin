@@ -1,6 +1,12 @@
-import { ATTACHMENT_BODY, type AttachmentBody } from "@repo/database/models/attachment-body";
+import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { Clock, Effect, Layer, Option } from "effect";
-import { assertPresignLifetime, BLOB_STORE_OPERATION, BlobStore } from "../storage/blob-store.js";
+import {
+  assertPresignLifetime,
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+} from "../storage/blob-store.js";
 
 const FAKE_BLOB_HOST = "https://blob.test";
 
@@ -93,6 +99,25 @@ export function memoryBlobStore(): MemoryBlobStore {
         ),
         (url) => ({ url, headers: { "x-content-type": options.contentType } }),
       ),
+    copy: (from, to, contentType) =>
+      Effect.suspend(() => {
+        const found = objects.get(from);
+
+        if (found === undefined || objects.has(to)) {
+          return Effect.fail(
+            new BlobStoreFailure({
+              operation: BLOB_STORE_OPERATION.COPY,
+              reason: BLOB_STORE_FAILURE.REQUEST,
+              pathnames: [from, to],
+            }),
+          );
+        }
+
+        writes += 1;
+        objects.set(to, { bytes: found.bytes.slice(), contentType, etag: `"${writes}"` });
+
+        return Effect.void;
+      }),
     delete: (pathnames) =>
       Effect.sync(() => {
         for (const pathname of pathnames) objects.delete(pathname);
@@ -100,7 +125,6 @@ export function memoryBlobStore(): MemoryBlobStore {
   });
 
   const bytesOf = (body: AttachmentBody) => {
-    if (body.kind === ATTACHMENT_BODY.INLINE) return body.bytes;
     const found = objects.get(body.blobKey);
 
     if (found === undefined)

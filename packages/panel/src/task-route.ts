@@ -1,7 +1,11 @@
-import { useRouter } from "@tanstack/react-router";
-import { useSyncExternalStore } from "react";
+import { type RouterHistory, useRouter } from "@tanstack/react-router";
 import { type PlaceParams, placeParamsOf } from "./places/place-params.js";
-import { ROUTED_PLACE, routedPlaceOf, useWindowPlace } from "./places/routed-places.js";
+import {
+  ROUTED_PLACE,
+  routedPlaceOf,
+  useHistoryReading,
+  useWindowPlace,
+} from "./places/routed-places.js";
 import type { TaskAt } from "./places/task-step.js";
 import { savedTaskOf, savesStep } from "./places/window-steps.js";
 import { useRouteAccess } from "./route-gates.js";
@@ -15,6 +19,10 @@ export interface TaskRoute {
   readonly onOpen: (at: TaskAt, takesStepless?: boolean) => void;
 }
 
+function savedTaskAt(history: RouterHistory): string | undefined {
+  return savedTaskOf(history.location);
+}
+
 function taskAtParams(params: PlaceParams): TaskAt | undefined {
   const { workspace, taskId } = params;
 
@@ -26,8 +34,7 @@ export function useTaskRoute(): TaskRoute {
   const access = useRouteAccess();
   const here = useWindowPlace();
   const at = here.place === ROUTED_PLACE.TASK ? taskAtParams(here.params) : undefined;
-  const { history } = router;
-  const saved = useSyncExternalStore(history.subscribe, () => savedTaskOf(history.location));
+  const saved = useHistoryReading(savedTaskAt);
 
   const atNow = () => {
     const matches = router.matchRoutes(router.history.location.pathname);

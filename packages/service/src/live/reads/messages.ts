@@ -1,6 +1,6 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { agentReachableBy } from "@repo/database/models/workspace-store";
+import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
@@ -24,6 +24,7 @@ import {
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
+import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -55,7 +56,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
-  itemVisibleTo,
   itemWindowMessages,
   readInboxItemHome,
   WAITS_ON,
@@ -67,10 +67,10 @@ import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   replierNameOf,
-  SLACK_MIRRORED,
+  SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { admitManager, managerChatTopics } from "./manager-chat.js";
+import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -277,6 +277,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
           string | null
         >`coalesce(${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
         text: inboxMessage.text,
+        itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,
         answers: inboxMessage.answers,
         addresseeId: inboxMessage.addresseeId,
@@ -297,7 +298,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         pinnedByName: columns.pinnedByName,
         pinnedById: columns.pinnedById,
         thread: THREAD,
-        slackMirrored: SLACK_MIRRORED,
+        ...SLACK_THREAD_COLUMNS,
         item,
         settlesAsk: settlesAsk(inboxMessage),
       },
@@ -452,30 +453,22 @@ function repliedByOf(renamed: readonly string[]): SQL {
   )`;
 }
 
+const REACTION_ON_MESSAGE = sql`(${eq(managerChatReaction.inboxMessageId, inboxMessage.id)} or (${eq(managerChatReaction.agentId, inboxMessage.agentId)} and ${eq(managerChatReaction.messageId, inboxMessage.chatId)}))`;
+
+const PIN_ON_MESSAGE = sql`(${eq(managerChatPin.inboxMessageId, inboxMessage.id)} or (${eq(managerChatPin.agentId, inboxMessage.agentId)} and ${eq(managerChatPin.messageId, inboxMessage.chatId)}))`;
+
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
   if (renamed.length === 0) return undefined;
 
   const reacted = queryBuilder
     .select({ one: managerChatReaction.messageId })
     .from(managerChatReaction)
-    .where(
-      and(
-        eq(managerChatReaction.agentId, inboxMessage.agentId),
-        eq(managerChatReaction.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatReaction.reactorUserId, renamed),
-      ),
-    );
+    .where(and(REACTION_ON_MESSAGE, liveKeysIn(managerChatReaction.reactorUserId, renamed)));
 
   const pinned = queryBuilder
     .select({ one: managerChatPin.messageId })
     .from(managerChatPin)
-    .where(
-      and(
-        eq(managerChatPin.agentId, inboxMessage.agentId),
-        eq(managerChatPin.messageId, inboxMessage.chatId),
-        liveKeysIn(managerChatPin.pinnedByUserId, renamed),
-      ),
-    );
+    .where(and(PIN_ON_MESSAGE, liveKeysIn(managerChatPin.pinnedByUserId, renamed)));
 
   return or(
     and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
@@ -484,6 +477,13 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     exists(pinned),
     repliedByOf(renamed),
   );
+}
+
+function markedByIdOf(moved: SyncMoved): SQL {
+  return liveKeysIn(inboxMessage.id, [
+    ...moved.keys(managerChatReactionSync, managerChatReaction.inboxMessageId),
+    ...moved.keys(managerChatPinSync, managerChatPin.inboxMessageId),
+  ]);
 }
 
 export function movedMessages(moved: SyncMoved): SQL {
@@ -498,6 +498,7 @@ export function movedMessages(moved: SyncMoved): SQL {
   return (
     or(
       messages,
+      markedByIdOf(moved),
       liveKeysIn(inboxMessage.chatId, marked),
       markedByManagerOf(renamedManagersOf(moved)),
       namedMemberOf(moved.keys(userSync, user.id)),
@@ -525,6 +526,7 @@ function deltaOf(key: ThreadKey, moved: SyncMoved) {
 
   const askMoved = or(
     liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    markedByIdOf(moved),
     and(
       or(
         liveKeysIn(inboxMessage.itemId, moved.keys(inboxItemSync, inboxItem.id)),
@@ -578,41 +580,46 @@ function lostOf(key: ThreadKey, moved: SyncMoved) {
   );
 }
 
+function itemTopicsIn(key: ThreadKey, home: Option.Option<InboxItemHome>) {
+  const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
+
+  return Option.match(home, {
+    onNone: (): readonly SyncTopic[] => [account],
+    onSome: (found): readonly SyncTopic[] => [
+      [TOPIC.AGENT, found.agentId],
+      ...(found.taskId === null ? [] : [[TOPIC.TASK, found.taskId] as const]),
+      [TOPIC.WORKSPACE_PEOPLE, found.workspaceId],
+      account,
+    ],
+  });
+}
+
 function topicsOf(
   key: ThreadKey,
 ): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
-  const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
-
   if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key);
 
-  return Effect.map(
-    readInboxItemHome(key.userId, key.id),
-    Option.match({
-      onNone: (): readonly SyncTopic[] => [account],
-      onSome: (home): readonly SyncTopic[] => [
-        [TOPIC.AGENT, home.agentId],
-        ...(home.taskId === null ? [] : [[TOPIC.TASK, home.taskId] as const]),
-        [TOPIC.WORKSPACE_PEOPLE, home.workspaceId],
-        account,
-      ],
-    }),
-  );
+  return Effect.map(readInboxItemHome(key.userId, key.id), (home) => itemTopicsIn(key, home));
 }
 
-function admitKey(key: ThreadKey): Effect.Effect<void, typeof HOSTED_REFUSAL.INVALID_REQUEST> {
+function admitKey(key: ThreadKey) {
   const rooted = key.kind === THREAD_KEY.CHAT || key.root === "";
   const before = key.before === "" || SEQ.test(key.before);
 
-  return rooted && before ? Effect.void : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  if (!rooted || !before) return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return key.kind === THREAD_KEY.ITEM && !isUuid(key.id)
+    ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+    : Effect.void;
 }
 
-function admitHome(key: ThreadKey) {
-  if (key.kind !== THREAD_KEY.ITEM) return admitManager(key);
-
-  if (!isUuid(key.id)) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+function admitHomeTopics(key: ThreadKey) {
+  if (key.kind !== THREAD_KEY.ITEM) return admitManagerTopics(key);
 
   return Effect.flatMap(hostedStoreOrUnavailable(readInboxItemHome(key.userId, key.id)), (home) =>
-    Option.isNone(home) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
+    Option.isNone(home)
+      ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+      : Effect.succeed(itemTopicsIn(key, home)),
   );
 }
 
@@ -635,11 +642,8 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
 
     return partsOf(key, newestOf(key));
   },
-  admit: (params) => {
-    const key = keyOf(params);
-
-    return Effect.andThen(admitKey(key), admitHome(key));
-  },
+  admit: (params) => admitKey(keyOf(params)),
+  admitTopics: (params) => admitHomeTopics(keyOf(params)),
   answered: answerSpanAnnotated,
   delta: {
     whole: ITEM_GATES,

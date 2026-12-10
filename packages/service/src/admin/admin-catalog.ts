@@ -17,7 +17,7 @@ import {
 } from "@repo/features/admin-catalog-wire";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
-import { SANDBOX_IDLE } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
@@ -123,12 +123,23 @@ function serviceLimits(): AdminCatalogLimit[] {
       "RUNNER_RECONNECT.GIVE_UP_MS",
       RUNNER_RECONNECT.GIVE_UP_MS,
     ),
-    span(sandboxes, "Idle sandbox stops after", "SANDBOX_IDLE", ms(SANDBOX_IDLE)),
+    span(
+      sandboxes,
+      "Sandbox lease, renewed by each touch",
+      "SANDBOX_LEASE_TTL",
+      ms(SANDBOX_LEASE_TTL),
+    ),
     span(
       sandboxes,
       "Unused sandbox released after",
       "SANDBOX_RELEASE.UNUSED_FOR",
       ms(SANDBOX_RELEASE.UNUSED_FOR),
+    ),
+    span(
+      sandboxes,
+      "Archived agent's sandbox released after",
+      "SANDBOX_RELEASE.ARCHIVED_FOR",
+      ms(SANDBOX_RELEASE.ARCHIVED_FOR),
     ),
     count(
       sandboxes,

@@ -13,6 +13,8 @@ private struct KeptPhone: Codable {
 }
 
 private let keptPhoneKey = "dev.vespin.live-activity.phone"
+
+private struct AgentsWidgetNotKept: Error {}
 private let keptPhoneTimeout: TimeInterval = 10
 
 private func keptPhoneRequest(path: String, body: (KeptPhone) -> [String: String]) -> URLRequest? {
@@ -169,11 +171,18 @@ public final class LiveActivityModule: Module {
       WidgetCenter.shared.reloadTimelines(ofKind: "InboxWidget")
     }
 
+    AsyncFunction("keepAgentsWidget") { (contentState: String) throws -> Void in
+      guard UserDefaults.standard.data(forKey: keptPhoneKey) != nil else { return }
+      let state = try JSONDecoder().decode(
+        AgentsActivityAttributes.ContentState.self, from: Data(contentState.utf8))
+      guard AgentsWidgetSnapshot.keep(state) else { throw AgentsWidgetNotKept() }
+    }.runOnQueue(.main)
+
     AsyncFunction("endAll") { () async -> Void in
       for activity in Activity<AgentsActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
-      await MainActor.run { self.keepAgentsWidget() }
+      await MainActor.run { AgentsWidgetSnapshot.keep(nil) }
     }
 
     AsyncFunction("startCall") { (attributes: String, contentState: String) async throws -> Void in
@@ -263,7 +272,8 @@ public final class LiveActivityModule: Module {
       !superseded.contains(activity.id) && activity.activityState != .ended
         && activity.activityState != .dismissed
     }
-    AgentsWidgetSnapshot.keep(shown?.content.state)
+    guard let shown else { return }
+    AgentsWidgetSnapshot.keep(shown.content.state)
   }
 
   private static func standing(_ id: String) -> Activity<AgentsActivityAttributes>? {

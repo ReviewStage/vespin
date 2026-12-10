@@ -46,6 +46,7 @@
     "./kept-sqlite-worker": "./src/kept-sqlite-worker.js",
     "./process-asking": "./src/process-asking.js",
     "./follow-stream": "./src/follow-stream.js",
+    "./early-openings": "./src/early-openings.js",
     "./local-database": "./src/local-database.js",
     "./local-queues": "./src/local-queues.js",
     "./local-rows": "./src/local-rows.js",

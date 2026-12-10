@@ -44,9 +44,7 @@ export const LIST_MACHINES_TOOL = {
     "agents use theirs), by id, name, and owner, " +
     "with whether it is online, its command mode (never, ask, or always), and whether it lets " +
     "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
-    "`machine` to those tools to run there; left out, they go to this agent's machine a member " +
-    "picked in its composer, else the Mac you run on, else the default of your task's assignee " +
-    "(your starter's where it has none). Where that assignee or starter has no Mac connected at " +
+    "`machine` to those tools to run there, as their `machine` says. Where your task's assignee or starter has no Mac connected at " +
     "all, connectMac names them and says what they need; carry on with what you can do " +
     "without their Mac.",
   inputSchema: LIST_MACHINES_INPUT,

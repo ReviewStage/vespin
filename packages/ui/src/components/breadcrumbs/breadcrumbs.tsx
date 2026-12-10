@@ -16,7 +16,6 @@ import {
 import { useDisclosure } from "../../use-disclosure.js";
 import { BUTTON_VARIANT } from "../button/button.js";
 import { FoldingButton, type FoldingButtonHint } from "../folding-button/folding-button.js";
-import { withContextMenu } from "../menu/context-menu.js";
 import { dropBelowStart, Menu, type MenuAction, useMenu } from "../menu/menu.js";
 import {
   ClippedLine,
@@ -189,8 +188,6 @@ function CrumbControl({
         aria-haspopup={crumb.popup}
         aria-expanded={crumb.popup === undefined ? undefined : crumb.expanded === true}
         onClick={(event) => onPress(event.currentTarget)}
-        {...withContextMenu(crumb.menu?.contextMenu, {})}
-        onKeyDown={crumb.menu?.keyMenu}
       >
         <CrumbFace glyph={crumb.glyph} label={label} end={crumb.end} />
       </BreadcrumbLink>

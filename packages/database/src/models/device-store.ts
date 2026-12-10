@@ -20,6 +20,7 @@ import {
   type MachineCommandMode,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandModeSchema,
 } from "@repo/features/machine-command-wire";
 import {
@@ -79,6 +80,7 @@ const DeviceSchema = Schema.Struct({
   lastSeenAt: Schema.Date,
   codexExecutable: Schema.NullOr(Schema.String),
   cursorSdk: Schema.NullOr(Schema.String),
+  agyExecutable: Schema.NullOr(Schema.String),
   setup: Schema.NullOr(deviceSetupSchema),
   setupFailure: Schema.NullOr(Schema.String),
   agentsPausedAt: Schema.NullOr(Schema.Date),
@@ -94,6 +96,7 @@ const DeviceLayoutSchema = Schema.Struct({
   claudeExecutable: Schema.String,
   codexExecutable: Schema.NullOr(Schema.String),
   cursorSdk: Schema.NullOr(Schema.String),
+  agyExecutable: Schema.NullOr(Schema.String),
 });
 
 const DeviceStandingSchema = Schema.Struct({
@@ -127,7 +130,7 @@ export function machineColumns(machine: {
 
 export type DeviceRegistration = Omit<
   DeviceLayout,
-  "agentsFolder" | "codexExecutable" | "cursorSdk"
+  "agentsFolder" | "codexExecutable" | "cursorSdk" | "agyExecutable"
 > &
   DeviceMachine & {
     readonly platform: DevicePlatform;
@@ -135,6 +138,7 @@ export type DeviceRegistration = Omit<
     readonly agentsFolder?: string | undefined;
     readonly codexExecutable?: string | undefined;
     readonly cursorSdk?: string | undefined;
+    readonly agyExecutable?: string | undefined;
     readonly capabilities?: readonly DeviceCapability[] | undefined;
     readonly setup?: DeviceSetup | undefined;
     readonly setupFailure?: string | undefined;
@@ -174,6 +178,7 @@ const upsertDevice = SqlSchema.findAll({
     claudeExecutable,
     codexExecutable,
     cursorSdk,
+    agyExecutable,
     capabilities,
     setup,
     setupFailure,
@@ -196,6 +201,7 @@ const upsertDevice = SqlSchema.findAll({
           claudeExecutable,
           codexExecutable,
           cursorSdk,
+          agyExecutable,
           capabilities: [...capabilities],
           setup,
           setupFailure,
@@ -216,6 +222,7 @@ const upsertDevice = SqlSchema.findAll({
             claudeExecutable,
             codexExecutable,
             cursorSdk,
+            agyExecutable,
             capabilities: [...capabilities],
             setup,
             setupFailure,
@@ -337,6 +344,7 @@ const findSeen = SqlSchema.findAll({
           lastSeenAt: device.lastSeenAt,
           codexExecutable: device.codexExecutable,
           cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
@@ -372,6 +380,7 @@ const findNamed = SqlSchema.findAll({
           lastSeenAt: device.lastSeenAt,
           codexExecutable: device.codexExecutable,
           cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
@@ -395,6 +404,7 @@ const findLayout = SqlSchema.findOneOption({
           claudeExecutable: device.claudeExecutable,
           codexExecutable: device.codexExecutable,
           cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
           capabilities: device.capabilities,
           version: device.version,
         })
@@ -779,6 +789,8 @@ const findWorkspaceMachines = SqlSchema.findAll({
     online: Schema.Boolean,
     commandMode: Schema.NullOr(machineCommandModeSchema),
     computerUse: Schema.NullOr(Schema.Boolean),
+    cpuPercent: Schema.NullOr(Schema.Number),
+    memoryPercent: Schema.NullOr(Schema.Number),
   }),
   execute: ({ readerId, workspaceId, memberId, listenedSince }) =>
     Database.use((db) =>
@@ -791,11 +803,20 @@ const findWorkspaceMachines = SqlSchema.findAll({
           online: machineOnline(listenedSince),
           commandMode: device.commandMode,
           computerUse: device.computerUse,
+          cpuPercent: machineCommandDeviceListener.cpuPercent,
+          memoryPercent: machineCommandDeviceListener.memoryPercent,
         })
         .from(device)
         .innerJoin(
           member,
           and(eq(member.userId, device.userId), eq(member.organizationId, workspaceId)),
+        )
+        .leftJoin(
+          machineCommandDeviceListener,
+          and(
+            eq(machineCommandDeviceListener.deviceId, device.id),
+            gte(machineCommandDeviceListener.seenAt, listenedSince),
+          ),
         )
         .where(
           and(
@@ -839,6 +860,7 @@ export function registerDevice(
         agentsFolder: registered.agentsFolder ?? null,
         codexExecutable: registered.codexExecutable ?? null,
         cursorSdk: registered.cursorSdk ?? null,
+        agyExecutable: registered.agyExecutable ?? null,
         capabilities: registered.capabilities ?? [],
         setup: registered.setup ?? null,
         setupFailure:
@@ -935,6 +957,7 @@ const findTeammatesSeen = SqlSchema.findAll({
           lastSeenAt: device.lastSeenAt,
           codexExecutable: device.codexExecutable,
           cursorSdk: device.cursorSdk,
+          agyExecutable: device.agyExecutable,
           setup: device.setup,
           setupFailure: device.setupFailure,
           agentsPausedAt: device.agentsPausedAt,
@@ -1162,6 +1185,7 @@ export interface WorkspaceMachine {
   readonly online: boolean;
   readonly commandMode?: MachineCommandMode;
   readonly computerUse?: boolean;
+  readonly usage?: MachineUsage;
 }
 
 export function workspaceMachinesOf(
@@ -1178,10 +1202,13 @@ export function workspaceMachinesOf(
       listenedSince,
     }),
     (rows) =>
-      rows.map(({ commandMode, computerUse, ...machine }) => ({
+      rows.map(({ commandMode, computerUse, cpuPercent, memoryPercent, ...machine }) => ({
         ...machine,
         ...(commandMode === null ? undefined : { commandMode }),
         ...(computerUse === null ? undefined : { computerUse }),
+        ...(cpuPercent === null || memoryPercent === null
+          ? undefined
+          : { usage: { cpu: cpuPercent, memory: memoryPercent } }),
       })),
   );
 }

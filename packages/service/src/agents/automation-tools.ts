@@ -8,6 +8,7 @@ import {
 import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
 import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MACHINE,
@@ -73,10 +74,11 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
-  choiceRefusal,
+  modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
 import { calledId } from "./called-id.js";
+import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import { acceptedAgentChoice } from "./coder-host/start.js";
 import { workspaceAgent } from "./workspace-agents.js";
 
@@ -276,8 +278,9 @@ const TRIGGER = describeWire(
     "prerelease fires it. moments (pull-request-updated only) left out is every moment; tags " +
     "match a release's tag exactly. " +
     "Sentry: prefer alert-triggered, fired by an alert rule whose action is " +
-    `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue. A ` +
-    "filter matches any of its values, and every filter given must. Slack: message-posted " +
+    `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue and ` +
+    "ignores environment, which Sentry leaves off it. A filter matches any of its values, and " +
+    "every filter given must. Slack: message-posted " +
     "fires on each new top-level message, a person's or another app's, in a channel the " +
     "workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on " +
     "the automations page.",
@@ -755,7 +758,7 @@ const choiceRefused = (
     : acceptedAgentChoice(userId, choice).pipe(
         Effect.as(undefined),
         Effect.catchTag("ModelChoiceRefused", (refused) =>
-          Effect.succeed(choiceRefusal(choice, refused.offered, lead)),
+          Effect.succeed(modelChoiceRefusalWords(choice, refused, lead)),
         ),
         Effect.catch((refusal) => Effect.succeed(refusalWords(refusal))),
       );
@@ -1149,6 +1152,16 @@ export function runDeleteAutomation(
   );
 }
 
+const linkRunToCaller = (call: AgentCall, runId: string) => {
+  const caller = callerAgent(call.caller);
+
+  if (caller === undefined) return Effect.void;
+
+  return Effect.flatMap(causeCarriedBy(caller), (cause) =>
+    linkCause({ kind: ORIGIN_SUBJECT.RUN, runId }, inheritedAll(cause)),
+  );
+};
+
 export function runRunAutomation(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -1177,6 +1190,7 @@ export function runRunAutomation(
         found.value,
         calledId(userId, call.clientKey),
         (account) => Effect.succeed(agentSessionsAs(account)),
+        (runId) => linkRunToCaller(call, runId),
       ).pipe(Effect.result);
 
       if (Result.isFailure(ran)) return agentToolRejected(refusalWords(ran.failure));

@@ -308,7 +308,7 @@ export const APP_SHORTCUTS = {
     chord: { key: SHORTCUT_KEY.U, plain: true },
   },
   [APP_COMMAND.REMIND_ME]: {
-    label: "Remind me",
+    label: "Later",
     chord: { key: SHORTCUT_KEY.H, plain: true },
   },
   [APP_COMMAND.RESOLVE]: {

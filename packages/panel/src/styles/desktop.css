@@ -106,12 +106,6 @@ body,
   --agent-composer-field-cap: calc(var(--ui-stage-height) * 0.3);
 }
 
-.inbox-answer-dock .inbox-draft-ask {
-  max-height: calc(var(--ui-stage-height) * 0.3);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 :where(:root)[data-ui-room="narrow"] .desktop-shell .comment-float {
   left: calc(var(--ui-space-6) * -1);
   width: auto;
@@ -198,10 +192,6 @@ body,
 
 .sidebar-tasks > li {
   position: relative;
-  transition:
-    transform var(--ui-duration-fast) var(--ui-spring-fast),
-    background-color var(--ui-duration-hover) var(--ui-motion-exit),
-    opacity var(--ui-duration-quick) var(--ui-motion-exit);
 }
 
 .sidebar-tasks > li[data-dragging="true"],
@@ -287,10 +277,6 @@ body,
   .sidebar-update {
     --ui-fold: folded;
   }
-}
-
-[data-ui-profile="desktop"] .offline-mark {
-  -webkit-app-region: no-drag;
 }
 
 .desktop-shell .title-bar-controls .offline-mark {
@@ -430,7 +416,6 @@ body,
   min-height: var(--ui-pane-bar-height);
   padding: var(--ui-tight-gap) var(--column-inset);
   border-bottom: 1px solid var(--ui-color-border);
-  -webkit-app-region: no-drag;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -595,8 +580,7 @@ body,
 [data-ui-profile="desktop"] .ui-button,
 [data-ui-profile="desktop"] .ui-chip,
 [data-ui-profile="desktop"] .ui-choice-bar-option,
-[data-ui-profile="desktop"] .ui-nav-item,
-[data-ui-profile="desktop"] .inbox-crumbs {
+[data-ui-profile="desktop"] .ui-nav-item {
   -webkit-app-region: no-drag;
 }
 
@@ -644,9 +628,7 @@ body,
 .desktop-agent .agent-queue-dock,
 .desktop-agent .agent-goal-dock,
 .desktop-agent .draft-fork-dock,
-.desktop-agent .agent-composer,
-.desktop-inbox .conversation-log.inbox-board,
-.desktop-inbox > .inbox-answer-dock .agent-composer {
+.desktop-agent .agent-composer {
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
@@ -674,10 +656,6 @@ body,
   .agent-page[data-chat] .ui-chat-bubble-hold {
     max-width: var(--spacing-chat-bubble-narrow);
   }
-}
-
-.transcript-message.is-user[data-editing] .agent-composer {
-  padding: 0;
 }
 
 .agent-origin > :has([data-origin-description], [data-replay-card]) {
@@ -709,21 +687,8 @@ body,
   display: none;
 }
 
-[data-ui-profile="desktop"] .agent-threads .ui-toolbar {
-  -webkit-app-region: no-drag;
-}
-
 .agent-threads {
   --ui-toolbar-start-at: var(--ui-space-8);
-}
-
-.agent-threads > .inbox-view[data-columns="item"] > .inbox-view-items {
-  --ui-toolbar-start-at: var(--ui-space-8);
-}
-
-.agent-threads .inbox-tasks {
-  --ui-toolbar-center: on;
-  --ui-toolbar-end-at: var(--ui-space-8);
 }
 
 .desktop-document .description-unit.version-added {
@@ -851,53 +816,12 @@ body,
   color: var(--integration-ink-sentry);
 }
 
-.inbox-view[data-columns="both"] .inbox-tasks {
-  --ui-toolbar-end-at: var(--column-inset);
-}
-
-.side-panel-content .inbox-view {
-  --ui-toolbar-start-at: var(--column-inset);
-  --ui-toolbar-end-at: var(--column-inset);
-  --ui-toolbar-height: var(--secondary-bar-height);
-  --ui-toolbar-block-inset: var(--ui-tight-gap);
-  --ui-toolbar-ground: var(--ui-color-fill-hover);
-}
-
-.inbox-tasks-body > .ui-reveal {
-  margin-block-end: var(--ui-section-gap);
-}
-
-.inbox-tasks-body > .sidebar-repository ~ .sidebar-repository {
-  margin-top: var(--ui-control-gap);
-}
-
-.inbox-comment-body:has(.inbox-field-composer) {
-  overflow-y: visible;
-}
-
 .inbox-field-composer .agent-composer-field {
   --agent-composer-field-block: calc(2 * var(--ui-item-gap));
 }
 
 .inbox-field-composer .agent-composer-input {
   padding: var(--ui-item-gap) var(--ui-control-inset);
-}
-
-.inbox-comment[data-inbox-comment="draft"] .agent-composer {
-  padding: 0;
-}
-
-.inbox-view-items {
-  --ui-toolbar-start-at: initial;
-}
-
-.desktop-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  > .desktop-task
-  > .page-find
-  > .inbox-view[data-columns="item"]
-  .inbox-view-items {
-  --ui-toolbar-start-at: calc(var(--sidebar-toggle-clearance) - var(--sheet-gap));
 }
 
 .automation-group .ui-list-row-description .failed-mark {
@@ -952,12 +876,6 @@ body,
   height: var(--desktop-bar-height);
 }
 
-[data-ui-profile="desktop"]
-  .desktop-shell[data-room="wide"][data-sidebar-collapsed="true"]
-  .automation-runs-screen::before {
-  -webkit-app-region: drag;
-}
-
 .desktop-shell
   > :is(.desktop-settings, .desktop-version-history)[data-single="true"]
   > :is(.settings-page, .version-page) {
@@ -1002,10 +920,6 @@ body,
 
 .page-find > .find-bar {
   top: calc(var(--desktop-bar-height) + var(--ui-space-8));
-}
-
-[data-ui-profile="desktop"] .find-bar {
-  -webkit-app-region: no-drag;
 }
 
 .find-scope:has(> .file-view) > .find-bar {
@@ -1130,10 +1044,6 @@ body,
   .desktop-shell[data-panel-toggle="false"]
   .side-panel-bar {
   padding-right: 0;
-}
-
-[data-ui-profile="desktop"] .side-panel-bar {
-  -webkit-app-region: drag;
 }
 
 .desktop-shell[data-sidebar-collapsed="true"] .side-panel[data-full-screen="true"] .side-panel-bar {
@@ -1527,13 +1437,6 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-sidebar-collapsed="true"]
-  .desktop-main
-  .inbox-view-items {
-  --ui-toolbar-start-at: initial;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-sidebar-collapsed="true"]
   .task-topbar {
   --ui-toolbar-start-at: 0px;
 }
@@ -1671,6 +1574,12 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task
+  > .task-tabs,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task
   > .task-tabs {
   --ui-toolbar-height: var(--frame-head-tabs-height);
   --ui-toolbar-top-inset: var(--ui-tight-gap);
@@ -1682,6 +1591,13 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
+  > .desktop-task
+  > .task-tabs
+  > .ui-toolbar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task
   > .task-tabs
   > .ui-toolbar {
@@ -1758,14 +1674,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-task
-  :is(.inbox-search, .inbox-head-row) {
-  padding-top: var(--ui-block-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
   :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar)
   h1.ui-toolbar-title {
   font-size: calc(var(--ui-type-toolbar-title-size) + var(--ui-tight-gap));
@@ -1828,6 +1736,13 @@ body,
   > .desktop-main
   > .desktop-task
   > .agent-page
+  ~ .side-panel,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task
+  > .agent-page
   ~ .side-panel {
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
 }
@@ -1835,6 +1750,14 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-resize-edge,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task
   > .agent-page
   ~ .side-panel
@@ -1846,6 +1769,14 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-tab-notice,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task
   > .agent-page
   ~ .side-panel
@@ -1886,6 +1817,12 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task
+  > .task-tabs,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task
   > .task-tabs {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
@@ -1895,6 +1832,13 @@ body,
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
   > .task-tabs
+  > *,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs
   > * {
   grid-column: 1;
 }
@@ -1902,6 +1846,12 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel {
   grid-row: 1 / -1;
@@ -1913,6 +1863,12 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
+  > .side-panel::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
   > .side-panel::before {
   top: var(--frame-head-tabs-height);
   box-shadow: inset 0 1px 0 var(--ui-color-border);
@@ -1922,6 +1878,12 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
+  > .task-tabs,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
   > .task-tabs {
   --ui-toolbar-end-at: var(--column-inset);
 }
@@ -1929,6 +1891,12 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel::after {
   position: absolute;
@@ -1947,6 +1915,13 @@ body,
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
+  > .ui-resize-edge,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
   > .ui-resize-edge {
   z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
@@ -1955,6 +1930,13 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .side-panel-bar {
@@ -1970,6 +1952,12 @@ body,
   .places-shell
   > .desktop-main
   > .desktop-task[data-panel-open="true"]
+  > :is(.page-find, .agent-page),
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-open="true"]
   > :is(.page-find, .agent-page) {
   --ui-toolbar-end-at: var(--column-inset);
 }
@@ -1981,6 +1969,10 @@ body,
   --ui-tabs-underline-drop: var(--ui-row-inset);
 
   padding-inline: var(--column-inset);
+}
+
+.side-panel[data-full-screen="true"] > .side-panel-bar {
+  --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
 
 :where(:root):not([data-ui-room="narrow"])

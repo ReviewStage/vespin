@@ -33,7 +33,7 @@ The request body, up to 64 KB of text, is added to the agent's prompt. Don't put
 
 ### Sentry
 
-New issues or triggered alerts, filtered by project, environment, and level. An owner or admin first installs the Sentry integration from the trigger's settings. For alerts, set the Sentry alert rule's action to notify the Vespin integration. The rule's action interval sets how often one issue can start a run.
+New issues or triggered alerts, filtered by project and level. Triggered alerts can also be filtered by environment; Sentry's new-issue event doesn't say which environment the issue came from. An owner or admin first installs the Sentry integration from the trigger's settings. For alerts, set the Sentry alert rule's action to notify the Vespin integration. The rule's action interval sets how often one issue can start a run.
 
 ### Slack
 

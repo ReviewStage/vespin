@@ -16,7 +16,7 @@ import {
   needsYou as needsYouOf,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_STATUS, type InboxPerson, inboxWaitsOn } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
@@ -33,9 +33,6 @@ import {
   InlineRef,
   ReminderDue,
   TaskStatusMark,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   Time,
   VisuallyHidden,
 } from "@repo/ui";
@@ -46,7 +43,7 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInboxItemDrafted } from "../composer-drafts.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
-import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { StateGlyph } from "../state-glyph.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { providerOf } from "./agent-model.js";
@@ -65,23 +62,6 @@ function waitingOn(starter: Actor): string {
 
 export function addressedWords(person: Actor): string {
   return `To ${actorName(person, { sentence: true })}`;
-}
-
-export function AddressedTo({ to }: { to: InboxPerson | undefined }): React.JSX.Element | null {
-  const person = usePerson(to);
-  const { readerId } = useMemberDirectory();
-
-  if (to === undefined || to.userId === readerId) return null;
-
-  return (
-    <span className="inbox-addressed-to inline-flex min-w-0 items-center gap-tight-gap">
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        To
-      </Text>
-      <ActorMark actor={person} size={ACTOR_SIZE.INLINE} />
-      <Text variant={TEXT_VARIANT.CAPTION}>{actorName(person, { sentence: true })}</Text>
-    </span>
-  );
 }
 
 const UNNAMED_AGENT = {

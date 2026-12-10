@@ -50,6 +50,7 @@ import {
   ScrollArea,
   SEARCH_FIELD_LOOK,
   SearchField,
+  SPINNER_MEANS,
   Spinner,
   Switch,
   TEXT_ELEMENT,
@@ -156,7 +157,7 @@ function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
       {row.kind === SERVER_ROW.SIGNING_IN ? (
         <Tooltip label={row.note}>
           <span className="agent-servers-waiting flex">
-            <Spinner label={row.note ?? ""} />
+            <Spinner label={row.note ?? ""} means={SPINNER_MEANS.PROGRESS} />
           </span>
         </Tooltip>
       ) : null}

@@ -339,7 +339,7 @@ function standingInboxes(
             ? dependencies.pool.stand(INBOX_THREAD, beside)
             : dependencies.pool.stand(INBOX_ITEM, beside);
 
-        yield* dependencies.accountWide.stand(() => wait);
+        yield* dependencies.accountWide.stand({ wait: () => wait });
 
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {

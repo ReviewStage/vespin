@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { readAgentOriginsUngated } from "@repo/database/models/origins";
+import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { member as memberTable } from "@repo/database/schemas/auth";
 import {
   automationRun as automationRunTable,
@@ -843,7 +845,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "a Run now over a browser's session cookie starts the automation's agent as one over the bearer does, through its harness acting for the automation's creator, and another account's cookie runs nothing",
+    "a Run now over a browser's session cookie starts the automation's agent as one over the bearer does, through its harness acting for the automation's creator, naming the member who pressed it as the run's requester, and another account's cookie runs nothing",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, ask, openedAs } = yield* openAccounts;
@@ -889,6 +891,13 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
         assert.deepEqual(overCookie.run.firing, { kind: AUTOMATION_FIRING.MANUAL, userId: owner });
         assert.deepEqual(openedAs, [harnessFor(owner), harnessFor(owner)]);
+
+        const asked = yield* readAgentOriginsUngated(overBearer.run.agent?.id ?? "");
+
+        assert.deepEqual(
+          asked.map((each) => [each.source.kind, each.requesterUserId]),
+          [[ORIGIN_KIND.AUTOMATION_RUN, owner]],
+        );
       }),
   );
 

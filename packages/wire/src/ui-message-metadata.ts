@@ -112,6 +112,8 @@ export const COMMENT_LINE_BOUNDS = {
 export const SLACK_LINE_BOUNDS = {
   WORDS_CHARS: 40_000,
   URL_CHARS: 2_048,
+  NAME_CHARS: 255,
+  ID_CHARS: 64,
 } as const;
 
 export const OBSERVATION_SOURCE = {
@@ -171,6 +173,7 @@ const SPOKEN_ASK_METADATA = SPOKEN_ASK_STRUCT.check(EffectSchema.makeFilter(cohe
 
 const AGENT_MESSAGE_METADATA = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.AGENT_MESSAGE),
+  origins: EffectSchema.optionalKey(EffectSchema.Array(identifier)),
 });
 
 export type AgentMessageMetadata = EffectSchema.Schema.Type<typeof AGENT_MESSAGE_METADATA>;
@@ -311,6 +314,18 @@ const SLACK_LINE_METADATA = EffectSchema.Struct({
     trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.URL_CHARS)),
   ),
   outside_words: EffectSchema.optional(EffectSchema.Boolean),
+  by: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.NAME_CHARS)),
+  ),
+  by_user: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.ID_CHARS)),
+  ),
+  by_avatar: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.URL_CHARS)),
+  ),
+  slack_channel: EffectSchema.optional(
+    trimmedText.check(EffectSchema.isMaxLength(SLACK_LINE_BOUNDS.ID_CHARS)),
+  ),
 });
 
 export type SlackLineMetadata = EffectSchema.Schema.Type<typeof SLACK_LINE_METADATA>;

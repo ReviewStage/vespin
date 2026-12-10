@@ -5,7 +5,7 @@ import {
 } from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -32,7 +32,7 @@ export const GITHUB_WORDS = {
   ADD: "Add repositories",
   ADD_OUT: "Add repositories…",
   OPENING: "Opening GitHub",
-  READING: readingWords("the repositories"),
+  READING: loadingWords("the repositories"),
   READ_FAILED: readFailedWords("the repositories"),
 } as const;
 

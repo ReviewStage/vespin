@@ -419,6 +419,70 @@ index 6b1d39173397dae66068978459c640cb256908c5..79d422dab4f5a175ed15426e9bc71bf6
          },
          children: children
      });
+diff --git a/build/swift-ui/ViewThatFits/index.d.ts b/build/swift-ui/ViewThatFits/index.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..aeae94ef3f3f7ebd42cc45ddda1a2ff52ae040a5
+--- /dev/null
++++ b/build/swift-ui/ViewThatFits/index.d.ts
+@@ -0,0 +1,16 @@
++import { type CommonViewModifierProps } from '../types';
++export interface ViewThatFitsProps extends CommonViewModifierProps {
++    /**
++     * The axes along which a child must fit at its ideal size. Defaults to both.
++     */
++    axes?: 'horizontal' | 'vertical' | 'both';
++    /**
++     * The candidates, from most preferred to least; the last stands when none fits.
++     */
++    children: React.ReactNode;
++}
++/**
++ * Draws the first child whose ideal size fits the space offered, as SwiftUI's `ViewThatFits`.
++ * @platform ios
++ */
++export declare function ViewThatFits(props: ViewThatFitsProps): import("react").JSX.Element;
+diff --git a/build/swift-ui/ViewThatFits/index.js b/build/swift-ui/ViewThatFits/index.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc990ed7374b12191c00fa607895771aedb6941f
+--- /dev/null
++++ b/build/swift-ui/ViewThatFits/index.js
+@@ -0,0 +1,12 @@
++import { jsx as _jsx } from "react/jsx-runtime";
++import { requireNativeView } from 'expo';
++import { createViewModifierEventListener } from '../modifiers/utils';
++const ViewThatFitsNativeView = requireNativeView('ExpoUI', 'ViewThatFitsView');
++export function ViewThatFits(props) {
++    const { modifiers, ...restProps } = props;
++    return /*#__PURE__*/ _jsx(ViewThatFitsNativeView, {
++        modifiers: modifiers,
++        ...modifiers ? createViewModifierEventListener(modifiers) : undefined,
++        ...restProps
++    });
++}
+diff --git a/build/swift-ui/index.d.ts b/build/swift-ui/index.d.ts
+index abf47ae882861880e8206b8fa077318800d76ba9..e68ec5df4d659ad0ada14e52b5636926e4074d8a 100644
+--- a/build/swift-ui/index.d.ts
++++ b/build/swift-ui/index.d.ts
+@@ -24,6 +24,7 @@ export { type LazyStackForEachProps } from './LazyStackForEach';
+ export * from './VStack';
+ export * from './ZStack';
+ export * from './Group';
++export * from './ViewThatFits';
+ export * from './List';
+ export * from './Menu';
+ export * from './NavigationDestination';
+diff --git a/build/swift-ui/index.js b/build/swift-ui/index.js
+index 96ca69155a7770d5e8f9096b1ce27e8e294f8dda..359e37f7c1eef95d8eec3a58bd464ca8d7c6162d 100644
+--- a/build/swift-ui/index.js
++++ b/build/swift-ui/index.js
+@@ -23,6 +23,7 @@ export * from './LazyVStack';
+ export * from './VStack';
+ export * from './ZStack';
+ export * from './Group';
++export * from './ViewThatFits';
+ export * from './List';
+ export * from './Menu';
+ export * from './NavigationDestination';
 diff --git a/ios/ContentUnavailableView.swift b/ios/ContentUnavailableView.swift
 index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4d2acfa67 100644
 --- a/ios/ContentUnavailableView.swift
@@ -551,6 +615,18 @@ index 54537d46a6cca2858468222db5378de244d3327f..e44f2fc05a55207addc3f009fc28e386
      appeared = positions.filter { appeared[$0.key] != nil }
      visibilityTokens = visibilityTokens.filter { positions[$0.key] != nil }
      lastSent = []
+diff --git a/ios/ExpoUIModule.swift b/ios/ExpoUIModule.swift
+index 265f3186bb9e52f5b8d1f7dc7a95fa12e593459b..e4afbec6280b0c76a93bb9e419a2f09dd386d7a5 100644
+--- a/ios/ExpoUIModule.swift
++++ b/ios/ExpoUIModule.swift
+@@ -188,6 +188,7 @@ public final class ExpoUIModule: Module {
+     ExpoUIView(ToggleView.self)
+     ExpoUIView(VStackView.self)
+     ExpoUIView(ZStackView.self)
++    ExpoUIView(ViewThatFitsView.self)
+     ExpoUIView(GlassEffectContainerView.self)
+     ExpoUIView(LabeledContentView.self)
+     ExpoUIView(ScrollViewComponent.self)
 diff --git a/ios/ImageView.swift b/ios/ImageView.swift
 index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabdadf6d89b2 100644
 --- a/ios/ImageView.swift
@@ -1110,3 +1186,48 @@ index 7d5046d74247691b139f0ef570d3aa2ba409f8a8..c80e790d07f046ac8e39910826b65564
  private func visibilityPriority(from props: SlotViewProps) -> ToolbarItemVisibilityPriorityOptions? {
    guard let rawPriority = props.extraProps?["visibilityPriority"] as? String else {
      return nil
+diff --git a/ios/ViewThatFitsView.swift b/ios/ViewThatFitsView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..49cf205464130501e11f1bb2fce73fd958cdfa77
+--- /dev/null
++++ b/ios/ViewThatFitsView.swift
+@@ -0,0 +1,39 @@
++// Copyright 2015-present 650 Industries. All rights reserved.
++
++import SwiftUI
++import ExpoModulesCore
++
++internal enum ViewThatFitsAxes: String, Enumerable {
++  case horizontal
++  case vertical
++  case both
++
++  func toAxisSet() -> Axis.Set {
++    switch self {
++    case .horizontal:
++      return .horizontal
++    case .vertical:
++      return .vertical
++    case .both:
++      return [.horizontal, .vertical]
++    }
++  }
++}
++
++public final class ViewThatFitsViewProps: UIBaseViewProps {
++  @Field var axes: ViewThatFitsAxes = .both
++}
++
++public struct ViewThatFitsView: ExpoSwiftUI.View {
++  @ObservedObject public var props: ViewThatFitsViewProps
++
++  public init(props: ViewThatFitsViewProps) {
++    self.props = props
++  }
++
++  public var body: some View {
++    ViewThatFits(in: props.axes.toAxisSet()) {
++      Children()
++    }
++  }
++}

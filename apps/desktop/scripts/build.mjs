@@ -329,7 +329,7 @@ await Promise.all([
     bundle: true,
     target: "chrome140",
     plugins: [tailwindPlugin()],
-    loader: { ".woff2": "file" },
+    loader: { ".woff2": "file", ".png": "dataurl" },
     assetNames: "fonts/[name]-[hash]",
     minify: true,
     sourcemap: "external",

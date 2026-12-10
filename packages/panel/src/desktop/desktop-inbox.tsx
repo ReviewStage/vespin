@@ -1,11 +1,18 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
-import { AGENT_CALL_FAILURE, type AgentInboxMessagedView } from "@repo/features/agent-view";
-import type { InboxAnyHolder, InboxHolderAgent } from "@repo/features/inbox-list-model";
-import type { InboxItem } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import { FILL_ELEMENT, Fill, TOOLBAR_CORNERS, TOOLBAR_INSET, Toolbar } from "@repo/ui";
+import {
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChoiceBar,
+  type ChoiceItem,
+  FILL_ELEMENT,
+  Fill,
+  TOOLBAR_CORNERS,
+  TOOLBAR_INSET,
+  Toolbar,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import {
   STRIP_TAB_KIND,
   type StripTab,
@@ -13,7 +20,7 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { Predicate } from "effect";
-import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
@@ -26,20 +33,65 @@ import {
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
-import type { InboxNewThread, InboxPaneDoors } from "../tasks/inbox-pane.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
+import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import { type OpenedThread, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
-import type { AgentsControl } from "../tasks/use-agents.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
+import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { PhoneHead } from "./phone-head.js";
 import { SIDE_PANEL_HOLDER, SidePanel, useColumnFocus, useSidePanelDrawing } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
-import { taskCardOf } from "./task-card.js";
 
 const NO_UNREAD: readonly StripTab[] = [];
+
+const INBOX_VIEW = {
+  FEED: "feed",
+  LATER: "later",
+} as const;
+
+type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
+
+const INBOX_VIEW_WORDS = {
+  LABEL: "Inbox views",
+  [INBOX_VIEW.FEED]: "Inbox",
+  [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
+} as const;
+
+function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
+  return [
+    { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
+    {
+      value: INBOX_VIEW.LATER,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
+      icon: <GLYPH.TIME />,
+      ...(overdue === 0 ? undefined : { count: String(overdue) }),
+    },
+  ];
+}
+
+function InboxViews({
+  view,
+  onView,
+}: {
+  view: InboxView;
+  onView: (view: InboxView) => void;
+}): React.JSX.Element {
+  const overdue = useLaterOverdue();
+
+  return (
+    <ChoiceBar
+      label={INBOX_VIEW_WORDS.LABEL}
+      items={inboxViews(overdue)}
+      value={view}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      onChange={onView}
+    />
+  );
+}
 
 const NO_OPEN_AGENTS: readonly string[] = [];
 
@@ -134,6 +186,16 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
+  const [view, setView] = useState<InboxView>(INBOX_VIEW.FEED);
+  const chosenId = chosen?.item.id;
+  const [viewChose, setViewChose] = useState(chosenId);
+  const openPlace = useOpenPlace();
+
+  if (chosenId !== viewChose) {
+    setViewChose(chosenId);
+
+    if (chosenId !== undefined) setView(INBOX_VIEW.FEED);
+  }
 
   useLayoutEffect(() => {
     pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
@@ -181,18 +243,31 @@ const DrawnInbox = memo(function DrawnInbox({
     else tasks.onShowAgent(target.task, target.agent);
   };
 
+  const viewChoice = <InboxViews view={view} onView={setView} />;
+  const title = INBOX_VIEW_WORDS[view];
+
   const head = phone ? (
     <PhoneHead
       place="inbox"
       start={phoneStart}
-      title={INBOX_TITLE}
+      title={title}
       titleReplayUnmasked
-      end={null}
+      end={viewChoice}
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={INBOX_TITLE} titleReplayUnmasked end={TOOLBAR_INSET.COLUMN} />
+    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} end={TOOLBAR_INSET.COLUMN} />
   );
+
+  const openLater = laterOpener({
+    listed: (itemId) => shownGroups.some(({ items }) => items.some(({ id }) => id === itemId)),
+    onThread: (tab) =>
+      tab.kind === STRIP_TAB_KIND.INBOX_THREAD
+        ? viewThread({ tab, unread: false })
+        : openManagerThread({ agentId: tab.manager, root: tab.thread }),
+    onAgent: (agentId) => tasks.agentView.onOpen(agentId),
+    onPlace: openPlace,
+  });
 
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
@@ -209,7 +284,12 @@ const DrawnInbox = memo(function DrawnInbox({
               active={tasks.shown && !sideFocused}
               hidden={sidePanel.fullScreen}
             >
-              <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE}>
+              <Fill
+                as={FILL_ELEMENT.SECTION}
+                className="[&[hidden]]:hidden"
+                aria-label={INBOX_TITLE}
+                hidden={view !== INBOX_VIEW.FEED}
+              >
                 <ThreadDoorsProvider value={threadDoors}>
                   <InboxFeed
                     tasks={tasks}
@@ -230,6 +310,12 @@ const DrawnInbox = memo(function DrawnInbox({
                   />
                 </ThreadDoorsProvider>
               </Fill>
+              {view === INBOX_VIEW.LATER ? (
+                <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.LATER]}>
+                  {head}
+                  <LaterList onOpen={openLater} />
+                </Fill>
+              ) : null}
             </PageFind>
             {drawing.panel !== undefined || sidePanel.toggleAsked ? (
               <SidePanel
@@ -285,98 +371,3 @@ const DrawnInbox = memo(function DrawnInbox({
 });
 
 const INBOX_TITLE = "Inbox";
-
-export function startedThreads(
-  start: AgentsControl["startInboxThread"],
-  onStarted: (item: InboxItem, itemId: string) => void,
-): InboxNewThread {
-  return {
-    onStart: (item, begun) =>
-      start({
-        agentId: item.agentId,
-        text: begun.text,
-        ...(begun.attachments.length === 0 ? undefined : { attachments: begun.attachments }),
-        clientKey: begun.clientKey,
-        ...(begun.instantIn === undefined
-          ? undefined
-          : { from: { itemId: item.id, ...begun.instantIn } }),
-      })
-        .catch(
-          (): AgentInboxMessagedView => ({
-            failure: AGENT_CALL_FAILURE.UNANSWERED,
-          }),
-        )
-        .then((answer) => {
-          if ("failure" in answer) {
-            return {
-              words: messageFailureWords(answer.failure),
-              unheard: answer.failure === AGENT_CALL_FAILURE.UNANSWERED,
-              failed: answer,
-            };
-          }
-
-          onStarted(item, answer.item.id);
-
-          return undefined;
-        }),
-  };
-}
-
-export function paneDoors(
-  tasks: TasksControl,
-  holder: InboxAnyHolder,
-  seams: {
-    panelFor: string | undefined;
-    openPlace: (place: LinkDestination, elsewhere: () => void) => void;
-  },
-): InboxPaneDoors {
-  if (!("task" in holder)) return agentPaneDoors(tasks, holder.agent);
-  const { task } = holder;
-
-  const openAgent = (taskId: string, agentId: string) =>
-    seams.openPlace({ kind: LINK_DESTINATION.AGENT, taskId: taskId, agentId }, () =>
-      tasks.onShowAgent(taskId, agentId),
-    );
-
-  const openTask = (taskId: string) =>
-    seams.openPlace({ kind: LINK_DESTINATION.TASK, taskId: taskId }, () => tasks.onSelect(taskId));
-
-  return {
-    tasks,
-    onOpenHolder: () => tasks.onShowTask(task.id),
-    taskCard: taskCardOf({ ...tasks, onShowAgent: openAgent, onSelect: openTask }, task, undefined),
-    onOpenAgent: (agentId) => openAgent(task.id, agentId),
-    code: {
-      repository: task.repository,
-      place: { taskId: task.id },
-      onOpenFile: (ref, commit) =>
-        seams.panelFor === task.id
-          ? pressTab({ ...tasks, onKeys: tasks.onTabKeys }, { kind: TAB_PRESS.FILE, ref, commit })
-          : tasks.onShowFile(task.id, ref, commit),
-    },
-  };
-}
-
-function agentPaneDoors(tasks: TasksControl, agent: InboxHolderAgent): InboxPaneDoors {
-  const { repository, workspaceId } = agent;
-  const openAgent = (agentId: string) => tasks.agentView.onOpen(agentId);
-
-  return {
-    tasks,
-    onOpenHolder: () => openAgent(agent.id),
-    taskCard: undefined,
-    onOpenAgent: openAgent,
-    code: {
-      repository,
-      place: repository === null ? undefined : { workspaceId, repository },
-      onOpenFile: (ref, commit) => {
-        if (repository === null) return;
-        const reads = { place: { workspaceId, repository }, repository };
-        pressTab(
-          { ...tasks, onKeys: tasks.onTabKeys },
-          { kind: TAB_PRESS.FILE, ref, commit, reads },
-        );
-      },
-    },
-  };
-}

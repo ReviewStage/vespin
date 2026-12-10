@@ -3,7 +3,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
-import { ACT_UNREACHED_WORDS, readFailedWords, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import {
   BAR_TITLE,
   CHOICE_MARK,
@@ -282,7 +282,7 @@ export function NewManagerScreen() {
           >
             {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
               undefined ? (
-              <LoadingRow words={readingWords("the repositories")} />
+              <LoadingRow words={loadingWords("the repositories")} />
             ) : (
               <FailedReadRow
                 label={repositories.failed}
@@ -309,7 +309,7 @@ export function NewManagerScreen() {
           </ListSection>
           <ListSection title={WORDS.MODEL} footer={model.failed} footerTone={FOOTER_TONE.FAILURE}>
             {choice === undefined ? (
-              <LoadingRow words={readingWords("your default model")} />
+              <LoadingRow words={loadingWords("your default model")} />
             ) : (
               <>
                 <MenuPickRow
@@ -390,7 +390,7 @@ export function ManagerSettingsScreen() {
                   onPress={retry}
                 />
               ) : (
-                <LoadingRow words={readingWords("the Manager")} />
+                <LoadingRow words={loadingWords("the Manager")} />
               )}
             </ListSection>
           ) : (

@@ -7,7 +7,7 @@ import type {
   QueuedEntry,
   RowsStore,
 } from "@repo/sync";
-import { Context, Deferred, Effect, Exit, Result, Scope, Stream } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Stream } from "effect";
 import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
@@ -122,7 +122,7 @@ interface LocalCopy {
     accountId: string,
     refused: RefusedMessages,
     opening?: LocalOpening,
-  ) => Effect.Effect<readonly QueuedEntry[]>;
+  ) => Effect.Effect<readonly QueuedEntry[] | undefined>;
   readonly forget: Effect.Effect<void>;
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
@@ -205,6 +205,14 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   let opened: Opened | undefined;
   let unopenedWords = keptWordsInMemory();
   let account: string | undefined;
+  const openings = new Set<Fiber.Fiber<readonly QueuedEntry[]>>();
+
+  const openingStopped = Effect.suspend(() => {
+    const running = [...openings];
+    openings.clear();
+
+    return Fiber.interruptAll(running);
+  });
 
   const close = Effect.suspend(() => {
     const standing = opened;
@@ -226,6 +234,8 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,
       loaded: (name) => opened?.rows.loaded(name) ?? Effect.undefined,
+      held: (name) => opened?.rows.held?.(name) ?? Effect.undefined,
+      keyed: (name, keys) => opened?.rows.keyed?.(name, keys) ?? Effect.undefined,
     },
     collections: () => opened?.collections,
     settled: Effect.suspend(() => opened?.settled ?? Effect.void),
@@ -291,73 +301,104 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       account = accountId;
       const scope = yield* Scope.make();
 
-      const store = yield* Effect.result(backend.open(accountId, keeps).pipe(Scope.provide(scope)));
+      const discarded = Effect.suspend(() =>
+        opened?.scope === scope ? close : Scope.close(scope, Exit.void),
+      );
 
-      if (Result.isFailure(store)) {
-        yield* Scope.close(scope, Exit.void);
-        yield* reported(LOCAL_DATABASE_REPORT.OPEN_FAILED, store.failure);
+      const opens = Effect.gen(function* () {
+        const store = yield* Effect.result(
+          backend.open(accountId, keeps).pipe(Scope.provide(scope)),
+        );
 
-        return [];
-      }
+        if (Result.isFailure(store)) {
+          yield* Scope.close(scope, Exit.void);
+          yield* reported(LOCAL_DATABASE_REPORT.OPEN_FAILED, store.failure);
 
-      const { rows } = store.success;
+          return [];
+        }
 
-      const { queues } = store.success;
+        const { rows } = store.success;
 
-      if (queues !== undefined) yield* refusedOpened(queues.refused, scope);
+        const { queues } = store.success;
 
-      const settling = Deferred.makeUnsafe<void>();
-      let wordsOpened: (words: KeptWords) => void = () => undefined;
+        if (queues !== undefined) yield* refusedOpened(queues.refused, scope);
 
-      const wordsOpening = new Promise<KeptWords>((resolve) => {
-        wordsOpened = resolve;
-      });
+        const settling = Deferred.makeUnsafe<void>();
+        let wordsOpened: (words: KeptWords) => void = () => undefined;
 
-      const standing: Opened = {
-        rows,
-        outbox: queues?.outbox,
-        drafts: queues?.drafts,
-        held: store.success.held,
-        collections: undefined,
-        words: keptWordsOnceOpen(wordsOpening),
-        settled: Deferred.await(settling),
-        unparked: Effect.void,
-        scope,
-      };
+        const wordsOpening = new Promise<KeptWords>((resolve) => {
+          wordsOpened = resolve;
+        });
 
-      opened = standing;
+        const standing: Opened = {
+          rows,
+          outbox: queues?.outbox,
+          drafts: queues?.drafts,
+          held: store.success.held,
+          collections: undefined,
+          words: keptWordsOnceOpen(wordsOpening),
+          settled: Deferred.await(settling),
+          unparked: Effect.void,
+          scope,
+        };
 
-      yield* Effect.forkIn(
-        keptOpened(store.success.collections, scope, drawn, sized, (keep, words) => {
-          wordsOpened(words);
+        opened = standing;
 
-          if (opened === standing) opened = { ...standing, ...keep };
-        }).pipe(
-          Effect.onExit(() =>
-            Effect.andThen(
-              Effect.sync(() => wordsOpened(keptWordsInMemory())),
-              Deferred.done(settling, Exit.void),
+        yield* Effect.forkIn(
+          keptOpened(store.success.collections, scope, drawn, sized, (keep, words) => {
+            wordsOpened(words);
+
+            if (opened === standing) opened = { ...standing, ...keep };
+          }).pipe(
+            Effect.onExit(() =>
+              Effect.andThen(
+                Effect.sync(() => wordsOpened(keptWordsInMemory())),
+                Deferred.done(settling, Exit.void),
+              ),
             ),
           ),
-        ),
-        scope,
+          scope,
+        );
+        yield* Effect.forkIn(warm, scope);
+
+        if (queues === undefined) return [];
+
+        const restored = yield* Effect.result(queues.outbox.restored);
+
+        if (Result.isFailure(restored)) {
+          yield* reported(LOCAL_DATABASE_REPORT.OUTBOX_UNREAD, restored.failure);
+
+          return [];
+        }
+
+        return restored.success;
+      });
+
+      const running = yield* Effect.forkChild(
+        Effect.onExit(opens, (exit) => (Exit.isSuccess(exit) ? Effect.void : discarded)),
+        {
+          startImmediately: true,
+        },
       );
-      yield* Effect.forkIn(warm, scope);
 
-      if (queues === undefined) return [];
+      openings.add(running);
 
-      const restored = yield* Effect.result(queues.outbox.restored);
+      const exit = yield* Fiber.await(running).pipe(
+        Effect.onInterrupt(() => Fiber.interrupt(running)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            openings.delete(running);
+          }),
+        ),
+      );
 
-      if (Result.isFailure(restored)) {
-        yield* reported(LOCAL_DATABASE_REPORT.OUTBOX_UNREAD, restored.failure);
+      if (Exit.isSuccess(exit)) return exit.value;
 
-        return [];
-      }
-
-      return restored.success;
+      return Cause.hasInterruptsOnly(exit.cause) ? undefined : yield* exit;
     });
 
   const forget = Effect.gen(function* () {
+    yield* openingStopped;
     yield* close;
     unopenedWords = keptWordsInMemory();
     const forgotten = account;
@@ -372,5 +413,13 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsInbox, words, held, drafts } satisfies LocalCopy;
+  return {
+    store,
+    open,
+    forget,
+    keepsInbox,
+    words,
+    held,
+    drafts,
+  } satisfies LocalCopy;
 });

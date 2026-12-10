@@ -7,7 +7,7 @@ import {
   type WorkspaceExperimentChoice,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type ExperimentChoices, type ExperimentEntry, experimentOn } from "@repo/settings";
+import { type ExperimentChoices, type ExperimentEntry, experimentSwitchOn } from "@repo/settings";
 import {
   EXPERIMENTAL_WORDS,
   experimentChangedLine,
@@ -234,7 +234,7 @@ export function ExperimentalPage({
             <AccountExperimentRow
               key={entry.key}
               entry={entry}
-              on={experimentOn(experiments, entry.key)}
+              on={experimentSwitchOn(experiments, entry.key)}
             />
           ))}
         </SettingsSection>

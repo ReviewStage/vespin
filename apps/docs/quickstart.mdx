@@ -1,15 +1,27 @@
 ---
 title: "Your first task"
-description: "Start a task, answer its agent, and merge its pull request"
+description: "Set up, ask your Chief of Staff for a change, and merge its pull request"
 ---
 
-A task is one piece of work, from the sentence that starts it to its merged pull request.
+A task is one piece of work, from the sentence that starts it to its merged pull request. Your Chief of Staff turns what you ask for into tasks and starts the agents that work on them.
 
-## Start a task
+## Set up
 
-Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message your Chief of Staff. Name the repository and describe the change as you would in a GitHub issue. It makes a task and starts a coding agent on it.
+Sign in with Google or GitHub. Setup asks you to connect an agent, which runs on your own plan or API key, and GitHub, which gives agents your repositories. For each choice, see [Install](/install).
 
-The agent works in a cloud sandbox with its own checkout of the repository, not in your local checkout. For what else a task holds, see [Tasks](/tasks).
+Until both are connected, your Chief of Staff's chat names what is missing above its message box.
+
+## Ask the Chief of Staff
+
+Vespin opens on your **Chief of Staff**. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it from anywhere. Name the repository and describe the change as you would in a GitHub issue.
+
+<Frame>
+  <img src="/images/chief-of-staff.png" alt="The Chief of Staff's chat: its greeting offers to look through ada/relay and ada/ledger, and the message box holds a request to add a CSV export to ada/relay's invoices page" />
+</Frame>
+
+It makes a task and starts a coding agent on it, or hands the work to the Manager that owns that area. The agent works in a cloud sandbox with its own checkout of the repository, not in your local checkout. See [Tasks](/tasks) and [Managers](/managers).
+
+You can also start work by mentioning @Vespin in [Slack](/slack), or with the `vespin` [CLI](/cli).
 
 ## Answer in the Inbox
 

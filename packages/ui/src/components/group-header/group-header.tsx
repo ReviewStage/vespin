@@ -146,7 +146,7 @@ const HEAD_BOX =
 
 const HEAD = `ui-group-header-head ${HEAD_BOX}`;
 
-const STICKS = "sticky top-0 z-3 bg-ground";
+const STICKS = "sticky top-0 z-3 bg-sticky-ground";
 
 const SUBGRID = {
   ROOT: "grid col-span-full grid-cols-subgrid gap-y-ui-2",
@@ -330,6 +330,10 @@ export function GroupAction({
       {children}
     </span>
   );
+}
+
+export function GroupSectionBody({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="ui-group-section-body pt-section-gap">{children}</div>;
 }
 
 export function GroupHeader({

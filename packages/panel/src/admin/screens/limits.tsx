@@ -433,7 +433,7 @@ function LimitsPage({
         />
       }
       state={state}
-      loadingLabel="Reading limits"
+      loadingLabel="Loading limits"
       empty="No limit matches that search."
     >
       {wrap(

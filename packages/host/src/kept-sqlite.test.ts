@@ -908,3 +908,67 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
     );
   }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect(
+  "a lapsed claim is taken again while its generation is still the current one, stays lapsed once another window rotated it away, and a claim held on another generation is never moved",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.scoped(
+        Effect.flatMap(storeAt(file), (store) => drawnFrom(store, DRAWN, rowsOf(DRAWN, 3, 8))),
+      );
+
+      const first = yield* storeAt(file);
+      const second = yield* storeAt(file);
+
+      const renewals = yield* Effect.promise(async () => {
+        const claim = await first.adapter.claimCacheGeneration?.(DRAWN.name);
+
+        assert.ok(claim);
+        const lapsed = () => first.adapter.releaseCacheGenerationClaim?.(claim.claimId);
+
+        const renewed = () =>
+          first.adapter.renewCacheGenerationClaim?.(claim.storageCollectionId, claim.claimId);
+
+        await lapsed();
+        const current = await renewed();
+        await lapsed();
+        const other = await second.adapter.claimCacheGeneration?.(DRAWN.name);
+
+        assert.ok(other);
+        const rotated = await second.adapter.rotateCacheGeneration?.(DRAWN.name, other.claimId);
+
+        assert.ok(rotated);
+        const elsewhere = await second.adapter.claimCacheGeneration?.(LATER.name);
+
+        assert.ok(elsewhere);
+
+        const moved = await first.adapter.renewCacheGenerationClaim?.(
+          elsewhere.storageCollectionId,
+          rotated.claimId,
+        );
+
+        const held = await second.adapter.renewCacheGenerationClaim?.(
+          rotated.storageCollectionId,
+          rotated.claimId,
+        );
+
+        await second.adapter.releaseCacheGenerationClaim?.(rotated.claimId);
+
+        return {
+          retaken: current !== undefined,
+          moved: moved !== undefined,
+          held: held !== undefined,
+          rotatedAway: await renewed(),
+        };
+      });
+
+      assert.deepEqual(renewals, {
+        retaken: true,
+        moved: false,
+        held: true,
+        rotatedAway: undefined,
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);

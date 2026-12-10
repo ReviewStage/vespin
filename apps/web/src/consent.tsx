@@ -8,7 +8,7 @@ import { createAuthClient } from "better-auth/react";
 import { useState } from "react";
 import { completeSiteSignIn, startSiteAnalytics } from "./analytics";
 import "./styles.css";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient({ plugins: [oauthProviderClient()] });
@@ -83,7 +83,7 @@ async function sendAnswer(given: ConsentAnswer): Promise<void> {
 }
 
 const CONSENT_WORDS = {
-  READING: readingWords("the request"),
+  READING: loadingWords("the request"),
   FAILED: "The agent was not connected",
   START_AGAIN: `Start again from the agent. ${LANDING_CLOSE_TAB}`,
 } as const;

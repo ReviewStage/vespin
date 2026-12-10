@@ -64,7 +64,10 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { messagesPool } from "./messages-pool.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { heldPoolRows } from "./pool-rows-read.js";
 import { AGENT as AGENT_KIND } from "./task-list-collections.js";
 import {
   AGENT,
@@ -1055,6 +1058,7 @@ interface KeptLaunchOptions {
   readonly signedIn?: () => string | undefined;
   readonly keeping?: () => InboxKeeping;
   readonly known?: Effect.Effect<void>;
+  readonly messagesOn?: () => boolean;
 }
 
 function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
@@ -1074,6 +1078,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       pool,
       inboxKeeping: options.keeping ?? (() => INBOX_KEEPING.LEAN),
       inboxKeepingKnown: options.known ?? Effect.void,
+      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       keptWords: local.words,
       accountId: options.signedIn ?? (() => account),
     });
@@ -1601,6 +1606,78 @@ it.effect(
       );
       assert.deepEqual(isRecord(told) ? told.starts : undefined, []);
     }),
+);
+
+const STARTED: InboxItem = {
+  ...ITEM,
+  id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  key: "split-this-out",
+  title: "Split this out",
+  needsReply: false,
+  status: INBOX_STATUS.ANSWERED,
+  updatedAt: ITEM.updatedAt + 1,
+};
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "a thread start the service took stays in the outbox until the %s account read lists its new thread",
+  (keeping) =>
+    Effect.gen(function* () {
+      const harness = yield* keptLaunch(
+        yield* temporaryDirectoryScoped("compose-agents-start-held-"),
+        { keeping: () => keeping, messagesOn: () => true },
+      );
+
+      const { pool } = harness;
+
+      vi.spyOn(harness.client, "startInboxThread").mockReturnValue(
+        Effect.succeed({ item: STARTED }),
+      );
+
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      const messages = yield* messagesPool({ pool, on: () => true, seal: () => Effect.never });
+      const outbox: (readonly string[])[] = [];
+
+      const reads = yield* heldPoolRows({
+        accountId: () => "user-dana",
+        pool,
+        messages,
+        gate: () => true,
+        tell: (held) => {
+          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.OUTBOX]?.["user-dana"]?.rows;
+
+          if (Array.isArray(rows)) outbox.push(rows.map((row) => String(isRecord(row) && row.id)));
+        },
+      });
+
+      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.OUTBOX, value: "user-dana" });
+
+      const started = yield* harness.acts.AGENTS_INBOX_START({
+        agentId: AGENT_ID,
+        text: "Split this out",
+        clientKey: STARTED.id,
+        from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
+      });
+
+      yield* settled;
+      const answered = outbox.at(-1);
+
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(STARTED, TASK_ID)],
+        [ITEM, STARTED],
+      );
+      yield* nextPoll;
+
+      assert.deepEqual(
+        { started: "item" in started && started.item.id, answered, listed: outbox.at(-1) },
+        { started: STARTED.id, answered: [STARTED.id], listed: [] },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
 );
 
 function conversationEntry(id: string, body = id): ConversationEntry {

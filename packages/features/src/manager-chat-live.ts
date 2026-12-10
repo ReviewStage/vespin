@@ -1,9 +1,14 @@
 import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema, Struct } from "effect";
+import { Schema as EffectSchema, Equal, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { type InboxItem, inboxAnswersSchema, inboxItemSchema } from "./inbox-wire.js";
+import {
+  type InboxAnswers,
+  type InboxItem,
+  inboxAnswersSchema,
+  inboxItemSchema,
+} from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -79,14 +84,25 @@ export const managerChatPinAnswerSchema = EffectSchema.Struct({
 });
 
 export const managerChatEditRequestSchema = EffectSchema.Struct({
-  text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
+  text: EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS)),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-});
+  answers: EffectSchema.optionalKey(inboxAnswersSchema),
+}).check(EffectSchema.makeFilter(({ text, answers }) => text !== "" || answers !== undefined));
 
 export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
 
 export const managerChatEditAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
+});
+
+export const managerChatThreadDeleteRequestSchema = EffectSchema.Struct({
+  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
+});
+
+export type ManagerChatThreadDeleteRequest = typeof managerChatThreadDeleteRequestSchema.Type;
+
+export const managerChatThreadDeleteAnswerSchema = EffectSchema.Struct({
+  deleted: EffectSchema.Boolean,
 });
 
 const REACTION_ORDER: readonly string[] = Object.values(MANAGER_CHAT_REACTION);
@@ -259,7 +275,11 @@ const managerChatThreadSummaryFields = {
   ),
 };
 
-export const slackMirroredField = { slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean) };
+export const slackMirroredField = {
+  slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+};
 
 const MESSAGES = liveRows({
   row: EffectSchema.Struct({
@@ -271,7 +291,7 @@ const MESSAGES = liveRows({
   order: [["seq", ORDER.DESC]],
 });
 
-export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1" } as const;
+export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1", WORDLESS: "2" } as const;
 
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",
@@ -341,9 +361,14 @@ export interface ManagerChatThreadSummary {
   readonly asked: readonly string[];
 }
 
-export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists | ThreadLists> & {
+export type ManagerChatLiveMessage = Omit<
+  ManagerChatLiveRow,
+  ReactionLists | ThreadLists | "slackThreadUrl" | "slackAuthorPicture"
+> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
+  readonly slackThreadUrl?: string;
+  readonly slackAuthorPicture?: string;
 };
 
 export interface ManagerChatPageView {
@@ -387,7 +412,9 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
-  ...slackMirroredField,
+  slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackThreadUrl: EffectSchema.optionalKey(EffectSchema.String),
+  slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.String),
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -498,12 +525,44 @@ function threadSummaryOf({
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
 }
 
+function slackMarkOf<Rest extends object>(
+  rest: Rest,
+  slackMirrored: boolean | undefined,
+  slackThreadUrl: string | null | undefined,
+): Rest & { readonly slackMirrored?: true; readonly slackThreadUrl?: string } {
+  if (slackMirrored !== true) return rest;
+  const marked = { ...rest, slackMirrored: true as const };
+
+  return slackThreadUrl === undefined || slackThreadUrl === null
+    ? marked
+    : { ...marked, slackThreadUrl };
+}
+
+function slackPictureOf<Rest extends object>(
+  rest: Rest,
+  slackAuthorPicture: string | null | undefined,
+): Rest & { readonly slackAuthorPicture?: string } {
+  return slackAuthorPicture === undefined || slackAuthorPicture === null
+    ? rest
+    : { ...rest, slackAuthorPicture };
+}
+
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists | PinFields | "slackMirrored"> & {
+): Omit<
+  Row,
+  | ReactionLists
+  | ThreadLists
+  | PinFields
+  | "slackMirrored"
+  | "slackThreadUrl"
+  | "slackAuthorPicture"
+> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackMirrored?: true;
+  readonly slackThreadUrl?: string;
+  readonly slackAuthorPicture?: string;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
   readonly pinnedById?: string | null;
@@ -524,6 +583,8 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierFirstAts,
     askedReplyIds,
     slackMirrored,
+    slackThreadUrl,
+    slackAuthorPicture,
     pinnedAt,
     pinnedByName,
     pinnedById,
@@ -550,7 +611,11 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const marked = slackMirrored === true ? { ...rest, slackMirrored: true as const } : rest;
+  const marked = slackPictureOf(
+    slackMarkOf(rest, slackMirrored, slackThreadUrl),
+    slackAuthorPicture,
+  );
+
   const message = thread === undefined ? marked : { ...marked, thread };
 
   if (reactionKinds === undefined) return message;
@@ -625,19 +690,42 @@ export function withPinPress<Message extends ManagerChatLiveMessage>(
 export interface ManagerChatEditPress {
   readonly messageId: string;
   readonly text: string;
+  readonly answers?: InboxAnswers | undefined;
   readonly editedAt: number;
+}
+
+interface EditedRow {
+  readonly text: string;
+  readonly answers?: InboxAnswers | null | undefined;
+  readonly editedAt: number | null;
+}
+
+export function chatEditPressed<Row extends EditedRow>(
+  row: Row,
+  { text, answers }: Pick<ManagerChatEditPress, "text" | "answers">,
+  editedAt: number,
+): Partial<Pick<Row, "text" | "answers" | "editedAt">> {
+  const was = row.answers ?? undefined;
+  const repicked = answers !== undefined && was !== undefined && !Equal.equals(was, answers);
+
+  if (row.text === text && !repicked) return {};
+
+  return repicked ? { text, answers, editedAt } : { text, editedAt };
 }
 
 export function withEditPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
-  { messageId, text, editedAt }: ManagerChatEditPress,
+  { messageId, editedAt, ...press }: ManagerChatEditPress,
 ): readonly Message[] {
   const at = messages.findIndex((message) => message.id === messageId);
   const message = messages[at];
 
-  if (message === undefined || message.text === text) return messages;
+  if (message === undefined) return messages;
+  const changed = chatEditPressed(message, press, editedAt);
 
-  return messages.with(at, { ...message, text, editedAt });
+  return Object.keys(changed).length === 0
+    ? messages
+    : messages.with(at, { ...message, ...changed });
 }
 
 export function managerChatPageOf(

@@ -1,32 +1,21 @@
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
 import type { LinkPlatform } from "@repo/features/link-open";
-import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
-import type { TaskListCollections } from "@repo/host/task-list-following";
-import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
-import { installAppPlatform } from "@repo/panel/app-platform";
-import { installShownFailureReporter } from "@repo/panel/failure-report";
-import { PanelRoot } from "@repo/panel/panel-root";
-import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
-import { queryClient } from "@repo/panel/query-client";
-import { installSendTracer } from "@repo/panel/send-traces";
-import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
-import { followAppState } from "@repo/panel/use-app-state";
-import { liftBootFrame } from "@repo/ui/boot-frame";
-import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
+import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
-import { createRoot } from "react-dom/client";
 import { browserLinkPlatform } from "../link-platform";
-import { withLoadLink } from "./load-link";
+import { BOOT_MARK } from "./boot-marks";
+import { fetchTakingEarlySession } from "./early-session";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
-import { WebAppearance } from "./web-appearance";
 import { composeWeb, WebHostTag } from "./web-host";
+import type { WebPanel } from "./web-panel";
 import {
   startWebSentry,
   type WebSentryBuild,
+  type WebSentryReports,
   webDeploymentCommit,
   webSentryBuild,
 } from "./web-sentry";
@@ -38,15 +27,34 @@ export interface WebAppOptions {
   readonly sentry?: WebSentryBuild;
 }
 
-const TAB_FAILED = "This page could not be shown.";
+const TAB_HTTP_CLIENT = Layer.provide(
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, fetchTakingEarlySession),
+);
 
-function reloadTab(): void {
-  location.reload();
-}
+function panelAfterHost(
+  history: ReturnType<typeof createBrowserHistory>,
+  sentry: WebSentryReports,
+): Promise<WebPanel> {
+  let hiddenBeforePanel = document.visibilityState !== "visible";
 
-function reportCaught(cause: unknown): void {
-  console.error("The tab's panel failed to render.", cause);
-  reportError(cause);
+  const noteHidden = () => {
+    if (document.visibilityState === "hidden") hiddenBeforePanel = true;
+  };
+
+  document.addEventListener("visibilitychange", noteHidden);
+  startMarkdownForLanding(history.location.pathname);
+
+  return new Promise<WebPanel>((resolve, reject) => {
+    setTimeout(() => {
+      import("./web-panel")
+        .then(({ startWebPanel }) => {
+          performance.mark(BOOT_MARK.PANEL_LOADED);
+          resolve(startWebPanel(history, sentry, hiddenBeforePanel));
+        })
+        .catch(reject);
+    }, 0);
+  }).finally(() => document.removeEventListener("visibilitychange", noteHidden));
 }
 
 export interface WebApp {
@@ -62,7 +70,7 @@ export async function mountWebApp(
   const loadedFresh = browserLoadedFresh(tabHistory.location);
   const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const httpClient = options.httpClient ?? TAB_HTTP_CLIENT;
 
   let runtime: ManagedRuntime.ManagedRuntime<
     WebHostTag | HostTag,
@@ -79,51 +87,41 @@ export async function mountWebApp(
       sentry.errorReporting,
     ),
   );
-  const installed: (() => void)[] = [() => tabHistory.destroy()];
 
-  const uninstall = () => {
-    for (const undo of installed.splice(0).reverse()) undo();
-  };
+  const hostStanding = runtime.runPromise(WebHostTag).then(
+    (web) => ({ web }),
+    (error: Error) => ({ error }),
+  );
 
-  let taskList: TaskListCollections;
+  let panel: WebPanel | undefined;
+  let drawn: () => void;
 
   try {
-    const web = await runtime.runPromise(WebHostTag);
-    installed.push(installAppBridge(withLoadLink(web.bridge, tabHistory)));
-    installed.push(installActPort(web.actPort, web.actPortClient));
-    installed.push(installAppPlatform(web.platform));
-    installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
-    installed.push(installSendTracer(sentry.traceSend));
-    installed.push(installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.WEB));
-    const following = followAppState(queryClient);
-    installed.push(following.stop);
-    taskList = following.taskList;
-    await following.written;
+    panel = await panelAfterHost(tabHistory, sentry);
+
+    const standing = await hostStanding;
+
+    if ("error" in standing) throw standing.error;
+    drawn = panel.drawn(rootElement, await panel.followed(standing.web));
   } catch (error) {
     console.error(
-      "The tab's host could not stand or its state be read; its panel is not drawn.",
+      "The tab's panel could not load, or its host could not stand or its state be read; its panel is not drawn.",
       error,
     );
     sentry.reportBlankTab(error instanceof Error ? error : new Error(String(error)));
-    uninstall();
-    rootElement.replaceChildren();
+    panel?.uninstall();
+    tabHistory.destroy();
     await runtime.dispose();
-    createRoot(rootElement).render(
-      <ReloadState failure={TAB_FAILED} room={RELOAD_ROOM.WINDOW} onReload={reloadTab} />,
+    await import("./web-tab-failed").then(
+      ({ drawTabFailed }) => drawTabFailed(rootElement),
+      (cause: Error) => console.error("The tab's reload state could not load either.", cause),
     );
 
     return undefined;
   }
 
-  liftBootFrame(rootElement);
-  const router = createPanelRouter(tabHistory, queryClient);
-  const root = createRoot(rootElement, { onCaughtError: reportCaught });
-  root.render(
-    <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
-      <WebAppearance />
-      <PanelRouterProvider router={router} />
-    </PanelRoot>,
-  );
+  const shown = panel;
+
   runtime.runFork(
     Effect.provide(
       handOffToMacApp(
@@ -145,8 +143,9 @@ export async function mountWebApp(
 
   return {
     close: async () => {
-      root.unmount();
-      uninstall();
+      drawn();
+      shown.uninstall();
+      tabHistory.destroy();
       await runtime.dispose();
     },
   };

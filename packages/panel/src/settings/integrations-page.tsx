@@ -16,7 +16,7 @@ import {
 } from "@repo/features/integration-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -47,6 +47,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SlackConfigTokensSection } from "./slack-config-token.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -148,7 +149,7 @@ function IntegrationRows({
   if (!read && !statuses.readFailed) {
     return (
       <SettingsSectionsSkeleton
-        label={readingWords("the integrations")}
+        label={loadingWords("the integrations")}
         sections={INTEGRATIONS_SKELETON}
       />
     );
@@ -290,6 +291,7 @@ function SearchedRows({
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
       <CustomMcpServersSection />
+      <SlackConfigTokensSection />
     </>
   );
 }

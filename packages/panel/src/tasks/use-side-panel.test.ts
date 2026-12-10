@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
@@ -12,10 +13,14 @@ const LINKED = "task-linked";
 const BEFORE = "task-before";
 const MANAGER = "agent-manager";
 const MISSING = ".sandbox/agent.env";
+const SHARED_KEY = "app.sidePanel";
+const OTHER_WIDTH = 612;
+const NEXT = "task-next";
 
 afterEach(() => {
   document.body.innerHTML = "";
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 test("A page shown on another task stands open once the window lands there, past the task open before it", () => {
@@ -66,5 +71,63 @@ test("A file opened on a Manager's page is the panel's file there, and not a tas
   stand({ id: LINKED, holds: {} });
 
   assert.deepEqual(panel?.files, []);
+  act(() => root.unmount());
+});
+
+test("A page open in the side panel stands open again after a reload, beside a width another window chose since, and not after a relaunch", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe(): null {
+    panel = useSidePanel(undefined, { id: LINKED, holds: {} }, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const mount = () => {
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    act(() => root.render(createElement(Probe)));
+
+    return root;
+  };
+
+  const first = mount();
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => first.unmount());
+  const shared = JSON.parse(window.localStorage.getItem(SHARED_KEY) ?? "{}");
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ ...shared, width: OTHER_WIDTH }));
+
+  const reloaded = mount();
+
+  assert.deepEqual(panel?.tab, pageTab(PAGE));
+  assert.equal(panel?.width, OTHER_WIDTH);
+  act(() => reloaded.unmount());
+  window.sessionStorage.clear();
+
+  const relaunched = mount();
+
+  assert.notDeepEqual(panel?.tab, pageTab(PAGE));
+  act(() => relaunched.unmount());
+});
+
+test("A task with no panel of its own stands closed when a press lands there while a stamp from the task left is still queued", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task, undefined, [], [PAGE]);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const draw = (id: string) => createElement(Probe, { task: { id, holds: {} } });
+
+  act(() => root.render(draw(LINKED)));
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  act(() => root.render(draw(LINKED)));
+  act(() => panel?.onViewedAt(LINKED, [], [], 1));
+  act(() => flushSync(() => root.render(draw(NEXT))));
+
+  assert.equal(panel?.open, false);
   act(() => root.unmount());
 });

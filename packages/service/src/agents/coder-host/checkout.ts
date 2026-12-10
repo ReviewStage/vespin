@@ -7,13 +7,16 @@ import {
   settleAgentAuthor,
   type WithRepository,
 } from "@repo/database/models/agent-store";
+import { readAgentOriginsUngated, type SubjectOrigin } from "@repo/database/models/origins";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
 import {
   appAuthors,
+  COMMIT_AUTHOR,
   COMMIT_AUTHOR_DEFAULT,
   type CommitAuthor,
   coAuthorCredited,
@@ -72,18 +75,40 @@ const commitAuthorOf = (userId: string) =>
     (row) => row?.preferences.commitAuthor ?? COMMIT_AUTHOR_DEFAULT,
   );
 
+export interface AgentRequesters {
+  readonly author: string;
+  readonly coRequesters: readonly string[];
+  readonly background: boolean;
+}
+
+function requestersOf(agent: Agent, origins: readonly SubjectOrigin[]): AgentRequesters {
+  const asked = origins.flatMap((each) =>
+    each.requesterUserId === null || each.source.kind === ORIGIN_KIND.INITIATIVE
+      ? []
+      : [each.requesterUserId],
+  );
+
+  const [author = agent.userId, ...rest] = [...new Set(asked)];
+  const traced = origins.length > 0 || automationRun(agent) !== undefined;
+
+  return { author, coRequesters: rest, background: asked.length === 0 && traced };
+}
+
+export const agentRequesters = (agent: Agent) =>
+  Effect.map(readAgentOriginsUngated(agent.id), (origins) => requestersOf(agent, origins));
+
 const readAuthor = /* @__PURE__ */ Effect.fn("web/agentReadAuthor")(function* (
-  target: ConversationTarget,
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
-  if (automationRun(agent) !== undefined) return AGENT_AUTHOR.APP_AUTOMATION;
-
   if (agent.githubAccess === GITHUB_ACCESS.TOKEN) return AGENT_AUTHOR.TOKEN;
+  const { author, background } = yield* agentRequesters(agent);
 
-  if (appAuthors(yield* commitAuthorOf(target.userId))) return AGENT_AUTHOR.APP_CHOSEN;
+  if (background) return AGENT_AUTHOR.APP_AUTOMATION;
+
+  if (appAuthors(yield* commitAuthorOf(author))) return AGENT_AUTHOR.APP_CHOSEN;
   const app = yield* GitHubApp;
 
-  return yield* app.userPusher(target.userId, agent.repository).pipe(
+  return yield* app.userPusher(author, agent.repository).pipe(
     Effect.map((pusher) =>
       Option.isSome(pusher) ? AGENT_AUTHOR.DEVELOPER : AGENT_AUTHOR.APP_NO_PUSH,
     ),
@@ -104,54 +129,89 @@ const agentAuthor = /* @__PURE__ */ Effect.fn("web/agentAuthor")(function* (
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentAuthor, StoreFailure, CheckoutServices> {
   if (agent.author !== null) return agent.author;
-  const read = yield* readAuthor(target, agent);
+  const read = yield* readAuthor(agent);
   const settled = yield* settleAgentAuthor(target.userId, agent.id, read);
 
   return Option.getOrElse(settled, () => read);
 });
 
 export const COMMIT_BY = {
-  DEVELOPER: "developer",
+  REQUESTER: "requester",
+  TOKEN: "token",
   APP: "app",
 } as const;
 
 type CommitBy = (typeof COMMIT_BY)[keyof typeof COMMIT_BY];
 
+const COMMIT_BY_OF: Partial<Record<AgentAuthor, CommitBy>> = {
+  [AGENT_AUTHOR.DEVELOPER]: COMMIT_BY.REQUESTER,
+  [AGENT_AUTHOR.TOKEN]: COMMIT_BY.TOKEN,
+};
+
 export interface CommitAuthorship {
   readonly by: CommitBy;
-  readonly coAuthor: string | undefined;
+  readonly coAuthors: readonly string[];
 }
 
+const TRAILER_UNSAFE = /[`<>\p{Cc}]/gu;
+
 function coAuthorTrailer(identity: CheckoutIdentity): string {
-  return `Co-authored-by: ${identity.name} <${identity.email}>`;
+  const name = identity.name.replace(TRAILER_UNSAFE, "").trim();
+
+  return `Co-authored-by: ${name} <${identity.email}>`;
 }
+
+const memberTrailer = Effect.fnUntraced(function* (userId: string) {
+  const app = yield* GitHubApp;
+  const token = yield* app.userToken(userId);
+
+  return coAuthorTrailer(identityOf(yield* app.tokenUser(token)));
+});
 
 const coAuthorOf = /* @__PURE__ */ Effect.fn("web/agentCoAuthorOf")(function* (
   target: ConversationTarget,
   agent: WithRepository<Agent>,
   author: AgentAuthor,
+  requester: string,
   choice: CommitAuthor,
 ) {
   if (!coAuthorCredited(choice)) return undefined;
   const app = yield* GitHubApp;
 
-  if (author === AGENT_AUTHOR.APP_CHOSEN) {
-    const token = yield* app.userToken(target.userId);
-
-    return coAuthorTrailer(identityOf(yield* app.tokenUser(token)));
-  }
+  if (author === AGENT_AUTHOR.APP_CHOSEN) return yield* memberTrailer(requester);
 
   if (author !== AGENT_AUTHOR.DEVELOPER && author !== AGENT_AUTHOR.TOKEN) return undefined;
 
   const token =
     author === AGENT_AUTHOR.TOKEN
       ? (yield* agentRepositoryToken(target, agent)).bearer
-      : yield* app.userToken(target.userId);
+      : yield* app.userToken(requester);
 
   const bot = yield* app.appBot(token);
 
   return coAuthorTrailer({ name: bot.login, email: noreplyAddress(bot) });
 });
+
+const coRequesterTrailer = (userId: string) =>
+  Effect.flatMap(commitAuthorOf(userId), (choice) =>
+    choice === COMMIT_AUTHOR.APP ? Effect.succeed(undefined) : memberTrailer(userId),
+  );
+
+const coRequesterTrailers = (target: ConversationTarget, coRequesters: readonly string[]) =>
+  Effect.map(
+    Effect.forEach(coRequesters, (userId) =>
+      coRequesterTrailer(userId).pipe(
+        Effect.tapError((failure) =>
+          Effect.logWarning(
+            `A co-requester of conversation ${target.conversationId}'s commits was not read: ${failure._tag}`,
+          ),
+        ),
+        Effect.option,
+      ),
+    ),
+    (read) =>
+      read.flatMap((each) => (Option.isSome(each) && each.value !== undefined ? [each.value] : [])),
+  );
 
 export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(function* (
   target: ConversationTarget,
@@ -167,21 +227,29 @@ export const agentAuthorship = /* @__PURE__ */ Effect.fn("web/agentAuthorship")(
     Effect.option,
   );
 
-  if (Option.isNone(author)) return { by: COMMIT_BY.APP, coAuthor: undefined };
+  const requesters = yield* agentRequesters(agent).pipe(
+    Effect.tapError(unread("requester")),
+    Effect.option,
+  );
 
-  const by =
-    author.value === AGENT_AUTHOR.DEVELOPER || author.value === AGENT_AUTHOR.TOKEN
-      ? COMMIT_BY.DEVELOPER
-      : COMMIT_BY.APP;
+  if (Option.isNone(author) || Option.isNone(requesters)) {
+    return { by: COMMIT_BY.APP, coAuthors: [] };
+  }
 
-  const coAuthor = yield* Effect.flatMap(commitAuthorOf(target.userId), (choice) =>
-    coAuthorOf(target, agent, author.value, choice),
+  const by = COMMIT_BY_OF[author.value] ?? COMMIT_BY.APP;
+  const requester = requesters.value.author;
+  const chooser = author.value === AGENT_AUTHOR.TOKEN ? agent.userId : requester;
+
+  const coAuthor = yield* Effect.flatMap(commitAuthorOf(chooser), (choice) =>
+    coAuthorOf(target, agent, author.value, requester, choice),
   ).pipe(
     Effect.tapError(unread("co-author")),
     Effect.orElseSucceed(() => undefined),
   );
 
-  return { by, coAuthor };
+  const coRequesters = yield* coRequesterTrailers(target, requesters.value.coRequesters);
+
+  return { by, coAuthors: [...coRequesters, ...(coAuthor === undefined ? [] : [coAuthor])] };
 });
 
 export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentRepositoryToken")(
@@ -348,12 +416,17 @@ const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(func
   }
 
   if (author === AGENT_AUTHOR.DEVELOPER) {
-    const pusher = yield* Effect.option(app.userPusher(target.userId, agent.repository));
+    const pusher = yield* Effect.option(
+      Effect.flatMap(agentRequesters(agent), (requesters) =>
+        app.userPusher(requesters.author, agent.repository),
+      ),
+    );
+
     const developer = Option.flatten(pusher);
 
     if (Option.isSome(developer)) return identityOf(developer.value.user);
     yield* Effect.logWarning(
-      `The developer of conversation ${target.conversationId} no longer pushes to its repository; its commits are the App's`,
+      `The requester of conversation ${target.conversationId} no longer pushes to its repository; its commits are the App's`,
     );
   }
 

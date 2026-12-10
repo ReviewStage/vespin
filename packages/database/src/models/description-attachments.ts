@@ -159,9 +159,7 @@ const findWorkspacePicture = SqlSchema.findOneOption({
       db
         .select({
           contentType: attachment.contentType,
-          bytes: attachment.bytes,
           blobKey: attachment.blobKey,
-          mp4Bytes: attachment.mp4Bytes,
           phoneBlobKey: attachment.phoneBlobKey,
         })
         .from(attachment)

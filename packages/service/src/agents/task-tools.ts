@@ -53,7 +53,7 @@ import {
 } from "./agent-tools.js";
 import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
-import { fromMessageOf } from "./coder-host/from-message.js";
+import { causeOfCall, fromMessageOfCause } from "./coder-host/from-message.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
 import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
@@ -340,7 +340,8 @@ export const CREATE_TASK_TOOL = {
     "Make a task in your workspace for the developer you work for, as the sidebar's New task " +
     "would: owned by them, on the repository named, " +
     "with their brief and a description to start from where given, and no agent on it, for work that " +
-    "should stand as a task of its own where the developer asked for one; " +
+    "should stand as a task of its own where the developer asked for one, or, as a Manager, for " +
+    "work you start; " +
     `start an agent on it with ${AGENT_TOOL.START_AGENT}'s taskId. ` +
     "Give it a status, a priority, and an assignee where the developer said them. A task a " +
     "Manager makes is under that Manager unless it names another manager, or null for none; a " +
@@ -582,7 +583,10 @@ export function runCreateTask(
       const relations = relationsOf(named.success);
       const assigned = assignee === undefined ? yield* managerAskerOf(call) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
-      const fromMessage = yield* fromMessageOf(callerAgent(call.caller), asked.success.fromMessage);
+      const cause = yield* causeOfCall(callerAgent(call.caller), asked.success.fromMessage);
+
+      if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
+      const fromMessage = fromMessageOfCause(cause.success);
 
       const made = yield* createTaskAsked(
         userId,
@@ -602,6 +606,7 @@ export function runCreateTask(
           text: descriptionTextOf(description ?? ""),
           writer: revisionWriterOf(call),
           relations,
+          cause: cause.success,
         },
         SERVER_TASK_SOURCE.AGENT,
       ).pipe(

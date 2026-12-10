@@ -33,6 +33,18 @@ import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
 
 const encodeBytes = Schema.encodeSync(Schema.Uint8ArrayFromBase64);
 
+function wireAnswer(answer: DeviceAgentAnswer) {
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE) {
+    return { ...answer, bytes: answer.bytes === null ? null : encodeBytes(answer.bytes) };
+  }
+
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
+    return { ...answer, head: encodeBytes(answer.head) };
+  }
+
+  return answer;
+}
+
 export const DEVICE_AGENT_NOT_CLAIMED = { claimed: false } as const;
 
 export interface DeviceAgentClaimedLine {
@@ -62,6 +74,7 @@ export interface DeviceAgentDevice extends DeviceMachine {
   readonly claudeExecutable: string;
   readonly codexExecutable?: string | undefined;
   readonly cursorSdk?: string | undefined;
+  readonly agyExecutable?: string | undefined;
   readonly capabilities: readonly DeviceCapability[];
   readonly setup?: DeviceSetup | undefined;
   readonly setupFailure?: string | undefined;
@@ -176,13 +189,22 @@ export class HostedDeviceAgentClient {
     deviceId: string,
     device: DeviceAgentDevice,
   ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-    const { codexExecutable, cursorSdk, capabilities, setup, setupFailure, ...rest } = device;
+    const {
+      codexExecutable,
+      cursorSdk,
+      agyExecutable,
+      capabilities,
+      setup,
+      setupFailure,
+      ...rest
+    } = device;
 
     const input = {
       deviceId,
       ...rest,
       ...(codexExecutable === undefined ? undefined : { codexExecutable }),
       ...(cursorSdk === undefined ? undefined : { cursorSdk }),
+      ...(agyExecutable === undefined ? undefined : { agyExecutable }),
       ...(capabilities.length === 0 ? undefined : { capabilities }),
       ...(setup === undefined ? undefined : { setup }),
       ...(setup === undefined || setupFailure === undefined ? undefined : { setupFailure }),
@@ -322,10 +344,7 @@ export class HostedDeviceAgentClient {
     id: string,
     answer: DeviceAgentAnswer,
   ): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-    const wire =
-      answer.kind === DEVICE_AGENT_REQUEST_KIND.READ_FILE
-        ? { ...answer, bytes: answer.bytes === null ? null : encodeBytes(answer.bytes) }
-        : answer;
+    const wire = wireAnswer(answer);
 
     return Effect.map(
       hostedCall(this.#hosted.deviceAgents.answerRequest, { deviceId, id, answer: wire }),

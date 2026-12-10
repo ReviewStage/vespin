@@ -24,7 +24,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { AutomationRunReason } from "@repo/features/automation-wire";
 import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
-import { EXPERIMENTS, type ExperimentChoices } from "@repo/settings";
+import { EXPERIMENTS, type ExperimentChoices, experimentSwitchOn } from "@repo/settings";
 import { agentFailureOf, statusOfStanding } from "../agents/coder-host/status.js";
 
 export const ADMIN_RECENT_AGENTS_LIMIT = 10;
@@ -204,10 +204,12 @@ export function buildAdminAccountSupport(
       model: source.defaults?.model ?? null,
       effort: source.defaults?.effort ?? null,
       contextWindow: source.defaults?.contextWindow ?? null,
-      experiments: EXPERIMENTS.filter((entry) => chosen[entry.key] === true).map((entry) => ({
-        key: entry.key,
-        name: entry.name,
-      })),
+      experiments: EXPERIMENTS.filter((entry) => experimentSwitchOn(chosen, entry.key)).map(
+        (entry) => ({
+          key: entry.key,
+          name: entry.name,
+        }),
+      ),
     },
     failures,
   };

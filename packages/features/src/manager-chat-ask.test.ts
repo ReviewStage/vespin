@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
+import { SETTLED_SAID } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -15,15 +16,15 @@ import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
+  chatAnswerShown,
   chatAskOf,
-  chatAskQuietShown,
+  chatHeldAsk,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
-  SETTLED_SAID,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -82,6 +83,12 @@ const LAID_UNDER_KEY: ChatThreadAsk<{ readonly key: string }> = {
   resolves: [],
 };
 
+const KEYED_ONLY: ChatThreadAsk<{ readonly key: string }> = {
+  item: { key: ASK_ROW },
+  thread: [ASK, { ...SAID, clientKey: REPLY, answers: ANSWERS }],
+  resolves: [],
+};
+
 const RESOLVED: ChatThreadAsk<{ readonly key: string }> = {
   item: { key: ASK_ROW },
   thread: [ASK, SAID],
@@ -105,6 +112,12 @@ describe("a member's chat row on a Manager's ask", () => {
         askThread: LAID_UNDER_KEY.thread,
         resolve: undefined,
       },
+    },
+    {
+      said: "an answer whose chat row shares only its send's client key",
+      asks: KEYED_ONLY,
+      row: { answers: ANSWERS },
+      drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: KEYED_ONLY.thread, resolve: undefined },
     },
     {
       said: "a resolve's note",
@@ -247,7 +260,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
 });
 
 describe("an agent's replace of its ask", () => {
-  it("says the agent replaced it with its newer question, at the newer question's time", () => {
+  it("says the agent replaced it with its newer question as a settled line, at the newer question's time", () => {
     const replaced: InboxMessage = {
       ...ASK,
       ask: {
@@ -271,15 +284,68 @@ describe("an agent's replace of its ask", () => {
 
     const { quiet } = chatThreadAsk(WITHDRAWN_ITEM, [replaced, newer]);
 
-    expect(quiet?.map((each) => chatAskQuietShown(each, "Release manager"))).toEqual([
+    expect(quiet).toEqual([
       {
         key: ASK.id,
         kind: "replaced",
-        words: "Release manager replaced this with a newer question",
-        reason: undefined,
+        said: SETTLED_SAID.REPLACED_BY_QUESTION,
+        why: undefined,
+        note: undefined,
         at: 4_000,
       },
     ]);
+  });
+});
+
+describe("a Manager's settled ask on its own chat message", () => {
+  const replaced: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.REPLACED,
+    },
+  };
+
+  it.each([
+    { said: "withdrew", thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] },
+    { said: "replaced", thread: [replaced] },
+  ])("stands whole, every option unpicked, once the Manager $said it", ({ thread }) => {
+    const item: InboxItem = { ...WITHDRAWN_ITEM, thread };
+
+    expect(chatHeldAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
+  });
+
+  it("stands withdrawn as its row says, over an open copy the device kept before the withdraw", () => {
+    const keptOpen: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const row = inboxRowOf({ ...WITHDRAWN_ITEM, thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] });
+
+    expect(chatHeldAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
+  });
+
+  it("stands from the messages kept on the device once its message has fallen out of its row's digest", () => {
+    const later = ["c", "d", "e", "f", "a", "b"].map(
+      (last, at): InboxMessage => ({
+        id: `0b0e0f0a-0000-4000-8000-00000000010${last}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Still on it.",
+        createdAt: 4_000 + at,
+      }),
+    );
+
+    const thread = [WITHDRAWN_ASK, WITHDRAW_NOTE, ...later];
+
+    expect(chatHeldAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread)).toEqual(
+      WITHDRAWN_ASK.ask,
+    );
   });
 });
 
@@ -320,5 +386,27 @@ it("a Manager's open question kept on the device as its digest alone still offer
     kind: CHAT_ASK.READER,
     ask: asked.ask,
     answers: { ask: asked.id, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+  });
+});
+
+describe("a member's answer edited to another pick", () => {
+  const asked: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    },
+  };
+
+  const now = { ask: ASK.id, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] };
+
+  const shown = chatAnswerShown({
+    askThread: [asked, { ...SAID, answers: now }],
+    message: { answers: now },
+  });
+
+  it("offers the picks standing now to edit", () => {
+    expect(shown?.edit?.answered.draft.choices).toEqual(["Wait"]);
   });
 });

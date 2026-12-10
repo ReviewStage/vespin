@@ -547,6 +547,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
   session: Schema.optionalKey(Schema.String),
   model: Schema.String,
@@ -779,8 +780,6 @@ export const GEMINI_TOOLS_MISSING_DETAIL =
 
 export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
-export const GEMINI_CLOUD_ONLY_DETAIL = "Gemini agents run only in the cloud.";
-
 export const GEMINI_PLAN_SIGNED_OUT_DETAIL =
   "Gemini could not sign in to your Google AI plan. Reconnect it in Settings › Agents.";
 
@@ -874,6 +873,7 @@ export type CursorMessage = CursorSdkMessage | CursorModelCall;
 export const GEMINI_EVENT = {
   SESSION: "gemini_session",
   PROMPT_ENDED: "gemini_prompt_ended",
+  QUOTA: "gemini_quota",
 } as const;
 
 export interface GeminiSessionOpened {
@@ -889,6 +889,19 @@ export interface GeminiPromptEnded {
   readonly stopReason: string;
   readonly usage?: WireValue;
   readonly compact?: true;
+}
+
+export interface GeminiQuotaWindow {
+  readonly usedPercent: number;
+  readonly windowMins: number;
+  readonly model?: string;
+  readonly resetsAt?: number;
+}
+
+export interface GeminiQuotaRead {
+  readonly type: typeof GEMINI_EVENT.QUOTA;
+  readonly windows: readonly GeminiQuotaWindow[];
+  readonly failed?: true;
 }
 
 export const GEMINI_SESSION_UPDATE = "session/update";
@@ -908,7 +921,11 @@ export interface GeminiNotification {
   readonly params: { readonly sessionId: string; readonly update: WireValue };
 }
 
-export type GeminiMessage = GeminiNotification | GeminiSessionOpened | GeminiPromptEnded;
+export type GeminiMessage =
+  | GeminiNotification
+  | GeminiSessionOpened
+  | GeminiPromptEnded
+  | GeminiQuotaRead;
 
 export type RunnerMessage =
   | ClaudeCodeMessage

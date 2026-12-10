@@ -67,6 +67,7 @@ export const WRITE_SUBJECT = {
   TASK_WORKSPACE: "task-workspace",
   SANDBOX_SIZE: "sandbox-size",
   AUTOMATION_SWITCH: "automation-switch",
+  LATER: "later",
 } as const;
 
 type WriteSubjectKind = (typeof WRITE_SUBJECT)[keyof typeof WRITE_SUBJECT];

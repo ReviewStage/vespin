@@ -10,6 +10,7 @@ import {
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
+  chatSetAsideAsk,
   chatThreadAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
@@ -41,7 +42,6 @@ import {
   DraftQuestion,
   HeldControls,
   OptionKeysContext,
-  QuestionResolve,
   sendFromPane,
   useOptionNumbers,
   WaitingMarker,
@@ -50,6 +50,7 @@ import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useKeptThread } from "./use-inbox-items.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -161,10 +162,28 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
 }
 
+function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+  const asks = useContext(ManagerAsksContext);
+  const listed = asks?.byMessage.get(messageId);
+  const settled = listed !== undefined && chatAskOf(listed, asks?.readerId) === undefined;
+  const item = useKeptThread(settled ? listed : undefined);
+  const ask = item === undefined ? undefined : chatSetAsideAsk(inboxRowOf(item), item.thread);
+
+  if (asks === undefined || item === undefined || ask === undefined) return null;
+
+  return (
+    <InboxPictures itemId={item.id} control={asks.inbox.images}>
+      <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
+        <HeldControls ask={ask} title={item.title} draft={EMPTY_INBOX_DRAFT} faded />
+      </div>
+    </InboxPictures>
+  );
+}
+
 export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
+  if (found?.ask.kind !== CHAT_ASK.OTHER) return <SettledChatAsk messageId={messageId} />;
   const { asks, ask } = found;
 
   return (
@@ -207,7 +226,6 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -217,7 +235,6 @@ export function ItemReplyBox({
   agent: AgentSummary | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
-  onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -234,10 +251,7 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion
-        pane={pane}
-        close={<QuestionResolve key={item.id} item={item} resolver={onResolve} />}
-      >
+      <DraftQuestion pane={pane}>
         <AskControls
           ask={ask}
           title={item.title}
@@ -340,7 +354,6 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        onResolve={asks.onResolve}
       />
     </InboxPictures>
   );
@@ -483,7 +496,7 @@ function MovingBox({
 
   return (
     <>
-      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
       {createPortal(children, box)}
     </>
   );

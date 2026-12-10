@@ -11,6 +11,7 @@
   "scripts": {
     "host-load": "node host-load.ts",
     "web-launch": "node web-launch/run.ts",
-    "web-launch:node": "tsx web-launch/node-run.ts"
+    "web-launch:node": "tsx web-launch/node-run.ts",
+    "web-launch:panel": "node web-launch/panel-run.ts"
   }
 }

@@ -1,3 +1,8 @@
+import type { InboxDigest } from "./inbox-digest.js";
+import { INBOX_ASK_STATUS, type InboxMessage } from "./inbox-wire.js";
+import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
+import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+
 export const LATER_FILTER = {
   OVERDUE: "overdue",
   UPCOMING: "upcoming",
@@ -22,7 +27,30 @@ export interface LaterList<Item extends LaterStanding> {
 
 const OPEN_FILTERS = [LATER_FILTER.OVERDUE, LATER_FILTER.UPCOMING, LATER_FILTER.NO_REMINDER];
 
+export interface LaterThread {
+  readonly id: string;
+  readonly thread?: readonly InboxMessage[] | undefined;
+  readonly digest?: Pick<InboxDigest, "openAsks" | "tail"> | undefined;
+}
+
+type LaterHeldRow = Pick<LaterRow, "subject" | "completedAt">;
+
 const NO_REMINDER_LAST = Number.POSITIVE_INFINITY;
+
+function heldOnItem(rows: readonly LaterHeldRow[], itemId: string): string | undefined {
+  for (const row of rows) {
+    const { subject } = row;
+
+    if (
+      row.completedAt === null &&
+      subject.kind === LATER_SUBJECT.MESSAGE &&
+      subject.itemId === itemId
+    )
+      return subject.messageId;
+  }
+
+  return undefined;
+}
 
 function laterOrder(one: LaterStanding, other: LaterStanding): number {
   const due = (one.remindAt ?? NO_REMINDER_LAST) - (other.remindAt ?? NO_REMINDER_LAST);
@@ -88,4 +116,35 @@ export function laterShown<Item extends LaterStanding>(
   const filters = filter === undefined ? OPEN_FILTERS : [filter];
 
   return filters.flatMap((each) => laterList(items, each, now).items);
+}
+
+export type LaterMessageSubject = Extract<
+  LaterRow["subject"],
+  { kind: typeof LATER_SUBJECT.MESSAGE }
+>;
+
+export function laterMessagePlace(subject: LaterMessageSubject): LinkDestination | undefined {
+  const { itemId, taskId, agentId, chatId } = subject;
+
+  if (itemId !== null) return { kind: LINK_DESTINATION.INBOX_ITEM, itemId };
+
+  if (agentId === null || chatId === null) return undefined;
+
+  return taskId === null
+    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId: chatId }
+    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId: chatId };
+}
+
+export function laterItemMessage(
+  rows: readonly LaterHeldRow[],
+  item: LaterThread,
+): string | undefined {
+  const asks =
+    item.thread?.filter((each) => each.ask?.status === INBOX_ASK_STATUS.OPEN) ??
+    item.digest?.openAsks ??
+    [];
+
+  const messages = item.thread ?? item.digest?.tail ?? [];
+
+  return asks.at(-1)?.id ?? heldOnItem(rows, item.id) ?? messages.at(-1)?.id;
 }

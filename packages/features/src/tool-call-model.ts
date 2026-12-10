@@ -1557,6 +1557,8 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.SLACK_REACT, input, output, "emoji"),
   [AGENT_TOOL.DRAFT_MCP_SERVER]: ({ input, output }) =>
     namedCall(CALL_KIND.MCP_SERVER_DRAFT, input, output, "name"),
+  [AGENT_TOOL.SEND_FEEDBACK]: ({ input, output }) =>
+    namedCall(CALL_KIND.SEND_FEEDBACK, input, output, undefined),
   [AGENT_TOOL.SEND_TO_USER]: ({ input, output }) =>
     namedCall(CALL_KIND.SEND_TO_USER, input, output, "text"),
   [AGENT_TOOL.READ_CHAT_MESSAGES]: ({ input, output }) =>
@@ -1567,6 +1569,8 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+  [AGENT_TOOL.EDIT_CHAT]: ({ input, output }) =>
+    namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
     namedCall(CALL_KIND.START_AGENT, input, output, "message"),
 } as const satisfies Record<AgentTool, ToolReader>;

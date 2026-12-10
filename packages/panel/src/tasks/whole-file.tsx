@@ -1,5 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -74,7 +74,7 @@ function sameReadNotes(a: readonly ReadNote[], b: readonly ReadNote[]): boolean 
 
 type Place = { line: number | undefined; note: string | undefined };
 
-function placeOf(range: Range): Place {
+function placeOf(range: StaticRange): Place {
   const start = range.startContainer;
   const element = start instanceof Element ? start : start.parentElement;
   const note = element?.closest(`[${NOTE_KEY_ATTRIBUTE}]`)?.getAttribute(NOTE_KEY_ATTRIBUTE);
@@ -86,7 +86,7 @@ function placeOf(range: Range): Place {
   return { line: Number.isInteger(line) ? line : undefined, note: undefined };
 }
 
-function drawnAt(ranges: readonly Range[], match: FileMatch | undefined): number {
+function drawnAt(ranges: readonly StaticRange[], match: FileMatch | undefined): number {
   if (match === undefined) return -1;
   let seen = 0;
 
@@ -407,7 +407,7 @@ export function WholeFile({
       <ScrollArea ref={host}>{null}</ScrollArea>
       {!drawn ? (
         <div className="absolute inset-0">
-          <WholeFileSkeleton label={readingWords("the file")} />
+          <WholeFileSkeleton label={loadingWords("the file")} />
         </div>
       ) : null}
       {notes.map((note) => createPortal(note.content, elementFor(note.key), note.key))}

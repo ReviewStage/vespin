@@ -31,7 +31,7 @@ import {
   NO_EFFORT,
 } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   ErrorState,
@@ -113,7 +113,7 @@ export function modelsNote(
         {MODELS_READ_FAILED}
       </ErrorState>
     ) : (
-      <Spinner delay label={readingWords("models")} />
+      <Spinner delay label={loadingWords("models")} />
     );
   }
 

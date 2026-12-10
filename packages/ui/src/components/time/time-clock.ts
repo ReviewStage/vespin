@@ -1,12 +1,18 @@
-import { createStore, useCreateStore, useSelector } from "@tanstack/react-store";
+import { createStore, useCreateStore } from "@tanstack/react-store";
 import { Clock, Duration, Effect, Schedule, Stream } from "effect";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { forkEffect } from "../../ui-runtime.js";
 import { streamInto } from "../../wait.js";
+import { useKeptShown, whileKeptShown } from "../kept-pane/kept-pane.js";
 
 const MINUTE_TICK = Duration.minutes(1);
 
 const SECOND_MS = 1000;
+
+interface TickStore {
+  readonly state: number | undefined;
+  readonly subscribe: (heard: () => void) => { readonly unsubscribe: () => void };
+}
 
 const minuteStore = createStore<number | undefined>(undefined);
 
@@ -26,6 +32,36 @@ function onBoundaries(periodMs: number, onTick: (now: number) => void): Effect.E
   );
 }
 
+function useTickWhileShown(store: TickStore): number | undefined {
+  const shown = useKeptShown();
+  const held = useRef(store.state);
+
+  const subscribe = useCallback(
+    (heard: () => void) => {
+      const ticks = store.subscribe(() => {
+        if (shown.now()) heard();
+      });
+
+      const unlisten = shown.listen(heard);
+
+      return () => {
+        ticks.unsubscribe();
+        unlisten();
+      };
+    },
+    [store, shown],
+  );
+
+  const read = useCallback(() => {
+    if (shown.now()) held.current = store.state;
+    else held.current ??= Date.now();
+
+    return held.current;
+  }, [store, shown]);
+
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 export function TimeTicks({ children }: { readonly children?: ReactNode }): ReactNode {
   useEffect(() => {
     const stop = forkEffect(minuteTicking);
@@ -40,15 +76,19 @@ export function TimeTicks({ children }: { readonly children?: ReactNode }): Reac
 }
 
 export function useMinute(): number {
-  return useSelector(minuteStore) ?? Date.now();
+  return useTickWhileShown(minuteStore) ?? Date.now();
 }
 
 export function useSecond(): number {
   const second = useCreateStore<number | undefined>(undefined);
+  const shown = useKeptShown();
   useEffect(
-    () => forkEffect(onBoundaries(SECOND_MS, (now) => second.setState(() => now))),
-    [second],
+    () =>
+      whileKeptShown(shown, () =>
+        forkEffect(onBoundaries(SECOND_MS, (now) => second.setState(() => now))),
+      ),
+    [second, shown],
   );
 
-  return useSelector(second) ?? Date.now();
+  return useTickWhileShown(second) ?? Date.now();
 }

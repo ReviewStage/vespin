@@ -51,14 +51,14 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
-import { countWords, readingWords, TERM } from "./words.js";
+import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: readingWords("earlier messages"),
-  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+  READING_EARLIER: loadingWords("earlier messages"),
+  EARLIER_NOT_READ: readFailedWords("the thread's earlier messages"),
 } as const;
 
 export const INBOX_FEED_EMPTY = {
@@ -73,19 +73,11 @@ export const INBOX_READ_MARK = {
   UNREAD: "Mark as unread",
 } as const;
 
-export const SEARCH_INBOX = "Search inbox";
-
-export const READING_INBOX = readingWords("your inbox");
-
-export const READING_OLDER_INBOX = readingWords("older items");
-
-export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
+export const READING_INBOX = loadingWords("your inbox");
 
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
-
-export const NOTHING_HERE = INBOX_FEED_EMPTY.NOTHING;
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 
@@ -152,6 +144,19 @@ function toneOf(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTon
 
 export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerStamp {
   return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
+}
+
+export function answerPicksNothing(answers: InboxAnswers): boolean {
+  const picks = [answers.steps, answers.choices, answers.values];
+
+  return answers.reply === INBOX_REPLY.ANSWERED && picks.every((each) => (each ?? []).length === 0);
+}
+
+export function messageStamp(
+  answers: InboxAnswers,
+  ask: InboxReadAsk | undefined,
+): AnswerStamp | undefined {
+  return answerPicksNothing(answers) ? undefined : sentStamp(answers, ask);
 }
 
 function closedByMember(item: InboxFields): boolean {
@@ -735,14 +740,7 @@ export type InboxWhose =
   | { readonly kind: typeof INBOX_WHOSE.MINE }
   | { readonly kind: typeof INBOX_WHOSE.PERSON; readonly userId: string; readonly name: string };
 
-export const INBOX_VIEW_WORDS = {
-  WHOSE: "Addressed to",
-  ANYONE: "Anyone",
-  ME: "Me",
-  PINNED_FIRST: "Pinned tasks first",
-} as const;
-
-export const EVERYONES: InboxWhose = { kind: INBOX_WHOSE.EVERYONE };
+const EVERYONES: InboxWhose = { kind: INBOX_WHOSE.EVERYONE };
 
 export const MINE: InboxWhose = { kind: INBOX_WHOSE.MINE };
 
@@ -832,7 +830,7 @@ export interface InboxListView<Holder extends InboxAnyHolder = InboxHolder> {
   readonly runs?: InboxRunsView | undefined;
 }
 
-export const INBOX_RUN = {
+const INBOX_RUN = {
   PINNED: "pinned",
   REST: "rest",
 } as const;
@@ -840,11 +838,6 @@ export const INBOX_RUN = {
 export type InboxRun = (typeof INBOX_RUN)[keyof typeof INBOX_RUN];
 
 export const INBOX_RUNS: readonly InboxRun[] = [INBOX_RUN.PINNED, INBOX_RUN.REST];
-
-export const INBOX_RUN_LABEL = {
-  [INBOX_RUN.PINNED]: "Pinned",
-  [INBOX_RUN.REST]: "Everything else",
-} as const satisfies Record<InboxRun, string>;
 
 interface InboxRunsView {
   readonly counts: Readonly<Record<InboxRun, number>>;
@@ -868,7 +861,7 @@ export function waitsOnReaderNow(
   readerId: string | undefined,
   now: number,
 ): boolean {
-  return needsReader(item, readerId) && !remindsLater(item, now);
+  return needsReader(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export interface InboxWaiting {
@@ -984,7 +977,7 @@ export interface AgentThreadsLine {
   readonly opens: InboxRow;
 }
 
-export function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
+function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
   return (item) => item.agentId === agentId;
 }
 
@@ -1061,7 +1054,7 @@ export function nodOnOpen(
 }
 
 export function settledOnRead(item: InboxRow, readerId: string | undefined, now: number): boolean {
-  return acknowledgedOnOpen(item, readerId) && !remindsLater(item, now);
+  return acknowledgedOnOpen(item, readerId) && !inboxItemPutOff(item, now);
 }
 
 export function needsYou(
@@ -1088,7 +1081,7 @@ export interface InboxPlace {
   readonly at: number;
 }
 
-export const NO_PLACES: ReadonlyMap<string, InboxPlace> = new Map();
+const NO_PLACES: ReadonlyMap<string, InboxPlace> = new Map();
 
 function whoseItem(whose: InboxWhose, item: InboxFields, readerId: string | undefined): boolean {
   switch (whose.kind) {
@@ -1101,7 +1094,7 @@ function whoseItem(whose: InboxWhose, item: InboxFields, readerId: string | unde
   }
 }
 
-export function narrowedByWhose(show: InboxShow): boolean {
+function narrowedByWhose(show: InboxShow): boolean {
   return show !== INBOX_SHOW.NEEDS_ME;
 }
 
@@ -1218,15 +1211,6 @@ export function inboxShownItems<Holder extends InboxAnyHolder>(
   return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
-export function inboxPlaces(
-  view: InboxListView<InboxAnyHolder>,
-  held: ReadonlyMap<string, InboxPlace>,
-): ReadonlyMap<string, InboxPlace> {
-  return new Map(
-    view.items.map(({ item }) => [item.id, held.get(item.id) ?? { at: item.updatedAt }]),
-  );
-}
-
 export function isUnread(item: InboxFields): boolean {
   return item.unread === true;
 }
@@ -1235,8 +1219,11 @@ export function hasReminder(item: InboxFields): boolean {
   return item.remindAt !== undefined;
 }
 
-function remindsLater(item: Pick<InboxItem, "remindAt">, now: number): boolean {
-  return item.remindAt !== undefined && item.remindAt > now;
+export function inboxItemPutOff(
+  item: Pick<InboxItem, "remindAt" | "setAside">,
+  now: number,
+): boolean {
+  return item.setAside === true || (item.remindAt !== undefined && item.remindAt > now);
 }
 
 export function inboxItemAtNow<Item extends InboxFields>(item: Item, now: number): Item {
@@ -1269,16 +1256,20 @@ export function isDone(item: InboxFields): boolean {
   return item.status !== INBOX_STATUS.OPEN && (!isUnread(item) || closedQuietly(item));
 }
 
+function heldForLater(item: InboxFields): boolean {
+  return hasReminder(item) || item.setAside === true;
+}
+
 function showsItem(show: InboxShow, item: InboxRow, readerId: string | undefined): boolean {
   switch (show) {
     case INBOX_SHOW.NEEDS_ME:
-      return threadNeedsReader(item, readerId) && !hasReminder(item);
+      return threadNeedsReader(item, readerId) && !heldForLater(item);
     case INBOX_SHOW.OPEN:
-      return !isDone(item) && !inboxAgentsTurn(item) && !hasReminder(item);
+      return !isDone(item) && !inboxAgentsTurn(item) && !heldForLater(item);
     case INBOX_SHOW.ALL:
-      return !hasReminder(item);
+      return !heldForLater(item);
     case INBOX_SHOW.REMINDERS:
-      return hasReminder(item);
+      return heldForLater(item);
   }
 }
 
@@ -1301,106 +1292,6 @@ export function inboxCounts(
     [INBOX_SHOW.REMINDERS]: count(INBOX_SHOW.REMINDERS),
   };
 }
-
-export function listedItems<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-): readonly InboxListed<Holder>[] {
-  return view.items;
-}
-
-export interface InboxSteps<Holder extends InboxAnyHolder = InboxHolder> {
-  readonly at: number;
-  readonly total: number;
-  readonly previous: InboxListed<Holder> | undefined;
-  readonly next: InboxListed<Holder> | undefined;
-}
-
-export function inboxSteps<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-  chosen: string | undefined,
-): InboxSteps<Holder> | undefined {
-  const rowed = inboxShownItems(view, chosen);
-  const at = rowed.findIndex(({ item }) => item.id === chosen);
-
-  if (at < 0) return undefined;
-
-  return { at: at + 1, total: rowed.length, previous: rowed[at - 1], next: rowed[at + 1] };
-}
-
-export function inboxEnds<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-): { readonly first: InboxListed<Holder>; readonly last: InboxListed<Holder> } | undefined {
-  const first = view.items[0];
-  const last = view.items.at(-1);
-
-  return first === undefined || last === undefined ? undefined : { first, last };
-}
-
-export const INBOX_SCOPES = [
-  INBOX_SHOW.NEEDS_ME,
-  INBOX_SHOW.OPEN,
-  INBOX_SHOW.ALL,
-  INBOX_SHOW.REMINDERS,
-] as const satisfies readonly InboxShow[];
-
-export const INBOX_SHOW_LABEL = {
-  [INBOX_SHOW.NEEDS_ME]: "Questions",
-  [INBOX_SHOW.OPEN]: "Open",
-  [INBOX_SHOW.ALL]: "All",
-  [INBOX_SHOW.REMINDERS]: "Reminders",
-} as const satisfies Record<InboxShow, string>;
-
-const NO_REMINDERS = "No reminders";
-
-const NOTHING_OPEN = "Nothing open";
-
-const NOTHING_QUESTIONS = "No questions wait on you";
-
-const INBOX_SHOW_INSTEAD = {
-  [INBOX_SHOW.OPEN]: "Show open",
-  [INBOX_SHOW.ALL]: "Show all",
-} as const;
-
-export interface InboxScopeInstead {
-  readonly show: keyof typeof INBOX_SHOW_INSTEAD;
-  readonly label: string;
-}
-
-export function inboxScopeInstead(
-  show: InboxShow,
-  counts: InboxCounts,
-): InboxScopeInstead | undefined {
-  if (show === INBOX_SHOW.NEEDS_ME && counts[INBOX_SHOW.OPEN] > 0) {
-    return { show: INBOX_SHOW.OPEN, label: INBOX_SHOW_INSTEAD[INBOX_SHOW.OPEN] };
-  }
-
-  if (show !== INBOX_SHOW.ALL && counts[INBOX_SHOW.ALL] > 0) {
-    return { show: INBOX_SHOW.ALL, label: INBOX_SHOW_INSTEAD[INBOX_SHOW.ALL] };
-  }
-
-  return undefined;
-}
-
-export const INBOX_SHOW_EMPTY = {
-  [INBOX_WHOSE.MINE]: {
-    [INBOX_SHOW.NEEDS_ME]: NOTHING_QUESTIONS,
-    [INBOX_SHOW.OPEN]: NOTHING_OPEN,
-    [INBOX_SHOW.ALL]: "Nothing addressed to you",
-    [INBOX_SHOW.REMINDERS]: NO_REMINDERS,
-  },
-  [INBOX_WHOSE.EVERYONE]: {
-    [INBOX_SHOW.NEEDS_ME]: NOTHING_QUESTIONS,
-    [INBOX_SHOW.OPEN]: NOTHING_OPEN,
-    [INBOX_SHOW.ALL]: NOTHING_HERE,
-    [INBOX_SHOW.REMINDERS]: NO_REMINDERS,
-  },
-  [INBOX_WHOSE.PERSON]: {
-    [INBOX_SHOW.NEEDS_ME]: NOTHING_QUESTIONS,
-    [INBOX_SHOW.OPEN]: "Nothing addressed to them",
-    [INBOX_SHOW.ALL]: "Nothing addressed to them",
-    [INBOX_SHOW.REMINDERS]: NO_REMINDERS,
-  },
-} as const satisfies Record<InboxWhose["kind"], Record<InboxShow, string>>;
 
 type InboxMessageFile = NonNullable<InboxMessage["files"]>[number];
 
@@ -1613,7 +1504,7 @@ export function inboxThreadMessages(
       media,
       named,
       drawn,
-      ...(answers === undefined ? undefined : { stamp: sentStamp(answers, asked?.ask) }),
+      ...(answers === undefined ? undefined : { stamp: messageStamp(answers, asked?.ask) }),
       ...((answers?.values ?? []).length === 0
         ? undefined
         : {
@@ -1890,15 +1781,37 @@ export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<
   return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
 }
 
-export function inboxReplacedDid(by: InboxMessage | undefined): string {
-  if (by === undefined) return INBOX_EVENT_WORDS.REPLACED;
+export const SETTLED_SAID = {
+  RESOLVED: "resolved",
+  WITHDREW: "withdrew",
+  REPLACED_BY_QUESTION: "replaced-by-question",
+  REPLACED_BY_MESSAGE: "replaced-by-message",
+  REPLACED: "replaced",
+} as const;
+
+export type SettledSaid = (typeof SETTLED_SAID)[keyof typeof SETTLED_SAID];
+
+export const SETTLED_DID = {
+  [SETTLED_SAID.RESOLVED]: INBOX_EVENT_WORDS.RESOLVED,
+  [SETTLED_SAID.WITHDREW]: INBOX_EVENT_WORDS.WITHDREW,
+  [SETTLED_SAID.REPLACED_BY_QUESTION]: INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+  [SETTLED_SAID.REPLACED_BY_MESSAGE]: INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE,
+  [SETTLED_SAID.REPLACED]: INBOX_EVENT_WORDS.REPLACED,
+} as const satisfies Record<SettledSaid, string>;
+
+export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
+  if (by === undefined) return SETTLED_SAID.REPLACED;
 
   return by.ask === undefined
-    ? INBOX_EVENT_WORDS.REPLACED_BY_MESSAGE
-    : INBOX_EVENT_WORDS.REPLACED_BY_QUESTION;
+    ? SETTLED_SAID.REPLACED_BY_MESSAGE
+    : SETTLED_SAID.REPLACED_BY_QUESTION;
 }
 
-export function inboxEventStands(line: InboxThreadEventLine): boolean {
+function inboxReplacedDid(by: InboxMessage | undefined): string {
+  return SETTLED_DID[inboxReplacedSaid(by)];
+}
+
+function inboxEventStands(line: InboxThreadEventLine): boolean {
   return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
 }
 

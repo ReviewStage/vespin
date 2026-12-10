@@ -48,8 +48,8 @@ import {
   deleteDroppedManagerChat,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
-import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
+import { pinManagerChat, pinMessage } from "@repo/database/models/manager-chat-pins";
+import { reactManagerChat, reactMessage } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
@@ -82,7 +82,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
-import { conversations, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
@@ -90,6 +90,7 @@ import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
+  MESSAGE_SENDER,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
@@ -119,6 +120,7 @@ import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origi
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
   AGENT_TRANSCRIPT_READ,
+  SLACK_SENDER_ROWS,
   TRANSCRIPT_HEAD,
   type TranscriptHead,
 } from "@repo/features/agent-transcript-live";
@@ -227,7 +229,13 @@ import {
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import {
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+  TURN_ORIGIN,
+  TURN_STATUS,
+  type WireBoundaryInput,
+} from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import {
   Clock,
@@ -1372,6 +1380,77 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
+    "a line from a Slack teammate with no account reads as Slack's to a build that knows the kind, and as a former member's to an older one",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Team dinner" });
+
+        const { agent } = Option.getOrThrow(
+          yield* createAgent(owner, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            descriptionSnapshot: "# Team dinner\n",
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        yield* (yield* Database).insert(messages).values({
+          userId: owner,
+          conversationId: agent.conversationId,
+          seq: 1,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [],
+          metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
+          placedAt: new Date(0),
+          sender: MESSAGE_SENDER.SLACK,
+          senderName: "Hunter",
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const sendersFor = (slackSender: string) => {
+          const statement = Option.getOrThrow(
+            agentTranscriptRead.statements({
+              userId: owner,
+              id: agent.id,
+              call: "",
+              head: "",
+              ownerId: owner,
+              conversationId: agent.conversationId,
+              parentConversationId: agent.conversationId,
+              agentId: agent.id,
+              slackSender,
+            }),
+          ).window;
+
+          return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
+            Schema.decodeUnknownSync(
+              Schema.Array(
+                Schema.Struct({
+                  sender: Schema.NullOr(Schema.String),
+                  senderName: Schema.NullOr(Schema.String),
+                }),
+              ),
+            )(rows),
+          );
+        };
+
+        assert.deepEqual(yield* sendersFor(SLACK_SENDER_ROWS.SHOWN), [
+          { sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" },
+        ]);
+        assert.deepEqual(yield* sendersFor(""), [
+          { sender: MESSAGE_SENDER.MEMBER, senderName: "Hunter" },
+        ]);
+      }),
+  );
+
+  it.effect(
     "an agent's first launch is delivered on its transcript to a member of its workspace, and to no account outside it",
     () =>
       Effect.gen(function* () {
@@ -1407,6 +1486,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
               agentId: agent.id,
+              slackSender: "",
             }),
           ).boot;
 
@@ -3128,7 +3208,7 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
           .values({
             taskId,
             contentType: "image/png",
-            bytes: new Uint8Array([1, 2, 3]),
+            blobKey: "attachments/live-procedures-test",
             byteCount: 3,
             createdAt: new Date(),
           })
@@ -3435,7 +3515,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
         const withheld = (reader: string) =>
           taskInboxRead.delta?.withheld?.(
-            { userId: reader, id: invites.id },
+            { userId: reader, id: invites.id, wordless: "" },
             itemsMoved([addressed, deleted]),
           ).items;
 
@@ -3445,7 +3525,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         assert.deepEqual(
           yield* selectedIds(
             taskInboxRead.delta?.lost?.(
-              { userId: dana, id: invites.id },
+              { userId: dana, id: invites.id, wordless: "" },
               itemsMoved([addressed, deleted]),
             ),
           ),
@@ -4156,6 +4236,7 @@ const askInChat = (userId: string, agentId: string) =>
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Approve the icon" }, { label: "Request changes" }],
         },
+        onChatRow: true,
       },
     );
 
@@ -4245,6 +4326,39 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a Manager's chat reader is answered an ask it raised again when a member reacts to the ask by its own id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId } = yield* askInChat(dana, agentId);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`;
+
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = askRowsOf(whole.asks);
+        assert.ok(asked !== undefined);
+        const past = whole.asks?.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactMessage(dana, {
+          agentId,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(
+          askRowsOf(moved.asks).map((row) => [row.id, row.reactionKinds]),
+          [[asked.id, [MANAGER_CHAT_REACTION.THUMBS_UP]]],
+        );
+      }),
+  );
+
+  it.effect(
     "a replaced ask hands its item's standing to the ask that replaced it, the asks bring their files, and the item's own thread carries no standing",
     () =>
       Effect.gen(function* () {
@@ -4284,7 +4398,7 @@ it.layer(getTestDB())("the messages read", (it) => {
             name: "icon.png",
             position: 0,
             contentType: "image/png",
-            bytes: new Uint8Array([1, 2, 3]),
+            blobKey: "attachments/live-procedures-test",
             byteCount: 3,
             createdAt: new Date(),
           })
@@ -4926,6 +5040,109 @@ it.layer(getTestDB())("the messages read", (it) => {
         const moved = yield* askMovedMessages(dana, query, past);
         assert.deepEqual(textsOf(moved.messages), ["Looks right"]);
         assert.equal(moved.messages.gone, undefined);
+      }),
+  );
+
+  it.effect(
+    "a coding agent's Inbox thread carries a reaction and a pin given by its message's own id, and its reader is answered them live",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Queue split" });
+        const coder = yield* openTaskAgent(dana, started.workspaceId, started.id);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: started.id, agentId: coder },
+            { key: "queue", title: "Which queue?", body: "Fast or slow?" },
+          ),
+        );
+
+        const query = `kind=${THREAD_KEY.ITEM}&id=${item.id}`;
+        const whole = yield* askMessages(dana, query, "");
+        const [asked] = messageRowsOf(whole.messages);
+        assert.ok(asked !== undefined);
+        assert.deepEqual([asked.chatId, asked.reactionKinds], [null, []]);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactMessage(dana, {
+          agentId: coder,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+        yield* pinMessage(dana, {
+          agentId: coder,
+          messageId: asked.id,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: new Date("2026-11-24T12:02:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        const [marked] = messageRowsOf(moved.messages);
+        assert.deepEqual(
+          [marked?.id, marked?.reactionKinds, marked?.reactionsReacted, marked?.pinnedById],
+          [asked.id, [MANAGER_CHAT_REACTION.THUMBS_UP], [true], dana],
+        );
+      }),
+  );
+
+  it.effect(
+    "a pin given to an Inbox reply by its own id stands among its Manager's pins once the reply joins the chat",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId },
+            { key: "rollout", title: "Roll it out?", body: "It is behind the flag." },
+          ),
+        );
+
+        const replyId = randomUUID();
+        yield* postInboxMessage(dana, item.id, {
+          text: "Ship it",
+          clientKey: randomUUID(),
+          id: replyId,
+        });
+        yield* pinMessage(dana, {
+          agentId,
+          messageId: replyId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const chatId = randomUUID().slice(0, 8);
+        yield* writeManagerChatMessage(dana, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: dana,
+          authorName: "Test User",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: null,
+          inboxMessageId: replyId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:02:00Z"),
+        });
+
+        const pinned = yield* askPinRows(dana, agentId, "");
+        assert.deepEqual(
+          pinRowsOf(pinned.threads).map((row) => row.rootId),
+          [chatId],
+        );
       }),
   );
 

@@ -125,33 +125,36 @@ export function useAgentPermissionMode(input: {
   const latest = useRef(input);
   latest.current = input;
   const writes = useRef(0);
+  const runtime = agent?.runtime;
+  const mode = agent === undefined || !choosesMode(runtime) ? undefined : modeOf(agent);
+  const noted = note !== undefined && note.agentId === agent?.id ? note.words : undefined;
 
-  if (agent === undefined || !choosesMode(agent.runtime)) return undefined;
+  const choose = useCallback((next: AgentPermissionMode) => {
+    const now = latest.current.agent;
 
-  const choose = (mode: AgentPermissionMode) => {
-    if (mode === modeOf(agent)) return;
+    if (now === undefined || next === modeOf(now)) return;
     writes.current += 1;
     const write = writes.current;
     setNote(undefined);
     showToast({
       replayUnmasked: true,
-      words: `${PERMISSION_MODE_LABEL[mode]}. ${MODE_APPLIES}`,
+      words: `${PERMISSION_MODE_LABEL[next]}. ${MODE_APPLIES}`,
       tone: STATUS_TONE.COMPLETE,
-      glyph: MODE_GLYPH[mode],
+      glyph: MODE_GLYPH[next],
     });
-    latest.current.write(agent.id, mode).then((answer) => {
+    latest.current.write(now.id, next).then((answer) => {
       if (write !== writes.current || !("failure" in answer)) return;
-      setNote({ agentId: agent.id, words: MODE_CHANGE_FAILED });
+      setNote({ agentId: now.id, words: MODE_CHANGE_FAILED });
     });
-  };
+  }, []);
 
-  return {
-    mode: modeOf(agent),
-    modes: modesOf(agent.runtime),
-    choose,
-    applies: MODE_APPLIES,
-    note: note?.agentId === agent.id ? note.words : undefined,
-  };
+  return useMemo(
+    () =>
+      mode === undefined
+        ? undefined
+        : { mode, modes: modesOf(runtime), choose, applies: MODE_APPLIES, note: noted },
+    [mode, runtime, choose, noted],
+  );
 }
 
 const selectDefaultMode = (state: AppStateSnapshot): AgentPermissionMode =>

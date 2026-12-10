@@ -1,7 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxSession } from "@repo/sandbox";
+import {
+  EndedSessionsOnDelete,
+  SANDBOX_LEASE_TTL,
+  Sandbox,
+  type SandboxSession,
+} from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -20,7 +25,7 @@ import {
 import type { HttpClient } from "effect/http";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import type { BillingEnvironment } from "./billing-environment.js";
+import { BillingEnvironment } from "./billing-environment.js";
 import { METRONOME } from "./metronome.js";
 import { chargedSessions, figuresAwaited } from "./sandbox-session-charges.js";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "./usage-queue-bounds.js";
@@ -49,7 +54,7 @@ const CheckMessageSchema = Schema.Struct({ sandboxName: Schema.String });
 
 const SendMessageSchema = Schema.Struct({ chargeIds: Schema.Array(Schema.String) });
 
-const FIRST_CHECK = Duration.sum(SANDBOX_IDLE, SANDBOX_USAGE_CHECK.STOP_MARGIN);
+const FIRST_CHECK = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MARGIN);
 
 const NOTHING_PUBLISHED: UsageQueuesService = {
   check: () => Effect.void,
@@ -134,7 +139,10 @@ export const consumeSandboxUsageCheck = (sandboxName: string) =>
       sessions.filter((session) => session.ended !== undefined && !figuresAwaited(session)),
     );
 
-    yield* sendPublished(yield* unsentSandboxChargeIds(sandboxName));
+    if ((yield* BillingEnvironment).metronome !== undefined) {
+      yield* sendPublished(yield* unsentSandboxChargeIds(sandboxName));
+    }
+
     const open = sessions.filter((session) => stillOpen(session, now));
     const givenUp = sessions.filter(figuresAwaited).length - open.filter(figuresAwaited).length;
 

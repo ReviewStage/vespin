@@ -148,7 +148,7 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_GRADUATED = { "inbox-feed": true, skills: true } as const;
+const RELEASED_GRADUATED = { cursor: true, "inbox-feed": true, skills: true } as const;
 
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>

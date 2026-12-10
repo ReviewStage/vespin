@@ -8,12 +8,10 @@ import {
 import {
   askNumberedPick,
   doDecision,
-  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
   shownTicks,
-  stepParts,
   withDoPress,
   withNoneOfThese,
   withPicks,
@@ -24,10 +22,10 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
-  type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
-import { askHasControls, threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
+import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
+import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   answerWords,
   INBOX_ASK,
@@ -39,7 +37,6 @@ import {
   type InboxChoice,
   type InboxField,
   type InboxForm,
-  type InboxItem,
   type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
@@ -64,29 +61,27 @@ import {
   type FieldControl,
   FormField,
   GAP,
-  IconButton,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
   Stack,
-  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextField,
-  Tooltip,
+  useKeptShown,
   type WordsDrawer,
+  whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
+import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
 import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
@@ -95,13 +90,6 @@ import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
 import { DraftFence } from "./transcript-markdown.js";
 import { useOpenLink } from "./use-open-link.js";
-
-export const INBOX_ASK_BOX = "inbox-ask min-w-0";
-
-export const INBOX_ASK_KIND = "inbox-ask-kind font-ui-medium text-foreground";
-
-export const INBOX_ASK_STANDING =
-  "inbox-ask-standing inline-flex min-w-0 items-center gap-tight-gap [&>svg]:size-ui-12 [&>svg]:flex-none";
 
 const INBOX_ASK_PRESSES = "inbox-ask-presses flex flex-wrap gap-control-gap";
 
@@ -266,7 +254,7 @@ function AnsweredText({
         aria-describedby={control["aria-describedby"]}
         tabIndex={-1}
       >
-        {words === "" ? null : <SentWords text={words} />}
+        {words === "" ? null : <SentWords text={words} autolinks={false} />}
       </div>
     </ComposerFrame>
   );
@@ -531,35 +519,38 @@ export function useOptionNumbers({
 }): void {
   const latest = useRef({ ask, draft, onPicks, hears });
   latest.current = { ask, draft, onPicks, hears };
+  const shownPage = useKeptShown();
   const numbered = ask !== undefined;
   useEffect(() => {
-    if (!numbered) return;
+    if (!numbered) return undefined;
 
-    const onKey = (event: KeyboardEvent) => {
-      const { ask, draft, onPicks, hears } = latest.current;
-      const shown = box.current;
+    return whileKeptShown(shownPage, () => {
+      const onKey = (event: KeyboardEvent) => {
+        const { ask, draft, onPicks, hears } = latest.current;
+        const shown = box.current;
 
-      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
+        if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
 
-      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+        if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
 
-      if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
+        if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
 
-      if (ask === undefined || !hears(event)) return;
-      const number = Number(event.key);
-      const row = optionRows(shown)[number - 1];
-      const picked = askNumberedPick(ask, draft, number);
+        if (ask === undefined || !hears(event)) return;
+        const number = Number(event.key);
+        const row = optionRows(shown)[number - 1];
+        const picked = askNumberedPick(ask, draft, number);
 
-      if (row === undefined || picked === undefined) return;
-      event.preventDefault();
-      onPicks(picked);
-      row.focus();
-    };
+        if (row === undefined || picked === undefined) return;
+        event.preventDefault();
+        onPicks(picked);
+        row.focus();
+      };
 
-    document.addEventListener("keydown", onKey);
+      document.addEventListener("keydown", onKey);
 
-    return () => document.removeEventListener("keydown", onKey);
-  }, [numbered, box]);
+      return () => document.removeEventListener("keydown", onKey);
+    });
+  }, [numbered, box, shownPage]);
 }
 
 interface AskDoors {
@@ -659,10 +650,16 @@ function StepBox({
   );
 }
 
-function AskWords({ children }: { children: React.ReactNode }): React.JSX.Element {
+function AskWords({
+  faded = false,
+  children,
+}: {
+  faded?: boolean | undefined;
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
-      <ReadableControls>{children}</ReadableControls>
+      <ReadableControls faded={faded}>{children}</ReadableControls>
     </div>
   );
 }
@@ -797,13 +794,17 @@ function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): R
   );
 }
 
-export function HeldControls(props: {
+export function HeldControls({
+  faded = false,
+  ...props
+}: {
   ask: InboxAsk;
   title: string | undefined;
   draft: InboxDraft;
+  faded?: boolean | undefined;
 }): React.JSX.Element {
   return (
-    <AskWords>
+    <AskWords faded={faded}>
       <LeftControls {...props} />
     </AskWords>
   );
@@ -912,27 +913,6 @@ export function DraftQuestion({
   );
 }
 
-export function QuestionResolve({
-  item,
-  resolver,
-}: {
-  item: InboxItem;
-  resolver: InboxResolver | undefined;
-}): React.JSX.Element | null {
-  const resolve = resolveAction([item], resolver);
-
-  return resolve === undefined ? null : (
-    <Tooltip label={resolve.label}>
-      <IconButton
-        icon={<GLYPH.CLOSE />}
-        label={resolve.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={resolve.onSelect}
-      />
-    </Tooltip>
-  );
-}
-
 function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: string | undefined) {
   if (ask.steps.length > 0) return ask.steps;
 
@@ -963,7 +943,7 @@ export function ThreadAnswer({
   title?: string | undefined;
 }): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const answered = threadAnsweredAsk(thread, answers);
+  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
 
@@ -974,47 +954,6 @@ export function ThreadAnswer({
     >
       <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
-  );
-}
-
-export function HeldAsk({
-  ask,
-  title,
-}: {
-  ask: InboxKnownAsk;
-  title: string;
-}): React.JSX.Element | null {
-  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
-
-  return (
-    <div
-      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
-      data-inbox-replaced=""
-    >
-      <div
-        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
-        aria-disabled="true"
-      >
-        <SteppedBack>
-          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
-        </SteppedBack>
-      </div>
-    </div>
-  );
-}
-
-export const ANSWERED = "Answered";
-
-export function WithdrawnWhy({ reason }: { reason: string | undefined }): React.JSX.Element | null {
-  if (reason === undefined) return null;
-
-  return (
-    <p
-      className="inbox-ask-why m-0 text-muted-foreground wrap-anywhere"
-      data-inbox-withdrawn-why=""
-    >
-      {reason}
-    </p>
   );
 }
 

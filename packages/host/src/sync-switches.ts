@@ -62,12 +62,14 @@ export interface SyncSwitches {
   readonly keeps: (name: StoredKind["name"]) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
+  readonly heard: (moved: () => void) => () => void;
 }
 
 export function syncSwitches(
   beside: ReadonlyMap<StoredKind["name"], SyncSwitch> = NONE_BESIDE,
 ): SyncSwitches {
   let families: ReadonlySet<SyncSwitch> = new Set();
+  const movedHeard = new Set<() => void>();
   const switched = new WeakMap<CollectionsStore, CollectionsStore>();
 
   const keeps = (name: StoredKind["name"]): boolean => {
@@ -97,7 +99,19 @@ export function syncSwitches(
     applied: () => [...families],
     keeps,
     opened: (choices) => {
+      const was = families;
       families = syncFamiliesOn(choices);
+
+      if (was.size === families.size && [...families].every((family) => was.has(family))) return;
+
+      for (const moved of movedHeard) moved();
+    },
+    heard: (moved) => {
+      movedHeard.add(moved);
+
+      return () => {
+        movedHeard.delete(moved);
+      };
     },
     kept: (store) => {
       const { collections } = store;

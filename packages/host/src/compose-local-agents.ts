@@ -85,6 +85,7 @@ import {
   keepOwnedAgent,
   keepRunnerGroup,
 } from "./local-agent-state.js";
+import { AGY_PROBE, agyFromProbe } from "./local-agy.js";
 import { keepSetupStatus, SETUP_STEP, type SetupStep } from "./setup-status.js";
 
 const RETRY_AFTER = {
@@ -116,6 +117,8 @@ const NOT_STARTED = 1;
 
 const SIGN_IN_CHECK_DEADLINE = Duration.minutes(2);
 
+const POSIX_SHELL = "/bin/sh";
+
 const VARIABLE = {
   HOME: "HOME",
   TMPDIR: "TMPDIR",
@@ -125,6 +128,8 @@ const VARIABLE = {
   LANG: "LANG",
   PATH: "PATH",
   SSH_AUTH_SOCK: "SSH_AUTH_SOCK",
+  DBUS_SESSION_BUS_ADDRESS: "DBUS_SESSION_BUS_ADDRESS",
+  XDG_RUNTIME_DIR: "XDG_RUNTIME_DIR",
 } as const;
 
 const HANDED_ON = [
@@ -134,6 +139,8 @@ const HANDED_ON = [
   VARIABLE.LOGNAME,
   VARIABLE.LANG,
   VARIABLE.TMPDIR,
+  VARIABLE.DBUS_SESSION_BUS_ADDRESS,
+  VARIABLE.XDG_RUNTIME_DIR,
 ];
 
 const GATEWAY_NAMES: readonly string[] = Object.values(GATEWAY_ENV);
@@ -396,6 +403,26 @@ export function composeLocalAgents(
       Effect.map(Option.filter((printed) => printed.length > 0)),
       Effect.orElseSucceed(() => Option.none<string>()),
     );
+
+    const agyFoundOn = (variables: Readonly<Record<string, string>>) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* ChildProcess.make(POSIX_SHELL, ["-c", AGY_PROBE], {
+            env: variables,
+            extendEnv: false,
+            stdin: "ignore",
+          });
+
+          const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
+          const code = yield* handle.exitCode;
+
+          return code === 0 ? agyFromProbe(printed) : undefined;
+        }),
+      ).pipe(
+        Effect.timeoutOption(Duration.seconds(10)),
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
 
     const shellEnvironment = Effect.map(
       loginPath,
@@ -1155,7 +1182,7 @@ export function composeLocalAgents(
       Effect.gen(function* () {
         const { tools } = platform;
 
-        const registered = (setup: DeviceSetupRegister) =>
+        const registered = (setup: DeviceSetupRegister, agyExecutable?: string) =>
           client.register(deviceId, {
             name: platform.deviceName,
             platform: platform.devicePlatform,
@@ -1166,17 +1193,23 @@ export function composeLocalAgents(
             claudeExecutable: tools.claude,
             codexExecutable: tools.codex,
             ...(tools.cursorSdk === undefined ? undefined : { cursorSdk: tools.cursorSdk }),
+            ...(agyExecutable === undefined ? undefined : { agyExecutable }),
             capabilities: platform.deviceCapabilities,
             ...setup,
           });
 
         if (!(yield* readyForOpening(registered))) return true;
 
-        const [shellVariables, gateway] = yield* Effect.all([shellEnvironment, gatewayVariables], {
-          concurrency: "unbounded",
-        });
+        const shellAndAgy = Effect.flatMap(shellEnvironment, (variables) =>
+          Effect.map(agyFoundOn(variables), (agy) => [variables, agy] as const),
+        );
 
-        if (!(yield* asked(registered({})))) return false;
+        const [[shellVariables, agyExecutable], gateway] = yield* Effect.all(
+          [shellAndAgy, gatewayVariables],
+          { concurrency: "unbounded" },
+        );
+
+        if (!(yield* asked(registered({}, agyExecutable)))) return false;
         yield* keptStatus(SETUP_STEP.READY);
         yield* Effect.scoped(follow(folder, shellVariables, gateway));
 

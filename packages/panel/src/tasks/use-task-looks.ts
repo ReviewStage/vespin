@@ -1,6 +1,7 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { taskUnreadAt } from "@repo/features/task-list-model";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionSectionEdit,
@@ -50,10 +51,6 @@ function newestSaveOf(task: Task): number {
     ...(task.lastEdit === undefined ? [] : [task.lastEdit.at]),
     ...sectionSavesOf(task).map((edit) => edit.at),
   );
-}
-
-function newestChangeOf(task: Pick<TaskSummary, "updatedAt" | "agents">): number {
-  return Math.max(task.updatedAt, task.agents?.activityAt ?? task.updatedAt);
 }
 
 function readersOwn(edit: DescriptionSectionEdit, readerId: string | undefined): boolean {
@@ -202,7 +199,7 @@ function unreadWatching(task: TaskSummary, staged: boolean, watched: string | un
 
   if (task.markedUnread === true) return true;
 
-  return task.id !== watched && readsUnread(task, newestChangeOf(task));
+  return task.id !== watched && readsUnread(task, taskUnreadAt(task));
 }
 
 export interface ReadMarks {

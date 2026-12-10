@@ -39,7 +39,6 @@ it.effect(
 
           return Promise.resolve();
         },
-        deleteTokenCacheEntry: () => undefined,
       };
 
       const connector = vercelConnector("oauth/notion", sdk);
@@ -76,7 +75,6 @@ it.effect(
               ...fields,
             }),
           revokeToken: () => Promise.reject(new Error("this suite revokes nothing")),
-          deleteTokenCacheEntry: () => undefined,
         };
 
         return Effect.map(

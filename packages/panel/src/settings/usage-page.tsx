@@ -1,5 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -9,9 +9,9 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { billingTokensQuery } from "../billing.js";
+import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -104,7 +104,7 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
   const failed = manages && rows === undefined && members.standing === HELD_STANDING.NEVER_FAILED;
 
   if (manages && rows === undefined && !failed) {
-    return <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
+    return <SettingsRowsSkeleton label={loadingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
   }
 
   const byId = new Map((rows?.members ?? []).map((each) => [each.userId, each.name]));
@@ -132,6 +132,19 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
       />
     </>
   );
+}
+
+export function useUsagePreload(workspace: Workspace | undefined): (() => void) | undefined {
+  const client = useQueryClient();
+
+  if (workspace === undefined) return undefined;
+  const manages = managesWorkspace(workspace);
+
+  return () => {
+    const range = defaultUsageRange(usageToday());
+    void client.prefetchQuery(billingTokensQuery(workspace.id, range, manages));
+    void client.prefetchQuery(billingActivityQuery(workspace.id, undefined, manages));
+  };
 }
 
 export function UsagePage({ workspace }: { workspace: Workspace }): React.JSX.Element {

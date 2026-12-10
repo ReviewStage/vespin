@@ -21,6 +21,7 @@ import {
   type HeldRows,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
 import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
@@ -122,6 +123,7 @@ export interface TranscriptHeadRow {
 export const TRANSCRIPT_HEAD: RowKind<TranscriptHeadRow, never> = {
   key: (row) => row.id,
   stored: SWITCHED_STORED.TRANSCRIPT_HEAD,
+  byKeys: readByField<TranscriptHeadRow>("id"),
   indexed: [{ field: (row) => row.id }],
   drawn: () => undefined,
 };
@@ -138,6 +140,7 @@ function headsOf(
 export const TURN: RowKind<PooledTurn, never> = {
   key: (turn) => turn.id,
   stored: SWITCHED_STORED.TURN,
+  byKeys: readByField<PooledTurn>("id"),
   indexed: [{ field: (turn) => turn.agentId, after: ["call", "seq"] }],
   first: (rows) => drawnQuery(rows, WARMED, TURNS_FIRST_DRAWN),
   drawn: () => undefined,

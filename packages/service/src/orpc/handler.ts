@@ -1,10 +1,15 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { OpenAPIMatcher } from "@orpc/openapi/standard";
-import { ORPCError, type Router } from "@orpc/server";
+import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { presentedClient } from "@repo/features/client-identity";
-import { getBodyCap, type HostedContract, RETIRED_TASK_PATHS } from "@repo/features/contract";
+import {
+  getBodyCap,
+  type HostedContract,
+  isNavigable,
+  RETIRED_TASK_PATHS,
+} from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
@@ -38,9 +43,6 @@ const HOSTED_API_FLOOR = 11;
 const HTTP_METHOD_HEAD = "HEAD";
 
 const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
-
-const TASK_FILES: keyof HostedContract = "taskFiles";
-const PAGE_FRAME: keyof HostedContract["taskFiles"] = "pageFrame";
 
 const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
   keyof HostedContract,
@@ -125,15 +127,17 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
   return next();
 };
 
-function servedUnnamed(path: readonly string[], request: Request): boolean {
-  const [resource = "", procedure = ""] = path;
+interface MatchedProcedure {
+  readonly path: readonly string[];
+  readonly procedure: AnyProcedure;
+}
+
+function servedUnnamed(found: MatchedProcedure, request: Request): boolean {
+  const [resource = "", procedure = ""] = found.path;
 
   if (resource === DEVICE_AGENTS) return request.headers.has(HOST_WIRE.VERSION_HEADER);
 
-  return (
-    (resource === TASK_FILES && procedure === PAGE_FRAME) ||
-    RELEASED_UNNAMED.get(resource)?.has(procedure) === true
-  );
+  return isNavigable(found.procedure) || RELEASED_UNNAMED.get(resource)?.has(procedure) === true;
 }
 
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
@@ -200,7 +204,7 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
     if (!isHttpPath(pathname)) return false;
     const found = await matcher.match(request.method, pathname, undefined);
 
-    return found !== undefined && !servedUnnamed(found.path, request);
+    return found !== undefined && !servedUnnamed(found, request);
   };
 
   return async (incoming, services) => {

@@ -1,8 +1,15 @@
 import type { AppState } from "@repo/host/app-state";
 import { sessionReplayBootstrap } from "@repo/host/app-state";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useCallback, useEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
+import {
+  prefetchAgentPlaces,
+  prefetchDescriptionComments,
+  prefetchManagerSettings,
+  releasePullRequestTabPrefetch,
+} from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
@@ -57,7 +64,14 @@ export function usePrefetchBundles(): void {
   const prefetchEditorBundle = usePrefetchEditorBundle();
   const prefetchMarkdownHtmlParser = usePrefetchMarkdownHtmlParser();
   useWhenIdle(() => {
-    prefetchEditorBundle();
-    prefetchMarkdownHtmlParser();
+    void prefetchDescriptionComments().catch(() => undefined);
+    void Promise.all([loadMarkdown().catch(() => undefined), prefetchAgentPlaces()])
+      .then(prefetchManagerSettings)
+      .catch(() => undefined)
+      .then(() => {
+        releasePullRequestTabPrefetch();
+        prefetchEditorBundle();
+        prefetchMarkdownHtmlParser();
+      });
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }

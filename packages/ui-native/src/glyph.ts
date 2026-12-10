@@ -148,6 +148,7 @@ export const GLYPH = {
   NOT_FOUND: lucide(LUCIDE_SYMBOL.SEARCH_X),
   OFFLINE: lucide(LUCIDE_SYMBOL.WIFI_OFF),
   TIME: system("clock"),
+  LATER: lucide(LUCIDE_SYMBOL.BOOKMARK),
   TOMORROW: system("sunrise"),
   QUEUED: lucide(LUCIDE_SYMBOL.LIST_END),
   STATUS: lucide(LUCIDE_SYMBOL.CIRCLE_DASHED),

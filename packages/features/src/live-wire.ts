@@ -116,6 +116,12 @@ export const transcriptNowAnswerSchema = EffectSchema.Struct({
 
 export type TranscriptNowAnswer = typeof transcriptNowAnswerSchema.Type;
 
+export const POOL_LIVE_READ = {
+  POOL_ROWS: "poolRows",
+  POOL_THREAD: "poolThread",
+  POOL_TURNS: "poolTurns",
+} as const;
+
 export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
@@ -192,9 +198,7 @@ export const LIVE_READ = {
   AUTOMATION_WORKSPACE_RUNS: "automationWorkspaceRuns",
   AUTOMATION_RUNS: "automationRuns",
   HELD_TASK: "heldTask",
-  POOL_ROWS: "poolRows",
-  POOL_THREAD: "poolThread",
-  POOL_TURNS: "poolTurns",
+  ...POOL_LIVE_READ,
 } as const;
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];

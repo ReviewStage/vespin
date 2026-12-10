@@ -1,7 +1,7 @@
 import type { Workspace } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { useState } from "react";
-import { keptKey, useKept } from "../use-kept.js";
+import { keptKey, keptNow, useKept } from "../use-kept.js";
 
 const storedChoice = Schema.fromJsonString(Schema.String);
 
@@ -37,6 +37,12 @@ export function useChosenWorkspace(
   };
 
   return { chosen: resolveChoice(workspaces, staged ? stagedChoice : kept), choose };
+}
+
+export function keptChoiceNow<Listed extends Pick<Workspace, "id">>(
+  workspaces: readonly Listed[],
+): Listed | undefined {
+  return resolveChoice(workspaces, keptNow(KEPT.CHOICE, ""));
 }
 
 export function useKeptChoice<Listed extends Pick<Workspace, "id">>(

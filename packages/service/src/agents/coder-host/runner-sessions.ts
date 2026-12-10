@@ -41,7 +41,6 @@ import {
 } from "@repo/database/models/conversation-rewind";
 import { deviceAgentAwaitsUpdate } from "@repo/database/models/device-agent-store";
 import { holdsSessionClearedMark } from "@repo/database/models/message-reads";
-import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   claimRuntimeSession,
   recordedRuntimeSession,
@@ -56,12 +55,8 @@ import {
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { turnAwaitedByLine } from "@repo/database/models/turn-state";
-import {
-  listWorkspaceVariables,
-  openWorkspaceEnvironment,
-} from "@repo/database/models/workspace-environment-store";
+import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
   readRepositorySetup,
@@ -99,6 +94,7 @@ import { TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  Array as Arr,
   Clock,
   Context,
   Deferred,
@@ -114,7 +110,7 @@ import {
   Schema,
 } from "effect";
 import { SqlError } from "effect/sql/SqlError";
-import { HostedEnvironment } from "../../environment.js";
+import type { HostedEnvironment } from "../../environment.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -123,8 +119,7 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { PageLinks } from "../../pages/page-links.js";
-import { previewNameOf, previewOrigin } from "../../previews/preview-links.js";
+import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
@@ -161,7 +156,8 @@ import {
   type SessionMessage,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
-import { PREVIEW_ORIGIN_VARIABLE } from "../terminal/preview-relay.js";
+import { rerunKeptActions } from "../terminal/agent-sandbox.js";
+import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { BEARER_PREFIX, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
@@ -182,7 +178,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
-import { restartReplayOf, type SwitchReplay, switchReplayOf } from "./replay.js";
+import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
@@ -253,8 +249,6 @@ export interface HarnessAhead {
   readonly lines: readonly InputLine[];
 }
 
-const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
-
 const FINGERPRINT_CHARS = 32;
 
 const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
@@ -283,8 +277,6 @@ function runnerBearer(bearer: string, host: string): RunnerCredential {
 }
 
 const ATTACHMENT_NAME_CHARS = 80;
-
-const OLDER_STEPS_FILE = "older-steps.md";
 
 type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE }> & {
   readonly uuid: string;
@@ -551,46 +543,6 @@ function recordOf(found: FoundPlace, userId: string, agentId: string) {
   return { machine: found.machine, session: found.session, name: found.name, userId, agentId };
 }
 
-function sealedEnvironmentOf(agent: Agent) {
-  return Effect.gen(function* () {
-    const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
-
-    if (ring === undefined || Result.isFailure(ring)) return {};
-
-    return yield* openWorkspaceEnvironment(ring.success, agent.organizationId);
-  });
-}
-
-function previewEnvironmentOf(agent: Agent) {
-  return Effect.gen(function* () {
-    const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
-
-    if (sandbox === undefined) return NO_ENVIRONMENT;
-    const key = yield* taskKeyOfAgent(agent.userId, agent.id);
-
-    return Option.match(key, {
-      onNone: () => NO_ENVIRONMENT,
-      onSome: ({ slug, number }) => ({
-        [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOf(slug, number, agent.id)),
-      }),
-    });
-  });
-}
-
-export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
-  return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return NO_ENVIRONMENT;
-
-    const [sealed, preview] = yield* Effect.all(
-      [sealedEnvironmentOf(agent), previewEnvironmentOf(agent)],
-      { concurrency: "unbounded" },
-    );
-
-    return { ...sealed, ...preview };
-  });
-}
-
 type VariableStamp = readonly [name: string, setAt: number];
 
 function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
@@ -668,13 +620,27 @@ function carriedFile(file: SandboxFile): RunnerLineFile {
   };
 }
 
-function writtenFile(file: RunnerLineFile): SandboxFile {
-  return {
-    path: file.path,
-    contents: new Uint8Array(Buffer.from(file.contents, "base64")),
-    mode: file.mode,
-  };
-}
+const writtenFile = (file: RunnerLineFile) =>
+  Effect.gen(function* () {
+    if ("contents" in file) {
+      return Option.some<SandboxFile>({
+        path: file.path,
+        contents: new Uint8Array(Buffer.from(file.contents, "base64")),
+        mode: file.mode,
+      });
+    }
+
+    const store = yield* BlobStore;
+    const bytes = yield* store.get(file.blobKey);
+
+    if (Option.isNone(bytes)) {
+      yield* Effect.logWarning(`a runner line's file is no longer kept: ${file.path}`);
+
+      return Option.none<SandboxFile>();
+    }
+
+    return Option.some<SandboxFile>({ path: file.path, contents: bytes.value, mode: file.mode });
+  });
 
 function queuedFor(
   userId: string,
@@ -782,6 +748,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
+
+  if (failure instanceof BlobStoreFailure) return failure.reason === BLOB_STORE_FAILURE.REQUEST;
 
   if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
 
@@ -1237,14 +1205,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const switched = fresh ? handed.switched : undefined;
         const beside = besideBytes(opened.text, content);
 
-        const fitted =
+        const replay =
           switched !== undefined
             ? yield* switchReplay(agent, switched, beside, sent)
             : replayed
-              ? { replay: yield* restartReplay(agent, beside, sent.line.uuid), files: [] }
-              : { replay: undefined, files: [] };
+              ? yield* restartReplay(agent, beside, sent.line.uuid)
+              : undefined;
 
-        const { replay } = fitted;
         const words = [replay, opened.text].filter((part) => part !== undefined);
 
         const ahead: readonly ContentBlock[] =
@@ -1269,7 +1236,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           line: { ...sent.line, ...routedContent(route, ahead, content) },
           handed: handedValue(next),
           taken: recordNativeTurnHanded(target, next),
-          files: fitted.files,
+          files: [],
         };
       });
 
@@ -1279,40 +1246,16 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       beside: number,
       sent: RunnerMessage,
     ) =>
-      Effect.gen(function* () {
-        const path = `${sent.attachments}/${sent.line.uuid}/${OLDER_STEPS_FILE}`;
-
-        const noteOf = (steps: number | undefined) =>
-          switchedWords(switched, agent.model, steps === undefined ? undefined : { path, steps });
-
-        const fitted = yield* switchReplayOf(
-          agent,
-          {
-            windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
-            instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
-            besideBytes: beside,
-          },
-          switched,
-          noteOf,
-          sent.line.uuid,
-        ).pipe(
-          Effect.tapError(logStoreFailure),
-          Effect.orElseSucceed((): SwitchReplay => ({ text: noteOf(undefined), older: undefined })),
-        );
-
-        const files: readonly SandboxFile[] =
-          fitted.older === undefined
-            ? []
-            : [
-                {
-                  path,
-                  contents: new TextEncoder().encode(fitted.older.text),
-                  mode: ATTACHMENT_FILE_MODE,
-                },
-              ];
-
-        return { replay: fitted.text, files };
-      });
+      switchReplayOf(
+        agent,
+        {
+          windowTokens: contextWindowOf([], agent.model, agent.contextWindow),
+          instructionsTokens: REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS,
+          besideBytes: beside,
+        },
+        (cutSteps) => switchedWords(switched, agent.model, cutSteps),
+        sent.line.uuid,
+      ).pipe(Effect.tapError(logStoreFailure));
 
     const restartReplay = (agent: Agent, beside: number, sending: string) =>
       restartReplayOf(
@@ -1375,9 +1318,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     };
 
     const waitingFilesWritten = (agent: Agent, place: MachinePlace) =>
-      Effect.flatMap(waitingRunnerFiles(userId, agent.id), (files) =>
-        files.length === 0 ? Effect.void : machine.writeFiles(place, files.map(writtenFile)),
-      );
+      Effect.gen(function* () {
+        const kept = yield* waitingRunnerFiles(userId, agent.id);
+
+        if (kept.length === 0) return;
+        const read = yield* Effect.forEach(kept, writtenFile, { concurrency: "unbounded" });
+        const files = Arr.getSomes(read);
+
+        if (files.length > 0) yield* machine.writeFiles(place, files);
+      });
 
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
       Effect.as(
@@ -1623,6 +1572,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         );
 
         const running = place.place;
+
+        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
+          yield* afterResponse(
+            "An agent's kept run actions on wake",
+            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
+          );
+        }
+
         yield* Effect.flatMap(made, (ready) =>
           launch(
             agent,
@@ -2153,6 +2110,17 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           Effect.annotateLogs(agentLogIds(agent, sessionId)),
         );
 
+    const launchRetriesLeft = (agent: Agent, failure: { readonly _tag: string }) =>
+      Effect.gen(function* () {
+        if (!mayTakeAgain(failure)) return false;
+        const waiting = yield* runnerLineWaitingSince(userId, agent.id);
+
+        if (Option.isNone(waiting)) return true;
+        const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+
+        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+      }).pipe(Effect.orElseSucceed(() => true));
+
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
         if (
@@ -2503,17 +2471,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
-            Effect.catchIf(
-              (failure) => !mayTakeAgain(failure),
-              (failure) =>
-                Effect.flatMap(heldForReset(agent.value, failure), (held) =>
-                  held
-                    ? Effect.succeed(TURN_HANDOVER.WAITING)
-                    : Effect.as(
-                        launchFailed(agent.value, sessionId)(failure),
-                        TURN_HANDOVER.FAILED,
-                      ),
-                ),
+            Effect.catch((failure) =>
+              Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
+                left
+                  ? Effect.fail(failure)
+                  : Effect.flatMap(heldForReset(agent.value, failure), (held) =>
+                      held
+                        ? Effect.succeed(TURN_HANDOVER.WAITING)
+                        : Effect.as(
+                            launchFailed(agent.value, sessionId)(failure),
+                            TURN_HANDOVER.FAILED,
+                          ),
+                    ),
+              ),
             ),
             Effect.annotateLogs(agentLogIds(agent.value, sessionId)),
           );

@@ -5,6 +5,8 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
+import { conversationMediaTypeSchema } from "@repo/features/conversation-picture-wire";
+import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   inboxSandboxPicturePaths,
   withoutSandboxPictures,
@@ -44,10 +46,11 @@ import {
   mentionLinksIn,
   placeholderLinksIn,
 } from "@repo/features/mention-link";
+import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
@@ -70,12 +73,16 @@ import {
   type InboxStoreEffect,
   type InboxThreadPage,
   inboxThreadPage,
+  type OpenAskInThread,
+  openAsksInThread,
   type PostPicture,
   postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
+  storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
@@ -87,7 +94,13 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import { keptAddressesIn, readKeptPicture, readOwnPicture } from "./inbox-kept-picture.js";
+import {
+  KEPT_PICTURE_REFUSAL,
+  keptAddressesIn,
+  readKeptPicture,
+  readOwnPicture,
+} from "./inbox-kept-picture.js";
+import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
@@ -123,7 +136,9 @@ export function askWords(words: string): string {
     `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
     "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
     "A reply under an ask from the member it waits on answers and closes it, a pick or not, and words without a pick reach you as " +
-    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. '
+    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. ' +
+    "A thread holds one open ask: an ask beside one still open there is refused with that ask's words, " +
+    "so ask again with one ask carrying every question still needed, the open one's and the new, and replaces naming the open ask's key, which closes it. "
   );
 }
 
@@ -159,7 +174,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   askWords("body") +
   "A post without ask asks nothing: a note, or your reply on the thread. " +
   "A post on a settled thread opens it again, as a note waiting on them where it asks nothing. " +
-  "A thread holds one open ask, and a newer ask replaces it; every answer reaches you as a message. " +
+  "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
   "The call answers with the thread and one line for each other thread of yours still open.";
 
@@ -376,6 +391,30 @@ const ALREADY_SETTLED = {
     `Nothing withdrawn: ${by} already closed the thread without answering it.`,
   WITHDRAWN: (reason: string) => `Nothing withdrawn: the ask was already withdrawn: ${reason}`,
 } as const;
+
+const OPEN_ASK_WORDS_CHARS = 600;
+
+function openAskWords(open: OpenAskInThread): string {
+  return `key ${open.key}, "${open.title}": ${cutLine(open.text.trim(), OPEN_ASK_WORDS_CHARS)}`;
+}
+
+function openAskRefusal(opens: readonly OpenAskInThread[]): string {
+  return (
+    `Not posted: your ask on ${opens.map(openAskWords).join("; and on ")} still stands open in this thread, and a thread holds one open ask. ` +
+    "Ask again with one ask carrying every question still needed, that ask's and the new, and replaces naming its key" +
+    (opens.length > 1 ? `, once you withdraw the others with ${INBOX_TOOL.WITHDRAW}.` : ".")
+  );
+}
+
+export function openAskStanding(
+  agent: ThreadPoster,
+  key: string,
+  replaces: string | undefined,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(openAsksInThread(agent, key), (opens) =>
+    opens.every((open) => open.key === replaces) ? undefined : openAskRefusal(opens),
+  );
+}
 
 function replacedNote(keys: readonly string[]): string {
   const messages = keys.length === 1 ? "message" : "messages";
@@ -798,22 +837,65 @@ interface KeptOptionMedia {
   readonly files: readonly PostPicture[];
 }
 
+type KeptOptionPiece = Result.Result<
+  { readonly media: InboxOptionMedia; readonly file?: PostPicture },
+  string
+>;
+
+const isConversationMediaType = Schema.is(conversationMediaTypeSchema);
+
+function keptOptionUrl(
+  agent: ThreadPoster,
+  url: string,
+  label: string | undefined,
+): Effect.Effect<
+  KeptOptionPiece,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const words = label === undefined ? {} : { label };
+  const link = Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url, ...words } });
+
+  if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
+
+  return Effect.gen(function* () {
+    const read = yield* readKeptPicture(agent, url);
+
+    if (read === undefined) return link;
+
+    if (Result.isFailure(read)) {
+      return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
+    }
+
+    const picture = read.success;
+    const { contentType } = picture;
+
+    if (!isConversationMediaType(contentType)) return link;
+    const stored = yield* storedOf(picture);
+    const file: PostPicture = { ...picture, contentType, stored };
+    const caption = label === undefined ? {} : { caption: label };
+
+    const media = {
+      type: INBOX_OPTION_MEDIA.FILE,
+      attachmentId: stored.id,
+      mediaType: contentType,
+      ...caption,
+    };
+
+    return Result.succeed({ media, file });
+  });
+}
+
 function keptOptionMedia(
   agent: ThreadPoster,
   posted: InboxPostOptionMedia,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
-  Result.Result<{ readonly media: InboxOptionMedia; readonly file?: PostPicture }, string>,
-  BlobStoreFailure,
+  KeptOptionPiece,
+  StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  if ("url" in posted) {
-    const label = posted.label === undefined ? {} : { label: posted.label };
-
-    return Effect.succeed(
-      Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url: posted.url, ...label } }),
-    );
-  }
+  if ("url" in posted) return keptOptionUrl(agent, posted.url, posted.label);
 
   if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
   const { path } = posted;
@@ -876,7 +958,7 @@ function optionMedia(
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
   Result.Result<KeptOptionMedia, string>,
-  BlobStoreFailure,
+  StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
   if (ask?.type !== INBOX_ASK.DECIDE)
@@ -915,7 +997,7 @@ interface ThreadPlace {
 }
 
 function threadPost(post: InboxThreadPostInput, place: ThreadPlace, options: KeptOptionMedia) {
-  const { ask, to: _to, ...written } = post;
+  const { ask, to: _to, replaces: _replaces, ...written } = post;
 
   if (ask === undefined) return { ...written, ...place };
 
@@ -1062,9 +1144,13 @@ function postReady(
   agent: ThreadPoster,
   key: string,
   ready: ReadyPost,
+  onChatRow = false,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
+    const thread = {
+      ...threadPost({ ...ready.post, key }, ready.place, ready.options),
+      onChatRow,
+    };
 
     const posted = yield* postInboxThreadWithReplaced(
       agent,
@@ -1088,7 +1174,11 @@ function postReady(
 
     yield* Effect.forEach(
       replaced,
-      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      (settled) =>
+        Effect.andThen(
+          afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+          afterResponse("a replaced ask's Slack post", redrawChatAskInSlack(settled.id)),
+        ),
       { discard: true },
     );
 
@@ -1109,6 +1199,10 @@ export function postToInbox(
   const { key, ...post } = read.success;
 
   return Effect.gen(function* () {
+    const standing =
+      post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
+
+    if (standing !== undefined) return inboxRejected(standing);
     const ready = yield* readyPost(agent, input, post, key, sandbox);
 
     if (Result.isFailure(ready)) return inboxRejected(ready.failure);
@@ -1132,7 +1226,9 @@ export function readyChatAsk(
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
-    Option.isSome(standing) ? written(agent, standing.value) : postReady(agent, messageId, ready),
+    Option.isSome(standing)
+      ? written(agent, standing.value)
+      : postReady(agent, messageId, ready, true),
   );
 }
 
@@ -1174,10 +1270,12 @@ export function withdrawAsk(
   const { key, reason } = read.success;
 
   return Effect.gen(function* () {
-    const withdrawn = yield* closeInboxItem(agent, key, reason);
+    const chat = yield* withdrawChatOf(agent, key);
+    const withdrawn = yield* closeInboxItem(agent, key, reason, chat);
 
     if (Option.isNone(withdrawn)) return yield* notWithdrawn(agent, key);
     yield* afterResponse("a withdrawn thread's push", pushThreadSettled(withdrawn.value.id));
+    yield* afterResponse("a withdrawn ask's Slack post", redrawChatAskInSlack(withdrawn.value.id));
 
     return yield* written(agent, withdrawn.value);
   }).pipe(

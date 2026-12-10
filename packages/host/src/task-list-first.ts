@@ -1,14 +1,11 @@
 import type { FirstWindow, RowCollection } from "@repo/sync";
-import { createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
+import { createLiveQueryCollection } from "@tanstack/db";
+import { heldApart } from "./task-list-archived.js";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
-const FIRST_TASKS = 50;
+const FIRST_TASKS = 24;
 
-const FIRST_AGENTS = 100;
-
-function within(field: string, values: readonly string[]): IR.BasicExpression<boolean> {
-  return new IR.Func("in", [new IR.PropRef([field]), new IR.Value([...values])]);
-}
+const FIRST_AGENTS = 48;
 
 export function newestPlans(rows: RowCollection<PlanRow, string>): FirstWindow {
   return createLiveQueryCollection({
@@ -32,18 +29,16 @@ export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow
   });
 }
 
-export function firstPlans(held: readonly string[]): LoadSubsetOptions {
-  return { where: within("id", held.slice(0, FIRST_TASKS)) };
+export function firstPlans(
+  held: readonly string[],
+  agents: readonly AgentRow[],
+): readonly string[] {
+  return [
+    ...held.slice(0, FIRST_TASKS),
+    ...agents.flatMap((agent) => (agent.taskId === null ? [] : [agent.taskId])),
+  ];
 }
 
-export function firstAgents(
-  taskIds: readonly string[],
-  held: readonly string[],
-): LoadSubsetOptions {
-  return {
-    where: new IR.Func("or", [
-      within("taskId", taskIds),
-      within("id", held.slice(0, FIRST_AGENTS)),
-    ]),
-  };
+export function leadingAgent(agent: AgentRow): boolean {
+  return !heldApart(agent);
 }

@@ -11,8 +11,11 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { readManagerChatPins } from "@repo/database/models/manager-chat-pins";
-import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
+import { readManagerChatPins, readMessagePins } from "@repo/database/models/manager-chat-pins";
+import {
+  readManagerChatReactions,
+  readMessageReactions,
+} from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
@@ -1380,6 +1383,187 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* changed(false), true);
         assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member reacts to and pins a coding agent's Inbox message by its own id, opening no turn; none does so from outside the workspace",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const db = yield* Database;
+
+        const posted = yield* postInboxThread(
+          { userId: owner, taskId: task.id, agentId: agent.id },
+          {
+            key: "which-queue",
+            title: "Which queue?",
+            body: "Which queue should the jobs run on?",
+            ask: { type: INBOX_ASK.ANSWER },
+          },
+        );
+
+        assert.ok(Result.isSuccess(posted));
+
+        const [asked] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, posted.success.id));
+
+        const messageId = asked?.id ?? assert.fail("the ask was not written");
+        const sends = agentSessions.sent.length;
+
+        const react = (bearer: string) =>
+          ask(
+            request(chatReactionPath(messageId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { kind: MANAGER_CHAT_REACTION.THUMBS_UP, reacted: true },
+            }),
+          );
+
+        const pin = (bearer: string) =>
+          ask(
+            request(chatPinPath(messageId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { pinned: true },
+            }),
+          );
+
+        const reacted = readAnswer(
+          managerChatReactAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* react(owner),
+        );
+
+        const pinned = readAnswer(
+          managerChatPinAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* pin(owner),
+        );
+
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const reactions = yield* readMessageReactions(owner, [messageId]);
+
+        assert.deepEqual([reacted.changed, pinned.changed], [true, true]);
+        assert.deepEqual(
+          reactions.get(messageId)?.map((given) => given.kind),
+          ["thumbsup"],
+        );
+        assert.deepEqual(
+          (yield* readMessagePins(owner, [messageId])).map((given) => given.messageId),
+          [messageId],
+        );
+        assert.deepEqual(yield* react(other), notFound);
+        assert.deepEqual(yield* pin(other), notFound);
+        assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member reacts to, pins and edits their own Manager chat message by the id their client chose for it; no client may choose an id an Inbox message already holds",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+        const chosen = randomUUID();
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: chosen,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada",
+          text: "Send the invites Friday.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const reacted = yield* ask(
+          request(chatReactionPath(chosen), owner, {
+            method: "POST",
+            id: agent.id,
+            body: { kind: MANAGER_CHAT_REACTION.THUMBS_UP, reacted: true },
+          }),
+        );
+
+        const pinned = yield* ask(
+          request(chatPinPath(chosen), owner, {
+            method: "POST",
+            id: agent.id,
+            body: { pinned: true },
+          }),
+        );
+
+        const edited = yield* ask(
+          request(chatMessagePath(chosen), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: { text: "Send the invites Monday.", clientKey: randomUUID() },
+          }),
+        );
+
+        assert.deepEqual(
+          [
+            readAnswer(managerChatReactAnswerSchema, HOSTED_HTTP_STATUS.OK, reacted).changed,
+            readAnswer(managerChatPinAnswerSchema, HOSTED_HTTP_STATUS.OK, pinned).changed,
+            readAnswer(managerChatEditAnswerSchema, HOSTED_HTTP_STATUS.OK, edited).changed,
+          ],
+          [true, true, true],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatReactions(owner, agent.id, [chosen]))
+            .get(chosen)
+            ?.map((given) => given.kind),
+          ["thumbsup"],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatPins(owner, agent.id)).map((given) => given.messageId),
+          [chosen],
+        );
+        assert.deepEqual(
+          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map(
+            (message) => message.text,
+          ),
+          ["Send the invites Monday."],
+        );
+
+        const [stored] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.chatId, chosen));
+
+        const rowId = stored?.id ?? assert.fail("the chat message was not written");
+
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id: rowId, text: "Tag it.", clientKey: rowId },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
       }),
   );
 

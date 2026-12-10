@@ -19,4 +19,9 @@ else
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
 fi
 
+if [[ -z ${CI:-} ]]; then
+    pnpm --filter @repo/web exec playwright install --only-shell chromium ||
+        printf 'warning: Chromium for the web browser tests did not install; run `pnpm --filter @repo/web exec playwright install --only-shell chromium` later\n' >&2
+fi
+
 printf 'Vespin workspace bootstrapped at %s\n' "$APP_REPO_ROOT"

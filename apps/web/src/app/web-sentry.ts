@@ -6,6 +6,7 @@ import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
 import type { Layer } from "effect";
+import { DEPLOYMENT_META } from "./deployment-meta";
 
 export interface WebSentryBuild {
   readonly dsn: string;
@@ -59,7 +60,6 @@ const UNNAMED_DEPLOYMENT = "development";
 
 declare const WEB_SENTRY_DSN: string | undefined;
 declare const WEB_DEPLOYMENT: string | undefined;
-declare const WEB_DEPLOYMENT_COMMIT: string | undefined;
 
 function buildDefine(read: () => string | undefined, fallback: string): string {
   try {
@@ -74,7 +74,12 @@ export function webDeployment(): string {
 }
 
 export function webDeploymentCommit(): string {
-  return buildDefine(() => WEB_DEPLOYMENT_COMMIT, "");
+  return buildDefine(
+    () =>
+      document.querySelector(`meta[name="${DEPLOYMENT_META.COMMIT}"]`)?.getAttribute("content") ??
+      undefined,
+    "",
+  );
 }
 
 export function webSentryBuild(): WebSentryBuild {

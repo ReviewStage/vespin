@@ -40,19 +40,24 @@ import {
   THREAD_COLUMNS,
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
+  THREAD_MENTIONS_UNREAD,
   THREAD_PINNED_AT,
+  THREAD_REPLY_COUNT,
   THREAD_ROOT,
   THREAD_ROOT_MESSAGE_ID,
-  threadMentionsUnreadFor,
+  THREAD_UNREAD,
   threadReminderFor,
   threadsMemberIsIn,
   threadsPinnedOn,
-  threadUnreadFor,
 } from "../../inbox/manager-threads.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
-import { managerChatMessageColumns, SLACK_MIRRORED, settlesAsk } from "../manager-chat-rows.js";
-import { admitManager, managerChatTopics } from "./manager-chat.js";
+import {
+  managerChatMessageColumns,
+  SLACK_THREAD_COLUMNS,
+  settlesAsk,
+} from "../manager-chat-rows.js";
+import { admitManager, admitManagerTopics, managerChatTopics } from "./manager-chat.js";
 import {
   movedMessages,
   standing,
@@ -88,7 +93,7 @@ function pageOf(userId: string, before: string) {
 }
 
 function threadColumns(userId: string) {
-  const { reply, readThrough } = THREAD_COLUMNS;
+  const { readThrough } = THREAD_COLUMNS;
 
   return {
     columns: {
@@ -96,13 +101,14 @@ function threadColumns(userId: string) {
       rootId: THREAD_ROOT.id,
       rootSeq: sql<number>`(${THREAD_ROOT.seq})::float8`,
       latestSeq: THREAD_LATEST_SEQ,
-      replyCount: sql<number>`(count(${reply.seq}))::int`,
+      replyCount: THREAD_REPLY_COUNT,
       managerTitle: agentTable.title,
       managerFace: agentTable.face,
-      unread: threadUnreadFor(userId),
-      mentionsUnread: threadMentionsUnreadFor(userId),
+      unread: THREAD_UNREAD,
+      mentionsUnread: THREAD_MENTIONS_UNREAD,
       markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
+      setAside: threadReminderFor(userId).setAside,
     },
     instants: {
       lastActivityAt: THREAD_LAST_ACTIVE,
@@ -165,7 +171,7 @@ function messagesStatement(userId: string, before: string) {
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
     {
-      columns: { agentId: chatColumns.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      columns: { agentId: chatColumns.agentId, ...columns, ...SLACK_THREAD_COLUMNS },
       instants,
     },
     (selection) =>
@@ -221,7 +227,7 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
   return liveRowsStatement(
     MANAGER_CHAT_PINS_READ.parts.messages,
     {
-      columns: { agentId: chatColumns.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      columns: { agentId: chatColumns.agentId, ...columns, ...SLACK_THREAD_COLUMNS },
       instants,
     },
     (selection) =>
@@ -706,5 +712,5 @@ export const managerChatPinRowsRead = bindLiveRead(MANAGER_CHAT_PIN_ROWS_READ, {
     lost: ({ userId, id }, moved) => pinsLost(userId, id, moved),
     statements: ({ userId, id }, moved) => pinRowsDelta(userId, id, moved),
   },
-  admit: admitManager,
+  admitTopics: admitManagerTopics,
 });

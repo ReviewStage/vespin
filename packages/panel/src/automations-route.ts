@@ -1,9 +1,10 @@
 import { AUTOMATION_PRESET, type AutomationPresetName } from "@repo/features/automation-presets";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 import {
   ROUTED_PLACE,
-  useWindowPlace,
+  useWindowPlaceAt,
   useWindowPlaceNow,
   useWindowPlaceOf,
   type WindowPlace,
@@ -122,9 +123,9 @@ function navigationTo(to: AutomationsPlace, workspace: string): NavigateOptions 
   }
 }
 
-function standingAt(here: WindowPlace): AutomationsStanding {
+function standingAt(here: WindowPlace | undefined): AutomationsStanding {
   const standing =
-    here.place === ROUTED_PLACE.AUTOMATIONS
+    here?.place === ROUTED_PLACE.AUTOMATIONS
       ? placeOf(here.leaf, here.params, here.search)
       : undefined;
 
@@ -132,12 +133,14 @@ function standingAt(here: WindowPlace): AutomationsStanding {
     open: standing !== undefined,
     place: standing?.place ?? AUTOMATIONS_LIST,
     runs: standing?.runs ?? false,
-    standingIn: standing === undefined ? undefined : here.params.workspace,
+    standingIn: standing === undefined ? undefined : here?.params.workspace,
   };
 }
 
 export function useAutomationsPlace(): AutomationsStanding {
-  return standingAt(useWindowPlace());
+  const here = useWindowPlaceAt(ROUTED_PLACE.AUTOMATIONS);
+
+  return useMemo(() => standingAt(here), [here]);
 }
 
 export function useAutomationsPlaceOf<Answer>(
@@ -148,6 +151,7 @@ export function useAutomationsPlaceOf<Answer>(
 
 export interface AutomationsOpen {
   readonly onOpen: AutomationsRoute["onOpen"];
+  readonly onPreload: (to: AutomationsPlace, workspace: string) => void;
   readonly standsAt: AutomationsRoute["standsAt"];
   readonly standingInNow: () => string | undefined;
 }
@@ -178,40 +182,56 @@ export function useAutomationsOpen(): AutomationsOpen {
     void navigate({ ...options, replace });
   };
 
-  return { onOpen, standsAt, standingInNow: () => standingAt(placeNow()).standingIn };
+  const onPreload = (to: AutomationsPlace, workspace: string) => {
+    void router.preloadRoute(navigationTo(to, workspace));
+  };
+
+  return {
+    onOpen,
+    onPreload,
+    standsAt,
+    standingInNow: () => standingAt(placeNow()).standingIn,
+  };
+}
+
+function setupOf(standing: AutomationsStanding) {
+  const { standingIn } = standing;
+
+  return standing.place.kind === AUTOMATIONS_PAGE.EDIT && standingIn !== undefined
+    ? ({
+        to: "/$workspace/automation/$automationId",
+        params: { workspace: standingIn, automationId: standing.place.automationId },
+      } as const)
+    : undefined;
 }
 
 export function useAutomationsRoute(input: { narrow: boolean }): AutomationsRoute {
   const router = useRouter();
   const navigate = useNavigate();
   const standing = useAutomationsPlace();
+  const placeNow = useWindowPlaceNow();
   const { onOpen, standsAt } = useAutomationsOpen();
   const deleted = useRoutedMemory().deletedAutomations;
-  const { standingIn } = standing;
-
-  const automation =
-    standing.place.kind === AUTOMATIONS_PAGE.EDIT && standingIn !== undefined
-      ? { workspace: standingIn, automationId: standing.place.automationId }
-      : undefined;
-
-  const setup =
-    automation === undefined
-      ? undefined
-      : ({ to: "/$workspace/automation/$automationId", params: automation } as const);
+  const setup = setupOf(standing);
 
   const onRuns = (shown: boolean) => {
-    if (setup === undefined || standing.runs === shown) return;
+    const now = standingAt(placeNow());
+    const setupNow = setupOf(now);
+
+    if (setupNow === undefined || now.runs === shown) return;
 
     if (shown) {
       void navigate({
         to: "/$workspace/automation/$automationId/runs",
-        params: setup.params,
+        params: setupNow.params,
         replace: !input.narrow,
       });
-    } else void navigate({ ...setup, replace: true });
+    } else void navigate({ ...setupNow, replace: true });
   };
 
   const onTurn = (workspace: string, pushes = false) => {
+    const { standingIn } = standingAt(placeNow());
+
     if (standingIn === undefined || standingIn === workspace) return;
     const { pathname } = router.history.location;
     void navigate({ href: pathUnder(pathname, workspace), replace: !pushes });

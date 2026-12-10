@@ -224,26 +224,6 @@ const WORD_BLOCKS = [
 
 const imageWords = { alt: filledText(INBOX_BOUNDS.MAX_ALT_CHARS) };
 
-const inboxBlockSchema = EffectSchema.Union([
-  ...WORD_BLOCKS,
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.IMAGE),
-    attachmentId: wireUuidSchema,
-    ...imageWords,
-  }),
-]);
-
-type InboxBlock = typeof inboxBlockSchema.Type;
-
-export type InboxCodeBlock = Extract<InboxBlock, { type: typeof INBOX_BLOCK.CODE }>;
-
-export function codeLinesReadable(block: Pick<InboxCodeBlock, "startLine" | "endLine">): boolean {
-  return (
-    block.endLine >= block.startLine &&
-    block.endLine - block.startLine < INBOX_BOUNDS.MAX_CODE_LINES
-  );
-}
-
 const inboxPostBlockSchema = EffectSchema.Union([
   ...WORD_BLOCKS,
   EffectSchema.Struct({
@@ -636,6 +616,7 @@ export const inboxThreadPostInputSchema = EffectSchema.Struct({
   body: filledText(INBOX_BOUNDS.MAX_MESSAGE_CHARS),
   to: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_ADDRESSEE_CHARS)),
   ask: EffectSchema.optionalKey(inboxAskInputSchema),
+  replaces: EffectSchema.optionalKey(inboxKeySchema),
 });
 
 export type InboxThreadPostInput = typeof inboxThreadPostInputSchema.Type;
@@ -978,11 +959,13 @@ export const inboxItemSchema = EffectSchema.Struct({
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
   updatedAt: countedNumber,
+  touched: EffectSchema.optionalKey(countedNumber),
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.optionalKey(countedNumber),
   remindAt: EffectSchema.optionalKey(countedNumber),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
+  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
 });
 

@@ -9,6 +9,7 @@ import {
   type FeedbackSubmission,
   feedbackDelivery,
 } from "@repo/features/feedback";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Config, Effect, Option, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { RESEND } from "./resend.js";
@@ -17,6 +18,7 @@ export const AGENT_FEEDBACK_DOOR = {
   MCP: "MCP",
   CLI: "CLI",
   API: "API",
+  AGENT: PRODUCT_NAME,
 } as const;
 
 export type AgentFeedbackDoor = (typeof AGENT_FEEDBACK_DOOR)[keyof typeof AGENT_FEEDBACK_DOOR];

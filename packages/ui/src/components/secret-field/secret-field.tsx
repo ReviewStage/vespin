@@ -4,7 +4,7 @@ import { CheckIcon, HideSecretIcon, ShowSecretIcon } from "../../icons/lucide-gl
 import type { ShownError } from "../../reported-failure.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { FormField } from "../form-field/form-field.js";
-import { Spinner } from "../spinner/spinner.js";
+import { SPINNER_MEANS, Spinner } from "../spinner/spinner.js";
 import {
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_END,
@@ -87,7 +87,7 @@ export function SecretField({
           <span className="absolute inset-y-0 end-1.5 flex items-center">
             {status === SECRET_FIELD_STATUS.CHECKING ? (
               <span className="inline-grid size-6 place-items-center">
-                <Spinner label={statusLabel} />
+                <Spinner label={statusLabel} means={SPINNER_MEANS.PROGRESS} />
               </span>
             ) : status === SECRET_FIELD_STATUS.ACCEPTED ? (
               <span

@@ -40,7 +40,15 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 function chatLine(asks: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. An acknowledgment with nothing new to add is a 👍 reaction with \`${AGENT_TOOL.REACT_CHAT}\`, never a message. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too. Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people. ${asks ? `Ask a person only for what no agent can get: a decision, a fact only they know, or an account action only they can take, such as granting access or adding a secret in Settings, and never ask them to paste a secret's value. Run or check anything else, such as a command, CI, a release, or a page, yourself or with an agent. Where missing access stops you, ask once for that access, never to run each command. Keep one open ask per question, put related questions in one ask, and withdraw an ask with \`${AGENT_TOOL.WITHDRAW_ASK}\` once it is answered elsewhere or overtaken.` : "Answer, report, and ask there, as a coworker would on Slack."}`;
+}
+
+function replyLine(standing: AgentStanding): string {
+  if (standing.open.has(TOOL_GATE.UNMANAGED)) {
+    return "The developer reads your last message before you stop as your reply, so put everything essential in it.";
+  }
+
+  return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
 }
 
 function asksInChat(standing: AgentStanding): boolean {
@@ -108,16 +116,27 @@ function ownLine(
   return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
+const WHOSE_IDENTITY = {
+  [COMMIT_BY.REQUESTER]: "the GitHub account of the member who asked for this work",
+  [COMMIT_BY.TOKEN]: "the developer's GitHub account",
+  [COMMIT_BY.APP]: `the ${PRODUCT_NAME} GitHub App's bot`,
+} as const satisfies Record<(typeof COMMIT_BY)[keyof typeof COMMIT_BY], string>;
+
+function trailerLines(coAuthors: readonly string[]): string {
+  const quoted = coAuthors.map((each) => `\`${each}\``);
+
+  return quoted.length === 1 ? quoted.join("") : `these lines, one each: ${quoted.join(", ")}`;
+}
+
 function authorshipLine(authorship: CommitAuthorship | undefined): string {
-  const whose =
-    authorship?.by === COMMIT_BY.DEVELOPER
-      ? "the developer's GitHub account"
-      : `the ${PRODUCT_NAME} GitHub App's bot`;
+  const whose = WHOSE_IDENTITY[authorship?.by ?? COMMIT_BY.APP];
+
+  const coAuthors = authorship?.coAuthors ?? [];
 
   const trailer =
-    authorship?.coAuthor === undefined
+    coAuthors.length === 0
       ? "Add no `Co-authored-by` trailer."
-      : `End every commit message with a blank line and \`${authorship.coAuthor}\`.`;
+      : `End every commit message with a blank line and ${trailerLines(coAuthors)}.`;
 
   return `Your git identity is set to ${whose}; leave it alone. ${trailer}`;
 }
@@ -166,7 +185,7 @@ function publishLines(
     `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
-    `Once your pull request is open, and again after a push that changes what you checked, say how you checked it with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`: the tests and checks you ran, what you clicked through or reproduced, and the pictures you showed with \`${AGENT_TOOL.SHOW_MEDIA}\` where the change is visible.`,
+    `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
@@ -274,12 +293,10 @@ export function coderInstructions(
           `For a plan, a design, or research, ${publishes ? "commit no document: " : ""}show a page with \`${AGENT_TOOL.SHOW_PAGE}\`${posts && !chats ? " and post it in a thread" : ""}.`,
         ]
       : []),
-    chats
-      ? chatLine(asks)
-      : "The developer reads your last message before you stop as your reply, so put everything essential in it.",
+    chats ? chatLine(asks) : replyLine(standing),
     ...(posts && !chats
       ? [
-          `When you need something from the developer, or have something ready for them to look at, post it in a thread with \`${INBOX_TOOLS.POST.name}\`. If someone asks you something on a thread, answer on that thread, not just in your reply. Every post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead.`,
+          `If someone asks you something on a thread, answer on that thread, not just in your reply. Every \`${INBOX_TOOLS.POST.name}\` post reaches the developer as a notification, so never post one that needs nothing of them: no thanks or acknowledgment, no confirmation that you did what they just told you, such as arming auto-merge or queueing a merge, no news that a pull request merged or its checks passed, and no correction of a link or a number, even where they wrote to you on a thread: say it in your reply instead.`,
           ...(own.startedByAgent
             ? [
                 `Another agent started you: post your own threads, and send it each one's mention with \`${AGENT_TOOL.MESSAGE_AGENT}\`, so it posts none of its own on the same thing.`,
@@ -347,12 +364,12 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, leaving \`model\` and \`effort\` out so it runs on your own model, which already runs on the member's credentials, unless the member asked for a model or an effort, or their instructions or memory name one (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
     ...managerRepositoryLines(place),
     `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `When you create a task, start an agent, or make a Manager because of a member's message, pass that message's id as \`fromMessage\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
-    `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
+    `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
     ...(asks
       ? [

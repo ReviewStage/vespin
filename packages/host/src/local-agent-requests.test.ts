@@ -8,8 +8,10 @@ import {
   deviceAgentTempFolder,
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Predicate, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { answeredLocalAgentRequest, writtenAgentFile } from "./local-agent-requests.js";
 import { freshFileWritten } from "./node/fresh-file.js";
 
@@ -17,7 +19,38 @@ const AGENT = "6f1c2b9e-1d3a-4c55-9a0e-2f6b8c1d0e11";
 
 const NODE = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+  Layer.provideMerge(
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("Nothing is sent.")),
+    ),
+  ),
 );
+
+interface Put {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+const storage = () => {
+  const puts: Put[] = [];
+
+  const client = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const body = Predicate.isTagged(request.body, "Stream")
+        ? new TextDecoder().decode(yield* Stream.mkUint8Array(request.body.stream))
+        : "";
+
+      puts.push({ method: request.method, url: request.url, headers: request.headers, body });
+
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
+    }).pipe(Effect.orDie),
+  );
+
+  return { puts, client };
+};
 
 const BOX = {
   env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1" },
@@ -142,6 +175,46 @@ describe("answeredLocalAgentRequest", () => {
         yield* fileSystem.symlink(`${root}/planted`, `${root}/tmp/vespin`);
         const answer = yield* read(root, `${layout.sharedFiles}/notes.txt`);
         assert.deepStrictEqual(answer, { kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE, bytes: null });
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
+
+  it.effect(
+    "puts an agent's file to the presigned address with its headers and the file's bytes, and puts nothing for a file outside its places",
+    () =>
+      Effect.gen(function* () {
+        const { root, layout } = yield* staged;
+        const { puts, client } = storage();
+        const url = "https://store.blob.example/agent/notes.txt?signature=fixture";
+        const headers = { "x-content-type": "text/plain", "x-allow-overwrite": "0" };
+
+        const upload = (path: string) =>
+          answeredLocalAgentRequest(layout, anchorsUnder(root), BOX, {
+            kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE,
+            args: { path, url, headers },
+          }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+
+        const own = yield* upload(`${layout.attachments}/notes.txt`);
+        const escaped = yield* upload(`${layout.checkoutPath}/escape.txt`);
+
+        assert.deepStrictEqual(
+          [own, escaped],
+          [
+            { kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE, uploaded: true },
+            { kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE, uploaded: false },
+          ],
+        );
+        assert.deepStrictEqual(
+          puts.map((put) => ({
+            method: put.method,
+            url: put.url,
+            headers: {
+              "x-content-type": put.headers["x-content-type"],
+              "x-allow-overwrite": put.headers["x-allow-overwrite"],
+            },
+            body: put.body,
+          })),
+          [{ method: "PUT", url, headers, body: "the agent's own" }],
+        );
       }).pipe(Effect.scoped, Effect.provide(NODE)),
   );
 });

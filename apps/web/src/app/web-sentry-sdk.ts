@@ -13,6 +13,7 @@ import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
 import { usageDataTransportOptions } from "@repo/features/sentry-usage-data";
 import { sendShownFailure } from "@repo/features/shown-failure";
 import { sharesUsageData } from "@repo/host/app-state";
+import { PANEL_SPAN } from "@repo/panel/panel-spans";
 import { sentrySendTracer } from "@repo/panel/send-traces";
 import { appStateQuery } from "@repo/panel/use-app-state";
 import {
@@ -34,6 +35,7 @@ import {
   withStreamedSpan,
 } from "@sentry/browser";
 import type { QueryClient } from "@tanstack/react-query";
+import { bootReadTimes } from "./boot-read-times";
 import type { WebSentry, WebSentryBuild } from "./web-sentry";
 
 type Client = NonNullable<ReturnType<typeof getClient>>;
@@ -125,7 +127,13 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
           op: PANEL_SPAN_OP,
           startTime: new Date(span.startedAt),
           parentSpan: null,
-          attributes: span.attributes(),
+          attributes:
+            span.name === PANEL_SPAN.WINDOW_FIRST_USABLE
+              ? {
+                  ...span.attributes(),
+                  ...bootReadTimes(span.endedAt - Date.now() + performance.now()),
+                }
+              : span.attributes(),
         }).end(new Date(span.endedAt));
       });
     },

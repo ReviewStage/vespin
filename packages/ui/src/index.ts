@@ -12,8 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/answer-summary/ask-event-lines.js";
-
 export * from "./components/app-ask/app-ask.js";
 
 export * from "./components/app-icon/app-icon.js";
@@ -220,6 +218,8 @@ export * from "./components/intro-card/intro-card.js";
 
 export * from "./components/keep-focus/keep-focus.js";
 
+export * from "./components/kept-pane/kept-pane.js";
+
 export * from "./components/labeled-rule/labeled-rule.js";
 
 export * from "./components/landing/landing-page.js";
@@ -227,6 +227,8 @@ export * from "./components/landing/landing-page.js";
 export * from "./components/landing/lost-page.js";
 
 export * from "./components/landing/site-foot.js";
+
+export * from "./components/later-row/later-row.js";
 
 export * from "./components/layout/layout.js";
 
@@ -243,6 +245,8 @@ export * from "./components/list-row/list-row-hint.js";
 export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mac-download-link/mac-download-link.js";
+
+export * from "./components/machine-card/machine-card.js";
 
 export * from "./components/mark-strip/mark-strip.js";
 
@@ -333,6 +337,8 @@ export * from "./components/pick-outline/pick-outline.js";
 export * from "./components/picture-set/picture-set.js";
 
 export * from "./components/picture-tile/picture-tile.js";
+
+export { PlaceholderScope } from "./components/placeholder-scope/placeholder-scope.js";
 
 export * from "./components/popover-icon-button/popover-icon-button.js";
 
@@ -553,6 +559,8 @@ export * from "./motion-timing.js";
 export * from "./near-view.js";
 
 export * from "./picture-expand.js";
+
+export * from "./scroll-kept.js";
 
 export * from "./status-tone.js";
 

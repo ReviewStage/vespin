@@ -148,12 +148,11 @@ import {
   WrenchIcon,
 } from "@repo/ui/icons";
 import {
-  MARKDOWN_HTML_STEP,
+  MARKDOWN_STEP,
   type MarkdownComponents,
   type MarkdownNodeProps,
   type MarkdownSteps,
   type MarkdownTaskTick,
-  TRANSCRIPT_REMARK_STEPS,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
 import { UNREPORTED } from "@repo/ui/reported-failure";
@@ -172,7 +171,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import remarkBreaks from "remark-breaks";
 import { ActorGlyph, ActorLine, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -320,11 +318,17 @@ interface WordsNode {
   readonly children?: readonly WordsNode[];
 }
 
+interface SourceSpan {
+  readonly start: { readonly offset?: number };
+  readonly end: { readonly offset?: number };
+}
+
 interface MarkdownNode extends WordsNode {
   readonly url?: string;
   readonly alt?: string | null;
   readonly title?: string | null;
   readonly identifier?: string;
+  readonly position?: SourceSpan;
   children?: readonly MarkdownNode[];
   data?: { hName?: string; hProperties?: Record<string, string> };
 }
@@ -482,6 +486,31 @@ function markTaskKeys(node: MarkdownNode): void {
   });
 }
 
+function spansAlike(first: SourceSpan | undefined, second: SourceSpan | undefined): boolean {
+  return first?.start.offset === second?.start.offset && first?.end.offset === second?.end.offset;
+}
+
+function isAutolink(node: MarkdownNode): boolean {
+  const words = node.children?.length === 1 ? node.children[0] : undefined;
+
+  return (
+    node.type === "link" && words?.type === "text" && spansAlike(node.position, words.position)
+  );
+}
+
+function unlinkAddresses(node: MarkdownNode): void {
+  if (node.children === undefined) return;
+  node.children = node.children.flatMap((child) =>
+    isAutolink(child) ? (child.children ?? []) : [child],
+  );
+
+  for (const child of node.children) unlinkAddresses(child);
+}
+
+function unlinkAddressesStep(): (tree: MarkdownNode) => void {
+  return unlinkAddresses;
+}
+
 function markTaskKeysStep(): (tree: MarkdownNode) => void {
   return markTaskKeys;
 }
@@ -534,11 +563,12 @@ function markDocumentStep(): (tree: MarkdownNode) => void {
   return markDocument;
 }
 
-function remarkPluginsFor(typed: boolean, asDocument: boolean): MarkdownSteps {
+function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolean): MarkdownSteps {
   return [
-    ...TRANSCRIPT_REMARK_STEPS,
-    ...(typed ? [remarkBreaks] : []),
+    MARKDOWN_STEP.TRANSCRIPT_REMARK,
+    ...(typed ? [MARKDOWN_STEP.LINE_BREAKS] : []),
     markTaskKeysStep,
+    ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
   ];
 }
@@ -763,11 +793,11 @@ export function GitHubPictureLink({ src, alt }: { src: string; alt: string }): R
 }
 
 const GITHUB_REHYPE_PLUGINS: MarkdownSteps = [
-  MARKDOWN_HTML_STEP.PARSE,
+  MARKDOWN_STEP.HTML_PARSE,
   githubRedress,
-  MARKDOWN_HTML_STEP.SANITIZE,
+  MARKDOWN_STEP.HTML_SANITIZE,
   inlinePictures,
-  MARKDOWN_HTML_STEP.HARDEN,
+  MARKDOWN_STEP.HTML_HARDEN,
 ];
 
 const GITHUB_REMARK_PLUGINS = [wholeRendering];
@@ -863,6 +893,7 @@ export function TranscriptWords({
   asDocument = false,
   streaming = false,
   line = false,
+  autolinks = true,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -870,8 +901,13 @@ export function TranscriptWords({
   asDocument?: boolean | undefined;
   streaming?: boolean | undefined;
   line?: boolean | undefined;
+  autolinks?: boolean | undefined;
 }): ReactNode {
-  const remarkPlugins = useMemo(() => remarkPluginsFor(typed, asDocument), [typed, asDocument]);
+  const remarkPlugins = useMemo(
+    () => remarkPluginsFor(typed, asDocument, autolinks),
+    [typed, asDocument, autolinks],
+  );
+
   const { components, allowedTags, literal } = useElementDraw(element);
 
   return (
@@ -975,6 +1011,7 @@ const CALL_ICON = {
   [CALL_KIND.SLACK_READ]: ScrollTextIcon,
   [CALL_KIND.SLACK_REACT]: SmilePlusIcon,
   [CALL_KIND.MCP_SERVER_DRAFT]: PlugIcon,
+  [CALL_KIND.SEND_FEEDBACK]: SendIcon,
   [CALL_KIND.START_AGENT]: PlayIcon,
   [CALL_KIND.ADD_SUGGESTION]: CornerDownRightIcon,
   [CALL_KIND.ARCHIVE_AGENT]: ArchiveIcon,
@@ -1018,6 +1055,7 @@ const CALL_ICON = {
   [CALL_KIND.CHAT_THREAD_READ]: ScrollTextIcon,
   [CALL_KIND.CHAT_SEARCH]: SearchIcon,
   [CALL_KIND.CHAT_REACT]: SmilePlusIcon,
+  [CALL_KIND.CHAT_EDIT]: PencilLineIcon,
   [CALL_KIND.LIST_TASKS]: () => <EntityGlyph kind={ENTITY_KIND.PLAN} />,
   [CALL_KIND.REMEMBER]: () => <GLYPH.MEMORY />,
   [CALL_KIND.RECALL]: () => <GLYPH.MEMORY />,

@@ -148,10 +148,22 @@ it.effect(
         }),
       );
 
-      for (const bearer of [undefined, desktop, elsewhere]) {
+      const metadata = `resource_metadata="${METADATA_URL}"`;
+
+      for (const [bearer, challenge] of [
+        [undefined, `Bearer ${metadata}`],
+        [
+          desktop,
+          `Bearer error="invalid_token", error_description="no token payload", ${metadata}`,
+        ],
+        [
+          elsewhere,
+          `Bearer error="invalid_token", error_description="invalid access token", ${metadata}`,
+        ],
+      ] as const) {
         const refused = yield* post(fetch, bearer);
         assert.equal(refused.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
-        assert.equal(refused.challenge, `Bearer resource_metadata="${METADATA_URL}"`);
+        assert.equal(refused.challenge, challenge);
       }
 
       const forbidden = yield* post(fetch, unscoped);

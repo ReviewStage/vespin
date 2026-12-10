@@ -19,6 +19,7 @@ import {
   type MachineCommandResult,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandKindsRead,
   storedMachineCommandText,
 } from "@repo/features/machine-command-wire";
@@ -26,7 +27,7 @@ import { MACHINES_READ, type MachinesLiveAnswer } from "@repo/features/machine-l
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Layer, Predicate, PubSub, Stream } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Predicate, PubSub, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   composeMachineCommands,
@@ -46,6 +47,8 @@ import { scriptedSpawner } from "./testing/scripted-spawner.js";
 import { windowFocus } from "./window-focus.js";
 
 const ACCOUNT = "user-mac";
+
+const DEVICE_ID = "6b1f3c2e-8a4d-4e7b-9c1a-2d3e4f5a6b7c";
 
 const NOW = 1_800_000_000_000;
 
@@ -141,6 +144,7 @@ function scriptedService(
   const reads: { readonly userId: string; readonly kinds: readonly MachineCommandKind[] }[] = [];
   const claims: string[] = [];
   const beats: (readonly MachineCommandKind[])[] = [];
+  const usages: (MachineUsage | undefined)[] = [];
   const named: { readonly by: string; readonly device: string | undefined }[] = [];
   const joins: MachineDeviceJoinRequest[] = [];
   const savedSettings: MachineDeviceSettings[] = [];
@@ -331,10 +335,12 @@ function scriptedService(
           return { command };
         }),
       ),
-    listening: (kinds, device) =>
+    listening: (kinds, device, usage) =>
       Effect.sync(() => {
         beats.push(kinds);
         named.push({ by: "presence", device });
+
+        if (device !== undefined) usages.push(usage);
 
         return { listening: true } as const;
       }),
@@ -415,6 +421,7 @@ function scriptedService(
     reads,
     claims,
     beats,
+    usages,
     named,
     joins,
     savedSettings,
@@ -456,7 +463,12 @@ interface Gate {
     enabled: boolean;
     allowed: string[];
   };
-  device?: { id: string; apps: string[]; applyFails?: number };
+  device?: {
+    id: string;
+    apps: string[];
+    applyFails?: number;
+    usage?: Effect.Effect<MachineUsage | undefined>;
+  };
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
 }
@@ -542,6 +554,7 @@ const subject = (
           platform: DEVICE_PLATFORM.DARWIN,
           arch: DEVICE_ARCH.ARM64,
         }),
+        usage: gate.device.usage ?? Effect.succeed(undefined),
         settings: Effect.sync(() => ({
           commandMode: gate.mode,
           alwaysAllowedApps: [...(gate.device?.apps ?? [])],
@@ -599,6 +612,37 @@ it.effect("with the setting on Never, or no account signed in, the service is ne
       assert.deepEqual(service.reads, [], JSON.stringify(gate));
       assert.deepEqual(service.beats, [], JSON.stringify(gate));
       assert.deepEqual(spawner.spawned, []);
+    }
+  }),
+);
+
+it.effect("a machine's reading rides its beats, and one that never comes holds none back", () =>
+  Effect.gen(function* () {
+    const reading: MachineUsage = { cpu: 37, memory: 64 };
+
+    for (const [usage, sent] of [
+      [Effect.succeed(reading), reading],
+      [Effect.never, undefined],
+    ] as const) {
+      const service = scriptedService();
+
+      const { composer } = yield* subject(
+        service,
+        scriptedSpawner(() => ({ exitCode: 0 })),
+        {
+          mode: MACHINE_COMMAND_MODE.ALWAYS,
+          signedIn: true,
+          device: { id: DEVICE_ID, apps: [], usage },
+        },
+      );
+
+      yield* Effect.scoped(Effect.andThen(composer.lifetime, TestClock.adjust("1 minute")));
+
+      assert.ok(service.usages.length >= 3, `${String(service.usages.length)} beats in a minute`);
+      assert.ok(
+        service.usages.every((each) => each === sent),
+        JSON.stringify(service.usages),
+      );
     }
   }),
 );
@@ -762,4 +806,29 @@ it.effect(
         );
       }
     }),
+);
+
+it.effect("a helper that did not answer leaves the permissions unknown, never missing", () =>
+  Effect.gen(function* () {
+    const silent: ComputerUseHelperSeam = {
+      ask: () =>
+        Effect.succeed({
+          failure: COMPUTER_HELPER_FAILURE.FAILED,
+          message: "The computer-use helper did not answer in time, so it was stopped.",
+        }),
+    };
+
+    const { composer } = yield* subject(
+      scriptedService(),
+      scriptedSpawner(() => ({ exitCode: 0 })),
+      {
+        mode: MACHINE_COMMAND_MODE.ALWAYS,
+        signedIn: true,
+        computer: { helper: silent, enabled: true, allowed: [] },
+      },
+    );
+
+    const read = yield* Effect.result(composer.acts.COMPUTER_USE_STATUS({}));
+    assert.ok(Result.isFailure(read), "no permission is reported as missing");
+  }),
 );

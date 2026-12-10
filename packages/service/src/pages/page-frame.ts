@@ -1,10 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readPageVersion } from "@repo/database/models/task-pages";
-import {
-  PAGE_FRAME_STATUS,
-  PAGE_IN_MAC_APP_PATH,
-  type PageFrameAnswer,
-} from "@repo/features/page-frame";
+import { PAGE_IN_MAC_APP_PATH } from "@repo/features/page-frame";
+import { PAGE_FRAME_STATUS, type PageFrameAnswer } from "@repo/features/page-frame-answer";
 import { type PageOwner, pageVersionNumberSchema } from "@repo/features/page-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";

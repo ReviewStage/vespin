@@ -17,7 +17,17 @@ import {
   PROVIDER_KEY_STATUS,
   planLimitResetsAt,
 } from "@repo/features/provider-key-wire";
-import { DateTime, Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Redacted,
+  Result,
+  Schedule,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -67,7 +77,7 @@ const UNUSABLE_REFRESH_ERRORS: ReadonlySet<string> = new Set([
   "invalid_client",
 ]);
 
-const HTTP_STATUS = { OK: 200, BAD_REQUEST: 400, SERVER_ERROR: 500 } as const;
+const HTTP_STATUS = { OK: 200, BAD_REQUEST: 400, UNAUTHORIZED: 401, SERVER_ERROR: 500 } as const;
 
 const SealedCredentialsSchema = Schema.Struct({
   flow: Schema.Literal(CHATGPT_FLOW.CODEX_DEVICE),
@@ -95,7 +105,35 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const OAuthErrorSchema = Schema.Struct({ error: Schema.String });
+const OAUTH_ERROR_CODE_PLACES = [
+  Schema.Struct({ error: Schema.String }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.error,
+        encode: (code) => ({ error: code }),
+      }),
+    ),
+  ),
+  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.error.code,
+        encode: (code) => ({ error: { code } }),
+      }),
+    ),
+  ),
+  Schema.Struct({ code: Schema.String }).pipe(
+    Schema.decodeTo(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (read) => read.code,
+        encode: (code) => ({ code }),
+      }),
+    ),
+  ),
+] as const;
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -480,6 +518,16 @@ export const postToOpenAi = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 });
 
+function refreshTokenIsDead(status: number, codes: ReadonlyArray<string | undefined>): boolean {
+  if (status === HTTP_STATUS.UNAUTHORIZED) return true;
+
+  if (status < HTTP_STATUS.BAD_REQUEST || status >= HTTP_STATUS.SERVER_ERROR) return false;
+
+  return codes.some(
+    (code) => code !== undefined && UNUSABLE_REFRESH_ERRORS.has(code.toLowerCase()),
+  );
+}
+
 function renewedFrom(
   credentials: SealedCredentials,
   renewed: Option.Option<typeof CodexRefreshAnswerSchema.Type>,
@@ -565,16 +613,11 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const error = Option.getOrUndefined(
-          Option.map(Schema.decodeUnknownOption(OAuthErrorSchema)(body), (read) => read.error),
+        const codes = OAUTH_ERROR_CODE_PLACES.map((place) =>
+          Option.getOrUndefined(Schema.decodeUnknownOption(place)(body)),
         );
 
-        if (
-          status >= HTTP_STATUS.BAD_REQUEST &&
-          status < HTTP_STATUS.SERVER_ERROR &&
-          error !== undefined &&
-          UNUSABLE_REFRESH_ERRORS.has(error)
-        ) {
+        if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(
             userId,
             OWNER_KIND.provider,

@@ -26,9 +26,18 @@ export const SLACK_THREAD_ORIGIN = {
   START: "start",
   RUN_RESULT: "run_result",
   AGENT_POST: "agent_post",
+  MANAGER_APP: "manager_app",
 } as const;
 
 export type SlackThreadOrigin = (typeof SLACK_THREAD_ORIGIN)[keyof typeof SLACK_THREAD_ORIGIN];
+
+export const SLACK_MANAGER_APP_STATE = {
+  CREATED: "created",
+  INSTALLED: "installed",
+} as const;
+
+export type SlackManagerAppState =
+  (typeof SLACK_MANAGER_APP_STATE)[keyof typeof SLACK_MANAGER_APP_STATE];
 
 export const INBOX_ATTACHMENT_KIND = {
   IMAGE: "image",

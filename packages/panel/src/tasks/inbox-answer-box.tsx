@@ -1,4 +1,4 @@
-import { AGENT_KIND, type AgentAttachment, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
@@ -10,11 +10,12 @@ import {
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { Checkbox, type ComposerNote, STATUS_TONE } from "@repo/ui";
+import { type ComposerNote, STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { Equal } from "effect";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useDraftWords } from "../composer-drafts.js";
 import { useConnected } from "../connection.js";
 import { failureShown } from "../failure-report.js";
@@ -47,15 +48,11 @@ function sendFacts(
   draft: InboxDraft,
   thread: readonly InboxMessage[],
   nodAwaited: boolean,
-  starts: boolean,
 ): SendFacts {
-  const nod = nodAwaited && emptyBox(draft) && !starts;
+  const nod = nodAwaited && emptyBox(draft);
+  const sendable = nod || inboxThreadSend(thread, draft) !== undefined;
 
-  const sendable = starts
-    ? !emptyBox(draft) && draft.note.trim().length <= INBOX_BOUNDS.MAX_MESSAGE_CHARS
-    : nod || inboxThreadSend(thread, draft) !== undefined;
-
-  return { nod, sendable, missing: starts || nod ? undefined : inboxMissing(thread, draft) };
+  return { nod, sendable, missing: nod ? undefined : inboxMissing(thread, draft) };
 }
 
 function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
@@ -63,26 +60,6 @@ function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
     one.nod === other.nod &&
     one.sendable === other.sendable &&
     Equal.equals(one.missing, other.missing)
-  );
-}
-
-function NewThreadChoice({
-  offer,
-  checked,
-  held,
-  onChange,
-}: {
-  offer: AnswerNewThread;
-  checked: boolean;
-  held: boolean;
-  onChange: (checked: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <div className="inbox-new-thread flex min-w-0 pt-ui-8 pl-ui-4 text-muted-foreground">
-      <Checkbox checked={checked} disabled={held} onChange={onChange}>
-        {INBOX_BOX_WORDS.SEND_AS_NEW} {offer.agent}
-      </Checkbox>
-    </div>
   );
 }
 
@@ -106,25 +83,6 @@ interface AnswerBoxProps {
   onQuoteDoor?: ((door: ((words: string) => void) | undefined) => void) | undefined;
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
-  newThread?: AnswerNewThread | undefined;
-}
-
-export interface InstantStartIn {
-  readonly workspaceId: string;
-  readonly taskId: string | null;
-}
-
-export interface NewThreadStart {
-  readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
-  readonly clientKey: string;
-  readonly instantIn?: InstantStartIn | undefined;
-}
-
-export interface AnswerNewThread {
-  readonly agent: ReactNode;
-  readonly instant: boolean;
-  readonly onStart: (start: NewThreadStart) => Promise<string | undefined>;
 }
 
 function AnswerCard({
@@ -141,25 +99,21 @@ function AnswerCard({
   onQuoteDoor,
   onQuoted,
   onUnarchiveAgent,
-  newThread,
 }: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
   const typed = useDraftWords(control.placeOf(item));
   const beside = control.draftOf(item);
-  const [asNew, setAsNew] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const starts = newThread !== undefined && asNew;
-  const asks = controls !== undefined && !starts;
-  const sending = control.sending.has(item.id) || starting;
+  const asks = controls !== undefined;
+  const sending = control.sending.has(item.id);
   const acknowledgeHeld = useInboxAcknowledger();
   const row = inboxRowOf(item);
   const nodded = acknowledgedOnOpen(row, readerId) && !control.failed;
 
   const { nod, sendable, missing } = useWordsOf(
     typed,
-    (note) => sendFacts({ ...beside, note }, thread, awaitsNod(row) && !nodded, starts),
+    (note) => sendFacts({ ...beside, note }, thread, awaitsNod(row) && !nodded),
     sameSendFacts,
   );
 
@@ -173,11 +127,7 @@ function AnswerCard({
     focusMissing(box.current, lacks);
   };
 
-  const placeholder = starts
-    ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
-    : asks
-      ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
-      : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
+  const placeholder = asks ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER : CHAT_THREAD_WORDS.BOX;
 
   const kept = control.notes.get(item.id);
   const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
@@ -237,24 +187,6 @@ function AnswerCard({
     control.onAcknowledge(item, acknowledgeHeld);
   };
 
-  const start = (offer: AnswerNewThread) => {
-    const draft = control.draftOf(item);
-    const text = draft.note.trim();
-    const { attachments } = draft;
-    setRefusal(undefined);
-    control.onDraft(item, { ...draft, note: "", attachments: [] });
-
-    if (offer.instant) setAsNew(false);
-    else setStarting(true);
-    void offer.onStart({ text, attachments, clientKey: crypto.randomUUID() }).then((refused) => {
-      setStarting(false);
-
-      if (!offer.instant) setAsNew(false);
-
-      if (refused !== undefined) setRefusal(refused);
-    });
-  };
-
   const composer: AgentComposerControl = {
     held: { words: typed, attachments: beside.attachments },
     updateHeld: (next) => control.onHeld(item, next),
@@ -262,8 +194,7 @@ function AnswerCard({
     note: undefined,
     closed: undefined,
     send: () => {
-      if (starts) unarchived(() => start(newThread));
-      else if (nod) acknowledge();
+      if (nod) acknowledge();
       else if (missing !== undefined) refuse(missing);
       else unarchived(message);
     },
@@ -309,9 +240,7 @@ function AnswerCard({
             ? INBOX_BOX_WORDS.GOT_IT
             : archived
               ? ARCHIVED_AGENT_WORDS.SEND
-              : starts
-                ? INBOX_BOX_WORDS.START_THREAD
-                : INBOX_BOX_WORDS.SEND,
+              : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
@@ -320,17 +249,8 @@ function AnswerCard({
         }
         answer={{
           question: asks ? controls : undefined,
-          under:
-            newThread === undefined ? undefined : (
-              <NewThreadChoice
-                offer={newThread}
-                checked={asNew}
-                held={sending}
-                onChange={setAsNew}
-              />
-            ),
           sendable,
-          inWords: nod || starts,
+          inWords: nod,
           refuses:
             missing === undefined
               ? undefined

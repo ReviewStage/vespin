@@ -1,5 +1,5 @@
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
-import type { ManagerThreadView } from "./manager-threads-live.js";
+import { type ManagerThreadView, withChatReplies } from "./manager-threads-live.js";
 
 export interface ThreadReadGap {
   readonly above: number;
@@ -102,4 +102,13 @@ export function heldThreadRootOf(
   if (held !== undefined) return held.threadRoot ?? held.id;
 
   return messages?.find((message) => message.thread?.asked.includes(messageId) === true)?.id;
+}
+
+export function cardThreadOf(
+  thread: ManagerThreadView,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  read: ThreadRead | undefined,
+  readerId: string | undefined,
+): ManagerThreadView {
+  return withChatReplies(thread, withThreadReplies(chat, threadMessagesOf(read)), readerId);
 }

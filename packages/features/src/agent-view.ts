@@ -42,6 +42,8 @@ import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
+import { slackConfigTokenContract } from "./contract/slack-config-token.js";
+import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
 import { CONVERSATION_MEDIA_TYPE } from "./conversation-picture-wire.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -70,6 +72,7 @@ import {
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import {
   MEMORY_QUERY,
@@ -106,6 +109,15 @@ import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
+  slackConfigTokenRequestSchema,
+  slackConfigTokenSaveRequestSchema,
+} from "./slack-config-token-wire.js";
+import {
+  slackManagerAppCreateRequestSchema,
+  slackManagerAppListRequestSchema,
+  slackManagerAppRequestSchema,
+} from "./slack-manager-app-wire.js";
+import {
   soundAddRequestSchema,
   soundChoiceRequestSchema,
   soundIdSchema,
@@ -126,6 +138,8 @@ const AGENT_ACCOUNT_CALLS = {
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
   githubToken: githubTokenContract,
+  slackConfigToken: slackConfigTokenContract,
+  slackManagerApp: slackManagerAppContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -501,6 +515,45 @@ export const githubTokenSaveParamsSchema = githubTokenSaveRequestSchema;
 
 export type GitHubTokenSaveParams = typeof githubTokenSaveParamsSchema.Type;
 
+export const slackConfigTokenAnswerViewSchema = answerView(slackConfigTokenContract.read);
+
+export type SlackConfigTokenAnswerView = typeof slackConfigTokenAnswerViewSchema.Type;
+
+export const slackConfigTokenParamsSchema = slackConfigTokenRequestSchema;
+
+export type SlackConfigTokenParams = typeof slackConfigTokenParamsSchema.Type;
+
+export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchema;
+
+export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
+
+export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
+
+export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
+
+export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
+
+export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
+
+export const slackManagerAppCreateAnswerViewSchema = answerView(slackManagerAppContract.create);
+
+export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
+
+export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
+  slackManagerAppContract.installUrl,
+);
+
+export type SlackManagerAppInstallUrlAnswerView =
+  typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
+
+export const slackManagerAppParamsSchema = slackManagerAppRequestSchema;
+
+export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
+
+export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
+
+export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
+
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 
 export type SoundIdParams = typeof soundIdParamsSchema.Type;
@@ -690,6 +743,13 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
+export const agentInboxUnsendParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  clientKey: EffectSchema.NonEmptyString,
+});
+
+export type AgentInboxUnsendParams = typeof agentInboxUnsendParamsSchema.Type;
+
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -728,6 +788,20 @@ export type ManagerChatEditParams = typeof managerChatEditParamsSchema.Type;
 export const managerChatEditAnswerViewSchema = answerView(messagesContract.chatEdit);
 
 export type ManagerChatEditAnswerView = typeof managerChatEditAnswerViewSchema.Type;
+
+export const managerChatThreadDeleteParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatThreadDeleteRequestSchema.fields,
+});
+
+export type ManagerChatThreadDeleteParams = typeof managerChatThreadDeleteParamsSchema.Type;
+
+export const managerChatThreadDeleteAnswerViewSchema = answerView(
+  messagesContract.chatThreadDelete,
+);
+
+export type ManagerChatThreadDeleteAnswerView = typeof managerChatThreadDeleteAnswerViewSchema.Type;
 
 export const agentQueueParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

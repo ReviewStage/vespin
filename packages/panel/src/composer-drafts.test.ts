@@ -13,6 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { heldLines, keptLines, useDraftsOwner } from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
+import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
 
 import type { MessageSender } from "./tasks/use-agent-composer.js";
 import { NO_LOOKS } from "./tasks/use-task-looks.js";
@@ -71,6 +72,8 @@ const BILLING = task(
 const roots: Root[] = [];
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
+
+beforeAll(() => prefetchAgentPlaces());
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);

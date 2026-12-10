@@ -5,11 +5,20 @@ import { createdAt, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
 
-export interface RunnerLineFile {
+export interface StoredRunnerLineFile {
+  readonly path: string;
+  readonly mode: number;
+  readonly blobKey: string;
+  readonly byteCount: number;
+}
+
+export interface InlineRunnerLineFile {
   readonly path: string;
   readonly contents: string;
   readonly mode: number;
 }
+
+export type RunnerLineFile = StoredRunnerLineFile | InlineRunnerLineFile;
 
 export const runnerLine = pgTable(
   "runner_line",

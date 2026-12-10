@@ -3,7 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
@@ -19,17 +23,21 @@ import {
 } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { DateTime, Duration, Effect, Layer, Logger, Option, Result } from "effect";
+import { DateTime, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
 import { MemberServerFetch } from "../custom-mcp/public-fetch.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
-import { firstIntegrationAccount } from "../testing/integration-connect.js";
+import {
+  CONNECTOR_ASKED_NOTHING,
+  firstIntegrationAccount,
+  integrationConnectOf,
+} from "../testing/integration-connect.js";
 import {
   type Heard,
   LINEAR_AND_NOTION_CONNECT,
@@ -41,38 +49,48 @@ import { callConnectionTool, listConnectionTools } from "./connection-door.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
 import { storeTools } from "./integration-tool-store.js";
+import { INTEGRATION } from "./integrations.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
-const memberWithLinear = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-  const task = yield* startTask(userId, { name: "Teammate invitations" });
+const POSTHOG = INTEGRATION_PROVIDER.POSTHOG;
 
-  const started = yield* createAgent(userId, {
-    taskId: task.id,
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    repository: "acme/relay",
-    descriptionSnapshot: "# Teammate invitations\n",
-    prompt: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+const memberWith = (provider: IntegrationProvider) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const userId = `user-${randomUUID()}`;
+    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: "acme/relay",
+      descriptionSnapshot: "# Teammate invitations\n",
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+    });
+
+    const agent = Option.getOrThrow(started).agent;
+    const bearer = randomBytes(32).toString("base64url");
+    yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
+    yield* beginIntegrationSignIn(
+      userId,
+      firstIntegrationAccount(userId, provider),
+      `state-${userId}`,
+    );
+    assert.equal(yield* completeIntegrationSignIn(userId, provider, `state-${userId}`), true);
+    const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
+
+    return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
   });
 
-  const agent = Option.getOrThrow(started).agent;
-  const bearer = randomBytes(32).toString("base64url");
-  yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
-  yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, LINEAR), `state-${userId}`);
-  assert.equal(yield* completeIntegrationSignIn(userId, LINEAR, `state-${userId}`), true);
-  const admitted = Option.getOrThrow(yield* admitRunnerBearer(bearer));
-
-  return { userId, agentId: agent.id, workspaceId: agent.organizationId, admitted, bearer };
-});
+const memberWithLinear = memberWith(LINEAR);
 
 const managerAskedByDean = Effect.gen(function* () {
   const db = yield* Database;
@@ -153,6 +171,57 @@ function trackerFetch(heard: string[]): typeof globalThis.fetch {
   };
 }
 
+const POSTHOG_REVOKED = "pha_revoked";
+
+const POSTHOG_REFRESHED = "pha_refreshed";
+
+const POSTHOG_REFRESHING_CONNECT = integrationConnectOf((provider) =>
+  provider === POSTHOG
+    ? {
+        ...CONNECTOR_ASKED_NOTHING,
+        token: (_subject, { fresh }) =>
+          Effect.succeed({
+            token: Redacted.make(fresh ? POSTHOG_REFRESHED : POSTHOG_REVOKED),
+            expiresAt: Infinity,
+          }),
+      }
+    : { ...CONNECTOR_ASKED_NOTHING, configured: false },
+);
+
+function postHogAnswer(bearer: string): CallToolResult {
+  return bearer === `Bearer ${POSTHOG_REFRESHED}`
+    ? { content: [{ type: "text", text: "Stage" }] }
+    : {
+        content: [
+          {
+            type: "text",
+            text: "[organization-get]: INVALID_API_KEY: Verify your API key and account access.",
+          },
+        ],
+        isError: true,
+      };
+}
+
+const postHogServer = fakeHttpClientLayer(async (url, init) => {
+  const bearer = new Headers(init.headers).get("authorization") ?? "";
+
+  const server = new Server(
+    { name: "posthog-fake", version: "1.0.0" },
+    { capabilities: { tools: {} } },
+  );
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [{ name: "organization-get", inputSchema: { type: "object" } }],
+  }));
+  server.setRequestHandler(CallToolRequestSchema, () => postHogAnswer(bearer));
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  await server.connect(transport);
+
+  return url === INTEGRATION[POSTHOG].MCP_URL
+    ? transport.handleRequest(new Request(url, init))
+    : new Response("not found", { status: 404 });
+});
+
 function hearing(): Heard {
   return { calls: [], bearers: [] };
 }
@@ -205,6 +274,32 @@ it.layer(SUITE)("the integrations' door", (it) => {
           assert.ok(!said.includes(token), said);
           assert.ok(!said.includes(token.slice(0, 16)), said);
         }
+      }),
+  );
+
+  it.effect(
+    "a provider that refuses a grant's access token in its answer is asked again with one Vercel Connect refreshed",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(POSTHOG);
+
+        const called = yield* callConnectionTool(
+          member.admitted,
+          POSTHOG,
+          "organization-get",
+          {},
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NO_GITHUB,
+              LOCAL_AGENT_ENVIRONMENT,
+              POSTHOG_REFRESHING_CONNECT,
+              postHogServer,
+            ),
+          ),
+        );
+
+        assert.deepEqual(called, Result.succeed({ content: [{ type: "text", text: "Stage" }] }));
       }),
   );
 

@@ -146,6 +146,19 @@ export function inboxThreadOfRow(
   return missing.length === 0 ? drawn : [...drawn, ...missing].sort(inboxThreadOrder);
 }
 
+export function inboxRowThread(
+  digest: InboxDigest,
+  kept: readonly InboxMessage[] | undefined,
+): readonly InboxMessage[] {
+  if (kept === undefined) return inboxDigestThread(digest);
+  const carried = new Map(inboxDigestThread(digest).map((message) => [message.id, message]));
+
+  return inboxThreadOfRow(
+    digest,
+    kept.map((message) => carried.get(message.id) ?? message),
+  );
+}
+
 export function inboxRowDrawn(
   row: InboxRow,
   draw: (item: InboxItem) => InboxItem | undefined,

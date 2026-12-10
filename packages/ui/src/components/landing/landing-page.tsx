@@ -2,7 +2,6 @@ import { type ReactNode, useId } from "react";
 import { ICON_SIZE } from "../../icons/icons.js";
 import { MarkOrb } from "../../marks/mark-orb.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { TEXT_LINK_HEIGHT, TextLink } from "../text-link/text-link.js";
 import { type LandingCast, LandingCastProvider } from "./landing-desktop.js";
 import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field.js";
 import { LandingHeroApp } from "./landing-hero.js";
@@ -17,8 +16,8 @@ export { LANDING_SCENE, type LandingScene };
 
 const SCENE_FIELD: Readonly<Record<LandingScene, LandingFieldPattern | null>> = {
   [LANDING_SCENE.INBOX]: LANDING_FIELD.FLOW,
-  [LANDING_SCENE.AGENTS]: LANDING_FIELD.WAVES,
-  [LANDING_SCENE.AUTOMATIONS]: LANDING_FIELD.RINGS,
+  [LANDING_SCENE.CHIEF]: LANDING_FIELD.WAVES,
+  [LANDING_SCENE.MANAGERS]: LANDING_FIELD.RINGS,
   [LANDING_SCENE.DEVICES]: LANDING_FIELD.FLOW,
   [LANDING_SCENE.KEYS]: null,
   [LANDING_SCENE.STARTS]: LANDING_FIELD.RINGS,
@@ -27,13 +26,11 @@ const SCENE_FIELD: Readonly<Record<LandingScene, LandingFieldPattern | null>> = 
 export function LandingSection({
   title,
   lead,
-  more,
   scene,
   aside,
 }: {
   title: ReactNode;
   lead: ReactNode;
-  more?: { readonly label: string; readonly href: string } | undefined;
   scene: LandingScene;
   aside?: ReactNode;
 }): React.JSX.Element {
@@ -56,11 +53,6 @@ export function LandingSection({
             {title}
           </h2>
           <p className="ui-landing-lead">{lead}</p>
-          {more === undefined ? null : (
-            <TextLink href={more.href} height={TEXT_LINK_HEIGHT.CONTROL}>
-              {more.label} →
-            </TextLink>
-          )}
           {aside}
         </div>
         {stage}

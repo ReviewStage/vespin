@@ -22,7 +22,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
-import { fakeActPort, fakeActPortCalls, heldUntilClosed } from "../testing/app-bridge.js";
+import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
   settleQueries,
@@ -138,15 +138,19 @@ test("a reply the host refused that the overlay does not hold draws neither pend
   );
 });
 
-test("a sending reply's pool row draws its pictures", () => {
+test("a reply the service took that has not landed draws as sending from its pool row, pictures included, and an unsent row draws only from the outbox", () => {
   const sending = message("reply", UNSEQUENCED, {
     clientKey: "key-shot",
+    delivered: true,
     attachments: [
       { name: "shot.png", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=" },
     ],
   });
 
-  const drawn = itemThreadDrawn([sending], ITEM, { pending: [], undelivered: [] });
+  const drawn = itemThreadDrawn([sending, reply(UNSEQUENCED)], ITEM, {
+    pending: [],
+    undelivered: [],
+  });
 
   assert.deepEqual(
     drawn.pending.map((each) => each.attachments.map(({ name, data }) => [name, data])),
@@ -174,6 +178,23 @@ test("a first pool window with nothing sequenced keeps the carried thread, and a
   assert.deepEqual(
     { thread: drawn.thread.map((each) => each.text), pending: drawn.pending.length },
     { thread: ["Which branch?", "Ship it"], pending: 0 },
+  );
+});
+
+test("a chat ask kept on its chat row draws the Inbox's words, its pictures inline, and a row with none draws its own words", () => {
+  const inline = "Drafted.\n\n![Notes](https://vespin.dev/acme/files/notes)\n\nShip it?";
+
+  const asking = message("asking", 1, {
+    chatId: "6f7a8b9c",
+    text: "Drafted.\n\nShip it?",
+    itemText: inline,
+  });
+
+  const drawn = itemThreadDrawn([asking, message("follow", 2)], ITEM, OVERLAY);
+
+  assert.deepEqual(
+    drawn.thread.map((each) => each.text),
+    [inline, "message follow"],
   );
 });
 
@@ -247,18 +268,24 @@ test("a pane moved to an ask the device has not read draws none of the last ask'
 });
 
 test("an ask whose device read failed offers a retry that reads it again", async () => {
-  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+    [ACT_KIND.POOL_ROWS_RETRY]: async ({ kind, index, value }) => {
+      if (kind === POOL_KIND.MESSAGE && index === POOL_INDEX.ITEM && value === ITEM.id) {
+        holding({ [ITEM.id]: { rows: [message("opener", 1)] } });
+      }
+    },
+  });
   holding({ [ITEM.id]: { failed: true } });
   const draws: ItemThreadRows[] = [];
 
   await drawnFor(ITEM.id, draws);
-  const reread = vi.spyOn(fakeActPortCalls(), ACT_KIND.POOL_ROWS_RETRY);
   await act(async () => draws.at(-1)?.older.retry());
   await settleQueries();
 
   assert.deepEqual(
-    { failed: draws.at(-1)?.older.failed, asked: reread.mock.calls.at(-1)?.[0] },
-    { failed: true, asked: { kind: POOL_KIND.MESSAGE, index: POOL_INDEX.ITEM, value: ITEM.id } },
+    { failed: draws.at(-1)?.older.failed, rows: draws.at(-1)?.rows?.map(({ id }) => id) },
+    { failed: false, rows: ["opener"] },
   );
 });
 

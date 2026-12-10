@@ -66,6 +66,7 @@ import { type BrandColors, clearOf, type StatusTone, useColors } from "./tokens/
 import {
   CARD_SIZE,
   GLYPH_GAP,
+  LAYOUT_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
   SPACE,
@@ -246,6 +247,7 @@ export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 export const CHIP_SIZE = {
   SMALL: "small",
   REGULAR: "regular",
+  BUTTON: "button",
 } as const;
 
 export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
@@ -342,6 +344,96 @@ function SmallOptionChip({ label, onPress, look }: ChipProps) {
   );
 }
 
+type ChoiceButtonState = {
+  readonly picked: boolean;
+  readonly recommended: boolean;
+};
+
+function ButtonOptionFace({
+  label,
+  picked,
+  recommended,
+}: ChoiceButtonState & { readonly label: string }) {
+  const colors = useColors();
+  const corner = LAYOUT_SIZE.OUTLINED_BUTTON.RADIUS;
+
+  return (
+    <HStack
+      spacing={GLYPH_GAP.ROW}
+      modifiers={[
+        frame({ minHeight: LAYOUT_SIZE.OUTLINED_BUTTON.HEIGHT }),
+        padding({ horizontal: SPACE.S3 }),
+        background(
+          picked ? colors.ACCENT_WASH : colors.SURFACE,
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: corner }),
+        ),
+        strokeBorder({
+          content: picked ? colors.ACCENT : colors.CHIP_EDGE_STRONG,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "roundedRectangle",
+          cornerRadius: corner,
+          style: { lineWidth: CARD_SIZE.EDGE },
+        }),
+      ]}
+    >
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+          foregroundStyle(picked ? colors.ACCENT_TEXT : colors.TEXT),
+        ]}
+      >
+        {label}
+      </Text>
+      {recommended ? (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.BADGE, weight: "semibold" }),
+            foregroundStyle(colors.TEXT_MUTED),
+            lineLimit(1),
+            fixedSize(),
+          ]}
+        >
+          {RECOMMENDED}
+        </Text>
+      ) : null}
+    </HStack>
+  );
+}
+
+export function ChoiceButton({
+  label,
+  onPress,
+  picked,
+  recommended,
+}: ChoiceButtonState & {
+  readonly label: string;
+  readonly onPress: (() => void) | undefined;
+}) {
+  const heard = [
+    accessibilityLabel(label),
+    ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
+    ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
+  ];
+
+  const face = <ButtonOptionFace label={label} picked={picked} recommended={recommended} />;
+
+  if (onPress === undefined)
+    return <HStack modifiers={[accessibilityElement("ignore"), ...heard]}>{face}</HStack>;
+
+  return (
+    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
+      <HStack
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
+        {face}
+      </HStack>
+    </SwiftUIButton>
+  );
+}
+
 function OptionChip({ label, symbol, onPress, look }: ChipProps) {
   const colors = useColors();
   const recommended = look === CHIP_LOOK.RECOMMENDED || look === CHIP_LOOK.PICKED;
@@ -369,6 +461,16 @@ function OptionChip({ label, symbol, onPress, look }: ChipProps) {
 export function Chip(props: ChipProps) {
   const colors = useColors();
   const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
+
+  if (props.size === CHIP_SIZE.BUTTON)
+    return (
+      <ChoiceButton
+        label={label}
+        picked={look === CHIP_LOOK.PICKED}
+        recommended={look === CHIP_LOOK.RECOMMENDED}
+        onPress={onPress}
+      />
+    );
 
   if (OPTION_LOOKS.has(look))
     return props.size === CHIP_SIZE.SMALL ? (

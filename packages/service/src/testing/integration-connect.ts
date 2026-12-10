@@ -37,7 +37,6 @@ export const CONNECTOR_ASKED_NOTHING: ConnectorService = {
   authorize: () => Effect.die(new Error("this suite asks Connect nothing")),
   token: () => Effect.die(new Error("this suite asks Connect nothing")),
   revoke: () => Effect.die(new Error("this suite asks Connect nothing")),
-  evict: () => Effect.void,
 };
 
 const GRANTING_SIGN_IN_URL = "https://vercel.com/connect/authorize/fixture";

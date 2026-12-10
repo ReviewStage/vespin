@@ -2,7 +2,8 @@
   .ui-one-line {
     display: block;
     min-width: 0;
-    overflow: hidden;
+    overflow: clip;
+    overflow-clip-margin: var(--ui-inline-ref-bleed);
     white-space: nowrap;
   }
 

@@ -8,6 +8,7 @@ import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { type ReactNode, useId } from "react";
 import type { KawaiiProps } from "react-kawaii";
 import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
+import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
 import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
 
 export const MANAGER_FACE_SIZE = {
@@ -85,6 +86,18 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
   );
 }
 
+function TypingDots(): React.JSX.Element {
+  const framesLoaded = useLoopFramesLoaded(LOOP_FRAMES.TYPING_DOTS);
+
+  return (
+    <span className="ui-manager-face-typing" data-frames-loaded={framesLoaded || undefined}>
+      {TYPING_DOTS.map((dot) => (
+        <span key={dot} />
+      ))}
+    </span>
+  );
+}
+
 export function ManagerFace({
   face,
   size,
@@ -103,13 +116,7 @@ export function ManagerFace({
       aria-hidden="true"
     >
       {faceDrawing(drawableManagerFace(face), working, maskId)}
-      {working && TYPING_SEATS.has(size) ? (
-        <span className="ui-manager-face-typing">
-          {TYPING_DOTS.map((dot) => (
-            <span key={dot} />
-          ))}
-        </span>
-      ) : null}
+      {working && TYPING_SEATS.has(size) ? <TypingDots /> : null}
     </span>
   );
 }

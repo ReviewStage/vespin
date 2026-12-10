@@ -1,32 +1,19 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
-import {
-  type InboxAnyHolder,
-  type InboxListed,
-  type InboxOpened,
-  isUnread,
-  nodOnOpen,
-  settledOnRead,
-} from "@repo/features/inbox-list-model";
-import { REMIND_WORDS, remindWords } from "@repo/features/inbox-remind-times";
-import { markedNote, REMIND_REFUSED } from "@repo/features/inbox-write-words";
+import { isUnread, settledOnRead } from "@repo/features/inbox-list-model";
+import { markedNote } from "@repo/features/inbox-write-words";
 import { FAILURE_SURFACE, type FailureAbout } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { STATUS_TONE } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
-import { GLYPH } from "@repo/ui/icons";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { firstNotKept, KEPT, type Kept, notKept, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useAppCommand } from "../app-commands.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useToast } from "../toast.js";
-import { inboxItemChip } from "../toast-chip.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
-import type { InboxReminder, RemindSaying } from "./inbox-remind.js";
-import { useInboxPresses } from "./inbox-writes.js";
-import type { TaskInboxControl } from "./use-task-inbox.js";
 
 export interface MarkSaying {
   readonly quiet?: boolean | undefined;
@@ -43,7 +30,6 @@ export interface InboxReadMarks {
   readonly onOpenRead: (item: InboxFields, unread: boolean) => Promise<Kept>;
   readonly onMarkAll: (items: readonly InboxRow[], onRefused?: () => void) => void;
   readonly onMarkEach: (items: readonly InboxRow[], onRefused?: () => void) => void;
-  readonly onRemind: InboxReminder;
 }
 
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
@@ -64,8 +50,6 @@ export function useInboxReadMarks({
   const { mutateAsync: sendReadAll } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_INBOX_READ_ALL),
   );
-
-  const { mutateAsync: sendRemind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
 
   const refused = useCallback(
     (words: string, cause: unknown, about: FailureAbout) =>
@@ -165,53 +149,9 @@ export function useInboxReadMarks({
     [sendMark, nodAll, workspaceId, refused],
   );
 
-  const { remind } = useInboxPresses();
-
-  const onRemind = useCallback(
-    (
-      item: InboxFields,
-      until: number | null,
-      saying?: RemindSaying,
-      messageId?: string,
-    ): Promise<Kept> => {
-      const on = until === null ? undefined : messageId;
-
-      const pressed =
-        until === null || saying?.quiet === true ? undefined : remind([item], until, on);
-
-      return sendRemind(
-        on === undefined ? { itemId: item.id, until } : { itemId: item.id, until, messageId: on },
-      )
-        .catch(unreached)
-        .then((answer) => {
-          if ("failure" in answer) {
-            refused(until === null ? REMIND_REFUSED.CLEAR : REMIND_REFUSED.SET, answer, {
-              inboxItemId: item.id,
-              workspaceId,
-            });
-
-            return notKept(answer);
-          }
-
-          if (pressed !== undefined && until !== null) {
-            const when = remindWords(until, Date.now());
-            const said = pressed.keep(`${REMIND_WORDS.SET} ${when}`);
-            const chip = inboxItemChip([item]);
-
-            if (said !== undefined) {
-              toast({ ...said, glyph: GLYPH.TIME, words: REMIND_WORDS.SET, chip, afterChip: when });
-            }
-          }
-
-          return KEPT;
-        });
-    },
-    [sendRemind, remind, workspaceId, refused, toast],
-  );
-
   return useMemo(
-    () => ({ onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, onOpenRead: sendMark, onRemind }),
-    [onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, sendMark, onRemind],
+    () => ({ onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, onOpenRead: sendMark }),
+    [onMark, onMarkUnreadFrom, onMarkAll, onMarkEach, sendMark],
   );
 }
 
@@ -244,31 +184,4 @@ export function useReadOnOpen({
     APP_COMMAND.TOGGLE_READ,
     active && chosen !== undefined ? () => onMark(chosen, !isUnread(chosen)) : undefined,
   );
-}
-
-export function useNodOnOpen({
-  shown,
-  readerId,
-  control,
-}: {
-  shown: InboxListed<InboxAnyHolder> | undefined;
-  readerId: string | undefined;
-  control: Pick<TaskInboxControl, "drawn" | "failed" | "draftOf" | "onAcknowledge">;
-}): void {
-  const opened = useRef<InboxOpened | undefined>(undefined);
-  const { drawn, failed, draftOf, onAcknowledge } = control;
-  useEffect(() => {
-    if (shown === undefined) {
-      opened.current = undefined;
-
-      return;
-    }
-
-    if (!drawn || failed || readerId === undefined) return;
-    const { item } = shown;
-    const opening = nodOnOpen(opened.current, item, readerId, draftOf(item));
-    opened.current = opening.opened;
-
-    if (opening.nods) afterPaint(() => onAcknowledge(item));
-  }, [shown, readerId, drawn, failed, draftOf, onAcknowledge]);
 }

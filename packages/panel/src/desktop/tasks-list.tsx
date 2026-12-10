@@ -44,7 +44,7 @@ import {
   taskIdOf,
   tasksListGroups,
 } from "@repo/features/tasks-page-model";
-import { REFRESH_FAILED_WORDS, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
   AVATAR_SIZE,
@@ -114,7 +114,6 @@ import { useMemberDirectory } from "../member-directory.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
@@ -130,7 +129,7 @@ import { type OpenedTask, openedTaskOf, type TaskRowTab, useTaskRowTab } from ".
 import { TaskListRow } from "./task-list-row.js";
 import { CreatorFace, useStandingDoor, WaitingCount } from "./task-row-parts.js";
 import { type ListFolds, useListFoldsChoice } from "./tasks-page-choices.js";
-import { type NamedManager, useGroupedManagers } from "./tasks-page-managers.js";
+import type { NamedManager } from "./tasks-page-managers.js";
 import {
   assigneeFor,
   assigneeWords,
@@ -146,7 +145,7 @@ import { useTaskDrag } from "./use-row-drag.js";
 
 const TASKS = "Tasks";
 
-const READING_LINE = readingWords(TERM.TASK.many);
+const READING_LINE = loadingWords(TERM.TASK.many);
 
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
@@ -801,7 +800,7 @@ export function TasksList({
   const pins = usePins(tasks.typedNamesNow);
   const listTasks: ListTasks = { ...tasks, ...pins };
   const pictures = useRepositoryPictures();
-  const { filter, display } = frame;
+  const { filter, display, listed, managers } = frame;
   const directory = useMemberDirectory();
   const now = useMinute();
   const folds = useListFolds(frame.staged);
@@ -809,7 +808,6 @@ export function TasksList({
   const narrow = room === SHELL_ROOM.NARROW;
   const more = !useCoarsePointer();
   const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
-  const listed = useNamedTasks(tasks.typedNames, NAMED_ORDER.PINNED_FIRST, tasks.workspace?.id);
   const subTaskCounts = useMemo(() => childTaskCounts(listed), [listed]);
 
   const chosen = useMemo(
@@ -824,8 +822,6 @@ export function TasksList({
     listed.filter((task) => task.pinnedAt !== undefined),
     pinPlaceOf,
   ).map((task) => task.id);
-
-  const managers = useGroupedManagers(tasks.workspace?.id, listed);
 
   const people: GroupPeople = {
     creatorName: (creatorId) => creatorWords(creatorId, directory, listed),
@@ -863,6 +859,16 @@ export function TasksList({
         managers: managers.grouped,
         now,
       }),
+    [
+      filter,
+      display,
+      tasks.me,
+      tasks.workspace?.id,
+      listTasks.taskSections,
+      directory,
+      managers,
+      now,
+    ],
   );
 
   const drawsSettled = settledRowsDrawn(groups);
@@ -964,6 +970,7 @@ export function TasksList({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      subject={tasks.workspace?.id}
       newAbove={newAbove}
       label={TASKS}
       toolbar={frame.toolbar}

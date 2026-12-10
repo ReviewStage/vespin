@@ -171,7 +171,7 @@ function nestedFoldersOf(cwd: string): readonly string[] {
 
 function hooksOf(home: string, cwd: string, relay: RelayCommand) {
   const state = join(home, STATE_FOLDER);
-  const run = [relay.command, relay.script, AGY_CONTEXT_HOOK_ARG, cwd].map(quoted).join(" ");
+  const run = [relay.command, relay.script, AGY_CONTEXT_HOOK_ARG, cwd, home].map(quoted).join(" ");
   const folders = quoted(join(state, FOLDERS_FILE));
 
   return {

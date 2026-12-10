@@ -21,6 +21,13 @@ env:
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-synced
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- assertNotVisible: "Copy link"
+- assertVisible: ".*is up for your review.*"
+- takeScreenshot: pull-request-chip-held-dismissed
 - launchApp:
     clearState: true
     arguments:
@@ -40,3 +47,8 @@ env:
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-unknown
+- tapOn: "Copy link"
+- waitForAnimationToEnd
+- assertNotVisible: "Copy link"
+- assertVisible: ".*follows it once it merges.*"
+- takeScreenshot: pull-request-chip-held-copied

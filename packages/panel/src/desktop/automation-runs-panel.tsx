@@ -12,7 +12,7 @@ import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TRIGGER_CATALOG } from "@repo/features/trigger-catalog";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   BackButton,
   EmptyState,
@@ -20,6 +20,7 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_CURRENT,
   LIST_ROW_LEAD,
   LIST_ROW_META,
@@ -39,6 +40,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -65,7 +67,7 @@ export const CREATOR = "its creator";
 
 const RUN_THING = "Run";
 
-const READING_RUNS = readingWords("its runs");
+const READING_RUNS = loadingWords("its runs");
 
 const SKELETON_RUNS = [
   { title: "58%", line: "78%" },
@@ -254,6 +256,8 @@ function RunsBody({
   onOpenSetup,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const runsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(runsScroll, KEPT_SCROLL.AUTOMATION_RUNS, automationId);
   const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
 
   const linkedDrawn =
@@ -264,7 +268,7 @@ function RunsBody({
   }, [linkedRun, reached, linkedDrawn, onOlder]);
 
   return (
-    <ScrollArea>
+    <ScrollArea ref={runsScroll}>
       <div className="automation-runs-body flex min-h-full flex-col gap-control-gap p-ui-16">
         {headed ? (
           <div className="automation-runs-head px-ui-2">

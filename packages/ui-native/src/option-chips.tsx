@@ -7,7 +7,14 @@ import {
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { type ReactNode, useState } from "react";
-import { CHIP_LOOK, CHIP_SIZE, Chip, type ChipLook, type ChipSize } from "./button.js";
+import {
+  CHIP_LOOK,
+  CHIP_SIZE,
+  Chip,
+  type ChipLook,
+  type ChipSize,
+  ChoiceButton,
+} from "./button.js";
 import { SPACE } from "./tokens/space.js";
 
 const ROUNDING = 1;
@@ -16,7 +23,7 @@ export type ChipOption = {
   readonly label: string;
   readonly recommended: boolean;
   readonly picked?: boolean | undefined;
-  readonly onPress: () => void;
+  readonly onPress?: (() => void) | undefined;
 };
 
 export type ChipAct = {
@@ -43,11 +50,25 @@ export function OptionChips({
   readonly size?: ChipSize | undefined;
 }) {
   const [line, setLine] = useState<number | undefined>(undefined);
+  const [optionsLine, setOptionsLine] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState<number | undefined>(undefined);
-  const stacked = line !== undefined && room !== undefined && line > room + ROUNDING;
 
-  const chips = [
-    ...options.map((option) => (
+  const fits = (width: number | undefined) =>
+    width === undefined || room === undefined || width <= room + ROUNDING;
+
+  const stacked = !fits(line);
+  const moreBelow = stacked && more !== undefined && fits(optionsLine);
+
+  const optionChips = options.map((option) =>
+    size === CHIP_SIZE.BUTTON || option.onPress === undefined ? (
+      <ChoiceButton
+        key={option.label}
+        label={option.label}
+        picked={option.picked === true}
+        recommended={option.recommended}
+        onPress={option.onPress}
+      />
+    ) : (
       <Chip
         key={option.label}
         label={option.label}
@@ -55,19 +76,21 @@ export function OptionChips({
         size={size}
         onPress={option.onPress}
       />
-    )),
-    ...(more === undefined
-      ? []
-      : [
-          <Chip
-            key={more.label}
-            label={more.label}
-            look={more.look ?? CHIP_LOOK.QUIET}
-            size={size}
-            onPress={more.onPress}
-          />,
-        ]),
-  ];
+    ),
+  );
+
+  const moreChip =
+    more === undefined ? null : (
+      <Chip
+        key={more.label}
+        label={more.label}
+        look={more.look ?? CHIP_LOOK.QUIET}
+        size={size}
+        onPress={more.onPress}
+      />
+    );
+
+  const chips = moreChip === null ? optionChips : [...optionChips, moreChip];
 
   return (
     <ZStack
@@ -77,7 +100,14 @@ export function OptionChips({
         onGeometryChange(({ width }) => setRoom(width)),
       ]}
     >
-      {stacked ? (
+      {moreBelow ? (
+        <VStack alignment="leading" spacing={SPACE.S2}>
+          <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
+            {optionChips}
+          </HStack>
+          {moreChip}
+        </VStack>
+      ) : stacked ? (
         (fallback ?? (
           <VStack alignment="leading" spacing={SPACE.S2}>
             {chips}
@@ -94,6 +124,12 @@ export function OptionChips({
           modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
         >
           {chips}
+        </HStack>
+        <HStack
+          spacing={SPACE.S2}
+          modifiers={[fixedSize(), onGeometryChange(({ width }) => setOptionsLine(width))]}
+        >
+          {optionChips}
         </HStack>
       </HStack>
     </ZStack>

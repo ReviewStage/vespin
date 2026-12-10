@@ -24,7 +24,7 @@ import { ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowAt,
-  type VirtualRowContain,
+  type VirtualRowContainOf,
   type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
@@ -460,7 +460,7 @@ export function ConversationRows({
   estimate: number;
   gap: number;
   overscan?: number | undefined;
-  contain?: VirtualRowContain | undefined;
+  contain?: VirtualRowContainOf | undefined;
   listItems?: boolean;
   className?: string | undefined;
   rowClassName?: string | ((index: number) => string) | undefined;
@@ -520,6 +520,7 @@ export function ConversationRows({
         return lines.bringIn(key, then);
       },
       rowElement: (key) => now()?.rowElement(key),
+      blockElement: () => now()?.blockElement(),
       drawnKeys: () => now()?.drawnKeys() ?? [],
       keys: () => now()?.keys() ?? [],
       scrollToEnd: stick,

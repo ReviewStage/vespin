@@ -83,6 +83,7 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
   agentTurnChangesQuery,
   agentTurnChangesRetryMutation,
@@ -1866,7 +1867,7 @@ export function AgentChangesTab({
 }
 
 const TURN_CHANGES_WORDS = {
-  READING: "Reading the turn's changes",
+  READING: "Loading the turn's changes",
   FAILED: "The turn's changes could not be read.",
   GONE: "These changes are no longer available.",
   GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",
@@ -1893,9 +1894,11 @@ function useQueriedTurnChanges(
   shown: boolean,
   on: boolean,
 ): TurnChangesRead {
+  const reads = useShownWhileKept(shown);
+
   const changes = useQuery({
     ...agentTurnChangesQueryOptions(agentId, messageId),
-    enabled: on && shown,
+    enabled: on && reads,
   });
 
   const { refetch } = changes;

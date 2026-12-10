@@ -1,4 +1,4 @@
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task, TaskSummary } from "@repo/features/task-wire";
 import { type HeldDocumentRead, taskAsListed } from "@repo/features/tasks-model";
@@ -117,7 +117,6 @@ export function useTaskOpenSpan(
         switched: applied,
         heldSome: some,
         heldNewest: some && local,
-        placeholder: some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
       },
       taskId,
     );

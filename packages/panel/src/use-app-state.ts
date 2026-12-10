@@ -43,7 +43,6 @@ export {
   selectFailedRuns,
   selectInbox,
   selectInboxOn,
-  selectInboxStarts,
   selectInboxTasks,
   selectInboxWaiting,
   selectMachineCommandDevice,
@@ -390,9 +389,12 @@ export function onDocumentWritten(
   hearing.heard.add(heard);
 
   hearing.stop ??= client.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || !isAppStateQuery(event.query.queryKey)) return;
+    if (!isAppStateQuery(event.query.queryKey)) return;
+
+    if (event.type !== "updated" && event.type !== "removed") return;
     // SAFETY: the document's query holds the document.
-    const state = event.query.state.data as AppStateSnapshot | undefined;
+    const held = event.query.state.data as AppStateSnapshot | undefined;
+    const state = event.type === "removed" ? undefined : held;
 
     for (const each of [...hearing.heard]) each(state);
   });

@@ -1,9 +1,25 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { chatWorkWords } from "@repo/features/manager-chat-view";
-import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
-import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
+import {
+  CHAT_THREAD_DELETE_WORDS,
+  chatThreadDeleteBody,
+  chatWorkWords,
+} from "@repo/features/manager-chat-view";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import type { ContextMenuProps, DialogQuestion, MenuPlacement } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  CONFIRM_LOSS,
+  ConfirmDialog,
+  CopyIcon,
+  HeldMessageAction,
+  MoreButton,
+  moreLabel,
+  useConfirmDialog,
+  useMenu,
+} from "@repo/ui";
+import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -11,15 +27,11 @@ import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import {
-  type MessageRemind,
-  messageRemindEntries,
-  removeDueEntries,
-  useRemindPicker,
-} from "./inbox-remind.js";
+import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -27,6 +39,7 @@ import {
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import type { MessageLater } from "./message-later.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -40,6 +53,25 @@ function BarItem({ item }: { item: MenuAction }): ReactNode {
       {item.icon}
     </MessageAction>
   );
+}
+
+export interface ThreadDeleteOffer {
+  readonly replies: number;
+  readonly onDelete: () => void;
+}
+
+function threadDeleteQuestion({ replies }: ThreadDeleteOffer): DialogQuestion {
+  return {
+    title:
+      replies === 0
+        ? CHAT_THREAD_DELETE_WORDS.MESSAGE_TITLE
+        : CHAT_THREAD_DELETE_WORDS.THREAD_TITLE,
+    body: chatThreadDeleteBody(replies),
+    verb: replies === 0 ? CHAT_THREAD_DELETE_WORDS.MESSAGE : CHAT_THREAD_DELETE_WORDS.THREAD,
+    running: CHAT_THREAD_DELETE_WORDS.RUNNING,
+    loss: CONFIRM_LOSS.IRREVERSIBLE,
+    replayUnmasked: true,
+  };
 }
 
 interface MessageReactions {
@@ -59,8 +91,9 @@ export interface MessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
-  readonly remind?: MessageRemind | undefined;
+  readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
+  readonly deleteThread?: ThreadDeleteOffer | undefined;
 }
 
 export interface ChatMessageOffers
@@ -88,15 +121,16 @@ export function useMessageActions({
   onMarkUnread,
   work,
   resolve,
-  remind,
+  later,
   removeDue,
+  deleteThread,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
   const more = useMenu(true);
   const menu = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
-  const picker = useRemindPicker(room);
+  const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -137,6 +171,25 @@ export function useMessageActions({
           onSelect: work.onToggle,
         };
 
+  const deleting = useConfirmDialog(
+    { subject: deleteThread !== undefined, surfaceOpen: true },
+    neverBusyAct(() => deleteThread?.onDelete()),
+    confirmFailure(FAILURE_SURFACE.ACT),
+  );
+
+  const deleteItem: MenuAction | undefined =
+    deleteThread === undefined
+      ? undefined
+      : {
+          label:
+            deleteThread.replies === 0
+              ? CHAT_THREAD_DELETE_WORDS.MESSAGE
+              : CHAT_THREAD_DELETE_WORDS.THREAD,
+          icon: <GLYPH.DELETE aria-hidden="true" />,
+          danger: true,
+          onSelect: deleting.ask,
+        };
+
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
 
@@ -149,43 +202,47 @@ export function useMessageActions({
   ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
-    remind === undefined || placement === undefined
+    later === undefined || placement === undefined
       ? undefined
       : () =>
           picker.pick(
             { left: placement.x, top: placement.y, bottom: placement.y },
-            (at) => remind.onRemind(at),
-            remind.at,
+            (at) => later.onLater(at),
+            later.at,
           );
 
   const groups = () =>
     [
       ...leading,
-      remind === undefined
+      later === undefined
         ? removeDueEntries(removeDue)
-        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
+        : [laterEntry(later, pickFrom(menu.open?.placement))],
       present(workItem),
+      present(deleteItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
       present(copyItem, pin),
-      remind === undefined ? [] : messageRemindEntries(remind, pickFrom(more.open?.placement)),
+      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
       [...linkItems, ...present(readItem)],
+      present(deleteItem),
     ].filter((group) => group.length > 0);
 
   const offered =
     leading.some((group) => group.length > 0) ||
-    remind !== undefined ||
+    later !== undefined ||
     removeDue !== undefined ||
-    workItem !== undefined;
+    workItem !== undefined ||
+    deleteItem !== undefined;
 
   const moreOffered =
     copyItem !== undefined ||
     pin !== undefined ||
-    remind !== undefined ||
+    later !== undefined ||
     linkItems.length > 0 ||
-    readItem !== undefined;
+    readItem !== undefined ||
+    deleteItem !== undefined;
 
   const barItems = (
     [
@@ -218,6 +275,9 @@ export function useMessageActions({
     menu: (
       <>
         {picker.popover}
+        {deleteThread === undefined ? null : (
+          <ConfirmDialog open confirm={deleting} question={threadDeleteQuestion(deleteThread)} />
+        )}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
@@ -241,18 +301,23 @@ export function useMessageActions({
   };
 }
 
-export function useChatMessageActions({
-  message,
-  react,
-  pin,
-  ...offers
-}: ChatMessageOffers): ChatMessageActions {
+export interface ChatMarks {
+  readonly message: ManagerChatLiveMessage;
+  readonly react: ChatReact;
+  readonly pin: ChatPin;
+}
+
+export function useChatMarkOffers(
+  message: ManagerChatLiveMessage | undefined,
+  react: ChatReact | undefined,
+  pin: ChatPin | undefined,
+): Pick<MessageOffers, "reactions" | "pin"> {
   const [picking, setPicking] = useState(false);
   const items = useChatReactionMenu(message, react);
 
-  return useMessageActions({
-    ...offers,
-    words: message.text,
+  if (message === undefined) return {};
+
+  return {
     pin: chatPinItem(message, pin),
     reactions:
       react === undefined
@@ -269,5 +334,16 @@ export function useChatMessageActions({
             items,
             picking,
           },
-  });
+  };
+}
+
+export function useChatMessageActions({
+  message,
+  react,
+  pin,
+  ...offers
+}: ChatMessageOffers): ChatMessageActions {
+  const marks = useChatMarkOffers(message, react, pin);
+
+  return useMessageActions({ ...offers, words: message.text, ...marks });
 }

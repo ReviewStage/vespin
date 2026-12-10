@@ -62,7 +62,10 @@ const DESCRIPTION_EDIT = {
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
 const pictureSchema = Schema.Struct({
-  section: descriptionNoteSectionSchema,
+  section: describeWire(
+    descriptionNoteSectionSchema,
+    "The heading the picture goes under, as a note's section names it.",
+  ),
   path: describeWire(
     trimmedText(DESCRIPTION_EDIT.MAX_PATH_CHARS),
     "The picture's file in your sandbox, such as a screenshot you took, a recording you made of " +

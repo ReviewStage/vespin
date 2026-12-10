@@ -15,7 +15,7 @@ export type SuggestionCardColumns =
 
 const COLUMNS_CLASS = {
   [SUGGESTION_CARD_COLUMNS.FILL]: "grid-cols-suggestion-cards",
-  [SUGGESTION_CARD_COLUMNS.THREE]: "grid-cols-3 room-narrow:grid-cols-2",
+  [SUGGESTION_CARD_COLUMNS.THREE]: "grid-cols-suggestion-cards-three room-narrow:grid-cols-2",
 } as const satisfies Record<SuggestionCardColumns, string>;
 
 export function SuggestionCardGrid({

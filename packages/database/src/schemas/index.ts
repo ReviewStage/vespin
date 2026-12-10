@@ -88,6 +88,8 @@ export * from "./inbox-item-read.js";
 
 export * from "./inbox-message.js";
 
+export * from "./inbox-message-alias.js";
+
 export * from "./installed-skill.js";
 
 export * from "./integration.js";
@@ -104,8 +106,6 @@ export * from "./machine-command.js";
 
 export * from "./machine-command-ask.js";
 
-export * from "./manager-chat-message.js";
-
 export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
@@ -113,6 +113,8 @@ export * from "./manager-chat-reaction.js";
 export * from "./memory.js";
 
 export * from "./native-call-key.js";
+
+export * from "./origin.js";
 
 export * from "./personal-workspace.js";
 
@@ -138,7 +140,11 @@ export * from "./sandbox-owner.js";
 
 export * from "./sandbox-terminal-lease.js";
 
+export * from "./slack-config-token.js";
+
 export * from "./slack-installation.js";
+
+export * from "./slack-manager-app.js";
 
 export * from "./storage.js";
 
@@ -158,6 +164,8 @@ export * from "./task-read.js";
 
 export * from "./task-section.js";
 
+export * from "./task-stall.js";
+
 export * from "./thread-read.js";
 
 export * from "./usage.js";
@@ -175,6 +183,8 @@ export * from "./workspace-environment-variable.js";
 export * from "./workspace-experiment.js";
 
 export * from "./workspace-former-slug.js";
+
+export * from "./workspace-preference.js";
 
 export * from "./workspace-sandbox-script.js";
 

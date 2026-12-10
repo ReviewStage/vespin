@@ -180,6 +180,18 @@
           "dest": "/api/default.js?route=automations/webhook&id=$1"
         },
         {
+          "src": "/api/slack/managers/([^/]+)/oauth",
+          "dest": "/api/default.js?route=slack/managers/oauth&id=$1"
+        },
+        {
+          "src": "/api/slack/managers/([^/]+)/events",
+          "dest": "/api/default.js?route=slack/managers/events&id=$1"
+        },
+        {
+          "src": "/api/slack/managers/([^/]+)/interactivity",
+          "dest": "/api/default.js?route=slack/managers/interactivity&id=$1"
+        },
+        {
           "src": "/api/agents/mcp",
           "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
         },
@@ -428,6 +440,20 @@
           ]
         },
         {
+          "src": "/(?!api/|assets/).*",
+          "has": [
+            {
+              "type": "header",
+              "key": "sec-fetch-dest",
+              "value": "document"
+            }
+          ],
+          "headers": {
+            "Set-Cookie": "__vdpl=; Path=/assets; Max-Age=0; Secure; SameSite=Strict"
+          },
+          "continue": true
+        },
+        {
           "src": "/app\\.html",
           "status": 308,
           "headers": {
@@ -438,7 +464,7 @@
           "src": "/app/?",
           "dest": "/app.html",
           "headers": {
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -450,7 +476,7 @@
           "src": "/connect/[^/]+/?",
           "dest": "/app.html",
           "headers": {
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -462,7 +488,7 @@
           "src": "/(?!api/)[^/]+/(?:plan|tasks?|agent|inbox|channel|automations?|settings|person|admin)(?:/[^/]+)*/?",
           "dest": "/app.html",
           "headers": {
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -474,7 +500,7 @@
           "src": "/(?!(?:404|about|accept-invitation|account|admin|agents|api|app|assets|auth|billing|blog|board|changelog|cli|connect|connect-github|consent|dashboard|desktop-session|docs|download|downloads|feed|github-installed|guides|help|home|inbox|install|integration-connected|integrations|invite|join|k7x2|legal|login|logout|mac|mcp|mintlify-assets|new|notifications|oauth|open|page-in-mac-app|pages|plan|plans|pricing|privacy|r8v3|search|security|settings|sign-in|sign-out|sign-up|status|support|task|tasks|team|teams|terms|workspaces)/?$)(?=[A-Za-z0-9_-]{1,96}/?$)(?:[a-z0-9-]+|[A-Za-z0-9]{32}|personal-[A-Za-z0-9_-]+)/?",
           "dest": "/app.html",
           "headers": {
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ZR9TdSzwT79fdZSbP6SnZrwGzl9sScjCO0dM2Nu/Gls=' 'sha256-CVUfye640lNLPaIab92wg/Mrb15fSNpSO4h+zC3ffwc=' 'sha256-yQtHUIYbp/7uEpk4etoMHUf+ncQvch1kK7cF33ZOT24='; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://github.com https://avatars.githubusercontent.com https://avatars.slack-edge.com; font-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.ingest.us.sentry.io; worker-src 'self' blob:; frame-src 'self' https://vespin.page; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -515,13 +541,6 @@
             "Cross-Origin-Opener-Policy": "same-origin",
             "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()"
           }
-        },
-        {
-          "src": "/assets/[^/]+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2?)",
-          "headers": {
-            "Cache-Control": "public, max-age=31536000, immutable"
-          },
-          "continue": true
         },
         {
           "src": "/(?!api/|assets/).*",
@@ -585,6 +604,16 @@
           "src": "/[A-Za-z0-9_-]+/?",
           "dest": "/404.html",
           "status": 404
+        },
+        {
+          "handle": "hit"
+        },
+        {
+          "src": "/assets/[^/]+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2?|png)",
+          "headers": {
+            "Cache-Control": "public, max-age=31536000, immutable"
+          },
+          "continue": true
         }
       ]
     }

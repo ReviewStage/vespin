@@ -1,0 +1,27 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://agents/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8/page?page=2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a"
+- extendedWaitUntil:
+    visible: "Release plan"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*What ships in the invitations release.*"
+    timeout: 60000
+- assertNotVisible: "The page could not be read."
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-page

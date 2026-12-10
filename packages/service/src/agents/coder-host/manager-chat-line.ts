@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
@@ -12,11 +12,20 @@ import {
 import type { AwaitingLineMetadata } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  type AnsweredAsk,
+  answerCopyWords,
+  answeredAsk,
+  type InboxAnswers,
+  type InboxAsk,
+} from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { isPersonChatMetadata } from "@repo/features/transcript-lines";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import type { WithdrawChat } from "../../inbox/inbox-store.js";
 import type { SteerChat, SteerLine } from "./steer.js";
 
 const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
@@ -47,6 +56,70 @@ function chatEditWords(message: ManagerChatMessage, after: string): string {
   return `${message.authorName} edited message ${message.id}${thread}.\n\nBefore:\n${message.text}\n\nAfter:\n${after}`;
 }
 
+interface MessageSnapshot {
+  readonly text: string;
+  readonly answers: InboxAnswers | null;
+}
+
+interface InboxMessageEditShown {
+  readonly name: string;
+  readonly title: string;
+  readonly key: string;
+  readonly chatId: string | null;
+  readonly threadRoot: string | null;
+  readonly ask: InboxAsk | undefined;
+  readonly before: MessageSnapshot;
+  readonly after: MessageSnapshot;
+}
+
+function stepLines(answered: AnsweredAsk): string {
+  return answered.steps.map((step) => `- [${step.ticked ? "x" : " "}] ${step.words}`).join("\n");
+}
+
+function answerSnapshotWords(ask: InboxAsk | undefined, answers: InboxAnswers, text: string) {
+  const answered = answeredAsk(ask, answers);
+
+  return [answerCopyWords(answered, text), stepLines(answered)]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+export function chatAnswerWords(ask: InboxAsk | undefined, answers: InboxAnswers): string {
+  return answerSnapshotWords(ask, answers, "");
+}
+
+function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {
+  return snapshot.answers === null
+    ? snapshot.text
+    : answerSnapshotWords(ask, snapshot.answers, snapshot.text);
+}
+
+function editPlace(edit: InboxMessageEditShown): string {
+  if (edit.chatId === null) return `Inbox item ${edit.key}`;
+  const thread = edit.threadRoot === null ? "" : ` in thread ${edit.threadRoot}`;
+
+  return `message ${edit.chatId}${thread}`;
+}
+
+function inboxEditWords(edit: InboxMessageEditShown): string {
+  const what = edit.before.answers === null ? "reply on" : "answer to";
+  const was = snapshotWords(edit.ask, edit.before);
+  const now = snapshotWords(edit.ask, edit.after);
+
+  return `${edit.name} edited their ${what} "${edit.title}" (${editPlace(edit)}).\n\nBefore:\n${was}\n\nAfter:\n${now}`;
+}
+
+export function inboxEditLine(
+  edit: InboxMessageEditShown,
+  clientKey: string,
+): Omit<SteerLine, "sender"> {
+  return {
+    text: inboxEditWords(edit),
+    clientKey,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+  };
+}
+
 export function chatEditLine(
   message: ManagerChatMessage,
   after: string,
@@ -56,6 +129,33 @@ export function chatEditLine(
     text: chatEditWords(message, after),
     clientKey,
     metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+  };
+}
+
+const THREAD_PREVIEW_CHARS = 80;
+
+function threadPreview(text: string): string {
+  const [first = ""] = text.trim().split("\n");
+
+  return first.length > THREAD_PREVIEW_CHARS
+    ? `${first.slice(0, THREAD_PREVIEW_CHARS).trimEnd()}…`
+    : first;
+}
+
+function chatThreadDeleteWords(root: ManagerChatMessage): string {
+  return `${root.authorName} deleted the thread "${threadPreview(root.text)}".`;
+}
+
+export function chatThreadDeleteLine(
+  root: ManagerChatMessage,
+  clientKey: string,
+): Omit<SteerLine, "sender"> {
+  return {
+    text: chatThreadDeleteWords(root),
+    clientKey,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+    serverWords: "",
+    mentionWords: "",
   };
 }
 
@@ -115,6 +215,26 @@ export function inboxReplyChat(
           inboxMessageId: reply.inboxMessageId,
         }),
       }),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function withdrawChatOf(
+  agent: { readonly userId: string; readonly agentId: string },
+  key: string,
+): Effect.Effect<WithdrawChat | undefined, never, DatabaseServices> {
+  return readManagerChatMessage(agent.userId, agent.agentId, key).pipe(
+    Effect.map((asked) =>
+      Option.isSome(asked) && asked.value.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+        ? {
+            askId: asked.value.id,
+            chatId: mintedChatId(),
+            clientKey: randomUUID(),
+            authorName: asked.value.authorName,
+          }
+        : undefined,
     ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),

@@ -2,9 +2,15 @@
 
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { SURFACE_KIND, SURFACE_PLATFORM } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   POOL_INDEX,
@@ -13,10 +19,13 @@ import {
   type PoolRowsOlder,
   UNSEQUENCED,
 } from "@repo/host/pool-rows";
+import { KeptPane } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
+import type { PanelSpan } from "../panel-spans.js";
+import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -25,7 +34,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
-import { type ThreadRows, useThreadRows } from "./thread-rows.js";
+import { type ThreadRows, useMessagesOpenSpan, useThreadRows } from "./thread-rows.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -178,6 +187,51 @@ test("a Manager's chat draws its kept messages newest first, a queued send as pe
   assert.equal(chat?.before, 1);
 });
 
+test("a Manager's ask kept on its own chat row draws once in the chat and stands as its item's ask", async () => {
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
+  });
+
+  const asking = message("m1", 1, {
+    itemId: "item-1",
+    text: "Cut the release?",
+    ask: { type: INBOX_ASK.DECIDE, status: INBOX_ASK_STATUS.OPEN, options: [{ label: "Cut" }] },
+    item: {
+      id: "item-1",
+      agentId: MANAGER,
+      key: "chat-m1",
+      title: "Cut the release?",
+      revision: 1,
+      status: INBOX_STATUS.OPEN,
+      closedReason: null,
+      closedBy: null,
+      settledAt: null,
+      updatedAt: 1_800_000_000_001,
+    },
+  });
+
+  const chat = (await drawn([asking])).at(-1)?.chat;
+
+  assert.deepEqual(
+    chat?.messages.map(({ id }) => id),
+    ["chat-m1"],
+  );
+  assert.deepEqual(
+    chat?.asks?.map(({ key, status, thread }) => ({
+      key,
+      status,
+      thread: (thread ?? []).map(({ id, ask }) => ({ id, asked: ask?.status })),
+    })),
+    [
+      {
+        key: "chat-m1",
+        status: INBOX_STATUS.OPEN,
+        thread: [{ id: "m1", asked: INBOX_ASK_STATUS.OPEN }],
+      },
+    ],
+  );
+});
+
 test("reading earlier from the device's pool stops offering older once the thread holds its start", async () => {
   const asked: PoolRowsOlder[] = [];
 
@@ -197,4 +251,40 @@ test("reading earlier from the device's pool stops offering older once the threa
 
   assert.deepEqual(asked, [{ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: MANAGER }]);
   assert.equal(draws.at(-1)?.chat?.before, undefined);
+});
+
+function OpenSpan(): null {
+  useMessagesOpenSpan({
+    shown: true,
+    subject: MANAGER,
+    kind: SURFACE_KIND.CHAT,
+    switched: false,
+    heldSome: true,
+    heldNewest: true,
+    rows: 3,
+  });
+
+  return null;
+}
+
+test("a kept chat records an open each time it is shown again", () => {
+  const recorded: PanelSpan[] = [];
+  const uninstall = installSurfaceOpenRecorder((span) => recorded.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+  root = createRoot(globalThis.document.createElement("div"));
+
+  const draw = (shown: boolean) =>
+    act(() => root?.render(createElement(KeptPane, { shown, children: createElement(OpenSpan) })));
+
+  draw(true);
+  draw(false);
+  assert.equal(recorded.length, 1);
+
+  draw(true);
+  assert.equal(recorded.length, 2);
+  uninstall();
 });

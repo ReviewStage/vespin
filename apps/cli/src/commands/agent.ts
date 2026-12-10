@@ -1040,7 +1040,7 @@ const queueCommand = Command.make("queue", { agent: agentArgument }, ({ agent: i
   }),
 ).pipe(
   Command.withDescription(
-    "List the messages queued behind an agent's turn, and resume, hold, release, edit, delete, reorder, or steer them (your own agents only)",
+    "List the messages queued behind an agent's turn, and resume, hold, release, edit, delete, reorder, or steer them",
   ),
   Command.withSubcommands([
     queueResumeCommand,

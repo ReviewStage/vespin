@@ -15,6 +15,7 @@ node_modules/
 dist
 out
 .vite/
+.vitest/
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 

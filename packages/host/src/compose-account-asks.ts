@@ -34,6 +34,7 @@ import {
   providerKeysAnswerSchema,
 } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   declaredWrite,
   type EntityPool,
@@ -41,7 +42,17 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  FiberHandle,
+  Option,
+  Schedule,
+  Schema,
+  type Scope,
+  Semaphore,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -141,6 +152,12 @@ export type AccountAsksClient = Pick<
   | "removeAllowedCommand"
   | "saveGitHubToken"
   | "removeGitHubToken"
+  | "readSlackConfigToken"
+  | "saveSlackConfigToken"
+  | "removeSlackConfigToken"
+  | "listSlackManagerApps"
+  | "createSlackManagerApp"
+  | "slackManagerAppInstallUrl"
   | "forgetMemory"
   | "saveMemory"
   | "readSound"
@@ -764,6 +781,12 @@ function actsOf(
       memorySave((save) => asked(client.saveMemory(save)), { pool, made: memoriesMade }),
       { read: (save) => Effect.sync(() => memorySaved(dependencies, memoriesMade, save)) },
     ),
+    SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
+    SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
+    SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
+    SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
+    SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
+    SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
@@ -894,8 +917,22 @@ export function composeAccountAsks(
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
       fetched;
 
+    const laterHeldByClient = yield* FiberHandle.make();
+
     return {
-      methods: {},
+      methods: {
+        [GATEWAY_METHOD.ACCOUNT_LATER_HOLD]: () =>
+          Effect.as(
+            FiberHandle.run(
+              laterHeldByClient,
+              Effect.scoped(Effect.andThen(laterHold.hold, Effect.never)),
+              { onlyIfMissing: true },
+            ),
+            {},
+          ),
+        [GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD]: () =>
+          Effect.as(FiberHandle.clear(laterHeldByClient), {}),
+      },
       acts: actsOf(
         dependencies,
         asked,

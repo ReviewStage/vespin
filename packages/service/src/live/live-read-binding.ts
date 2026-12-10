@@ -6,7 +6,7 @@ import {
   liveStatementOf,
 } from "@repo/database/core/live-statement";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { TopicKind } from "@repo/database/sync/notification";
+import type { SyncTopic, TopicKind } from "@repo/database/sync/notification";
 import type { SyncTable } from "@repo/database/sync/sync-table";
 import {
   type AnyLiveRead,
@@ -220,10 +220,10 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     query: LiveReadQuery,
   ): Effect.Effect<void, HostedRefusal, WebServices>;
-  admitBeside?(
+  admitTopics?(
     params: LiveReadParams<Read>,
     query: LiveReadQuery,
-  ): Effect.Effect<void, HostedRefusal, WebServices>;
+  ): Effect.Effect<readonly SyncTopic[], HostedRefusal, WebServices>;
   serve?(
     params: Omit<LiveReadParams<Read>, keyof ServedParams<Read>>,
     query: LiveReadQuery,
@@ -376,9 +376,6 @@ export function bindLiveRead<
       `the live read ${read.name} moves on a cursor part, whose digest is not compared`,
     );
   }
-
-  if (binding.admit !== undefined && binding.admitBeside !== undefined)
-    throw new Error(`the live read ${read.name} admits both before and beside its parts`);
 
   const served = Object.values(read.params).includes(LIVE_PARAM.SERVED);
 

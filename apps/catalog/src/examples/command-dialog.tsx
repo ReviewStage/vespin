@@ -118,7 +118,7 @@ function CommandDialogExample(): React.JSX.Element {
           label="Command palette"
           placeholder="Search tasks"
           groups={[]}
-          loading="Reading tasks"
+          loading="Loading tasks"
         />
       </CatalogSection>
       <CatalogSection id="command-dialog-page" title="Drawn as a page, its headings' presses">

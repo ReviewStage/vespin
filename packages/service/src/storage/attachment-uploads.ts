@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type AttachmentUpload,
@@ -6,6 +7,7 @@ import {
 import type { StoredAttachment, StoredPhoneCopy } from "@repo/database/models/attachment-body";
 import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { mediaSampler } from "@repo/features/media-signature";
 import {
   MP4_TYPE,
   mp4IsSoundOnly,
@@ -15,7 +17,13 @@ import {
 import { Context, Effect, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "./attachment-blob-paths.js";
-import { BlobStore, type BlobStoreFailure, type PresignedUpload } from "./blob-store.js";
+import {
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+  type PresignedUpload,
+} from "./blob-store.js";
 
 export const SANDBOX_UPLOAD_SECONDS = 120;
 
@@ -38,6 +46,12 @@ export class AttachmentUploads extends Context.Service<
   AttachmentUploads,
   AttachmentUploadsValues
 >()("AttachmentUploads") {}
+
+export interface LandedUpload {
+  readonly byteCount: number;
+  readonly sha256: string;
+  readonly sample: Uint8Array;
+}
 
 export interface PhoneCopyBytes {
   readonly bytes: Uint8Array;
@@ -110,10 +124,109 @@ export function readBackUpload(
   });
 }
 
-function isPhoneCopy(copyType: string, bytes: Uint8Array): boolean {
-  if (bytes.byteLength > PHONE_VIDEO_BOUNDS.MAX_BYTES) return false;
+async function readThrough(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  maxBytes: number,
+): Promise<LandedUpload | undefined> {
+  const hash = createHash("sha256");
+  const sampler = mediaSampler();
+  let byteCount = 0;
 
-  return copyType === MP4_TYPE ? streamableMp4(bytes) : mp4IsSoundOnly(bytes);
+  while (true) {
+    const next = await reader.read();
+
+    if (next.done) break;
+    byteCount += next.value.byteLength;
+
+    if (byteCount > maxBytes) return undefined;
+    hash.update(next.value);
+    sampler.take(next.value);
+  }
+
+  return { byteCount, sha256: hash.digest("hex"), sample: sampler.sample() };
+}
+
+function landedOf(
+  pathname: string,
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Effect.Effect<Option.Option<LandedUpload>, BlobStoreFailure> {
+  return Effect.acquireUseRelease(
+    Effect.sync(() => stream.getReader()),
+    (reader) =>
+      Effect.tryPromise({
+        try: async () => Option.fromNullishOr(await readThrough(reader, maxBytes)),
+        catch: (cause) =>
+          new BlobStoreFailure({
+            operation: BLOB_STORE_OPERATION.GET,
+            reason: BLOB_STORE_FAILURE.REQUEST,
+            pathnames: [pathname],
+            cause,
+          }),
+      }),
+    (reader) => Effect.promise(() => reader.cancel().catch(() => undefined)),
+  );
+}
+
+export function readLandedUpload(
+  pathname: string,
+  terms: { readonly contentType: string; readonly maxBytes: number },
+): Effect.Effect<Option.Option<LandedUpload>, BlobStoreFailure> {
+  return Effect.gen(function* () {
+    const store = yield* BlobStore;
+    const found = yield* store.stream(pathname);
+
+    if (Option.isNone(found)) return Option.none();
+    const { stream, size, contentType } = found.value;
+
+    if (contentType !== terms.contentType || size > terms.maxBytes) {
+      yield* Effect.promise(() => stream.cancel().catch(() => undefined));
+
+      return Option.none();
+    }
+
+    return yield* landedOf(pathname, stream, terms.maxBytes);
+  });
+}
+
+export function copiedUpload(
+  blobKey: string,
+  contentType: string,
+): Effect.Effect<ReservedUpload, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const reserved = yield* reserveAttachmentUpload;
+    const store = yield* BlobStore;
+    yield* store.copy(blobKey, reserved.blobKey, contentType);
+
+    return reserved;
+  });
+}
+
+export function copyAttachment(
+  from: StoredAttachment,
+  contentType: string,
+): Effect.Effect<StoredAttachment, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const reserved = yield* copiedUpload(from.blobKey, contentType);
+    const stored = { id: reserved.id, blobKey: reserved.blobKey, byteCount: from.byteCount };
+    const copyType = phoneCopyType(contentType);
+
+    if (from.phone === undefined || copyType === undefined) return stored;
+    const store = yield* BlobStore;
+    yield* reserved.recordPhone;
+    yield* store.copy(from.phone.blobKey, reserved.phoneBlobKey, copyType);
+
+    return {
+      ...stored,
+      phone: { blobKey: reserved.phoneBlobKey, byteCount: from.phone.byteCount },
+    };
+  });
+}
+
+function isPhoneCopy(copyType: string, landed: LandedUpload): boolean {
+  if (landed.byteCount > PHONE_VIDEO_BOUNDS.MAX_BYTES) return false;
+
+  return copyType === MP4_TYPE ? streamableMp4(landed.sample) : mp4IsSoundOnly(landed.sample);
 }
 
 export function storeSandboxPhoneCopy(
@@ -135,14 +248,14 @@ export function storeSandboxPhoneCopy(
     const uploaded = yield* made(presigned).pipe(Effect.orElseSucceed(() => false));
 
     const landed = uploaded
-      ? yield* readBackUpload(pathname, {
+      ? yield* readLandedUpload(pathname, {
           contentType: copyType,
           maxBytes: PHONE_VIDEO_BOUNDS.MAX_BYTES,
         })
-      : Option.none<Uint8Array>();
+      : Option.none<LandedUpload>();
 
     if (Option.isSome(landed) && isPhoneCopy(copyType, landed.value)) {
-      return { blobKey: pathname, byteCount: landed.value.byteLength };
+      return { blobKey: pathname, byteCount: landed.value.byteCount };
     }
 
     yield* store.delete([pathname]);

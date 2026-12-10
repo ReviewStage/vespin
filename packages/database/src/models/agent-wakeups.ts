@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gte, isNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
@@ -62,6 +62,19 @@ const readStanding = SqlSchema.findOneOption({
     ),
 });
 
+const readOfAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, dueSince: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ agentId, dueSince }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentWakeupTable.id })
+        .from(agentWakeupTable)
+        .where(and(eq(agentWakeupTable.agentId, agentId), gte(agentWakeupTable.dueAt, dueSince)))
+        .limit(1),
+    ),
+});
+
 const deleteOne = SqlSchema.void({
   Request: Schema.Struct({ id: Schema.String }),
   execute: ({ id }) =>
@@ -83,6 +96,10 @@ export function bookAgentWakeup(agentId: string, wakeup: AgentWakeup): WakeupEff
 
 export function cancelAgentWakeup(agentId: string): WakeupEffect<void> {
   return deleteOfAgent({ agentId });
+}
+
+export function agentWakeupBooked(agentId: string, dueSince: Date): WakeupEffect<boolean> {
+  return Effect.map(readOfAgent({ agentId, dueSince }), Option.isSome);
 }
 
 export function standingAgentWakeup(id: string): WakeupEffect<Option.Option<StandingAgentWakeup>> {

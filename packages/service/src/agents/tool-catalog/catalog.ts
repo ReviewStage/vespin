@@ -42,6 +42,7 @@ import {
 } from "../../tasks/picture-look.js";
 import type { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { READ_AGENT_CHANGES_TOOL, runReadAgentChanges } from "../agent-changes-tool.js";
+import { runSendFeedback, SEND_FEEDBACK_TOOL } from "../agent-feedback-tool.js";
 import {
   AGENT_CALLER,
   type AgentCall,
@@ -112,9 +113,11 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
+  EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
   READ_CHAT_THREAD_TOOL,
+  runEditChat,
   runReactChat,
   runReadChatMessages,
   runReadChatThread,
@@ -233,6 +236,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
+  readonly deferredFor?: ToolGate;
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -248,7 +252,7 @@ interface ToolSpec<Name extends string> {
 
 type Served = Pick<
   CatalogTool,
-  "gates" | "alwaysLoad" | "content" | "watched" | "refused" | "variant"
+  "gates" | "alwaysLoad" | "deferredFor" | "content" | "watched" | "refused" | "variant"
 >;
 
 function served<const Name extends string>(
@@ -466,6 +470,7 @@ const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 const CATALOG = [
   served(INBOX_TOOLS.POST, postThreadDoor, {
     ...OWN_THREADS_LOADED,
+    deferredFor: TOOL_GATE.MANAGER,
     variant: (_experiments, open) =>
       open.has(TOOL_GATE.MANAGER)
         ? MANAGER_POST_THREAD_TOOL
@@ -596,6 +601,7 @@ const CATALOG = [
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
+  agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
@@ -609,6 +615,7 @@ const CATALOG = [
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(SEARCH_CHAT_TOOL, runSearchChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
@@ -642,6 +649,12 @@ export function listedTool(
   const spec = tool.variant(standing.experiments, standing.open);
 
   return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
+}
+
+export function loadsFirst(tool: CatalogTool, standing: AgentStanding): boolean {
+  if (tool.alwaysLoad !== true) return false;
+
+  return tool.deferredFor === undefined || !standing.open.has(tool.deferredFor);
 }
 
 export function offeredTools(standing: AgentStanding): readonly CatalogTool<ServedTool>[] {

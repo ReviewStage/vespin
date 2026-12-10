@@ -1,24 +1,205 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { findFromMessage } from "@repo/database/models/from-message";
-import { AGENT_KIND, type FromMessage } from "@repo/features/agent-wire";
-import { Effect, Option } from "effect";
+import {
+  type CarriedOrigin,
+  findTurnCause,
+  TURN_CAUSE,
+  type TurnCause,
+  type TurnLine,
+} from "@repo/database/models/from-message";
+import {
+  linkOrigins,
+  type NewOrigin,
+  type OriginSubject,
+  readAgentOriginsUngated,
+  recordOrigin,
+} from "@repo/database/models/origins";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
+import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
+import { Effect, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
 
-export function fromMessageOf(
+type CauseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+export interface CauseOrigin {
+  readonly originId: string;
+  readonly how: OriginLinkHow;
+  readonly said: { readonly managerId: string; readonly chatId: string } | null;
+}
+
+export interface WorkCause {
+  readonly origins: readonly CauseOrigin[];
+  readonly initiativeOf?: Agent;
+}
+
+const NO_CAUSE: WorkCause = { origins: [] };
+
+function saidOf(source: NewOrigin["source"]): CauseOrigin["said"] {
+  return source.kind === ORIGIN_KIND.MEMBER_MESSAGE
+    ? { managerId: source.managerId, chatId: source.chatId }
+    : null;
+}
+
+function carriedAs(how: OriginLinkHow) {
+  return (carried: CarriedOrigin): CauseOrigin => ({ ...carried, how });
+}
+
+export const recordedOrigins = (
+  source: NewOrigin["source"],
+  requesterUserId: string | null,
+  how: OriginLinkHow,
+): CauseEffect<readonly CauseOrigin[]> =>
+  recordOrigin({ source, requesterUserId }).pipe(
+    Effect.map((originId): readonly CauseOrigin[] => [{ originId, how, said: saidOf(source) }]),
+    Effect.catchTag("OriginSourceGone", () => Effect.succeed([])),
+  );
+
+const lineOrigin = (manager: Agent, line: TurnLine, how: OriginLinkHow) =>
+  recordedOrigins(
+    { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: line.chatId },
+    line.requesterUserId,
+    how,
+  );
+
+const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly CauseOrigin[]> =>
+  Effect.map(readAgentOriginsUngated(agent.id), (origins) =>
+    origins.map((each) => ({
+      originId: each.id,
+      how: ORIGIN_LINK_HOW.INHERITED,
+      said: saidOf(each.source),
+    })),
+  );
+
+const initiativeOf = (manager: Agent) =>
+  recordedOrigins(
+    { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
+    null,
+    ORIGIN_LINK_HOW.ONLY,
+  );
+
+const turnCauseOf = (manager: Agent, named: string | undefined) =>
+  Effect.flatMap(runningTurnOf(manager), (turnId) =>
+    findTurnCause(
+      { userId: manager.userId, agentId: manager.id, conversationId: manager.conversationId },
+      { turnId, named },
+    ),
+  );
+
+const ownOrInitiative = (manager: Agent): CauseEffect<WorkCause> =>
+  Effect.map(inheritedOf(manager), (own) =>
+    own.length > 0 ? { origins: own } : { origins: [], initiativeOf: manager },
+  );
+
+const saidOrigins = (
+  manager: Agent,
+  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.LINE | typeof TURN_CAUSE.CARRIED }>,
+): CauseEffect<readonly CauseOrigin[]> =>
+  cause.kind === TURN_CAUSE.LINE
+    ? lineOrigin(manager, cause, cause.how)
+    : Effect.succeed(cause.origins.map(carriedAs(cause.how)));
+
+const managerCause = (
+  manager: Agent,
+  cause: Exclude<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
+): CauseEffect<WorkCause> =>
+  cause.kind === TURN_CAUSE.NONE
+    ? ownOrInitiative(manager)
+    : Effect.map(saidOrigins(manager, cause), (origins) => ({ origins }));
+
+const severalOrigins = (
+  manager: Agent,
+  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
+) =>
+  Effect.map(
+    Effect.forEach(cause.lines, (line) => lineOrigin(manager, line, ORIGIN_LINK_HOW.INFERRED)),
+    (lines): readonly CauseOrigin[] => [
+      ...lines.flat(),
+      ...cause.origins.map(carriedAs(ORIGIN_LINK_HOW.INHERITED)),
+    ],
+  );
+
+const ownOrInitiativeOrigins = (manager: Agent): CauseEffect<readonly CauseOrigin[]> =>
+  Effect.flatMap(inheritedOf(manager), (own) =>
+    own.length > 0 ? Effect.succeed(own) : initiativeOf(manager),
+  );
+
+const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly CauseOrigin[]> => {
+  switch (cause.kind) {
+    case TURN_CAUSE.SEVERAL:
+      return severalOrigins(manager, cause);
+    case TURN_CAUSE.NONE:
+      return ownOrInitiativeOrigins(manager);
+    case TURN_CAUSE.LINE:
+    case TURN_CAUSE.CARRIED:
+      return saidOrigins(manager, cause);
+  }
+};
+
+function severalRequestersRefusal(names: readonly string[]): string {
+  return `Name fromMessage: this turn has messages from ${names.join(" and ")}.`;
+}
+
+export function causeOfCall(
   caller: Agent | undefined,
   named: string | undefined,
-): Effect.Effect<FromMessage | undefined, StoreFailure, DatabaseServices> {
-  if (caller?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
+): CauseEffect<Result.Result<WorkCause, string>> {
+  if (caller === undefined) return Effect.succeed(Result.succeed(NO_CAUSE));
+
+  if (caller.kind !== AGENT_KIND.MANAGER) {
+    return Effect.map(inheritedOf(caller), (origins) => Result.succeed({ origins }));
+  }
 
   return Effect.gen(function* () {
-    const turnId = yield* runningTurnOf(caller);
+    const cause = yield* turnCauseOf(caller, named);
 
-    const found = yield* findFromMessage(
-      { userId: caller.userId, agentId: caller.id, conversationId: caller.conversationId },
-      { turnId, named },
-    );
+    if (cause.kind === TURN_CAUSE.SEVERAL) {
+      return Result.fail(severalRequestersRefusal(cause.requesterNames));
+    }
 
-    return Option.getOrUndefined(found);
+    return Result.succeed(yield* managerCause(caller, cause));
   });
+}
+
+export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
+  if (sender.kind !== AGENT_KIND.MANAGER) {
+    return Effect.map(inheritedOf(sender), (origins) => ({ origins }));
+  }
+
+  return Effect.gen(function* () {
+    const cause = yield* turnCauseOf(sender, undefined);
+    const origins = yield* relayedOrigins(sender, cause);
+
+    return { origins };
+  });
+}
+
+export function fromMessageOfCause(cause: WorkCause): FromMessage | undefined {
+  const [primary] = cause.origins;
+
+  if (primary?.said == null) return undefined;
+  const how = primary.how === ORIGIN_LINK_HOW.INHERITED ? FROM_MESSAGE_HOW.INFERRED : primary.how;
+
+  return { agentId: primary.said.managerId, chatId: primary.said.chatId, how };
+}
+
+const originsOfCause = (cause: WorkCause): CauseEffect<readonly CauseOrigin[]> =>
+  cause.initiativeOf === undefined
+    ? Effect.succeed(cause.origins)
+    : initiativeOf(cause.initiativeOf);
+
+export function linkCause(subject: OriginSubject, cause: WorkCause): CauseEffect<void> {
+  return Effect.flatMap(originsOfCause(cause), (origins) =>
+    linkOrigins(
+      subject,
+      origins.map((each) => ({ originId: each.originId, how: each.how })),
+    ),
+  );
+}
+
+export function carriedChatIds(cause: WorkCause): readonly string[] {
+  return cause.origins.flatMap((each) => (each.said === null ? [] : [each.said.chatId]));
+}
+
+export function inheritedAll(cause: WorkCause): WorkCause {
+  return { origins: cause.origins.map((each) => ({ ...each, how: ORIGIN_LINK_HOW.INHERITED })) };
 }

@@ -25,12 +25,13 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
   type AppTranscriptGap,
+  type AppTranscriptNewestRead,
   type AppTranscriptRead,
   OWN_TRANSCRIPT,
 } from "@repo/host/app-state";
@@ -42,6 +43,7 @@ import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
   poolTurnsRetryMutation,
   transcriptQuery,
@@ -54,6 +56,9 @@ import {
   PANEL_SPAN_ATTRIBUTE,
   type PanelSpanAttribute,
   recordPanelSpan,
+  TRANSCRIPT_PATH,
+  TRANSCRIPT_PATH_ATTRIBUTE,
+  type TranscriptPath,
 } from "../panel-spans.js";
 import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
@@ -248,6 +253,42 @@ function leftTiming(transcript: TimedTranscript, timing: HoldTiming): void {
   if (calls.size === 0) holdsTimed.delete(transcript.agentId);
 }
 
+interface HoldDrawn {
+  readonly path: TranscriptPath;
+  readonly messages: readonly AgentTranscriptMessage[];
+  readonly measured: AppTranscript | readonly AgentTranscriptMessage[];
+  readonly read: AppTranscriptRead | undefined;
+}
+
+function heldDrawn(held: AppTranscript | undefined): HoldDrawn | undefined {
+  if (held === undefined) return undefined;
+
+  return { path: TRANSCRIPT_PATH.HELD, messages: held.messages, measured: held, read: held.read };
+}
+
+function turnsDrawn(messages: readonly AgentTranscriptMessage[] | undefined): HoldDrawn {
+  const drawn = messages ?? NO_MESSAGES;
+
+  return { path: TRANSCRIPT_PATH.SYNC, messages: drawn, measured: drawn, read: undefined };
+}
+
+function liveSpent(
+  newest: AppTranscriptNewestRead,
+  followedAt: number,
+  startedAt: number,
+): Partial<Record<PanelSpanAttribute, number>> {
+  const { liveSealedAt, liveRowsAt } = newest;
+
+  if (liveSealedAt === undefined || liveSealedAt < startedAt) return {};
+
+  return {
+    [PANEL_SPAN_ATTRIBUTE.LIVE_SEAL]: liveSealedAt - followedAt,
+    ...(liveRowsAt === undefined
+      ? undefined
+      : { [PANEL_SPAN_ATTRIBUTE.LIVE_ROWS]: Math.max(0, liveRowsAt - liveSealedAt) }),
+  };
+}
+
 function readSpent(
   read: AppTranscriptRead | undefined,
   startedAt: number,
@@ -269,6 +310,7 @@ function readSpent(
       : {
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
           [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: (newest.pastAskedAt ?? read.askedAt) - newest.laidAt,
+          ...liveSpent(newest, read.followedAt, startedAt),
         }),
   };
 }
@@ -276,7 +318,7 @@ function readSpent(
 function endHoldSpan(
   name: typeof PANEL_SPAN.TRANSCRIPT_FIRST_PAINT | typeof PANEL_SPAN.TRANSCRIPT_CAUGHT_UP,
   timing: HoldTiming,
-  held: AppTranscript,
+  drawn: HoldDrawn,
 ): void {
   const endedAt = Date.now();
 
@@ -285,10 +327,11 @@ function endHoldSpan(
     startedAt: timing.startedAt,
     endedAt,
     attributes: () => ({
-      [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: held.messages.length,
-      [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(held),
+      [TRANSCRIPT_PATH_ATTRIBUTE]: drawn.path,
+      [PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT]: drawn.messages.length,
+      [PANEL_SPAN_ATTRIBUTE.HELD_BYTES]: jsonBytes(drawn.measured),
       [PANEL_SPAN_ATTRIBUTE.CACHE_HIT]: timing.held ? 1 : 0,
-      ...readSpent(held.read, timing.startedAt, endedAt),
+      ...readSpent(drawn.read, timing.startedAt, endedAt),
     }),
   });
 }
@@ -314,16 +357,19 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  reads?: boolean | undefined;
   timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
   const { transcript, shown, timesOpen, onStatus } = input;
-  const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
+  const keptReads = useShownWhileKept(shown);
+  const reads = input.reads ?? keptReads;
+  const read = useHeld({ ...transcriptQuery(transcript), enabled: reads });
   const held = heldValue(read);
   const applied = useAppStateSlice(SELECT_TRANSCRIPTS_APPLIED) === true;
   const fromDevice = applied;
-  const turns = useTurnsTranscript(transcript, shown && fromDevice);
+  const turns = useTurnsTranscript(transcript, reads && fromDevice);
 
   const drawing: Drawing = fromDevice
     ? turns.drawing
@@ -346,8 +392,6 @@ export function useAgentTranscript(input: {
 
   const queryClient = useQueryClient();
   const timing = useRef<HoldTiming | undefined>(undefined);
-  const heldNow = useRef(held);
-  heldNow.current = held;
 
   const { agentId, callId } = transcript;
   useEffect(() => {
@@ -355,12 +399,11 @@ export function useAgentTranscript(input: {
     const key = callId === undefined ? { agentId } : { agentId, callId };
 
     const timed = joinedTiming(key, () => {
-      const standing = heldNow.current;
       const drawn = drawingNow.current;
 
       return {
         startedAt: Date.now(),
-        held: drawsSome(standing),
+        held: drawn.some,
         opening:
           timesOpen === undefined
             ? undefined
@@ -371,7 +414,6 @@ export function useAgentTranscript(input: {
                   switched: fromDevice,
                   heldSome: drawn.some,
                   heldNewest: drawn.newest,
-                  placeholder: drawn.some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.BLANK,
                 },
                 agentId,
               ),
@@ -391,21 +433,28 @@ export function useAgentTranscript(input: {
     };
   }, [shown, agentId, callId, timesOpen, fromDevice]);
 
+  const caughtUp = fromDevice
+    ? word !== undefined && turns.drawing.newest
+    : (word?.caughtUp ?? false);
+
   useEffect(() => {
     const timed = timing.current;
 
-    if (timed === undefined || fromDevice || !drawsSome(held)) return;
+    if (timed === undefined || !(drawing.some || caughtUp)) return;
+    const drawn = fromDevice ? turnsDrawn(turns.messages) : heldDrawn(held);
+
+    if (drawn === undefined) return;
 
     if (!timed.painted) {
       timed.painted = true;
-      endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, held);
+      endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, drawn);
     }
 
-    if (drawsNewest(held) && !timed.caughtUp) {
+    if (caughtUp && !timed.caughtUp) {
       timed.caughtUp = true;
-      endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, held);
+      endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, drawn);
     }
-  }, [held, shown, fromDevice]);
+  }, [drawing.some, caughtUp, fromDevice, turns.messages, held, shown]);
 
   useEffect(() => {
     const timed = timing.current;
@@ -502,7 +551,7 @@ export function useAgentTranscript(input: {
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
     statusKept: word !== undefined && pages === 0,
-    caughtUp: fromDevice ? word !== undefined && turns.drawing.newest : (word?.caughtUp ?? false),
+    caughtUp,
     hasOlder: fromDevice ? turns.hasOlder : before !== undefined,
     loadingOlder: fromDevice ? turns.loadingOlder : loadingOlder,
     olderFailed: fromDevice ? turns.olderFailed : olderFailed,
@@ -523,7 +572,7 @@ export function useAgentTranscript(input: {
         ? word.launch
         : undefined,
     launchUnstarted: word?.status === AGENT_STATUS.FAILED ? word.launchUnstarted : undefined,
-    reading: shown && !failed && messages.length === 0 && writing,
+    reading: !failed && messages.length === 0 && writing,
     failed,
     failedWith: held?.failure ?? (neverRead ? read.cause : undefined),
     onRetry,

@@ -9,8 +9,6 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   APP_SETTING_SCHEMA,
   describedSettings,
-  EXPERIMENT,
-  experimentOn,
   HOST_CAPABILITY,
   LISTED_EXPERIMENTS,
   type SettingsRowsInput,
@@ -28,6 +26,7 @@ import {
   SETTINGS_SECTION,
   SETTINGS_VIEW,
   type SettingsView,
+  settingsPageFormerTitles,
 } from "@repo/settings/settings-views";
 import {
   APP_COMMAND,
@@ -103,7 +102,7 @@ export function resultPageWord(page: SettingsView): string {
 
 const SETTINGS_NO_MATCH_WORDS = `${noMatchWords(TERM.RESULT)}. Try a page's name, such as Appearance, or fewer words.`;
 
-const INTEGRATION_WORDS = "connect disconnect integration";
+const INTEGRATION_WORDS = "connect disconnect integration integrations";
 
 const EXPERIMENT_WORDS = "experiment preview beta labs early try";
 
@@ -180,7 +179,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
         ? {
             id: provider,
             label: INTEGRATION_NAME[provider],
-            page: SETTINGS_VIEW.INTEGRATIONS,
+            page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
             haystack: [...integrationLines(provider), INTEGRATION_WORDS],
           }
         : undefined,
@@ -280,7 +279,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           ],
         }
       : undefined,
-    input.accountDrawn && experimentOn(input.settings.experiments, EXPERIMENT.CURSOR)
+    input.accountDrawn
       ? {
           id: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
           label: "Cursor",
@@ -476,11 +475,17 @@ export function searchSettings(
 
   const scored = corpus.pages.flatMap((page): { group: SettingsSearchGroup; score: number }[] => {
     const named = searchHit({ label: resultPageWord(page) }, query);
+
+    const formerly = settingsPageFormerTitles(page)
+      .map((former) => searchHit({ label: former }, query)?.score ?? -Infinity)
+      .reduce((best, score) => Math.max(best, score), -Infinity);
+
     const held = kept.filter(({ entry }) => entry.page === page).sort((a, b) => b.score - a.score);
-    const score = Math.max(named?.score ?? -Infinity, held[0]?.score ?? -Infinity);
+    const score = Math.max(named?.score ?? -Infinity, formerly, held[0]?.score ?? -Infinity);
 
     if (score === -Infinity) return [];
-    const group = { page, marks: named?.label, items: held.map(({ entry }) => entry) };
+    const marks = named?.label ?? (formerly === -Infinity ? undefined : []);
+    const group = { page, marks, items: held.map(({ entry }) => entry) };
 
     return [{ group, score }];
   });
@@ -671,7 +676,7 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
 }
 
 function resultIcon(entry: SettingsSearchResult): React.JSX.Element | undefined {
-  if (entry.page !== SETTINGS_VIEW.INTEGRATIONS) return undefined;
+  if (entry.page !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) return undefined;
   const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
 
   return provider === undefined ? undefined : <ProviderMark provider={provider} />;

@@ -6,7 +6,7 @@ import {
   findEmoji,
 } from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
-import { noMatchWords, readingWords } from "@repo/features/words";
+import { loadingWords, noMatchWords } from "@repo/features/words";
 import { queryOptions, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { memo, type ReactNode, useRef } from "react";
@@ -21,7 +21,7 @@ const EMOJI_KEY = ["icon-picker-emoji"] as const;
 
 const EMOJI_FAILED = "The emoji could not be loaded.";
 
-const EMOJI_READING = readingWords("emoji");
+const EMOJI_READING = loadingWords("emoji");
 
 const NO_EMOJI_MATCH = noMatchWords({ one: "emoji", many: "emoji" });
 

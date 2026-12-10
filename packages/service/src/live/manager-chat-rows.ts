@@ -1,11 +1,15 @@
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
-import type { InboxAnswers } from "@repo/features/inbox-wire";
+import { messages } from "@repo/database/schemas/storage";
+import { presentedClient } from "@repo/features/client-identity";
+import { WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -14,12 +18,17 @@ import {
   type ManagerChatAttachment,
   type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 
 const REACTION_ORDER = sql`array[${sql.join(
   Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
   sql`, `,
 )}]`;
+
+const REACTION_OF_ROW = sql`(${managerChatReaction.inboxMessageId} = ${inboxMessage.id}
+  or (${managerChatReaction.agentId} = ${chatColumns.agentId}
+    and ${managerChatReaction.messageId} = ${chatColumns.id}))`;
 
 const REACTION_LIST = {
   KINDS: "kind",
@@ -42,8 +51,7 @@ function reactionListOf<Value>(
         min(${managerChatReaction.emoji}) as emoji,
         min(${managerChatReaction.createdAt}) as given_at
       from ${managerChatReaction}
-      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
-        and ${managerChatReaction.messageId} = ${chatColumns.id}
+      where ${REACTION_OF_ROW}
       group by ${managerChatReaction.kind}
     ) as given
     order by array_position(${REACTION_ORDER}, given.kind), given.given_at, given.kind
@@ -72,8 +80,7 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
       left join ${user} on ${user.id} = ${managerChatReaction.reactorUserId}
       left join ${agentTable} on ${agentTable.id} = ${managerChatReaction.agentId}
         and ${managerChatReaction.reactorUserId} is null
-      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
-        and ${managerChatReaction.messageId} = ${chatColumns.id}
+      where ${REACTION_OF_ROW}
         and ${managerChatReaction.reactorUserId} is distinct from ${userId}
     ) as giver
     where giver.place <= ${sql.raw(String(MANAGER_CHAT_REACTION_NAMES))}
@@ -81,8 +88,9 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
-const PIN_OF_ROW = sql`${managerChatPin.agentId} = ${chatColumns.agentId}
-  and ${managerChatPin.messageId} = ${chatColumns.id}`;
+const PIN_OF_ROW = sql`(${managerChatPin.inboxMessageId} = ${inboxMessage.id}
+  or (${managerChatPin.agentId} = ${chatColumns.agentId}
+    and ${managerChatPin.messageId} = ${chatColumns.id}))`;
 
 const PINNED_AT = sql<Date | null>`(
   select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
@@ -103,23 +111,78 @@ const PINNED_BY_NAME = sql<string | null>`(
 )`;
 
 interface SaidRow {
+  readonly id: SQLWrapper;
   readonly itemId: SQLWrapper;
   readonly clientKey: SQLWrapper;
+  readonly author: SQLWrapper;
+  readonly text: SQLWrapper;
   readonly answers: SQLWrapper;
+  readonly attachments: SQLWrapper;
+  readonly ask: SQLWrapper;
+  readonly chatId: SQLWrapper;
+}
+
+function keyedAnswer(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`exists (
+    select 1 from ${inboxItem}
+    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
+  )`;
+}
+
+export function wordlessNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
+    and ${row.answers} is null and ${row.text} = '' and ${row.attachments} = '[]'::jsonb
+    and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
+}
+
+function withdrawNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.AGENT}
+    and ${row.ask} is null and ${row.answers} is null and ${row.chatId} is not null)`;
 }
 
 export function settlesAsk(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or exists (
-    select 1 from ${inboxItem}
-    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
-  )))`;
+  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
 }
 
-export const SLACK_MIRRORED = sql<boolean>`exists (
+export function noteHidden(row: SaidRow, shown: boolean): SQL<boolean> {
+  return shown
+    ? sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`
+    : sql<boolean>`(${wordlessNote(row)} or ${withdrawNote(row)})`;
+}
+
+export function wordlessShownTo(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= WORDLESS_NOTES.API_VERSION;
+}
+
+const SLACK_MIRRORED = sql<boolean>`exists (
   select 1 from ${slackAgentThread}
   where ${slackAgentThread.agentId} = ${chatColumns.agentId}
     and ${slackAgentThread.chatRoot} = ${chatColumns.id}
 )`;
+
+const SLACK_THREAD_URL = sql<string | null>`(
+  select 'https://slack.com/archives/' || ${slackAgentThread.channelId} || '/p' || replace(${slackAgentThread.threadTs}, '.', '')
+  from ${slackAgentThread}
+  where ${slackAgentThread.agentId} = ${chatColumns.agentId}
+    and ${slackAgentThread.chatRoot} = ${chatColumns.id}
+  limit 1
+)`;
+
+const SLACK_AUTHOR_PICTURE = sql<string | null>`(
+  select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
+  where ${chatColumns.authorUserId} is null
+    and ${messages.metadata} ->> 'by' is not null
+    and ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+)`;
+
+export const SLACK_THREAD_COLUMNS = {
+  slackMirrored: SLACK_MIRRORED,
+  slackThreadUrl: SLACK_THREAD_URL,
+  slackAuthorPicture: SLACK_AUTHOR_PICTURE,
+};
 
 export function managerChatMessageColumns(userId: string) {
   return {

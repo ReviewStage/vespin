@@ -15,6 +15,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -58,7 +59,9 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueLaterKept,
   dueThreadReminders,
+  FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
   fixtureResetPlan,
   type InboxReadMarks,
@@ -73,9 +76,14 @@ import {
   inboxSentRepliesAppState,
   inboxSentReply,
   inboxTasksView,
+  type KeptLater,
   type KeptQueues,
   type KeptViewChoices,
   landedThreadsAppState,
+  laterAppState,
+  laterChangeKept,
+  laterPutKept,
+  laterRemoveKept,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   managerChatThreadsAppState,
@@ -97,6 +105,7 @@ import {
   STREAMED_AGENT_ID,
   savedMemoriesAppState,
   streamedTurnAppState,
+  type ThreadReminder,
   type ThreadReminders,
   type ThreadResolves,
   type TopLanding,
@@ -298,6 +307,10 @@ const NO_QUEUES: KeptQueues = new Map();
 const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
 
 const NO_VIEW_CHOICES: KeptViewChoices = [];
+
+const LATER = new WeakMap<object, KeptLater>();
+
+const LATER_PUTS = new WeakMap<object, number>();
 
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
@@ -683,11 +696,12 @@ function keepChatSend(
   stageFixture(state);
 }
 
-function keepChatReaction(
+function keepChatPress(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   act: PortActCall,
 ): void {
-  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT || act.kind === ACT_KIND.AGENTS_CHAT_EDIT)
+    stageFixture(state);
 }
 
 function chatSentAppState(
@@ -808,8 +822,10 @@ export function stageFixture(
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (dueReminder && !THREAD_REMINDERS.has(state))
+  if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
+    LATER.set(state, dueLaterKept(LATER.get(state) ?? FIXTURE_LATER));
+  }
 
   if (machineAsk) MACHINE_ASKED.add(state);
 
@@ -898,7 +914,10 @@ export function stageFixture(
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
 
-  const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
+  const chosen = laterAppState(
+    viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES),
+    LATER.get(state) ?? FIXTURE_LATER,
+  );
 
   const laid = {
     ...withDescriptionDiagram(
@@ -920,7 +939,11 @@ export function stageFixture(
 
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
-  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const landed = heldReadManagers(
+    flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),
+    reading,
+  );
+
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
 
@@ -1014,6 +1037,39 @@ function landedRunsAppState(
 
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+const FLIPPED_MARKS = new WeakMap<object, number>();
+
+type ListedTask = TaskListParts["tasks"][number];
+
+function flippedTask(task: ListedTask, blocked: boolean): ListedTask {
+  if (blocked) return { ...task, blocked: true };
+  const { blocked: _blocked, ...unblocked } = task;
+
+  return unblocked;
+}
+
+function flippedMarksList(lists: TaskListParts, flips: number): TaskListParts {
+  const blocked = flips % 2 === 1;
+
+  const settled = lists.tasks.every(
+    (task) => task.id !== FIXTURE_IDS.TASK || (task.blocked === true) === blocked,
+  );
+
+  if (flips === 0 || settled) return lists;
+
+  return {
+    ...lists,
+    tasks: lists.tasks.map((task) =>
+      task.id === FIXTURE_IDS.TASK ? flippedTask(task, blocked) : task,
+    ),
+  };
+}
+
+export function flipMarks(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  FLIPPED_MARKS.set(state, (FLIPPED_MARKS.get(state) ?? 0) + 1);
   stageFixture(state);
 }
 
@@ -1248,6 +1304,85 @@ function keepViewChoice(
   stageFixture(state);
 
   return true;
+}
+
+function keptLater(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  kept: KeptLater,
+  id: string,
+): { readonly item: KeptLater[number] } | { readonly id: string } {
+  LATER.set(state, kept);
+  stageFixture(state);
+  const item = kept.find((row) => row.id === id);
+
+  return item === undefined ? { id } : { item };
+}
+
+function laterPutId(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): string {
+  const n = (LATER_PUTS.get(state) ?? FIXTURE_LATER.length) + 1;
+  LATER_PUTS.set(state, n);
+
+  return `6a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
+}
+
+function keepThreadReminderOn(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: KeptLater,
+  id: string,
+  until: number | null,
+): void {
+  const subject = held.find((row) => row.id === id)?.subject;
+  const chatId = subject !== undefined && "chatId" in subject ? subject.chatId : null;
+  const reminders = THREAD_REMINDERS.get(state);
+
+  if (chatId === null || reminders === undefined) return;
+  THREAD_REMINDERS.set(
+    state,
+    new Map(
+      [...reminders].flatMap(([root, reminder]): [string, ThreadReminder][] => {
+        if (reminder.messageId !== chatId) return [[root, reminder]];
+
+        return until === null ? [] : [[root, { ...reminder, until }]];
+      }),
+    ),
+  );
+}
+
+function keepLater(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): ReturnType<typeof keptLater> | undefined {
+  const held = LATER.get(state) ?? FIXTURE_LATER;
+
+  switch (act.kind) {
+    case ACT_KIND.LATER_PUT: {
+      const kept = laterPutKept(
+        held,
+        act.payload,
+        laterPutId(state),
+        Date.now(),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      );
+
+      return keptLater(state, kept, laterRowOn(kept, act.payload.subject)?.id ?? "");
+    }
+
+    case ACT_KIND.LATER_CHANGE: {
+      const until = act.payload.completed === true ? null : act.payload.remindAt;
+
+      if (until !== undefined) keepThreadReminderOn(state, held, act.payload.id, until);
+
+      return keptLater(state, laterChangeKept(held, act.payload, Date.now()), act.payload.id);
+    }
+
+    case ACT_KIND.LATER_REMOVE:
+      keepThreadReminderOn(state, held, act.payload.id, null);
+
+      return keptLater(state, laterRemoveKept(held, act.payload.id), act.payload.id);
+
+    default:
+      return undefined;
+  }
 }
 
 function keepInboxReadMark(
@@ -1571,6 +1706,10 @@ export function fixtureActs(
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
 
+        const later = keepLater(state, act);
+
+        if (later !== undefined) return Promise.resolve(later);
+
         const suggested = suggestionSent(state, act);
 
         if (suggested !== undefined) return Promise.resolve(suggested);
@@ -1600,7 +1739,7 @@ export function fixtureActs(
         keepInboxPastFeed(state, act.kind);
         keepSend(state, act, false);
         keepChatSend(state, act);
-        keepChatReaction(state, act);
+        keepChatPress(state, act);
 
         return Promise.resolve(staged.answer);
       };

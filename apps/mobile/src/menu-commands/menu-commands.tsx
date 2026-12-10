@@ -40,7 +40,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import { HELD_STANDING, standingHolds, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -60,6 +60,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
 import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
@@ -116,8 +117,9 @@ interface Subject {
   readonly address: string | undefined;
   readonly enabled: readonly MenuCommand[];
   readonly toggled: readonly MenuCommand[];
-  readonly threadId: string | undefined;
   readonly thread: InboxItem | undefined;
+  readonly remind: (until: number) => void;
+  readonly removeFromLater: () => void;
   readonly agentId: string | undefined;
   readonly agentPinned: boolean;
   readonly threadUnread: boolean;
@@ -165,6 +167,13 @@ function useSubject(signedIn: boolean): Subject {
   const ownPage = signedIn ? menuOwnPageOf(pathname, params) : undefined;
 
   const thread = useInboxThread(focus.kind === MENU_SUBJECT.THREAD ? focus.id : undefined).listed;
+  const later = useLater();
+
+  const laterSubject =
+    thread === undefined || !standingHolds(later.standing)
+      ? undefined
+      : laterThreadSubject(thread.item, later.rows);
+
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const agent = useAgentRow(focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined);
 
@@ -200,9 +209,12 @@ function useSubject(signedIn: boolean): Subject {
       taskId: holderTask(thread.holder)?.id,
       itemId: thread.item.id,
     });
-    enabled.push(MENU_COMMAND.TOGGLE_READ, ...REMIND_PRESETS.keys());
+    enabled.push(MENU_COMMAND.TOGGLE_READ);
 
-    if (thread.item.remindAt !== undefined) enabled.push(MENU_COMMAND.REMIND_CLEAR);
+    if (laterSubject !== undefined) enabled.push(...REMIND_PRESETS.keys());
+
+    if (laterSubject !== undefined && later.holds(laterSubject))
+      enabled.push(MENU_COMMAND.REMIND_CLEAR);
 
     if (isUnread(thread.item)) toggled.push(MENU_COMMAND.TOGGLE_READ);
 
@@ -245,8 +257,13 @@ function useSubject(signedIn: boolean): Subject {
     address,
     enabled,
     toggled,
-    threadId: thread?.item.id,
     thread: thread?.item,
+    remind: (until) => {
+      if (laterSubject !== undefined) later.later(laterSubject, until);
+    },
+    removeFromLater: () => {
+      if (laterSubject !== undefined) later.remove(laterSubject);
+    },
     agentId: agent?.id,
     agentPinned: agent !== undefined && agentPinned,
     threadUnread: thread !== undefined && isUnread(thread.item),
@@ -365,11 +382,11 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
   const act = (command: MenuCommand, index: number | undefined) => {
     if (!enabled.includes(command)) return;
-    const { task, threadId } = subject;
+    const { task } = subject;
     const preset = REMIND_PRESETS.get(command);
 
     if (preset !== undefined) {
-      if (threadId !== undefined) inbox.remind(threadId, preset.at(Date.now()));
+      subject.remind(preset.at(Date.now()));
 
       return;
     }
@@ -475,7 +492,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.REMIND_CLEAR:
-        if (threadId !== undefined) inbox.remind(threadId, null);
+        subject.removeFromLater();
 
         return;
       case MENU_COMMAND.OPEN_IN_BROWSER:

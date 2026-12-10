@@ -1,4 +1,4 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -143,12 +143,14 @@ export function AdminPage({
   title,
   note,
   back,
+  subject,
   controls,
   children,
 }: {
   title: string;
   note?: string | undefined;
   back?: AdminWayBack | undefined;
+  subject?: string | undefined;
   controls: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -158,7 +160,7 @@ export function AdminPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {placed === undefined ? (
-        <DetailPage frame={PAGE_FRAME.TOOLBAR} label={title} toolbar={toolbar}>
+        <DetailPage frame={PAGE_FRAME.TOOLBAR} label={title} toolbar={toolbar} subject={subject}>
           {children}
         </DetailPage>
       ) : (
@@ -167,8 +169,9 @@ export function AdminPage({
           label={placed.title}
           toolbar={toolbar}
           filters={placed.sections}
+          subject={subject}
           state={COLLECTION_STATE.READY}
-          loadingLabel={readingWords(title)}
+          loadingLabel={loadingWords(title)}
         >
           {children}
         </CollectionPage>

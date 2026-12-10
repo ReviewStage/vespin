@@ -7,7 +7,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
@@ -75,7 +75,7 @@ const AGENTS_WORDS = {
   CREATE_SECTION: "Create section",
   NONE: "No agents yet",
   NONE_HINT: "Managers and the agents you start stand here.",
-  READING: readingWords("the agents"),
+  READING: loadingWords("the agents"),
   NO_SELECTION: "No agent selected",
 } as const;
 

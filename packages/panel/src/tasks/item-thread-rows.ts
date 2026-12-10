@@ -21,8 +21,6 @@ import type { ThreadOlder } from "./use-thread-older.js";
 
 type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
-type Refused = PooledMessage & { readonly refused: { readonly failure: string } };
-
 export interface ItemThreadOverlay {
   readonly pending: readonly PendingInboxReply[];
   readonly undelivered: readonly UndeliveredReply[];
@@ -43,10 +41,6 @@ const NO_MESSAGES: readonly InboxMessage[] = [];
 
 function sentKey(row: PooledMessage): string {
   return row.clientKey ?? row.id;
-}
-
-function isRefused(row: PooledMessage): row is Refused {
-  return row.refused !== undefined && "failure" in row.refused;
 }
 
 function openAskOf(kept: readonly PooledMessage[]): string | null {
@@ -70,7 +64,7 @@ function threadMessageOf(
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
-    text: row.text,
+    text: row.itemText ?? row.text,
     ...(files.length === 0 ? undefined : { files }),
     ...(row.ask === null
       ? undefined
@@ -88,7 +82,7 @@ function threadMessageOf(
   };
 }
 
-function pendingOf(row: PooledMessage): PendingInboxReply {
+export function pendingOf(row: PooledMessage): PendingInboxReply {
   return {
     key: sentKey(row),
     text: row.text,
@@ -104,7 +98,6 @@ export function itemThreadDrawn(
   overlay: ItemThreadOverlay,
 ): ItemThreadDrawn {
   const kept = rows.filter((row) => row.seq !== UNSEQUENCED);
-  const failedKeys = new Set(overlay.undelivered.map((reply) => reply.key));
   const openAsk = openAskOf(kept);
 
   const thread =
@@ -116,26 +109,20 @@ export function itemThreadDrawn(
     thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),
   );
 
-  const held = new Set([...rows.map(sentKey), ...landed]);
-
-  const sending = rows
-    .filter(
-      (row) =>
-        row.seq === UNSEQUENCED &&
-        !isRefused(row) &&
-        !failedKeys.has(sentKey(row)) &&
-        !landed.has(sentKey(row)),
-    )
+  const taken = rows
+    .filter((row) => row.seq === UNSEQUENCED && row.delivered === true && !landed.has(sentKey(row)))
     .toSorted((one, other) => one.createdAt - other.createdAt);
+
+  const held = new Set([...taken.map(sentKey), ...landed]);
 
   return {
     thread,
     answering: kept.length === 0 ? item : { ...item, thread },
     pending: [
-      ...sending.map(pendingOf),
       ...overlay.pending.filter((reply) => !held.has(reply.key)),
-    ],
-    undelivered: overlay.undelivered,
+      ...taken.map(pendingOf),
+    ].toSorted((one, other) => one.at - other.at),
+    undelivered: overlay.undelivered.filter((reply) => !held.has(reply.key)),
   };
 }
 

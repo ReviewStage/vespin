@@ -1,19 +1,16 @@
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
-import {
-  VERSION_CHANGE,
-  type VersionDiff,
-  versionDiff,
-} from "@repo/features/description-version-diff";
+import { VERSION_CHANGE } from "@repo/features/description-version-change";
+import { type VersionDiff, versionDiff } from "@repo/features/description-version-diff";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
-import { readFailedWords, readingWords } from "@repo/features/words";
-import type { PortActKind } from "@repo/host/contract";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   BUTTON_VARIANT,
   Button,
   ErrorState,
   Fill,
+  KEPT_SCROLL,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -23,24 +20,24 @@ import {
   Text,
   Toolbar,
   Tooltip,
+  usePlaceKept,
 } from "@repo/ui";
-import { GLYPH, RotateCcwIcon } from "@repo/ui/icons";
+import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
-import type { Kept } from "../act.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
-import { type ToastNotice, useToast } from "../toast.js";
-import { TOAST_ONLY_UNDO, toastOnlyUndo, type UndoWrite } from "../undo-stack.js";
+import { useToast } from "../toast.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
 import { DocumentScroll } from "./document-frame.js";
 import { type MentionedTask, useMentionLink } from "./task-mentions.js";
 import { TextTitle } from "./task-title.js";
 import type { DescriptionHistoryControl, ViewedVersion } from "./use-description-history.js";
 import { useOpenLink } from "./use-open-link.js";
+import { VERSION_RESTORE } from "./version-restored.js";
 
 const VERSION_NOTE = "version-note mt-0 mb-section-gap text-body text-muted-foreground";
 
@@ -55,15 +52,6 @@ const BAR_SKELETON = {
   MOMENT: "160px",
   RESTORE: "148px",
 } as const;
-
-const VERSION_RESTORE = {
-  words: VERSION_HISTORY_WORDS.RESTORED,
-  refused: (undone) => (undone.kept ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED),
-  surface: FAILURE_SURFACE.DESCRIPTION_RESTORE,
-} satisfies Pick<
-  UndoWrite<unknown, unknown, unknown, PortActKind, Kept>,
-  "words" | "refused" | "surface"
->;
 
 const VERSION_THING = "Version";
 
@@ -140,7 +128,7 @@ function VersionSkeleton({
   section: number | undefined;
 }): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the version")}>
+    <SkeletonRegion label={loadingWords("the version")}>
       <VersionText>
         {title === undefined || section !== undefined ? null : <TextTitle name={title} />}
         {PAGE_SKELETON.map((unit) => (
@@ -260,52 +248,28 @@ export function useVersionRestore(
   return { busy, onRestore };
 }
 
-export function sayRestored(
-  toast: (notice: ToastNotice) => void,
-  undo: (() => Promise<Kept>) | undefined,
-): void {
-  if (undo === undefined) {
-    toast({
-      replayUnmasked: true,
-      words: VERSION_RESTORE.words,
-      tone: STATUS_TONE.COMPLETE,
-      glyph: GLYPH.HISTORY,
-    });
-
-    return;
-  }
-
-  toast({
-    glyph: GLYPH.HISTORY,
-    ...toastOnlyUndo(TOAST_ONLY_UNDO.VERSION_RESTORE, VERSION_RESTORE.words, () => {
-      undo().then((undone) => {
-        const words = VERSION_RESTORE.refused(undone);
-
-        if (words === undefined || undone.kept) return;
-        toast({
-          replayUnmasked: true,
-          words,
-          failure: { surface: VERSION_RESTORE.surface, cause: undone.cause },
-          tone: STATUS_TONE.DANGER,
-        });
-      });
-    }),
-  });
-}
-
 function VersionPageFrame({
+  version,
   lead,
   title,
   actions,
   phoneGroups,
   children,
 }: {
+  version?: number | undefined;
   lead?: React.ReactNode;
   title: React.ReactNode;
   actions: React.ReactNode;
   phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceKept(
+    scroller,
+    KEPT_SCROLL.VERSION_DOCUMENT,
+    version === undefined ? undefined : String(version),
+  );
+
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -336,7 +300,7 @@ function VersionPageFrame({
         />
       )}
       <Fill className="desktop-document @container/description-document">
-        <DocumentScroll>{children}</DocumentScroll>
+        <DocumentScroll ref={scroller}>{children}</DocumentScroll>
       </Fill>
     </>
   );
@@ -363,6 +327,7 @@ export function VersionView({
 
   return (
     <VersionPageFrame
+      version={line.seq}
       lead={lead}
       title={
         <Tooltip label={momentText(line.lastEdit.at)}>

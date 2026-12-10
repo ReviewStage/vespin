@@ -2,21 +2,26 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
   type ChatMark,
+  type ChatStay,
+  chatMarkUnread,
   openedChatStay,
   readMarkStay,
   unreadChatStay,
 } from "@repo/features/read-mark-stay";
 import { ACT_KIND } from "@repo/host/acts";
+import { useKeptShown, useKeptShownNow, whileKeptShown } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { managerThreadsQuery } from "../live-reads.js";
+import { useMutationCalls } from "../mutation-calls.js";
 import { useWindowLooked } from "../use-page-visible.js";
 
 export interface ManagerChatMark {
   readonly newAfter: number | undefined;
   readonly newOverOwn: boolean;
+  readonly unread: boolean;
   readonly markUnread: ((message: ManagerChatLiveMessage) => void) | undefined;
 }
 
@@ -26,42 +31,81 @@ export function useChatMarkedUnread(agentId: string): boolean {
   return useSelector(markedUnreadStore, (marked) => marked === agentId);
 }
 
+function sameStay(one: ChatStay, other: ChatStay): boolean {
+  return (
+    one.agentId === other.agentId &&
+    one.newAfter === other.newAfter &&
+    one.newOverOwn === other.newOverOwn
+  );
+}
+
 export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark): ManagerChatMark {
   const { saidAt } = mark;
-  const { mutate: markAgentRead } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutate: markAgentRead } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const { mutate: markAgentUnread } = useMutation(pressMutation(ACT_KIND.AGENTS_MARK_READ));
   const [stay, setStay] = useState(() => openedChatStay(agentId, mark));
 
   if (stay.agentId !== agentId) setStay(openedChatStay(agentId, mark));
+
+  const markUnreadNow = chatMarkUnread(mark);
+  const [awaitingUnread, setAwaitingUnread] = useState<string | undefined>(undefined);
+
+  if (awaitingUnread !== undefined && (markUnreadNow || awaitingUnread !== agentId)) {
+    setAwaitingUnread(undefined);
+  }
 
   const looks = useMemo(
     () => readMarkStay((agentId, readMark) => markAgentRead({ agentId, readMark })),
     [markAgentRead],
   );
 
+  const page = useKeptShown();
+  const latest = useRef(mark);
+  latest.current = mark;
+  const visit = useRef(0);
+
   useEffect(() => {
     if (agentId === undefined) return;
-    looks.open(agentId);
+    let revealed = false;
 
-    return () => {
-      looks.seen(agentId);
-      markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
-    };
-  }, [agentId, looks]);
+    return whileKeptShown(page, () => {
+      visit.current += 1;
+
+      if (revealed) {
+        const opened = openedChatStay(agentId, latest.current);
+        setStay((standing) => (sameStay(standing, opened) ? standing : opened));
+      }
+
+      revealed = true;
+      looks.open(agentId);
+      looks.moved(agentId, latest.current.saidAt);
+
+      return () => {
+        visit.current += 1;
+        looks.seen(agentId);
+        markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
+      };
+    });
+  }, [agentId, looks, page]);
 
   useEffect(() => {
-    if (agentId !== undefined) looks.moved(agentId, saidAt);
-  }, [agentId, saidAt, looks]);
+    if (agentId !== undefined && page.now()) looks.moved(agentId, saidAt);
+  }, [agentId, saidAt, looks, page]);
 
   const markUnread = useCallback(
     (message: ManagerChatLiveMessage) => {
       if (agentId === undefined) return;
       const before = stay;
+      const during = visit.current;
       const letGo = looks.holdUnread(agentId);
       markedUnreadStore.setState(() => agentId);
       setStay(unreadChatStay(agentId, message.createdAt));
+      setAwaitingUnread(agentId);
 
       const refused = () => {
+        setAwaitingUnread((awaiting) => (awaiting === agentId ? undefined : awaiting));
+
+        if (visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
         if (letGo()) return;
@@ -90,6 +134,7 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   return {
     newAfter: current ? stay.newAfter : undefined,
     newOverOwn: current && stay.newOverOwn,
+    unread: markUnreadNow || awaitingUnread === agentId,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
 }
@@ -114,11 +159,13 @@ export function useManagerThreadLooks({
   agentId,
   root,
   readerId,
-  shown,
+  shown: threadShown,
   newestAt,
 }: ThreadLooking): void {
-  const { mutateAsync: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+  const { mutateAsync: markThread } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const looked = useWindowLooked();
+  const page = useKeptShown();
+  const pageShown = useKeptShownNow();
 
   const { data: handMark } = useQuery({
     ...managerThreadsQuery(readerId),
@@ -137,7 +184,7 @@ export function useManagerThreadLooks({
   const stay = useRef<ThreadStay>(undefined);
 
   useEffect(() => {
-    if (!shown) {
+    if (!threadShown || !pageShown || !page.now()) {
       stay.current = undefined;
 
       return;
@@ -186,5 +233,5 @@ export function useManagerThreadLooks({
       readMark: opening ? READ_MARK.READ : READ_MARK.SEEN,
       thread: root,
     }).then((answer) => ("failure" in answer ? missed() : undefined), missed);
-  }, [agentId, root, shown, looked, newestAt, markThread]);
+  }, [agentId, root, threadShown, pageShown, page, looked, newestAt, markThread]);
 }

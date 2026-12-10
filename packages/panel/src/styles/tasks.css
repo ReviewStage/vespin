@@ -212,10 +212,6 @@
   height: var(--ui-control-icon);
 }
 
-[data-ui-profile="desktop"] .file-crumb-tree {
-  -webkit-app-region: no-drag;
-}
-
 .file-crumb-tree:focus {
   outline: none;
 }
@@ -1408,14 +1404,8 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   user-select: text;
 }
 
-.agent-composer-in-place {
-  margin-block-start: calc(-1 * (var(--ui-space-4) + 1px));
-  margin-inline: calc(-1 * (var(--ui-space-6) + 1px));
-}
-
-.agent-composer-in-place .agent-composer-input {
-  padding-block-start: var(--ui-space-4);
-  padding-inline: var(--ui-space-6);
+.ui-channel-message .agent-composer-in-place {
+  margin-inline: calc(-1 * var(--ui-space-12));
 }
 
 .agent-composer-input[aria-disabled="true"] {

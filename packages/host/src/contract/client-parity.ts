@@ -66,6 +66,9 @@ const IOS = {
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  CHAT_THREAD_DELETE: notYet(
+    "Deleting a Manager's chat thread is offered on the desktop and the web first; iOS follows as its own task",
+  ),
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
@@ -188,16 +191,6 @@ const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (
 
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
 
-const LATER_SCREEN = notYet(
-  "The host follows and writes the account's Later items; the Later screen that offers them comes next",
-);
-
-const NOWHERE_YET: ClientParityRow = {
-  desktop: LATER_SCREEN,
-  web: LATER_SCREEN,
-  ios: LATER_SCREEN,
-};
-
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
 const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow => ({
@@ -246,6 +239,12 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.GITHUB_TOKEN_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_SAVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_REMOVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_READ]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_CREATE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.ALLOWED_COMMANDS_WRITE]: panel(IOS.SETTINGS),
@@ -289,11 +288,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
-  [PORT_ACT_KIND.LATER_FOLLOW]: NOWHERE_YET,
-  [PORT_ACT_KIND.LATER_RETRY]: NOWHERE_YET,
-  [PORT_ACT_KIND.LATER_PUT]: NOWHERE_YET,
-  [PORT_ACT_KIND.LATER_CHANGE]: NOWHERE_YET,
-  [PORT_ACT_KIND.LATER_REMOVE]: NOWHERE_YET,
+  [PORT_ACT_KIND.LATER_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_PUT]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_CHANGE]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -329,6 +328,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_SERVERS]: EVERYWHERE,
@@ -350,6 +350,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_WARM]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_UNSEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_UNSEND]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_UNSEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REPLY_BUTTON]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REPLY_BUTTON_PRESS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PORTS]: EVERYWHERE,
@@ -625,6 +626,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_PULL_REQUEST_FOOTER_SET]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_INVITE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITATION_CANCEL]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: EVERYWHERE,
@@ -690,13 +692,9 @@ export const CLIENT_PARITY = {
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
 const EXPERIMENT_CLIENT_PARITY = {
-  [EXPERIMENT.CURSOR]: panel(
-    notYet(
-      "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
-    ),
-  ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
+  [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(

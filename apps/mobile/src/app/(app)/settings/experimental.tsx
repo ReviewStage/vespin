@@ -1,9 +1,9 @@
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   selectAppSettingsView,
-  selectExperiment,
+  selectExperimentSwitch,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { CLIENT_GAP, type ClientGap, iosExperimentGap } from "@repo/host/contract";
@@ -105,7 +105,8 @@ function WorkspaceExperimentRow({
 function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntry }) {
   const acts = useHostActs();
   const write = useWrite();
-  const on = useQuery({ ...appStateQuery, select: selectExperiment(entry.key) }).data === true;
+  const select = selectExperimentSwitch(entry.key);
+  const on = useQuery({ ...appStateQuery, select }).data === true;
   const [round, setRound] = useState(0);
   const link = useFeedbackLink(entry);
 
@@ -189,7 +190,7 @@ export default function ExperimentalScreen() {
           {GROUPS.account.length === 0 ? null : (
             <ListSection title={EXPERIMENTAL_WORDS.ACCOUNT_TITLE}>
               {settings === undefined ? (
-                <LoadingRow words={readingWords("your settings")} />
+                <LoadingRow words={loadingWords("your settings")} />
               ) : (
                 GROUPS.account.map((entry) => (
                   <AccountExperimentRow key={entry.key} entry={entry} />

@@ -93,6 +93,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatThreadDeleteAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
@@ -113,6 +114,15 @@ import {
   type ReplyButtonParams,
   type ReplyButtonPressAnswerView,
   type ReplyButtonPressParams,
+  type SlackConfigTokenAnswerView,
+  type SlackConfigTokenParams,
+  type SlackConfigTokenSaveParams,
+  type SlackManagerAppCreateAnswerView,
+  type SlackManagerAppCreateParams,
+  type SlackManagerAppInstallUrlAnswerView,
+  type SlackManagerAppListAnswerView,
+  type SlackManagerAppListParams,
+  type SlackManagerAppParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -225,9 +235,11 @@ import {
   type ManagerChatEditRequest,
   type ManagerChatPinRequest,
   type ManagerChatReactRequest,
+  type ManagerChatThreadDeleteRequest,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
@@ -267,6 +279,17 @@ import {
   hostedErrorSchema,
   readServiceAnswer,
 } from "./service-wire.js";
+import {
+  SLACK_CONFIG_TOKEN_QUERY,
+  slackConfigTokenRequestSchema,
+  slackConfigTokenSaveRequestSchema,
+} from "./slack-config-token-wire.js";
+import {
+  SLACK_MANAGER_APP_QUERY,
+  slackManagerAppCreateRequestSchema,
+  slackManagerAppListRequestSchema,
+  slackManagerAppRequestSchema,
+} from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
   soundAddRequestSchema,
@@ -911,6 +934,70 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.githubToken.remove, undefined);
   }
 
+  readSlackConfigToken(
+    params: SlackConfigTokenParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.read, {
+      [SLACK_CONFIG_TOKEN_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  saveSlackConfigToken(
+    params: SlackConfigTokenSaveParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenSaveRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.save, admitted);
+  }
+
+  removeSlackConfigToken(
+    params: SlackConfigTokenParams,
+  ): Effect.Effect<SlackConfigTokenAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackConfigTokenRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackConfigToken.remove, admitted);
+  }
+
+  listSlackManagerApps(
+    params: SlackManagerAppListParams,
+  ): Effect.Effect<SlackManagerAppListAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppListRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.list, {
+      [SLACK_MANAGER_APP_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
+  createSlackManagerApp(
+    params: SlackManagerAppCreateParams,
+  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.create, admitted);
+  }
+
+  slackManagerAppInstallUrl(
+    params: SlackManagerAppParams,
+  ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
+  }
+
   list(
     taskId: string,
     includeArchived = false,
@@ -1135,6 +1222,24 @@ export class HostedAgentClient {
 
     return hostedCall(
       this.#hosted.messages.chatEdit,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
+  chatThreadDelete(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatThreadDeleteRequest,
+  ): Effect.Effect<ManagerChatThreadDeleteAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(managerChatThreadDeleteRequestSchema)(request),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatThreadDelete,
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );

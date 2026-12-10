@@ -1,23 +1,8 @@
-import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
-
 export const PAGE_SCHEME = "app-page";
 
 export const PAGE_SANDBOX_ORIGIN = "https://vespin.page";
 
 export const PAGE_IN_MAC_APP_PATH = "/page-in-mac-app";
-
-export const PAGE_FRAME_STATUS = 303;
-
-export const pageFrameAnswerSchema = EffectSchema.Struct({
-  status: EffectSchema.Literal(PAGE_FRAME_STATUS),
-  headers: EffectSchema.Struct({
-    location: EffectSchema.String,
-    "referrer-policy": literalsReadingUnknown(["no-referrer"], "no-referrer"),
-  }),
-});
-
-export type PageFrameAnswer = typeof pageFrameAnswerSchema.Type;
 
 const PAGE_HOST = "page";
 
@@ -31,12 +16,6 @@ export function pageFrameUrl(page: FramedPage): string {
   const owner = "taskId" in page ? page.taskId : `${AGENT_STEP}/${page.agentId}`;
 
   return `${PAGE_SCHEME}://${PAGE_HOST}/${owner}/${page.pageId}/${page.version}`;
-}
-
-export function hostedPageFramePath(page: FramedPage): string {
-  return "taskId" in page
-    ? `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`
-    : `/api/agents/${page.agentId}/pages/${page.pageId}/versions/${page.version}/frame`;
 }
 
 function versionOf(spelled: string | undefined): number | undefined {

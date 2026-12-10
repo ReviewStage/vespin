@@ -24,7 +24,13 @@ import {
   terminalProcedures,
 } from "@repo/host/act-port";
 import type { AppStateRead } from "@repo/host/app-state";
+import type { ComputerUseStatus } from "@repo/host/contract";
 import { LEAVE } from "@repo/host/quit";
+import {
+  type GuidedPermission,
+  MAC_PERMISSION,
+  staleGrantReset,
+} from "@repo/settings/mac-permissions";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
 import {
@@ -38,7 +44,7 @@ import {
   webContents,
 } from "electron";
 import { type ReportHandlers, registerBridgeHost } from "../bridge-host";
-import { appNotificationSettings } from "../native/app-bundle";
+import { appBundleId, appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
 import { readMacResources } from "../native/mac-resources";
@@ -57,6 +63,14 @@ import { updateProcedures } from "./update-acts";
 import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
 
 const MORE_PAGES = { taskListMore: true } as const;
+
+const TCCUTIL = "/usr/bin/tccutil";
+
+const PERMISSION_STATUS_KEY = {
+  [MAC_PERMISSION.FULL_DISK_ACCESS]: "fullDiskAccess",
+  [MAC_PERMISSION.SCREEN_RECORDING]: "screenRecording",
+  [MAC_PERMISSION.ACCESSIBILITY]: "accessibility",
+} as const satisfies Record<GuidedPermission, keyof ComputerUseStatus["permissions"]>;
 
 function portTo<Ticket, Outbound>(channel: string) {
   return (sender: WebContents, ticket: Ticket) => {
@@ -87,11 +101,29 @@ export function registerDesktopIpc(services: DesktopServices): void {
     colorCode,
     run,
     services: effectServices,
+    computerPermissions,
   } = services;
 
   const { launch } = config;
   const { panels } = windows;
   const recordProductEvent = telemetry.recordProductEvent;
+  const resetting = new Map<GuidedPermission, Promise<void>>();
+
+  const staleGrantCleared = async (permission: GuidedPermission) => {
+    const permissions = await computerPermissions();
+
+    const reset = staleGrantReset({
+      permission,
+      held: permissions?.[PERMISSION_STATUS_KEY[permission]],
+      packaged: config.packaged,
+      bundleId: appBundleId(),
+    });
+
+    if (reset === undefined) return;
+    await promisify(execFile)(TCCUTIL, reset).catch((error: Error) =>
+      config.report(`tccutil could not reset ${permission} before asking for it: ${error.message}`),
+    );
+  };
 
   const platformProcedures: PlatformActProcedures<WebContents> = {
     ...browserLiveProcedures<WebContents>({
@@ -178,6 +210,15 @@ export function registerDesktopIpc(services: DesktopServices): void {
       permissionGuide: windows.permissionGuide,
       notificationPrompt: windows.notificationPrompt,
       notificationSettingsUrl: appNotificationSettings,
+      resetStaleGrant: (permission) => {
+        const running = resetting.get(permission);
+
+        if (running !== undefined) return running;
+        const started = staleGrantCleared(permission).finally(() => resetting.delete(permission));
+        resetting.set(permission, started);
+
+        return started;
+      },
       saveFile: async (sender, name, text) => {
         const window = BrowserWindow.fromWebContents(sender);
         const options = { defaultPath: name };

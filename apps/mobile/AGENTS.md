@@ -80,7 +80,9 @@ Revyl or any other cloud device service, and never dispatch
   image) runs on every pull request into `main` that touches `apps/mobile`,
   `packages/ui-native`, `packages/brand` (the icon and marks
   `app.config.ts` builds from), `patches` (pnpm's patches to the native
-  libraries among others), or the workflow, and by hand, never from an
+  libraries among others), the workflow, or a package the app bundles
+  (`packages/` `agent-runner`, `credentials`, `features`, `gateway`, `host`,
+  `runtime`, `settings`, `sync`, `wire`), and by hand, never from an
   agent. A pull request stacked on another's branch runs none until it
   targets `main`, as it does once the one beneath it merges, and is checked
   then. A draft runs none until it is marked ready for review, unless it
@@ -289,11 +291,18 @@ needs you. Medium draws the Lock Screen's header and rows, with leftover rows
 nesting the top Manager's agents under it. A row opens that agent, "N need you"
 opens the Inbox, and anywhere else opens the Agents tab. It draws a snapshot in
 the App Group (`agents-widget.json`, `modules/live-activity/ios/AgentsWidgetSnapshot.swift`):
-the content state of the standing agents activity, which the app's Live Activity
-module writes whenever the app runs (at launch, coming to the front, on each of the
-activity's updates and state changes) and removes when no activity stands, which
-draws "No agents working". A Live Activity's push never wakes the app, so while the
-app stays closed the widget keeps the last state it was handed. Xcode's canvas draws
+the agents activity's content state, which the app's Live Activity module writes
+from the standing activity whenever the app runs (at launch, coming to the front, on
+each of the activity's updates and state changes) and removes on a sign-out; with no
+file it draws "No agents working". A Live Activity's push never wakes the app, so
+the service also sends each phone a background push of that state
+(`packages/service/src/push/live-activities.ts`, kind `agents`), which the app's
+background push task hands the module's `keepAgentsWidget`, which writes it only while
+a member is signed in on the phone. It goes out at once on a phone's first, after each
+launch (the launch's push-to-start token sends it again whether or not it changed),
+when what needs you changes, or when agents start or all stop (at most one a minute),
+and otherwise at most once every 20 minutes, to stay inside Apple's budget for
+background pushes. A phone set never to notify gets none. Xcode's canvas draws
 each size's preview; on a simulator, add the widget by hand from the Home Screen's
 edit mode.
 

@@ -1,4 +1,4 @@
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 
 import { useEffect, useRef } from "react";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
@@ -46,7 +46,6 @@ export function useInboxOpenSpan({
         kind: SURFACE_KIND.INBOX,
         heldSome: drawn.lean || !drawn.waiting,
         heldNewest: drawn.lean,
-        placeholder: drawn.waiting ? SURFACE_PLACEHOLDER.SKELETON : SURFACE_PLACEHOLDER.NONE,
         switched: drawn.lean,
       },
       drawn.subject,

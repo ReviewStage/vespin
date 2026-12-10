@@ -143,3 +143,30 @@ export const beginTurnSteps = (
       placedAt: at,
     });
   });
+
+export const takeRelayedLine = (
+  target: { readonly userId: string; readonly conversationId: string },
+  line: {
+    readonly sender: string;
+    readonly turnId: string | null;
+    readonly origins: readonly string[];
+  },
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    written += 1;
+    const at = new Date(written * 1_000);
+
+    yield* db.insert(messages).values({
+      ...target,
+      seq: written,
+      turnId: line.turnId,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: TEST_LINE_WORDS }],
+      metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE, origins: line.origins },
+      placedAt: at,
+      finishedAt: at,
+      ...senderColumns({ agent: line.sender }),
+    });
+  });

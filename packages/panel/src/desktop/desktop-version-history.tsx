@@ -2,17 +2,15 @@ import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { revisionSummary, VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { descriptionSections } from "@repo/features/description-sections";
-import {
-  type ChangedSection,
-  changedSections,
-  VERSION_CHANGE,
-} from "@repo/features/description-version-diff";
+import { VERSION_CHANGE } from "@repo/features/description-version-change";
+import { type ChangedSection, changedSections } from "@repo/features/description-version-diff";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -24,12 +22,14 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
   List,
   ListRow,
   NO_BACK_KEY,
   OneLine,
+  PlaceholderScope,
   ResizeEdge,
   RowHint,
   RowHintOptions,
@@ -48,6 +48,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
@@ -60,7 +61,7 @@ import {
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { CallCardDock } from "../call/standing-call.js";
@@ -108,12 +109,14 @@ import { PhoneHead } from "./phone-head.js";
 import { PLACE_LIST, PLACE_LIST_TITLE, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import type { SidebarCollapse } from "./sidebar-collapse.js";
 
+const HISTORY_SURFACES = [SURFACE_KIND.HISTORY] as const;
+
 const VERSION_AUTHOR =
   "version-row-author min-w-0 overflow-hidden whitespace-nowrap text-label font-ui-medium text-foreground";
 
 const VERSION_PANE = "version-log-pane flex min-h-0 min-w-0 flex-col px-ring-reach";
 
-export interface VersionSubject {
+interface VersionSubject {
   readonly versions: DescriptionHistoryControl;
   readonly title: string | undefined;
   readonly agents: readonly Pick<AgentSummary, "id" | "model">[];
@@ -332,7 +335,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the versions")}>
+    <SkeletonRegion label={loadingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -350,7 +353,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label={readingWords("the sections it changed")}>
+    <SkeletonRegion label={loadingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />
@@ -413,7 +416,7 @@ function EarlierRow({
           shown={false}
           onToggle={read}
           busy={reading || !ready}
-          busyLabel={readingWords("older versions")}
+          busyLabel={loadingWords("older versions")}
         />
       )}
     </div>
@@ -624,7 +627,17 @@ function taskVersionSubject(
   };
 }
 
-export function DesktopVersionHistory({
+export function DesktopVersionHistory(
+  props: ComponentProps<typeof DesktopVersionHistoryBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={HISTORY_SURFACES}>
+      <DesktopVersionHistoryBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function DesktopVersionHistoryBody({
   sidebar,
   room,
   history,
@@ -650,6 +663,9 @@ export function DesktopVersionHistory({
   const rows = useRef(new Map<number, HTMLElement>()).current;
   const sectionRows = useRef(new Map<number, HTMLElement>()).current;
   const log = useRef<HTMLDivElement>(null);
+  const sectionsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(log, KEPT_SCROLL.VERSION_LOG, subject.task?.taskId);
+  usePlaceKept(sectionsScroll, KEPT_SCROLL.VERSION_SECTIONS, subject.task?.taskId);
   const run = useRef<VirtualRowsHandle>(null);
   const keys = useMemo(() => revisions.map((line) => String(line.seq)), [revisions]);
 
@@ -920,7 +936,7 @@ export function DesktopVersionHistory({
             aria-label={LIST_LABEL.SECTIONS}
             inert={opened === undefined}
           >
-            <ScrollArea>
+            <ScrollArea ref={sectionsScroll}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys and the focus are the rows' own, which the box only hears bubble. */}
               <div
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach"

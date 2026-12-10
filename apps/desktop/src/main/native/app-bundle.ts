@@ -11,7 +11,7 @@ export function appBundlePath(): string {
 
 let bundleIdRead: string | undefined;
 
-function appBundleId(): string | undefined {
+export function appBundleId(): string | undefined {
   if (bundleIdRead !== undefined) return bundleIdRead || undefined;
 
   try {

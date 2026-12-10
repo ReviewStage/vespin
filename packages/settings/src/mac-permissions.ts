@@ -25,6 +25,25 @@ export const GUIDED_PERMISSION_PANE = {
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
 } as const satisfies Record<GuidedPermission, string>;
 
+const TCC_SERVICE = {
+  [MAC_PERMISSION.FULL_DISK_ACCESS]: "SystemPolicyAllFiles",
+  [MAC_PERMISSION.SCREEN_RECORDING]: "ScreenCapture",
+  [MAC_PERMISSION.ACCESSIBILITY]: "Accessibility",
+} as const satisfies Record<GuidedPermission, string>;
+
+export function staleGrantReset(standing: {
+  permission: GuidedPermission;
+  held: boolean | undefined;
+  packaged: boolean;
+  bundleId: string | undefined;
+}): readonly [string, ...string[]] | undefined {
+  const { permission, held, packaged, bundleId } = standing;
+
+  if (held !== false || !packaged || bundleId === undefined) return undefined;
+
+  return ["reset", TCC_SERVICE[permission], bundleId];
+}
+
 export const MAC_PERMISSION_SYMBOL = {
   [MAC_PERMISSION.NOTIFICATIONS]: "bell",
   [MAC_PERMISSION.FULL_DISK_ACCESS]: "internaldrive",

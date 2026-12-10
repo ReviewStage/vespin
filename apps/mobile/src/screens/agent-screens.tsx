@@ -49,6 +49,7 @@ import {
 import { managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
+import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
@@ -62,7 +63,7 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
@@ -104,6 +105,7 @@ import {
   NO_GROUND,
   NO_TOGGLES,
   openCuts,
+  PlaceholderScope,
   rowsNear,
   Screen,
   SettingsForm,
@@ -141,6 +143,7 @@ import {
   type NativeStackHeaderItem,
   type NativeStackNavigationOptions,
   Stack,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
@@ -247,12 +250,18 @@ import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.j
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
+import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
+
+const NO_SURFACES = [] as const;
 
 const MEDIA_REACH = 5;
 
@@ -265,7 +274,7 @@ const TRANSCRIPT_OPEN = {
 const UNLISTED_AGENT = "Agent";
 
 const TRANSCRIPT_WORDS = {
-  READING: "Reading the transcript",
+  READING: "Loading the transcript",
   EMPTY: TRANSCRIPT_EMPTY_LINE,
   FAILED: "The transcript could not be read.",
   RETRY: TRY_AGAIN_WORDS,
@@ -521,6 +530,7 @@ function AgentComposerBar({
 
   const head = composerHead({
     lead,
+    controls: answerEditHead(composer.answering),
     onCancelEdit: composer.cancelMessageEdit,
     note,
   });
@@ -530,6 +540,7 @@ function AgentComposerBar({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
+    sendHeld: composer.sendHeld,
     onSend:
       onUnarchive === undefined
         ? composer.send
@@ -749,6 +760,7 @@ type AgentConversationPageProps = {
 };
 
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+  const focused = useIsFocused();
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -778,12 +790,14 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <AgentConversation
-      id={id}
-      {...opening}
-      message={switched ? undefined : message}
-      views={views}
-    />
+    <PlaceholderScope surfaces={focused ? TRANSCRIPT_SURFACES : NO_SURFACES}>
+      <AgentConversation
+        id={id}
+        {...opening}
+        message={switched ? undefined : message}
+        views={views}
+      />
+    </PlaceholderScope>
   );
 }
 
@@ -807,6 +821,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const navigation = useNavigation();
   const colors = useColors();
+  const barRoom = useBarRoom();
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
@@ -879,8 +894,6 @@ const AgentConversation = memo(function AgentConversation({
     {
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
-      placeholder:
-        transcript?.messages === undefined ? SURFACE_PLACEHOLDER.SPINNER : SURFACE_PLACEHOLDER.NONE,
     },
     timesTranscript ? TRANSCRIPT_OPEN : undefined,
     timesTranscript
@@ -1399,7 +1412,7 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
@@ -1637,6 +1650,7 @@ const AgentConversation = memo(function AgentConversation({
         <ChipMarkProvider markOf={keptMarks}>
           <AgentTranscript
             items={endRows}
+            bar={barRoom}
             onRowsShown={showRows}
             onDrawn={transcriptDrawn}
             reveal={reveal}
@@ -1677,6 +1691,7 @@ const AgentConversation = memo(function AgentConversation({
             onOpenChatThread={chat ? openChatThread : undefined}
             onReact={chat ? reacting.react : undefined}
             chatAsk={chat ? askDrawing.chatAsk : undefined}
+            chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
             threadAsk={askDrawing.threadAsk}
             onOpenWorker={chat ? undefined : openWorker}
             onOpenThread={openThread}
@@ -1939,6 +1954,10 @@ export function AgentPageScreen() {
   return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
 }
 
+function pageHomeOf(agentId: string, taskId: string | undefined): PagePlace {
+  return taskId === undefined ? { agentId } : { taskId };
+}
+
 function AgentPage({
   agentId,
   pageId,
@@ -1952,12 +1971,19 @@ function AgentPage({
 }) {
   const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
-  const lost = (settled || failed) && taskId === undefined;
+  const known = agent !== undefined;
+
+  const place = useMemo(
+    () => (known ? pageHomeOf(agentId, taskId) : undefined),
+    [known, agentId, taskId],
+  );
+
+  const lost = (settled || failed) && place === undefined;
 
   return (
     <PageScreen
       workspaceId={agent?.workspaceId}
-      taskId={taskId}
+      place={place}
       pageId={pageId}
       version={version}
       title={title}

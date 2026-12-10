@@ -52,8 +52,8 @@
   --grid-template-columns-version-track: 100% 100%;
   --grid-template-rows-version-track: minmax(0, 1fr);
   --animate-edit-composer-in:
-    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) both,
-    ui-card-grow var(--ui-duration-fast) var(--ui-spring-fast) both;
+    ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) backwards,
+    ui-card-grow var(--ui-duration-fast) var(--ui-spring-fast) backwards;
   --animate-edit-composer-out:
     ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) both,
     ui-card-shrink var(--ui-duration-exit) var(--ui-motion-exit) both;
@@ -616,6 +616,11 @@
   --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
   --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
+  --grid-template-columns-suggestion-cards-three: repeat(
+    auto-fill,
+    minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
+  );
+  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -856,6 +861,7 @@
   );
   --shadow-floating-edge: inset 0 0 0 1px var(--ui-color-border), var(--ui-menu-shadow);
   --color-button-ground: var(--ui-button-ground);
+  --color-sticky-ground: var(--ui-sticky-ground, var(--ui-color-ground));
   --color-inert-link: color-mix(in srgb, currentColor 40%, transparent);
   --spacing-file-tree: min(var(--file-tree-width, 264px), 40%);
   --spacing-crumb-tree: min(

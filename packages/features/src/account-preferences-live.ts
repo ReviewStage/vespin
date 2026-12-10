@@ -16,6 +16,7 @@ import {
   AGENT_DEFAULT_CHOICE,
   agentFallbackChoice,
   type CatalogModel,
+  defaultChoiceIn,
   type ModelChoice,
 } from "./models-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -107,7 +108,10 @@ export interface AccountPreferencesLive {
 
 interface OfferedModelsRead {
   readonly rows?: {
-    readonly models: readonly Pick<CatalogModel, "id" | "provider" | "credentialMissing">[];
+    readonly models: readonly Pick<
+      CatalogModel,
+      "id" | "provider" | "efforts" | "credentialMissing"
+    >[];
   };
   readonly failed?: true;
 }
@@ -159,7 +163,9 @@ export function agentDefaultOf(
   stored: ModelChoice | undefined,
   models: OfferedModelsRead,
 ): ModelChoice | undefined {
-  if (stored !== undefined) return stored;
+  if (stored !== undefined) {
+    return models.rows === undefined ? stored : defaultChoiceIn(models.rows.models, stored);
+  }
 
   if (models.rows !== undefined) return agentFallbackChoice(models.rows.models);
 

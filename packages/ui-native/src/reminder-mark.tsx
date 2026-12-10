@@ -11,6 +11,9 @@ import {
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
+import { LATER_SECTION_LABEL } from "@repo/features/later-list-words";
+import { LATER_FILTER } from "@repo/features/later-model";
+import { LATER_WORDS } from "@repo/features/later-words";
 import { dueText } from "@repo/features/time-format";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
@@ -25,9 +28,23 @@ import { type BrandColors, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
+export const MESSAGE_MARK_LOOK = {
+  REMINDER: "reminder",
+  DUE: "due",
+  UPCOMING: "upcoming",
+  SET_ASIDE: "set-aside",
+} as const;
+
+export type MessageMarkLook = (typeof MESSAGE_MARK_LOOK)[keyof typeof MESSAGE_MARK_LOOK];
+
 export interface MessageReminded {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
+  readonly look?: MessageMarkLook | undefined;
+}
+
+export function messageMarkDue(reminded: MessageReminded | undefined): boolean {
+  return reminded?.look === MESSAGE_MARK_LOOK.DUE;
 }
 
 export const REMINDER_MARK_TONE = {
@@ -45,18 +62,82 @@ function markInk(colors: BrandColors, tone: ReminderMarkTone): string {
   return tone === REMINDER_MARK_TONE.ATTENTION ? colors.ATTENTION : colors.TEXT_MUTED;
 }
 
-function markHeard(at: number | undefined, now: number): string {
-  return at === undefined ? REMIND_WORDS.DUE : `${REMIND_WORDS.DUE} ${dueText(at, now)}`;
+const LATER_AT = `${LATER_WORDS.LATER}:`;
+
+const MARK_SAYS = {
+  [MESSAGE_MARK_LOOK.REMINDER]: {
+    words: REMIND_WORDS.DUE,
+    joiner: SEPARATOR,
+    timed: true,
+    remove: REMIND_WORDS.REMOVE,
+  },
+  [MESSAGE_MARK_LOOK.DUE]: {
+    words: LATER_WORDS.LATER,
+    joiner: SEPARATOR,
+    timed: false,
+    remove: LATER_WORDS.REMOVE,
+  },
+  [MESSAGE_MARK_LOOK.UPCOMING]: {
+    words: LATER_AT,
+    joiner: " ",
+    timed: true,
+    remove: LATER_WORDS.REMOVE,
+  },
+  [MESSAGE_MARK_LOOK.SET_ASIDE]: {
+    words: LATER_WORDS.LATER,
+    joiner: SEPARATOR,
+    timed: false,
+    remove: LATER_WORDS.REMOVE,
+  },
+} as const satisfies Record<
+  MessageMarkLook,
+  {
+    readonly words: string;
+    readonly joiner: string;
+    readonly timed: boolean;
+    readonly remove: string;
+  }
+>;
+
+function markTime(at: number | undefined, look: MessageMarkLook): number | undefined {
+  return MARK_SAYS[look].timed ? at : undefined;
 }
 
-function RemoveReminder({ onRemove }: { readonly onRemove: () => void }) {
+function markWords(at: number | undefined, now: number, look: MessageMarkLook): string {
+  const time = markTime(at, look);
+  const { words, joiner } = MARK_SAYS[look];
+
+  return time === undefined ? words : `${words}${joiner}${dueText(time, now)}`;
+}
+
+function markHeard(at: number | undefined, now: number, look: MessageMarkLook): string {
+  if (look === MESSAGE_MARK_LOOK.SET_ASIDE)
+    return `${LATER_WORDS.LATER}${SEPARATOR}${LATER_SECTION_LABEL[LATER_FILTER.NO_REMINDER]}`;
+
+  if (look === MESSAGE_MARK_LOOK.DUE && at !== undefined)
+    return `${LATER_WORDS.LATER}${SEPARATOR}${dueText(at, now)}`;
+
+  if (look === MESSAGE_MARK_LOOK.REMINDER && at !== undefined)
+    return `${REMIND_WORDS.DUE} ${dueText(at, now)}`;
+
+  return markWords(at, now, look);
+}
+
+function lookTone(look: MessageMarkLook): ReminderMarkTone {
+  return look === MESSAGE_MARK_LOOK.DUE ? REMINDER_MARK_TONE.ATTENTION : REMINDER_MARK_TONE.MUTED;
+}
+
+function RemoveReminder({
+  onRemove,
+  label,
+}: {
+  readonly onRemove: () => void;
+  readonly label: string;
+}) {
   const colors = useColors();
 
   return (
-    <SwiftUIButton
-      onPress={onRemove}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(REMIND_WORDS.REMOVE)]}
-    >
+    <SwiftUIButton onPress={onRemove} modifiers={[buttonStyle("plain"), accessibilityLabel(label)]}>
       <Image
         {...glyphImage(GLYPH.CLOSE)}
         size={MARK_SIZE.INLINE_GLYPH}
@@ -73,23 +154,27 @@ function RemoveReminder({ onRemove }: { readonly onRemove: () => void }) {
 export function ReminderMark({
   at,
   now,
-  tone = REMINDER_MARK_TONE.MUTED,
+  tone,
+  look = MESSAGE_MARK_LOOK.REMINDER,
   onRemove,
 }: {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
   readonly now?: number | undefined;
   readonly tone?: ReminderMarkTone | undefined;
+  readonly look?: MessageMarkLook | undefined;
 }) {
   const colors = useColors();
   const moment = now ?? Date.now();
-  const ink = markInk(colors, tone);
+  const toned = tone ?? lookTone(look);
+  const ink = markInk(colors, toned);
   const clock = useScaledSize(MARK_SIZE.INLINE_GLYPH);
+  const time = markTime(at, look);
 
   const mark = (
     <HStack
       spacing={GLYPH_GAP.COMPACT}
-      modifiers={[accessibilityElement("ignore"), accessibilityLabel(markHeard(at, moment))]}
+      modifiers={[accessibilityElement("ignore"), accessibilityLabel(markHeard(at, moment, look))]}
     >
       <Image {...glyphImage(GLYPH.TIME)} size={clock} color={ink} />
       <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
@@ -97,14 +182,14 @@ export function ReminderMark({
           modifiers={[
             font({
               textStyle: TYPE_ROLE.TIME,
-              weight: tone === REMINDER_MARK_TONE.ATTENTION ? "semibold" : "regular",
+              weight: toned === REMINDER_MARK_TONE.ATTENTION ? "semibold" : "regular",
             }),
             foregroundStyle(ink),
           ]}
         >
-          {REMIND_WORDS.DUE}
+          {MARK_SAYS[look].words}
         </Text>
-        {at === undefined ? null : `${SEPARATOR}${dueText(at, moment)}`}
+        {time === undefined ? null : `${MARK_SAYS[look].joiner}${dueText(time, moment)}`}
       </Text>
     </HStack>
   );
@@ -115,7 +200,7 @@ export function ReminderMark({
     <HStack spacing={0}>
       {mark}
       <HStack modifiers={[frame({ height: MARK_SIZE.GLYPH })]}>
-        <RemoveReminder onRemove={onRemove} />
+        <RemoveReminder onRemove={onRemove} label={MARK_SAYS[look].remove} />
       </HStack>
     </HStack>
   );
@@ -124,36 +209,36 @@ export function ReminderMark({
 export function NativeReminderMark({
   at,
   now,
+  look = MESSAGE_MARK_LOOK.REMINDER,
   onRemove,
 }: {
   readonly at?: number | undefined;
   readonly now?: number | undefined;
+  readonly look?: MessageMarkLook | undefined;
   readonly onRemove?: (() => void) | undefined;
 }) {
   const colors = useColors();
   const size = useScaledSize(ROLE_SIZE.TIME);
   const moment = now ?? Date.now();
+  const words = markWords(at, moment, look);
+  const ink = markInk(colors, lookTone(look));
 
   return (
     <View style={styles.mark}>
-      <View style={styles.mark} accessible accessibilityLabel={markHeard(at, moment)}>
+      <View style={styles.mark} accessible accessibilityLabel={markHeard(at, moment, look)}>
         <SymbolView
           name={glyphSymbol(GLYPH.TIME)}
           size={size}
-          tintColor={colors.TEXT_MUTED}
+          tintColor={ink}
           accessibilityElementsHidden
         />
-        <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-          {at === undefined
-            ? REMIND_WORDS.DUE
-            : `${REMIND_WORDS.DUE}${SEPARATOR}${dueText(at, moment)}`}
-        </NativeText>
+        <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: ink }}>{words}</NativeText>
       </View>
       {onRemove === undefined ? null : (
         <Press
           onPress={onRemove}
           accessibilityRole="button"
-          accessibilityLabel={REMIND_WORDS.REMOVE}
+          accessibilityLabel={MARK_SAYS[look].remove}
           hitSlop={(PRESS_SIZE - size) / 2}
         >
           <SymbolView

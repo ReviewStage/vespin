@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { SettledTurnListener } from "@repo/database/models/writer";
@@ -11,7 +12,7 @@ import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
-import { RUN_STATUS } from "@repo/features/turn-run";
+import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -82,7 +83,77 @@ const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
       ),
   });
 
+const MODEL_REFUSED =
+  "The 'gpt-5.1-codex' model is not supported when using Codex with a ChatGPT account.; modelNotFound";
+
+const said = (agentSessions: ReturnType<typeof recordingSessions>) =>
+  agentSessions.sent.map((each) => JSON.stringify(each.message.message)).join("\n");
+
 it.layer(SUITE)("a started agent's final message handed to its starter", (it) => {
+  it.effect("a failed turn's notice carries the provider's reason, its credentials redacted", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.MODEL,
+        `${MODEL_REFUSED}; sent with ${key}`,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes(MODEL_REFUSED), notice);
+      assert.ok(!notice.includes(key), notice);
+    }),
+  );
+
+  it.effect("a lost runner's stderr never reaches its starter", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const printed = "PASSWORD=hunter2";
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.RUNNER_LOST,
+        `runner exited 1: ${printed}`,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes("failed its turn"), notice);
+      assert.ok(!notice.includes("hunter2"), notice);
+    }),
+  );
+
+  it.effect("a quiet finish wakes the starter, unless the agent booked a wakeup", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes("finished its turn"), notice);
+      assert.ok(notice.includes(REPORT), notice);
+
+      yield* bookAgentWakeup(agent.id, { at: new Date(T0 + 600_000), prompt: "Read the checks." });
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, T0 + 1_000, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      assert.equal(agentSessions.sent.length, 1);
+    }),
+  );
+
   it.effect("nothing is handed to a starter that stands in another workspace", () =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();

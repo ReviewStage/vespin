@@ -198,6 +198,138 @@ jobs:
           RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
           DIGEST: ${{ steps.optimized.outputs.digest }}
 
+  agent-image-host:
+    name: Agent image (host, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Look for a change to the image
+        id: changed
+        run: |
+          case "$EVENT" in
+            pull_request) files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename') ;;
+            merge_group) files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '.files[].filename') ;;
+            *) files=.github/workflows/ci.yml ;;
+          esac
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 300 ] || printf '%s\n' "$files" \
+            | grep -Eq '^(apps/web/agent-image/|apps/web/scripts/agent-image\.ts$|packages/agent-runner/src/(pins|agy-install)\.ts$|packages/agent-runner/scripts/profiler-binary\.mjs$|\.github/workflows/ci\.yml$)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.merge_group.head_sha }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.changed.outputs.build == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.changed.outputs.build == 'true'
+      - name: Stage the build context
+        id: stage
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          pnpm --filter @repo/agent-runner build
+          pnpm --silent --filter @repo/web agent-image --host "$RUNNER_TEMP/agent-image"
+          echo "image=agent-image-host:$ARCH" >> "$GITHUB_OUTPUT"
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.changed.outputs.build == 'true'
+      - name: Build
+        if: steps.changed.outputs.build == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ runner.temp }}/agent-image
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          tags: ${{ steps.stage.outputs.image }}
+          load: true
+      - name: Let unconfined processes make user namespaces, as Codex's sandbox needs
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run every agent tool in the image
+        if: steps.changed.outputs.build == 'true'
+        run: docker run --rm --privileged --volume /workspace --volume "$PWD/apps/web/agent-image/check-tools.sh:/tmp/check-tools.sh:ro" "$IMAGE" bash /tmp/check-tools.sh
+        env:
+          IMAGE: ${{ steps.stage.outputs.image }}
+      - name: Save the image for the publish job
+        if: steps.changed.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: docker save --output "$RUNNER_TEMP/agent-image-host-$ARCH.tar" "$IMAGE"
+        env:
+          IMAGE: ${{ steps.stage.outputs.image }}
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: steps.changed.outputs.build == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: agent-image-host-${{ matrix.arch }}
+          path: ${{ runner.temp }}/agent-image-host-${{ matrix.arch }}.tar
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+  agent-image-host-publish:
+    name: Publish the host agent image
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    needs: [agent-image-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: agent-image-host-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Log in to ghcr.io
+        run: docker login ghcr.io --username "$ACTOR" --password-stdin <<< "$TOKEN"
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+      - name: Push each architecture and join them under one manifest
+        id: publish
+        run: |
+          repository="ghcr.io/${OWNER,,}/agent-image"
+          for arch in amd64 arm64; do
+            docker load --input "$RUNNER_TEMP/images/agent-image-host-$arch.tar"
+            docker tag "agent-image-host:$arch" "$repository:$GITHUB_SHA-$arch"
+            docker push "$repository:$GITHUB_SHA-$arch"
+          done
+          docker buildx imagetools create --tag "$repository:$GITHUB_SHA" "$repository:$GITHUB_SHA-amd64" "$repository:$GITHUB_SHA-arm64"
+          digest=$(docker buildx imagetools inspect "$repository:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$repository@$digest" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+      - name: Write the host-image.json pin
+        run: |
+          sources=$(cat apps/web/agent-image/host.Dockerfile apps/web/agent-image/provision.sh apps/web/agent-image/tmux.conf | sha256sum | cut -d ' ' -f 1)
+          {
+            echo "Pin \`apps/web/agent-image/host-image.json\` at $GITHUB_SHA:"
+            echo
+            echo '```json'
+            jq -n --arg image "$IMAGE" --arg sources "$sources" '{image: $image, sources: $sources}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+
   merge-group-head:
     name: Merge group holds the PR's head
     if: ${{ github.event_name == 'merge_group' }}
@@ -229,7 +361,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image, merge-group-head]
+    needs: [portable, tests, postgres, agent-image, agent-image-host, agent-image-host-publish, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

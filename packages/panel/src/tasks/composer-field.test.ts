@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { COMPOSER_INPUT, type ComposerEditorHandle } from "../description-editor/contract.js";
 import { descriptionEditor } from "../description-editor/index.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -31,6 +31,7 @@ afterEach(() => {
   root = undefined;
   focusing = false;
   disabled.clear();
+  vi.useRealTimers();
 
   for (const words of drafts.values()) words.set("");
   document.body.innerHTML = "";
@@ -202,15 +203,17 @@ test.each([
 );
 
 test("the field focuses on an agent opened from one whose field was disabled", () => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   root = createRoot(document.body.appendChild(document.createElement("div")));
   focusing = true;
   disabled.add(REVIEWER);
 
   shown(REVIEWER);
   shown(FIXER);
+  act(() => vi.advanceTimersToNextFrame());
+  act(() => vi.advanceTimersToNextFrame());
 
-  assert.equal(
-    document.activeElement,
-    document.querySelector(".agent-composer-input[contenteditable]"),
+  assert.ok(
+    document.activeElement === document.querySelector(".agent-composer-input[contenteditable]"),
   );
 });

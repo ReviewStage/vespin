@@ -1,4 +1,9 @@
-import { auth, type OAuthClientProvider } from "@modelcontextprotocol/client";
+import {
+  auth,
+  type OAuthClientProvider,
+  OAuthError,
+  OAuthErrorCode,
+} from "@modelcontextprotocol/client";
 import { CUSTOM_MCP_ADD_FAILURE, type CustomMcpAddFailure } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
@@ -61,12 +66,56 @@ function providerOver(held: Held, state: string, at: number): OAuthClientProvide
   };
 }
 
+const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set(Object.values(OAuthErrorCode));
+
+const UNRECOGNIZED_OAUTH_ERROR = "unrecognized";
+
+const HTTP_STATUS = /\b(?:status|HTTP) ([1-5]\d\d)\b/;
+
+const SIGN_IN_REFUSAL = {
+  THREW: "threw",
+  REDIRECTED: "redirected",
+  NO_ACCESS_TOKEN: "no-access-token",
+} as const;
+
+type SignInRefusalKind = (typeof SIGN_IN_REFUSAL)[keyof typeof SIGN_IN_REFUSAL];
+
+export interface SignInRefusal {
+  readonly failure: CustomMcpAddFailure;
+  readonly kind: SignInRefusalKind;
+  readonly errorName?: string;
+  readonly oauthError?: string;
+  readonly httpStatus?: number;
+}
+
+export function safeOAuthErrorCode(code: string | null | undefined): string | undefined {
+  if (code === null || code === undefined) return undefined;
+
+  return OAUTH_ERROR_CODES.has(code) ? code : UNRECOGNIZED_OAUTH_ERROR;
+}
+
 function signInFailure(cause: unknown): CustomMcpAddFailure {
   if (cause instanceof PublicAddressRefusal) return CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS;
 
   return cause instanceof TypeError
     ? CUSTOM_MCP_ADD_FAILURE.UNREACHABLE
     : CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN;
+}
+
+function thrownRefusal(cause: unknown): SignInRefusal {
+  const failure = signInFailure(cause);
+
+  if (!(cause instanceof Error)) return { failure, kind: SIGN_IN_REFUSAL.THREW };
+  const oauthError = cause instanceof OAuthError ? safeOAuthErrorCode(cause.code) : undefined;
+  const status = HTTP_STATUS.exec(cause.message)?.[1];
+
+  return {
+    failure,
+    kind: SIGN_IN_REFUSAL.THREW,
+    errorName: cause.name,
+    ...(oauthError === undefined ? undefined : { oauthError }),
+    ...(status === undefined ? undefined : { httpStatus: Number(status) }),
+  };
 }
 
 interface Authorized {
@@ -79,7 +128,7 @@ function authorized(
   url: string,
   state: string,
   code: { readonly code: string; readonly issuer: string | undefined } | undefined,
-): Effect.Effect<Result.Result<Authorized, CustomMcpAddFailure>> {
+): Effect.Effect<Result.Result<Authorized, SignInRefusal>> {
   return Effect.gen(function* () {
     const fetchFn = yield* FetchHttpClient.Fetch;
     const at = (yield* DateTime.now).epochMilliseconds;
@@ -99,7 +148,7 @@ function authorized(
                   ...(code.issuer === undefined ? undefined : { iss: code.issuer }),
                 }),
           }),
-        catch: (cause) => signInFailure(cause),
+        catch: thrownRefusal,
       }),
     );
 
@@ -119,12 +168,14 @@ export function beginSignIn(
   const { tokens: _tokens, issuedAt: _issuedAt, ...unsigned } = credential;
 
   return Effect.map(authorized(unsigned, url, state, undefined), (answered) =>
-    Result.flatMap(answered, ({ answer, held }) =>
-      answer === REDIRECT && held.authorizationUrl !== undefined
-        ? Result.succeed({
-            credential: { ...held.credential, authorizationUrl: held.authorizationUrl.href },
-          })
-        : Result.fail(CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN),
+    Result.flatMap(
+      Result.mapError(answered, ({ failure }) => failure),
+      ({ answer, held }) =>
+        answer === REDIRECT && held.authorizationUrl !== undefined
+          ? Result.succeed({
+              credential: { ...held.credential, authorizationUrl: held.authorizationUrl.href },
+            })
+          : Result.fail(CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN),
     ),
   );
 }
@@ -140,15 +191,20 @@ export function completeSignIn(
   state: string,
   code: string,
   issuer: string | undefined,
-): Effect.Effect<Result.Result<CompletedSignIn, CustomMcpAddFailure>> {
+): Effect.Effect<Result.Result<CompletedSignIn, SignInRefusal>> {
   return Effect.map(authorized(credential, url, state, { code, issuer }), (answered) =>
     Result.flatMap(answered, ({ answer, held }) => {
       const { codeVerifier: _spent, authorizationUrl: _opened, ...signedIn } = held.credential;
       const token = Option.getOrUndefined(decodeAccessToken(signedIn.tokens));
 
-      return answer === AUTHORIZED && token !== undefined
-        ? Result.succeed({ credential: signedIn, accessToken: token.access_token })
-        : Result.fail(CUSTOM_MCP_ADD_FAILURE.REFUSED);
+      if (answer === AUTHORIZED && token !== undefined) {
+        return Result.succeed({ credential: signedIn, accessToken: token.access_token });
+      }
+
+      return Result.fail({
+        failure: CUSTOM_MCP_ADD_FAILURE.REFUSED,
+        kind: answer === AUTHORIZED ? SIGN_IN_REFUSAL.NO_ACCESS_TOKEN : SIGN_IN_REFUSAL.REDIRECTED,
+      });
     }),
   );
 }
@@ -169,8 +225,8 @@ export function refreshGrant(
   return Effect.map(authorized(credential, url, NO_STATE, undefined), (answered) => {
     if (Result.isFailure(answered)) {
       const unreached =
-        answered.failure === CUSTOM_MCP_ADD_FAILURE.UNREACHABLE ||
-        answered.failure === CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS;
+        answered.failure.failure === CUSTOM_MCP_ADD_FAILURE.UNREACHABLE ||
+        answered.failure.failure === CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS;
 
       return Result.fail(unreached ? REFRESH_FAILURE.UNREACHABLE : REFRESH_FAILURE.SIGN_IN_AGAIN);
     }

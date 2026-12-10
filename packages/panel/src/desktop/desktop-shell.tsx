@@ -1,8 +1,10 @@
 import { ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { readingWords, type SignInFailure } from "@repo/features/words";
+import { loadingWords, type SignInFailure } from "@repo/features/words";
+import { shareAppState } from "@repo/host/app-state-reads";
 import { SETUP_GATE } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -15,11 +17,13 @@ import {
   DrawerScrim,
   IconButton,
   joinRefs,
+  KeptPane,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
   PANE_PIN_ELEMENT,
   PanePin,
+  PlaceholderScope,
   ScrollArea,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -30,7 +34,10 @@ import {
   Toolbar,
   Tooltip,
   useDrawerSwipe,
+  withinReach,
 } from "@repo/ui";
+import { afterPaint } from "@repo/ui/after-paint";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
@@ -38,7 +45,9 @@ import { Outlet, useMatch } from "@tanstack/react-router";
 import {
   Activity,
   createContext,
+  Fragment,
   type RefObject,
+  startTransition,
   useCallback,
   useContext,
   useDeferredValue,
@@ -57,7 +66,9 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { MACHINES_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
+import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
@@ -87,13 +98,13 @@ import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { selectAdminAccess, selectAdminAccessPending, useAppStateSlice } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
+import { AgentPageLoading } from "./agent-page-frame.js";
 import {
   AutomationListSkeleton,
   AutomationsActsSkeleton,
   AutomationsToolbar,
 } from "./automation-list-frame.js";
 import { awayPlaceOf, backPlaceOf } from "./back-place.js";
-import { AgentRoutePage } from "./desktop-agent-page.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
@@ -102,6 +113,7 @@ import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
+import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
@@ -116,6 +128,8 @@ import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
 import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
+const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
+
 function TasksLoading(): React.JSX.Element {
   return (
     <ReplayUnmask>
@@ -124,7 +138,7 @@ function TasksLoading(): React.JSX.Element {
         label="Tasks"
         toolbar={<Toolbar title="Tasks" titleReplayUnmasked />}
         state={COLLECTION_STATE.LOADING}
-        loadingLabel="Reading tasks"
+        loadingLabel="Loading tasks"
       />
     </ReplayUnmask>
   );
@@ -148,7 +162,7 @@ function AdminLoading({
         controls={null}
         filters={undefined}
         state={COLLECTION_STATE.LOADING}
-        loadingLabel={readingWords("the dashboard")}
+        loadingLabel={loadingWords("the dashboard")}
       />
     </AdminPlaceFrameProvider>
   );
@@ -304,7 +318,7 @@ function SettingsLoading({
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
         <SettingsPageSkeleton
-          label={readingWords("Settings")}
+          label={loadingWords("Settings")}
           sections={SETTINGS_SKELETON}
           {...(narrow
             ? {
@@ -400,7 +414,7 @@ function labelOf(element: HTMLElement): string {
 
 function calledSo(tag: string, label: string): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(tag)].filter(
-    (each) => labelOf(each) === label && each.closest("[inert]") === null,
+    (each) => labelOf(each) === label && withinReach(each),
   );
 }
 
@@ -553,6 +567,10 @@ function titleSubject(
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
   }
 
+  if (place === ROUTED_PLACE.MACHINES) {
+    return { signedIn, subject: MACHINES_WORDS, workspace: tasks.workspace };
+  }
+
   if (place === ROUTED_PLACE.UNKNOWN_WORKSPACE)
     return { signedIn, subject: NOT_FOUND_TITLE, workspace: undefined };
 
@@ -628,6 +646,273 @@ function KeptPage({
         {held.current.page}
       </div>
     </Activity>
+  );
+}
+
+const KEPT_PAGES = 3;
+
+const KEPT_PAGE = {
+  TASK: "task",
+  AGENT: "agent",
+} as const;
+
+type KeptPageKind = (typeof KEPT_PAGE)[keyof typeof KEPT_PAGE];
+
+interface KeptPlace {
+  readonly kind: KeptPageKind;
+  readonly id: string;
+}
+
+function useTaskRouted(): boolean {
+  return useMatch({ from: "/places/$workspace/task/$taskId", shouldThrow: false }) !== undefined;
+}
+
+function useOwnAgentRouted(): string | undefined {
+  return useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false })?.params
+    .agentId;
+}
+
+function pooledTask(tasks: TasksControl, routed: boolean): string | undefined {
+  return routed && tasks.page === TASKS_PAGE.TASK ? tasks.activeTaskId : undefined;
+}
+
+function samePlace(one: KeptPlace | undefined, other: KeptPlace): boolean {
+  return one?.kind === other.kind && one.id === other.id;
+}
+
+interface KeptPage {
+  readonly handed: TasksControl;
+  readonly page: React.JSX.Element;
+}
+
+interface PageInSlot extends KeptPage {
+  readonly slot: number;
+}
+
+class PagesKept {
+  readonly #pages = new Map<KeptPageKind, Map<string, PageInSlot>>();
+  #recent: readonly KeptPlace[] = [];
+  #reader: string | undefined;
+
+  handed(place: KeptPlace, tasks: TasksControl): TasksControl {
+    const last = this.#pages.get(place.kind)?.get(place.id)?.handed;
+
+    return shareAppState(last ?? tasks, tasks);
+  }
+
+  kept(place: KeptPlace): boolean {
+    return this.#pages.get(place.kind)?.has(place.id) === true;
+  }
+
+  readBy(reader: string | undefined): void {
+    if (reader === this.#reader) return;
+    this.#pages.clear();
+    this.#recent = [];
+    this.#reader = reader;
+  }
+
+  draw(place: KeptPlace, kept: KeptPage): void {
+    const standing = this.#pages.get(place.kind)?.get(place.id)?.slot;
+    const freed = standing === undefined ? this.#freedFor(place) : undefined;
+    const slot = standing ?? freed ?? this.#freeSlot(place.kind);
+    this.#hold(place, { ...kept, slot });
+    const recent = [place, ...this.#recent.filter((each) => !samePlace(each, place))];
+
+    for (const gone of recent.slice(KEPT_PAGES)) this.#pages.get(gone.kind)?.delete(gone.id);
+
+    this.#recent = recent.slice(0, KEPT_PAGES);
+  }
+
+  hide(place: KeptPlace, drawn: (handed: TasksControl) => React.JSX.Element): void {
+    const standing = this.#pages.get(place.kind)?.get(place.id);
+
+    if (standing === undefined || !standing.handed.shown) return;
+    const handed = { ...standing.handed, shown: false };
+    this.#hold(place, { handed, page: drawn(handed), slot: standing.slot });
+  }
+
+  places(): readonly KeptPlace[] {
+    return this.#recent;
+  }
+
+  pages(): ReadonlyMap<KeptPageKind, ReadonlyMap<string, PageInSlot>> {
+    return this.#pages;
+  }
+
+  #freedFor(place: KeptPlace): number | undefined {
+    const leaving = this.#recent.length < KEPT_PAGES ? undefined : this.#recent.at(-1);
+
+    return leaving?.kind === place.kind
+      ? this.#pages.get(place.kind)?.get(leaving.id)?.slot
+      : undefined;
+  }
+
+  #freeSlot(kind: KeptPageKind): number {
+    const ofKind = this.#pages.get(kind);
+    const taken = new Set([...(ofKind?.values() ?? [])].map((each) => each.slot));
+    let slot = 0;
+
+    while (taken.has(slot)) slot += 1;
+
+    return slot;
+  }
+
+  #hold(place: KeptPlace, kept: PageInSlot): void {
+    const ofKind = this.#pages.get(place.kind) ?? new Map<string, PageInSlot>();
+    ofKind.set(place.id, kept);
+    this.#pages.set(place.kind, ofKind);
+  }
+}
+
+interface KeptPlaces {
+  readonly active: KeptPlace | undefined;
+  readonly shown: KeptPlace | undefined;
+  readonly settled: boolean;
+}
+
+function useKeptPlaces(tasks: TasksControl, kept: PagesKept): KeptPlaces {
+  const taskRouted = useTaskRouted();
+  const agentId = useOwnAgentRouted();
+
+  if (agentId !== undefined) {
+    const place = { kind: KEPT_PAGE.AGENT, id: agentId };
+
+    return { active: place, shown: place, settled: tasks.agentView.agentId === agentId };
+  }
+
+  const taskId = pooledTask(tasks, taskRouted);
+
+  if (taskId === undefined) return { active: undefined, shown: undefined, settled: false };
+  const active = { kind: KEPT_PAGE.TASK, id: taskId };
+  const toward = tasks.taskView.taskId;
+
+  if (toward === undefined) return { active, shown: active, settled: false };
+  const towardPlace = { kind: KEPT_PAGE.TASK, id: toward };
+
+  return {
+    active,
+    shown: kept.kept(towardPlace) ? towardPlace : active,
+    settled: toward === taskId,
+  };
+}
+
+function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
+  const [painted, setPainted] = useState(shown);
+  const standing = shown === undefined ? painted === undefined : samePlace(painted, shown);
+  const kind = shown?.kind;
+  const id = shown?.id;
+
+  useLayoutEffect(() => {
+    if (standing) return;
+    const place = kind === undefined || id === undefined ? undefined : { kind, id };
+
+    return afterPaint(() => startTransition(() => setPainted(place)));
+  }, [standing, kind, id]);
+
+  return painted;
+}
+
+function usePressedWhileBehind(
+  active: KeptPlace | undefined,
+  behind: boolean,
+  area: RefObject<HTMLDivElement | null>,
+): boolean {
+  const [pressed, setPressed] = useState<KeptPlace | undefined>(undefined);
+
+  if (pressed !== undefined && (active === undefined || !samePlace(pressed, active))) {
+    setPressed(undefined);
+  }
+
+  const kind = active?.kind;
+  const id = active?.id;
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null || kind === undefined || id === undefined) return undefined;
+    const catchUp = () => flushSync(() => setPressed({ kind, id }));
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [behind, kind, id, area]);
+
+  return active !== undefined && samePlace(pressed, active);
+}
+
+function KeptPages(): React.JSX.Element {
+  const { tasks, room, looks, away, sidebar, phoneAccount, mentionedAgents, chipCards, shell } =
+    useShellPlaces();
+
+  const [kept] = useState(() => new PagesKept());
+  kept.readBy(tasks.me);
+  const { active, shown, settled } = useKeptPlaces(tasks, kept);
+  const painted = usePaintedPlace(shown);
+  const revealed = active !== undefined && samePlace(shown, active);
+  const caughtUp = active !== undefined && settled && samePlace(painted, active);
+  const behind = revealed && active !== undefined && kept.kept(active) && !caughtUp;
+  const pressed = usePressedWhileBehind(active, behind, shell);
+
+  const drawn = (place: KeptPlace, handed: TasksControl) => (
+    <MentionedAgents value={mentionedAgents}>
+      <ChipCards value={chipCards}>
+        {place.kind === KEPT_PAGE.AGENT ? (
+          <LazyBoundary
+            key={place.id}
+            fallback={<AgentPageLoading away={phoneAway(room, away)} />}
+            loaded={agentPageLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <AGENT_ROUTE_PAGE
+              agentId={place.id}
+              tasks={handed}
+              held={handed.managerPages}
+              away={phoneAway(room, away)}
+              staged={sidebar.staged}
+              phoneStart={phoneAccount}
+            />
+          </LazyBoundary>
+        ) : (
+          <DesktopTasks tasks={handed} looks={looks} room={room} away={phoneAway(room, away)} />
+        )}
+      </ChipCards>
+    </MentionedAgents>
+  );
+
+  if (active !== undefined && revealed && (!kept.kept(active) || caughtUp || pressed)) {
+    const handed = kept.handed(active, tasks);
+    kept.draw(active, { handed, page: drawn(active, handed) });
+  }
+
+  for (const place of kept.places()) {
+    if (!samePlace(painted, place) && !samePlace(shown, place)) {
+      kept.hide(place, (handed) => drawn(place, handed));
+    }
+  }
+
+  return (
+    <KeptPoolProvider value={tasks.shown}>
+      {[...kept.pages()].map(([kind, ofKind]) => (
+        <Fragment key={kind}>
+          {[...ofKind]
+            .sort(([, one], [, other]) => one.slot - other.slot)
+            .map(([id, { page, slot }]) => (
+              <KeptPane
+                key={slot}
+                holding={id}
+                shown={samePlace(shown, { kind, id })}
+                answering={samePlace(active, { kind, id })}
+              >
+                {page}
+              </KeptPane>
+            ))}
+        </Fragment>
+      ))}
+    </KeptPoolProvider>
   );
 }
 
@@ -751,6 +1036,7 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
+    place === ROUTED_PLACE.MACHINES ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
@@ -1088,6 +1374,7 @@ export function ShellPlaces(): React.JSX.Element {
             data-inbox-shown={String(inboxOpen)}
           >
             <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
+            <KeptPages />
             {inboxOpen || inboxKept ? (
               <KeptPage
                 shown={inboxOpen}
@@ -1164,21 +1451,8 @@ export function InboxPlace(): null {
   return null;
 }
 
-export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar, phoneAccount } = useShellPlaces();
-  const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
-
-  if (ownPage === undefined) return <StatePlace />;
-
-  return (
-    <AgentRoutePage
-      tasks={tasks}
-      held={tasks.managerPages}
-      away={phoneAway(room, away)}
-      staged={sidebar.staged}
-      phoneStart={phoneAccount}
-    />
-  );
+export function AgentPlace(): React.JSX.Element | null {
+  return useOwnAgentRouted() === undefined ? <StatePlace /> : null;
 }
 
 export function UnknownWorkspacePlace(): React.JSX.Element {
@@ -1204,8 +1478,11 @@ function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefine
   return room === SHELL_ROOM.NARROW ? away : undefined;
 }
 
-export function StatePlace(): React.JSX.Element {
+export function StatePlace(): React.JSX.Element | null {
   const { tasks, room, looks, away } = useShellPlaces();
+  const routed = useTaskRouted();
+
+  if (pooledTask(tasks, routed) !== undefined) return null;
 
   return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }
@@ -1240,7 +1517,11 @@ export function AutomationsRouteLoading(): React.JSX.Element {
 export function PersonRouteLoading(): React.JSX.Element {
   const { name } = usePersonRoute();
 
-  return <PersonPageSkeleton name={name} />;
+  return (
+    <PlaceholderScope surfaces={PERSON_SURFACES}>
+      <PersonPageSkeleton name={name} />
+    </PlaceholderScope>
+  );
 }
 
 export function AdminRouteLoading(): React.JSX.Element {

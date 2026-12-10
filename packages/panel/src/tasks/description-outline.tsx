@@ -2,13 +2,15 @@ import {
   cssCustomProperties,
   DocumentOutline,
   DocumentOutlineButton,
+  KEPT_SCROLL,
   motionHeld,
   type OutlineHeading,
+  usePlaceKept,
 } from "@repo/ui";
 import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
-import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 
 const OUTLINE_ROOM = {
@@ -287,10 +289,35 @@ function useOutlineState(door: DescriptionOutlineDoor): OutlineState {
   return useSyncExternalStore(door.listen, door.state, door.state);
 }
 
+function OutlineMarginScroll({
+  documentId,
+  width,
+  children,
+}: {
+  documentId: string;
+  width: number;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceKept(scroller, KEPT_SCROLL.OUTLINE, documentId);
+
+  return (
+    <div
+      ref={scroller}
+      className="description-outline"
+      style={cssCustomProperties({ "--description-outline-width": `${width}px` })}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function DescriptionOutlineMargin({
   door,
+  documentId,
 }: {
   door: DescriptionOutlineDoor;
+  documentId: string;
 }): React.JSX.Element | null {
   const { headings, current, room, width } = useOutlineState(door);
   const [folded, fold] = useKept(OUTLINE_FOLDED, false);
@@ -298,10 +325,7 @@ export function DescriptionOutlineMargin({
   if (room !== OUTLINE_ROOM.MARGIN || headings.length === 0) return null;
 
   return (
-    <div
-      className="description-outline"
-      style={cssCustomProperties({ "--description-outline-width": `${width}px` })}
-    >
+    <OutlineMarginScroll documentId={documentId} width={width}>
       <DocumentOutline
         headings={headings}
         current={current}
@@ -309,7 +333,7 @@ export function DescriptionOutlineMargin({
         fold={{ open: !folded, onOpenChange: (open) => fold(!open) }}
         onJump={door.jump}
       />
-    </div>
+    </OutlineMarginScroll>
   );
 }
 

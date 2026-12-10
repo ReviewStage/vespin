@@ -1,8 +1,43 @@
-import { describe, expect, it } from "vitest";
-import { threadAnsweredAsk } from "./inbox-settled-asks.js";
-import { INBOX_ASK, INBOX_FIELD, INBOX_REPLY, type InboxAnswers } from "./inbox-wire.js";
+import { assert, describe, expect, it } from "vitest";
+import { picksNone, withPicks } from "./inbox-draft.js";
+import {
+  answerEdited,
+  answerEditOf,
+  inboxAskCardFiles,
+  inboxHeldAsks,
+  inboxSetAsideAsks,
+  threadAnsweredAsk,
+  threadAnsweredInWords,
+} from "./inbox-settled-asks.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_FIELD,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxAnswers,
+  type InboxMessage,
+  type InboxReadAsk,
+} from "./inbox-wire.js";
 
 const ASK_ID = "0b0e0f0a-0000-4000-8000-000000000001";
+
+const DECIDE_ASK: InboxReadAsk = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Merge now" }, { label: "Wait" }],
+  status: INBOX_ASK_STATUS.ANSWERED,
+};
+
+const ASKED: InboxMessage = {
+  id: ASK_ID,
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: "Merge #128 now?",
+  createdAt: 0,
+};
+
+const DECIDE_THREAD: readonly InboxMessage[] = [{ ...ASKED, ask: DECIDE_ASK }];
 
 describe("threadAnsweredAsk", () => {
   it.each<{ name: string; answers: InboxAnswers; ask: object; draft: object }>([
@@ -50,6 +85,149 @@ describe("threadAnsweredAsk", () => {
   it("leaves a checklist whose ask is not loaded to its stamp, since its steps are unknown", () => {
     expect(threadAnsweredAsk([], { ask: ASK_ID, reply: INBOX_REPLY.DONE, steps: [0, 2] })).toBe(
       undefined,
+    );
+  });
+
+  it.each<{ name: string; ask: InboxReadAsk }>([
+    { name: "a decide", ask: DECIDE_ASK },
+    {
+      name: "a to-do with no steps",
+      ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
+    },
+  ])(
+    "draws $name answered in the member's own words whole and unpicked on the answer, not under its own message",
+    ({ ask }) => {
+      const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+
+      const thread: readonly InboxMessage[] = [
+        { ...ASKED, ask },
+        {
+          id: "0b0e0f0a-0000-4000-8000-000000000002",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: "Neither, wait for the next release.",
+          answers,
+          createdAt: 1,
+        },
+      ];
+
+      expect(threadAnsweredAsk(thread, answers)).toBe(undefined);
+      expect(threadAnsweredInWords(thread, answers)?.ask).toEqual(ask);
+      expect(threadAnsweredInWords(thread, answers)?.draft).toMatchObject({
+        choices: [],
+        values: [],
+      });
+      expect(inboxSetAsideAsks(thread).has(ASK_ID)).toBe(false);
+      expect(inboxHeldAsks(thread).get(ASK_ID)).toEqual(ask);
+    },
+  );
+});
+
+describe("answerEdited", () => {
+  it("sends new picks, and nothing when the picks stand as they were", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+    const edit = answerEditOf(DECIDE_THREAD, answers);
+
+    assert(edit !== undefined);
+
+    expect(answerEdited(edit, { ...edit.answered.draft, choices: ["Wait"] }, "")).toMatchObject({
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait"],
+    });
+    expect(answerEdited(edit, edit.answered.draft, "Merge it")).toBe(undefined);
+  });
+
+  it("keeps the picks when only the words are cleared", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+    const edit = answerEditOf(DECIDE_THREAD, answers);
+
+    assert(edit !== undefined);
+    expect(answerEdited(edit, edit.answered.draft, "")).toEqual(answers);
+  });
+
+  it("leaves None of these unpicked when the last named pick is cleared", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+    const edit = answerEditOf(DECIDE_THREAD, answers);
+
+    assert(edit !== undefined);
+    expect(picksNone(withPicks(edit.answered.draft, []))).toBe(false);
+  });
+
+  it("sends no answer for a words-only edit of a form stored out of field order", () => {
+    const answers: InboxAnswers = {
+      ask: ASK_ID,
+      reply: INBOX_REPLY.SUBMITTED,
+      values: [
+        { label: "Email the sender", value: true },
+        { label: "Invites a day", value: 20 },
+      ],
+    };
+
+    const thread: readonly InboxMessage[] = [
+      {
+        id: ASK_ID,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "How many invites a day?",
+        ask: {
+          type: INBOX_ASK.ANSWER,
+          fields: [
+            { type: INBOX_FIELD.NUMBER, label: "Invites a day" },
+            { type: INBOX_FIELD.BOOLEAN, label: "Email the sender" },
+            { type: INBOX_FIELD.BOOLEAN, label: "Copy the admins" },
+          ],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+        createdAt: 0,
+      },
+    ];
+
+    const edit = answerEditOf(thread, answers);
+
+    assert(edit !== undefined);
+    expect(answerEdited(edit, edit.answered.draft, "Twenty is plenty")).toBe(undefined);
+  });
+});
+
+describe("inboxAskCardFiles", () => {
+  it("fetches a withdrawn ask's option files beside the open ask's, since both draw as cards", () => {
+    const withdrawnFile = "0b0e0f0a-0000-4000-8000-0000000000f1";
+    const openFile = "0b0e0f0a-0000-4000-8000-0000000000f2";
+
+    const pictured = (attachmentId: string, status: InboxReadAsk["status"]): InboxReadAsk => ({
+      type: INBOX_ASK.DECIDE,
+      options: [
+        {
+          label: "This one",
+          media: [{ type: INBOX_OPTION_MEDIA.FILE, attachmentId, mediaType: "image/png" }],
+        },
+        { label: "Neither" },
+      ],
+      status,
+    });
+
+    const files = inboxAskCardFiles({
+      id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+      agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      key: "a3c9e1f4",
+      revision: 1,
+      version: 1,
+      title: "Pick a header",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      postedAt: 0,
+      updatedAt: 1,
+      thread: [
+        { ...ASKED, ask: pictured(withdrawnFile, INBOX_ASK_STATUS.WITHDRAWN) },
+        {
+          ...ASKED,
+          id: "0b0e0f0a-0000-4000-8000-000000000002",
+          createdAt: 1,
+          ask: pictured(openFile, INBOX_ASK_STATUS.OPEN),
+        },
+      ],
+    });
+
+    expect(new Set(files.map((file) => file.attachmentId))).toEqual(
+      new Set([withdrawnFile, openFile]),
     );
   });
 });

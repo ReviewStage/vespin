@@ -1,3 +1,5 @@
+import { getTableColumns } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { agentDelegationTable, agentTable } from "../schemas/agent.js";
@@ -31,7 +33,6 @@ import { integrationInstallation } from "../schemas/integration-installation.js"
 import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
-import { managerChatMessage } from "../schemas/manager-chat-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
@@ -58,6 +59,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import { workspacePreference } from "../schemas/workspace-preference.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -67,10 +69,33 @@ import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
 import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
 
+const TASK_UNWATCHED_COLUMNS = [
+  task.description,
+  task.agentEdits,
+  task.descriptionEdits,
+  task.doneBy,
+];
+
+const TASK_UNLISTED_COLUMNS: readonly PgColumn[] = [
+  ...TASK_UNWATCHED_COLUMNS,
+  task.id,
+  task.organizationId,
+  task.updatedAt,
+];
+
+const TASK_LISTED_COLUMNS = Object.values(getTableColumns(task)).filter(
+  (column) => !TASK_UNLISTED_COLUMNS.includes(column),
+);
+
 export const taskSync = defineSyncTable(task, {
   topics: [
     { kind: TOPIC.TASK, column: task.id },
-    { kind: TOPIC.WORKSPACE, column: task.organizationId },
+    {
+      kind: TOPIC.WORKSPACE,
+      column: task.organizationId,
+      on: TOPIC_ON.CHANGE,
+      changes: TASK_LISTED_COLUMNS,
+    },
     { kind: TOPIC.TASK_PARENT, column: task.parentTaskId },
     {
       kind: TOPIC.REACH,
@@ -79,7 +104,7 @@ export const taskSync = defineSyncTable(task, {
       changes: [task.githubAccess, task.repository, task.userId, task.organizationId],
     },
   ],
-  ignore: [task.description, task.agentEdits, task.descriptionEdits, task.doneBy],
+  ignore: TASK_UNWATCHED_COLUMNS,
   log: LOG.EVERY,
 });
 
@@ -220,18 +245,6 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
 });
 
-const managerChatMessageSync = defineSyncTable(managerChatMessage, {
-  topics: [
-    { kind: TOPIC.AGENT, column: managerChatMessage.agentId },
-    {
-      through: agentTable,
-      key: agentTable.id,
-      by: managerChatMessage.agentId,
-      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
-    },
-  ],
-});
-
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
@@ -249,7 +262,11 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
     },
   ],
   log: LOG.ROWS,
-  logKey: [managerChatReaction.agentId, managerChatReaction.messageId],
+  logKey: [
+    managerChatReaction.agentId,
+    managerChatReaction.messageId,
+    managerChatReaction.inboxMessageId,
+  ],
 });
 
 export const managerChatPinSync = defineSyncTable(managerChatPin, {
@@ -270,6 +287,7 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
     },
   ],
   log: LOG.ROWS,
+  logKey: [managerChatPin.agentId, managerChatPin.messageId, managerChatPin.inboxMessageId],
 });
 
 export const memberSync = defineSyncTable(member, {
@@ -318,6 +336,7 @@ export const deviceSync = defineSyncTable(device, {
     device.claudeExecutable,
     device.codexExecutable,
     device.cursorSdk,
+    device.agyExecutable,
     device.capabilities,
     device.setupFailure,
     device.updateFailure,
@@ -624,7 +643,7 @@ export const attachmentSync = defineSyncTable(attachment, {
       topics: [{ kind: TOPIC.AGENT, column: inboxItem.agentId }],
     },
   ],
-  ignore: [attachment.bytes, attachment.blobKey, attachment.mp4Bytes, attachment.phoneBlobKey],
+  ignore: [attachment.blobKey, attachment.phoneBlobKey],
   log: LOG.EVERY,
 });
 
@@ -771,6 +790,8 @@ export const conversationsSync = defineSyncTable(conversations, {
     conversations.dispatchClaim,
     conversations.dispatchClaimedAt,
     conversations.dispatchLine,
+    conversations.nativeSession,
+    conversations.journalRevision,
   ],
   log: LOG.ROWS,
   logUpdatesOf: [conversations.runtimeSessionId],
@@ -803,6 +824,11 @@ export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
       topics: [{ kind: TOPIC.CONVERSATION, column: conversations.parentConversationId }],
     },
   ],
+});
+
+export const workspacePreferenceSync = defineSyncTable(workspacePreference, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
+  log: LOG.EVERY,
 });
 
 export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
@@ -838,6 +864,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   personalWorkspaceSync,
   workspaceFormerSlugSync,
   workspaceExperimentSync,
+  workspacePreferenceSync,
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
@@ -867,7 +894,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
-  managerChatMessageSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,

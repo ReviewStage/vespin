@@ -30,7 +30,8 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
-import type { DraftEnd } from "@repo/features/inbox-draft";
+import type { DraftEnd, InboxDraft } from "@repo/features/inbox-draft";
+import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
@@ -124,6 +125,7 @@ export interface AgentComposer {
   readonly words: string;
   readonly onWords: (words: string) => void;
   readonly sendable: boolean;
+  readonly sendHeld: boolean;
   readonly send: ComposerSend;
   readonly sendQueues: boolean;
   readonly attach: (() => void) | undefined;
@@ -144,6 +146,7 @@ export interface AgentComposer {
   readonly note: string | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
+  readonly answering: AnswerEditing | undefined;
   readonly cancelMessageEdit: (() => void) | undefined;
   readonly sendingEdit: QueuedDeleteAsk;
   readonly focusAsk: number;
@@ -156,12 +159,23 @@ interface MessageEdit {
   readonly words: string;
   readonly cuts: boolean;
   readonly takes: string | undefined;
+  readonly answer?: { readonly edit: AnswerEdit; readonly title: string } | undefined;
+}
+
+export interface AnswerEditing {
+  readonly edit: AnswerEdit;
+  readonly title: string;
+  readonly workspaceId: string | undefined;
+  readonly repository: string | null;
+  readonly draft: InboxDraft;
+  readonly onDraft: (draft: InboxDraft) => void;
 }
 
 interface Rewriting {
   readonly line: MessageEdit;
   readonly words: string;
   readonly pictures: readonly HeldPicture[];
+  readonly draft?: InboxDraft | undefined;
 }
 
 interface QueuedDeleteAsk {
@@ -546,7 +560,14 @@ export function useAgentComposer(
     giveBackRewritten(stash);
     setNote(undefined);
 
-    if (text === stash.line.words.trim()) return true;
+    const { answer } = stash.line;
+
+    const answers =
+      answer === undefined || stash.draft === undefined
+        ? undefined
+        : answerEdited(answer.edit, stash.draft, text);
+
+    if (answers === undefined && (text === "" || text === stash.line.words.trim())) return true;
 
     write(
       () =>
@@ -554,6 +575,7 @@ export function useAgentComposer(
           agentId,
           messageId: stash.line.messageId,
           text,
+          ...(answers === undefined ? undefined : { answers }),
           clientKey: randomUUID(),
         }),
       {
@@ -573,7 +595,16 @@ export function useAgentComposer(
   const sendRewritten = (stash: Rewriting, typed: string): boolean => {
     const text = typed.trim();
 
-    if (text === "") return false;
+    if (text === "" && stash.line.answer === undefined) return false;
+
+    const { answer } = stash.line;
+
+    if (
+      answer !== undefined &&
+      stash.draft !== undefined &&
+      !answerEditSaves(answer.edit, stash.draft, text)
+    )
+      return false;
 
     if (chat) return saveChatEdit(stash, text);
 
@@ -749,7 +780,7 @@ export function useAgentComposer(
       setEditing(undefined);
     }
 
-    setRewriting({ line, ...ownDraft() });
+    setRewriting({ line, ...ownDraft(), draft: line.answer?.edit.answered.draft });
     setWords(line.words);
     setNote(undefined);
     setFocusAsk((count) => count + 1);
@@ -926,7 +957,11 @@ export function useAgentComposer(
       setWords(typed);
       setNote(undefined);
     },
-    sendable: pictures.files !== undefined && !clearing,
+    sendable: (pictures.files !== undefined || rewriting?.line.answer !== undefined) && !clearing,
+    sendHeld:
+      rewriting?.line.answer !== undefined &&
+      rewriting.draft !== undefined &&
+      !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
@@ -975,6 +1010,17 @@ export function useAgentComposer(
     note,
     pills,
     editMessage,
+    answering:
+      rewriting?.line.answer === undefined || rewriting.draft === undefined
+        ? undefined
+        : {
+            ...rewriting.line.answer,
+            workspaceId: agent?.workspaceId,
+            repository: agent?.repository ?? null,
+            draft: rewriting.draft,
+            onDraft: (draft) =>
+              setRewriting((now) => (now === undefined ? now : { ...now, draft })),
+          },
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),
     sendingEdit: {
       title: editAsk.title,

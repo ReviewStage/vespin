@@ -45,6 +45,7 @@ import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -53,6 +54,7 @@ import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
+import { WORKSPACE_PULL_REQUEST_FOOTER } from "./workspace-preference-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -100,6 +102,7 @@ const WorkspaceRowSchema = Schema.Struct({
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
   invitedByName: Schema.NullOr(Schema.String),
+  pullRequestFooter: Schema.Boolean,
 });
 
 const InstallationRowSchema = Schema.Struct({
@@ -412,6 +415,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
+      pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -602,6 +606,7 @@ function workspaceOfRow(
     ...formerSlugsOf(row.formerSlugs),
     ...(row.invitedByName === null ? undefined : { invitedBy: { name: row.invitedByName } }),
     ...(experiments.length === 0 ? undefined : { experiments: experiments.map(experimentOfRow) }),
+    pullRequestFooter: row.pullRequestFooter,
   };
 
   return row.personal ? { ...workspace, personal: true } : workspace;
@@ -756,7 +761,7 @@ export function chiefOfStaffOfAnother(userId: string): SQL {
   return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
 }
 
-export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${chiefOfStaffReadableBy(userId, agent)})`;
 }
 
@@ -1025,4 +1030,32 @@ export function readAccountNames(
     findAccountNames(asked),
     (rows) => new Map(rows.map((row) => [row.id, row.name])),
   );
+}
+
+const ITEM_WORKSPACE = sql<string>`${inboxItem.organizationId}`;
+
+function itemAgentSeenBy(userId: string): SQL {
+  const seen = exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, inboxItem.agentId), agentSeenBy(userId))),
+  );
+
+  return sql`(${isNull(inboxItem.agentId)} or ${seen})`;
+}
+
+export function itemReachableBy(userId: string): SQL {
+  return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
+}
+
+export function itemVisibleTo(userId: string): SQL {
+  const taskReached = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, inboxItem.taskId), taskReachableBy(userId))),
+  );
+
+  return sql`(${itemReachableBy(userId)} and (${isNull(inboxItem.taskId)} or ${taskReached}))`;
 }

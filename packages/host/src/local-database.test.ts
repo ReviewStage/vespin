@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
@@ -10,14 +11,21 @@ import { localHeldKept } from "./held-kept.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { KEEPS_INBOX, localCopy } from "./local-copy.js";
-import { type LocalDatabaseConnection, openLocalDatabase } from "./local-database.js";
+import {
+  type LocalDatabaseConnection,
+  LocalDatabaseDriver,
+  openLocalDatabase,
+} from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { DEVICE_KEPT_KINDS, INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 
 const ACCOUNT = "account-1";
 
 const WRITTEN_AT_READ = 1;
+
+const TEMP_STORE_MEMORY = 2;
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
@@ -78,6 +86,20 @@ it.effect("opens a database the user alone may read, holding every table", () =>
     ]);
     const info = yield* fileSystem.stat(yield* databaseFile(root, ACCOUNT));
     assert.equal(info.mode & 0o777, 0o600);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("sorts in memory, never spilling a sort to a file on main's disk", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+
+    const [stored] = yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+        database.prepare("PRAGMA temp_store").all(),
+      ),
+    );
+
+    assert.equal(stored?.temp_store, TEMP_STORE_MEMORY);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
@@ -399,4 +421,53 @@ it.effect(
         );
       }),
     ).pipe(Effect.provide(platform)),
+);
+
+const DEVICE_KEPT_DRIVER = Layer.effect(
+  LocalDatabaseDriver,
+  Effect.gen(function* () {
+    const driver = yield* LocalDatabaseDriver;
+
+    return {
+      ...driver,
+      collections:
+        driver.collections === undefined
+          ? undefined
+          : { ...driver.collections, kept: DEVICE_KEPT_KINDS },
+    };
+  }),
+).pipe(Layer.provide(nodeSqliteDriverLayer));
+
+it.effect.each([
+  ["deletes the Inbox's words store with the messages switch off", {}, false],
+  [
+    "keeps the Inbox's words store with the messages switch on",
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    true,
+  ],
+] as const)("the desktop %s", ([, messages, wordsStand]) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("local-database-words-");
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const folder = path.join(root, "accounts", ACCOUNT);
+      const words = path.join(folder, "words.sqlite");
+      yield* fileSystem.makeDirectory(folder, { recursive: true });
+      yield* fileSystem.writeFileString(words, "left by a launch that kept the Inbox");
+
+      const switches = syncSwitches(INBOX_SWITCHED);
+      switches.opened({ [SYNC_FAMILY.TASKS.switch]: true, ...messages });
+      const opened = yield* (yield* sqliteBackend(root)).open(ACCOUNT, switches.keeps);
+      yield* opened.collections;
+
+      assert.deepEqual(
+        {
+          collections: yield* fileSystem.exists(path.join(folder, "collections.sqlite")),
+          words: yield* fileSystem.exists(words),
+        },
+        { collections: true, words: wordsStand },
+      );
+    }),
+  ).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, DEVICE_KEPT_DRIVER))),
 );

@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
@@ -13,8 +14,8 @@ import type {
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
+import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import {
   answerCopyWords,
   type InboxItem,
@@ -46,9 +47,11 @@ import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
+  type ChatRunMark,
   type ChatRunPlace,
   chatMessageLanding,
   chatPinnedWords,
+  chatSendingPlaces,
   type ManagerChatLine,
   managerChatView,
   managerWorkingLine,
@@ -68,21 +71,19 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { POOL_INDEX } from "@repo/host/pool-rows";
 import {
   ChannelMessage,
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
-  SlackThreadMark,
-  SlackThreadNote,
+  newMessagesStandingOf,
+  PlaceholderScope,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
   Time,
-  useMinute,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import {
   CONVERSATION_ALIGN,
   Conversation,
@@ -98,6 +99,7 @@ import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -112,7 +114,6 @@ import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
-  managerChatQuery,
   managerChatRetryMutation,
   managerChatThreadQuery,
   managerChatThreadRetryMutation,
@@ -166,12 +167,11 @@ import {
 } from "./chief-setup.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
-  AskAnswerMessage,
-  AskEvents,
-  AskResolvedMessage,
+  AskQuietMessage,
   ChatRowAnswered,
+  PooledAskAnswer,
+  PooledAskResolved,
 } from "./feed-message.js";
-import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { LogGap } from "./log-gap.js";
 import {
@@ -182,28 +182,36 @@ import {
   useChatAsks,
   useMessageResolve,
 } from "./manager-chat-ask.js";
-import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
+import { AnswerEditField, type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatPin, chatPinnedBy, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
+  type ChatOlderAsk,
+  type ThreadOlderAsk,
+  useManagerChatReads,
+} from "./manager-chat-reads.js";
+import {
+  type ChatThreadDelete,
+  threadDeleteOffer,
+  useChatThreadDelete,
+} from "./manager-chat-thread-delete.js";
+import {
+  ChatSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
   useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
+import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./message-later.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
+import { useMessagesMade } from "./message-made.js";
+import { MessageMadeChips } from "./message-made-chips.js";
+import type { MessagesMade } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
-import {
-  type ThreadOlder,
-  threadReadOf,
-  useMessagesFromDevice,
-  useMessagesOpenSpan,
-  usePoolThread,
-  useThreadRows,
-} from "./thread-rows.js";
+import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -218,6 +226,10 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+
+const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
+
+const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
 
 interface ChatReadFailure {
   readonly cause: unknown;
@@ -239,11 +251,11 @@ interface ChatDoors {
   readonly react: ChatReact;
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
+  readonly deleteThread: ChatThreadDelete;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
-  readonly reminders: ChatReminders;
+  readonly later: MessageLaters;
+  readonly made: MessagesMade;
 }
-
-type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
 
 interface ChatThreadDoors {
   readonly replies: ReadonlyMap<string, readonly ManagerChatLine[]>;
@@ -258,37 +270,8 @@ interface RowThread {
   readonly open: boolean;
 }
 
-function useChatReminders(agentId: string, readerId: string | undefined): ChatReminders {
-  const threads = heldValue(useHeld(managerThreadsQuery(readerId)))?.threads;
-  const now = useMinute();
-  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
-
-  return useMemo(() => {
-    const standing = new Map<string, MessageReminder | undefined>(
-      (threads ?? [])
-        .filter((thread) => thread.agentId === agentId)
-        .map((thread) => [thread.rootId, threadMessageReminder(thread, now)]),
-    );
-
-    return (message) => {
-      const root = message.threadRoot ?? message.id;
-
-      if (!standing.has(root)) return NOT_REMINDING;
-
-      return messageReminding(message.id, standing.get(root), (until, messageId) =>
-        remindThread({
-          agentId,
-          thread: root,
-          until,
-          ...(until === null ? undefined : { messageId }),
-        }),
-      );
-    };
-  }, [threads, agentId, now, remindThread]);
-}
-
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
-  return message.slackMirrored === true ? <SlackThreadMark /> : null;
+  return message.slackMirrored === true ? <ChatSlackMark message={message} /> : null;
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
@@ -370,7 +353,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
-  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
+  const later = doors.later(chatLaterSubject(doors.agentId, message.id));
 
   const actions = useChatMessageActions({
     message,
@@ -381,7 +364,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
-    remind,
+    later,
   });
 
   const finding = useFindOpen();
@@ -405,11 +388,10 @@ function ManagerMessage({
             pinned={chatPinnedWords(message)}
             pinnedBy={chatPinnedBy(message)}
             open={thread.open}
-            reminded={reminded}
-            remindedAt={remindedAt}
-            onRemoveReminder={onRemoveReminder}
+            later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
+            edited={message.editedAt !== null}
             actions={actions.bar}
             under={
               <>
@@ -444,21 +426,36 @@ function ManagerMessage({
   );
 }
 
+function slackTeammateActor(message: ManagerChatLiveMessage): Actor | undefined {
+  if (message.authorUserId !== null || message.slackAuthorPicture === undefined) return undefined;
+  const pictureUrl = slackAvatarUrl(message.slackAuthorPicture);
+
+  return {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name: message.authorName,
+    ...(pictureUrl === undefined ? undefined : { pictureUrl }),
+  };
+}
+
 function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoors }): ReactNode {
   const { message, place } = line;
   const own = message.authorUserId !== null && message.authorUserId === doors.readerId;
 
-  const sender = usePerson(
+  const person = usePerson(
     message.authorUserId === null
       ? undefined
       : { userId: message.authorUserId, name: message.authorName },
   );
 
+  const sender = slackTeammateActor(message) ?? person;
   const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
 
   if (own && edit.editing === message.id) {
+    const answerEdit = answerEditOf(line.askThread ?? [], message.answers ?? undefined);
+
     return (
       <ChatMessageBody message={message}>
         {(body) => (
@@ -474,13 +471,26 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             continues={!place.opens}
           >
             {body.files}
-            <ChatEditField
-              messageId={message.id}
-              words={message.text}
-              box={edit.box}
-              onSave={(text) => edit.onSave(message.id, text, message.text)}
-              onCancel={edit.onClose}
-            />
+            {answerEdit === undefined ? (
+              <ChatEditField
+                messageId={message.id}
+                words={message.text}
+                box={edit.box}
+                onSave={(text) => edit.onSave(message.id, text, message.text)}
+                onCancel={edit.onClose}
+              />
+            ) : (
+              <AnswerEditField
+                messageId={message.id}
+                itemId={line.askItem?.id}
+                words={message.text}
+                box={edit.box}
+                edit={answerEdit}
+                title={line.askItem?.title}
+                onSave={(text, answers) => edit.onSave(message.id, text, message.text, answers)}
+                onCancel={edit.onClose}
+              />
+            )}
           </ChannelMessage>
         )}
       </ChatMessageBody>
@@ -521,7 +531,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
-  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
+  const later = doors.later(chatLaterSubject(doors.agentId, message.id));
 
   const actions = useChatMessageActions({
     message,
@@ -531,7 +541,15 @@ function PersonMessageRow({
     link: chatMessagePlace(doors, message.id),
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
-    remind,
+    later,
+    deleteThread: own
+      ? threadDeleteOffer(
+          message,
+          message.authorUserId ?? undefined,
+          Math.max(message.thread?.count ?? 0, doors.thread?.replies.get(message.id)?.length ?? 0),
+          doors.deleteThread,
+        )
+      : undefined,
   });
 
   return (
@@ -548,9 +566,7 @@ function PersonMessageRow({
         pinned={chatPinnedWords(message)}
         pinnedBy={chatPinnedBy(message)}
         open={thread.open}
-        reminded={reminded}
-        remindedAt={remindedAt}
-        onRemoveReminder={onRemoveReminder}
+        later={later?.mark}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
@@ -558,6 +574,7 @@ function PersonMessageRow({
         under={
           <>
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
+            <MessageMadeChips made={doors.made.get(message.id)} />
             {thread.summary}
           </>
         }
@@ -681,7 +698,7 @@ type ChatRow =
   | {
       readonly kind: typeof CHAT_ROW.QUIET;
       readonly key: string;
-      readonly quiet: readonly ChatAskQuiet[];
+      readonly quiet: ChatAskQuiet;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
@@ -1031,10 +1048,6 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
-type ChatOlderAsk = { readonly agentId: string; readonly before: number };
-
-type ThreadOlderAsk = { readonly agentId: string; readonly root: string; readonly before: number };
-
 function useManagerChatBox({
   agent,
   control,
@@ -1055,22 +1068,13 @@ function useManagerChatBox({
     shown,
   });
 
-  const fromDevice = useMessagesFromDevice();
-  const pooled = useThreadRows<ChatOlderAsk>(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
-  const threadOnDevice = fromDevice && thread !== undefined;
-  const pooledThread = usePoolThread<ThreadOlderAsk>(agent.id, threadOnDevice ? thread : undefined);
-  const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
-  const threadRead = useHeld(managerChatThreadQuery(agent.id, fromDevice ? undefined : thread));
+  const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
+    useManagerChatReads(agent.id, true, thread);
+
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
   const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
-  const chat = fromDevice ? pooled.chat : heldValue(read);
-
-  const threadPage =
-    threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
-      : heldValue(threadRead);
 
   const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
@@ -1245,7 +1249,9 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
-  const reminders = useChatReminders(agent.id, control.me);
+  const deleteThread = useChatThreadDelete(agent.id);
+  const later = useMessageLaters();
+  const made = useMessagesMade(agent.id);
 
   const doors: ChatDoors = useMemo(
     () => ({
@@ -1256,9 +1262,11 @@ function useManagerChatBox({
       react,
       pin,
       edit,
-      reminders,
+      deleteThread,
+      later,
+      made,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, reminders],
+    [agent.id, manager, control.me, delegation, react, pin, edit, deleteThread, later, made],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
@@ -1315,6 +1323,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    sending,
     threadRead,
     failure,
     threadPage,
@@ -1343,7 +1352,17 @@ function useManagerChatBox({
   };
 }
 
-export function ManagerChatTab({
+export function ManagerChatTab(
+  props: ComponentProps<typeof ManagerChatTabBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={CHAT_SURFACES}>
+      <ManagerChatTabBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function ManagerChatTabBody({
   agent,
   control,
   shown,
@@ -1406,7 +1425,7 @@ export function ManagerChatTab({
   const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  const { newAfter, newOverOwn, markUnread } = useManagerChatLooks(agent.id, agent);
+  const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
 
   const { endPress, endTrail, continuable } = ends;
 
@@ -1670,7 +1689,7 @@ export function ManagerChatTab({
 
     return row.key === newKey ? (
       <>
-        <NewMessagesRule />
+        <NewMessagesRule standing={newMessagesStandingOf(unread)} />
         {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
       </>
     ) : (
@@ -1789,6 +1808,11 @@ interface ThreadNewLooking {
   readonly opened: ThreadOpening | undefined;
 }
 
+interface ThreadNewLine {
+  readonly id: string | undefined;
+  readonly unread: boolean;
+}
+
 function useThreadNewLine({
   agentId,
   root,
@@ -1797,7 +1821,7 @@ function useThreadNewLine({
   rootLine,
   replies,
   opened,
-}: ThreadNewLooking): string | undefined {
+}: ThreadNewLooking): ThreadNewLine {
   const { data: held } = useQuery({
     ...managerThreadsQuery(readerId),
     select: (page) => {
@@ -1836,7 +1860,10 @@ function useThreadNewLine({
 
   const at = newLineAt(lines, line);
 
-  return at === undefined ? undefined : replies[at]?.message.id;
+  return {
+    id: at === undefined ? undefined : replies[at]?.message.id,
+    unread: held?.mark.unread ?? false,
+  };
 }
 
 const THREAD_USAGE = {
@@ -1855,7 +1882,17 @@ const THREAD_BOX_WORDS: ComposerWords = {
   send: BUTTON.SEND,
 };
 
-export function ManagerThreadTab({
+export function ManagerThreadTab(
+  props: ComponentProps<typeof ManagerThreadTabBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={THREAD_SURFACES}>
+      <ManagerThreadTabBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function ManagerThreadTabBody({
   agent,
   control,
   shown,
@@ -1964,7 +2001,7 @@ export function ManagerThreadTab({
     [root, replies],
   );
 
-  const newId = useThreadNewLine({
+  const { id: newId, unread } = useThreadNewLine({
     agentId: agent.id,
     root,
     readerId: control.me,
@@ -2023,28 +2060,40 @@ export function ManagerThreadTab({
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (
-        <AskAnswerMessage
+        <PooledAskAnswer
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
           onView={undefined}
+          agent={doors.manager}
         />
       );
     }
 
     if (row.kind === CHAT_ROW.RESOLVED) {
       return asks === undefined ? null : (
-        <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
+        <PooledAskResolved
+          item={row.item}
+          resolve={row.resolve}
+          images={asks.inbox.images}
+          agent={doors.manager}
+        />
       );
     }
 
     if (row.kind === CHAT_ROW.QUIET) {
-      return <AskEvents quiet={row.quiet} agentName={agentName(agent, control.models)} />;
+      return (
+        <AskQuietMessage
+          quiet={row.quiet}
+          avatar={<ChatFace face={doors.manager.face} />}
+          name={<ManagerName manager={doors.manager} />}
+        />
+      );
     }
 
     return row.key === newKey ? (
       <>
-        <NewMessagesRule />
+        <NewMessagesRule standing={newMessagesStandingOf(unread)} />
         {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
       </>
     ) : (
@@ -2113,21 +2162,16 @@ export function ManagerThreadTab({
                 replyScope={askScope}
                 inThread={composer.sendWords}
                 askAt={logDrawn ? askAt : undefined}
-                chatBox={
-                  <>
-                    {rootLine?.message.slackMirrored === true ? <SlackThreadNote /> : null}
-                    {chatBox.dock({
-                      box: threadReplyBox(box),
-                      approvalsWaiting: chatBox.approvals.waiting,
-                      transcript: THREAD_USAGE,
-                      queue: undefined,
-                      wording: THREAD_BOX_WORDS,
-                      talks: false,
-                      replyScope: logDrawn ? list : undefined,
-                      takesFocus,
-                    })}
-                  </>
-                }
+                chatBox={chatBox.dock({
+                  box: threadReplyBox(box),
+                  approvalsWaiting: chatBox.approvals.waiting,
+                  transcript: THREAD_USAGE,
+                  queue: undefined,
+                  wording: THREAD_BOX_WORDS,
+                  talks: false,
+                  replyScope: logDrawn ? list : undefined,
+                  takesFocus,
+                })}
               />
             </AgentTabFoot>
           </UndeliveredLines>
@@ -2145,7 +2189,7 @@ export function ManagerThreadBox({
   messages,
   replyScope,
   landed,
-  slack,
+  runBefore,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2154,7 +2198,7 @@ export function ManagerThreadBox({
   messages: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
-  slack: boolean;
+  runBefore: ChatRunMark | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2165,21 +2209,25 @@ export function ManagerThreadBox({
     cards: undefined,
   });
 
+  const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
+  const goingKeys = new Set(going.map((line) => line.clientKey));
+
+  const places = chatSendingPlaces(
+    runBefore,
+    chatBox.sending.filter((message) => goingKeys.has(message.clientKey)),
+  );
+
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
-        {chatBox.composer.sent.flatMap((line) =>
-          landed.has(line.clientKey)
-            ? []
-            : [
-                <SendingLine
-                  key={line.clientKey}
-                  line={line}
-                  place={CHAT_RUN_ALONE}
-                  readerId={control.me}
-                />,
-              ],
-        )}
+        {going.map((line) => (
+          <SendingLine
+            key={line.clientKey}
+            line={line}
+            place={places.get(line.clientKey) ?? CHAT_RUN_ALONE}
+            readerId={control.me}
+          />
+        ))}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}
@@ -2187,21 +2235,16 @@ export function ManagerThreadBox({
             agent={agent}
             replyScope={replyScope}
             inThread={chatBox.composer.sendWords}
-            chatBox={
-              <>
-                {slack ? <SlackThreadNote /> : null}
-                {chatBox.dock({
-                  box: threadReplyBox(chatBox.box),
-                  approvalsWaiting: chatBox.approvals.waiting,
-                  transcript: THREAD_USAGE,
-                  queue: undefined,
-                  wording: THREAD_BOX_WORDS,
-                  talks: false,
-                  replyScope,
-                  takesFocus: false,
-                })}
-              </>
-            }
+            chatBox={chatBox.dock({
+              box: threadReplyBox(chatBox.box),
+              approvalsWaiting: chatBox.approvals.waiting,
+              transcript: THREAD_USAGE,
+              queue: undefined,
+              wording: THREAD_BOX_WORDS,
+              talks: false,
+              replyScope,
+              takesFocus: false,
+            })}
           />
         </div>
       </UndeliveredLines>

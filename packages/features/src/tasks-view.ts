@@ -97,6 +97,7 @@ import {
   workspaceMemberRoleSchema,
   workspaceMemberSchema,
   workspacePhotoSetRequestSchema,
+  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSchema,
   workspaceSlugSetRequestSchema,
@@ -778,7 +779,7 @@ export const tasksPageParamsSchema = EffectSchema.Union([
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  place: pagePlaceSchema,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
   kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
@@ -813,6 +814,12 @@ export type TasksWorkspaceRenameParams = typeof tasksWorkspaceRenameParamsSchema
 export const tasksWorkspaceExperimentSetParamsSchema = workspaceExperimentSetRequestSchema;
 
 export type TasksWorkspaceExperimentSetParams = typeof tasksWorkspaceExperimentSetParamsSchema.Type;
+
+export const tasksWorkspacePullRequestFooterSetParamsSchema =
+  workspacePullRequestFooterSetRequestSchema;
+
+export type TasksWorkspacePullRequestFooterSetParams =
+  typeof tasksWorkspacePullRequestFooterSetParamsSchema.Type;
 
 export const tasksWorkspaceSlugSetParamsSchema = workspaceSlugSetRequestSchema;
 

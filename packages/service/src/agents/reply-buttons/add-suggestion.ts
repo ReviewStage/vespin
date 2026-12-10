@@ -20,7 +20,7 @@ import {
   callerAgent,
   callerUserId,
   callerWorkspace,
-  choiceRefusal,
+  modelChoiceRefusalWords,
   orStoreRefusal,
   START_BRANCH,
   START_PROMPT,
@@ -141,7 +141,7 @@ const startChoiceRefusal = (userId: string, action: ReplyButtonAction) =>
     const refusal = accepted.failure;
 
     return refusal instanceof ModelChoiceRefused
-      ? choiceRefusal(choice, refusal.offered, "Not added")
+      ? modelChoiceRefusalWords(choice, refusal, "Not added")
       : ADD_SUGGESTION_REFUSAL.MODELS_UNREAD;
   });
 

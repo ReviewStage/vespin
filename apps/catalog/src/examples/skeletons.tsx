@@ -34,7 +34,7 @@ function KindsSkeleton(): React.JSX.Element {
 
 function DescriptionSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the description">
+    <SkeletonRegion label="Loading the description">
       <Stack gap={GAP.TIGHT}>
         <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV}>
           <Skeleton width="55%" />
@@ -52,7 +52,7 @@ function DescriptionSkeleton(): React.JSX.Element {
 
 function MembersSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading members">
+    <SkeletonRegion label="Loading members">
       <Stack gap={GAP.CONTROL}>
         {MEMBER_WIDTHS.map((width) => (
           <Inline key={width} gap={GAP.ICON} wrap={false}>

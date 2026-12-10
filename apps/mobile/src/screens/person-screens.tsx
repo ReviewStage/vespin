@@ -25,7 +25,7 @@ import {
   personWords,
 } from "@repo/features/person-page-words";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import type {
   FormerMember,
@@ -74,6 +74,7 @@ import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { useLater } from "../later/use-later.js";
 import { PLATFORM_SYMBOL } from "../machine-symbol.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
@@ -89,7 +90,6 @@ import {
 } from "../tasks/use-tasks.js";
 import { heldMembers } from "../workspace-people.js";
 import { AutomationListRow } from "./automation-screens.js";
-import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
   MANAGER_ROW_AMONG,
@@ -231,7 +231,7 @@ export function PersonScreen() {
   if (workspace === undefined) {
     return (
       <Screen>
-        <EmptyState title={readingWords("the workspace")} symbol={GLYPH.PERSON} loading />
+        <EmptyState title={loadingWords("the workspace")} symbol={GLYPH.PERSON} loading />
       </Screen>
     );
   }
@@ -365,7 +365,7 @@ function PersonPage({
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const listRead = listStatus === TASKS_READ.READY;
   const { mark, resolve, refresh, refreshTasks } = useInboxActs();
-  const remind = useRemind();
+  const later = useLater();
   const asking = useAgentRowAsk();
   const automationsRead = useWorkspaceAutomations(workspaceId);
   const automationActs = useAutomationActs();
@@ -459,7 +459,7 @@ function PersonPage({
               }
             />
           ) : (
-            <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
+            <EmptyState title={loadingWords("their profile")} symbol={GLYPH.PERSON} loading />
           )}
         </Screen>
       </>
@@ -542,7 +542,7 @@ function PersonPage({
                 readerId={readerId}
                 pictureOf={pictureOf}
                 onMark={mark}
-                remindMenu={remind.itemMenu}
+                laterMenu={later.threadMenu}
                 onResolve={resolve}
               />
             </ListSection>
@@ -611,7 +611,7 @@ function PersonPage({
       </Screen>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
-      {remind.sheet}
+      {later.sheet}
       <ConfirmAsk
         title={automationDeleteTitle(asked?.name)}
         message={AUTOMATION_DELETE_WORDS.BODY}

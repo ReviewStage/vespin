@@ -10,7 +10,7 @@ import {
   type OperatorClient,
   publishAppStateChanges,
 } from "@repo/host/client";
-import { PUSH } from "@repo/host/contract";
+import { type ComputerUseStatus, PUSH } from "@repo/host/contract";
 import {
   ALL_CLIENT_CAPABILITIES,
   type DuplicateGatewayMethod,
@@ -21,6 +21,7 @@ import {
   hostStandingLayer,
   layersInOrder,
 } from "@repo/host/effect";
+import { keptNotificationsAnswer } from "@repo/host/node";
 import {
   confirmingHold,
   type DesktopQuit,
@@ -35,6 +36,7 @@ import {
 import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
 import { HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
+import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
@@ -84,6 +86,7 @@ export interface DesktopServices {
   readonly handoff: Handoff;
   readonly tellOnline: (online: boolean) => void;
   readonly askBeforeLeaving: (leave: Leave) => Promise<boolean>;
+  readonly computerPermissions: () => Promise<ComputerUseStatus["permissions"] | undefined>;
 }
 
 export class DesktopTag extends Context.Service<DesktopTag, DesktopServices>()(
@@ -149,14 +152,30 @@ export function composeDesktop(
           ? createElectronUpdaterEngine()
           : undefined;
 
+      const notificationsAnswer = keptNotificationsAnswer({
+        directory: () => config.stateRoot,
+        report: config.report,
+      });
+
       const state = new AppStateStore(
-        initialAppState(
-          config,
-          updateEngine !== undefined,
-          hostCapabilities(host.concerns, desktopClientCapabilities(config.launch.fixtureMode)),
-        ),
+        {
+          ...initialAppState(
+            config,
+            updateEngine !== undefined,
+            hostCapabilities(host.concerns, desktopClientCapabilities(config.launch.fixtureMode)),
+          ),
+          notifications: { status: notificationsAnswer.status() },
+        },
         services,
       );
+
+      const notificationsAnswered = (status: NotificationsStatus) => {
+        notificationsAnswer.answered(status);
+
+        if (state.snapshot().notifications.status !== status) {
+          state.update({ notifications: { status } });
+        }
+      };
 
       yield* followAccountInReports(state);
       yield* followUsageDataInReports(state);
@@ -185,6 +204,7 @@ export function composeDesktop(
         operator,
         run,
         launchStanding: quit.launchStanding,
+        notificationsAnswered,
       });
 
       const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
@@ -243,11 +263,7 @@ export function composeDesktop(
       );
 
       const noticeDoors = electronNoticeDoors({
-        onAnswered: (status) => {
-          if (state.snapshot().notifications.status !== status) {
-            state.update({ notifications: { status } });
-          }
-        },
+        onAnswered: notificationsAnswered,
         panels: windows.panels,
         report: config.report,
       });
@@ -265,6 +281,7 @@ export function composeDesktop(
         },
         onPanelFocusChanged: windows.onPanelFocusChanged,
         report: config.report,
+        remindsLater: true,
       }).pipe(Effect.provideService(AgentNoticeDoors, noticeDoors));
 
       const online = yield* SubscriptionRef.make(net.isOnline());
@@ -312,6 +329,13 @@ export function composeDesktop(
           void run(SubscriptionRef.set(online, found));
         },
         askBeforeLeaving: askFirst,
+        computerPermissions: () =>
+          run(
+            host.acts.COMPUTER_USE_STATUS({}).pipe(
+              Effect.map((status) => status.permissions),
+              Effect.orElseSucceed(() => undefined),
+            ),
+          ),
       };
     }),
   );

@@ -80,8 +80,8 @@ import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-f
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
 import { developmentFixtureProfile } from "./web-fixture";
-import { OPFS_DISK } from "./web-kept-collections";
-import { webLocalStore } from "./web-local-store";
+import { usableOpfsDisk } from "./web-kept-collections";
+import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
   askTabNotifications,
   onTabShownChanged,
@@ -208,18 +208,29 @@ function tabOnline(): Stream.Stream<boolean> {
 
 const appVersion = webDeploymentCommit();
 
-function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
+function localStoreLayer(storage: Storage): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> {
   if (typeof indexedDB === "undefined") return Layer.empty;
+  const locks = "locks" in navigator ? navigator.locks : undefined;
 
-  return Layer.succeed(
+  const disk = usableOpfsDisk(
+    "storage" in navigator ? navigator.storage : undefined,
+    storage,
+    (accountId) => storeFreeFor(locks, accountId),
+  );
+
+  return Layer.effect(
     LocalStoreBackend,
-    webLocalStore({
-      databases: indexedDB,
-      keyRange: IDBKeyRange,
-      locks: "locks" in navigator ? navigator.locks : undefined,
-      kept: DEVICE_KEPT_KINDS,
-      disk: "storage" in navigator ? OPFS_DISK : undefined,
-    }),
+    Effect.map(
+      Effect.promise(() => disk),
+      (usable) =>
+        webLocalStore({
+          databases: indexedDB,
+          keyRange: IDBKeyRange,
+          locks,
+          kept: DEVICE_KEPT_KINDS,
+          disk: usable,
+        }),
+    ),
   );
 }
 
@@ -255,7 +266,7 @@ function seamLayers(
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),
-    localStoreLayer(),
+    localStoreLayer(storage),
   );
 }
 
@@ -486,6 +497,7 @@ const composedWeb = (
         },
         onPanelFocusChanged: onTabShownChanged,
         report,
+        remindsLater: false,
       }).pipe(Effect.provideService(AgentNoticeDoors, doors));
 
       const count: AppPlatform["recordSurfaceEvent"] = (name, properties) => {

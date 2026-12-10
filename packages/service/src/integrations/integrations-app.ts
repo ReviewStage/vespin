@@ -172,11 +172,7 @@ const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const signedIn = yield* browserAccount(seams, request);
 
-  if (Option.isNone(signedIn)) return { to: BEGIN_TO.SIGN_IN };
-
-  if (signedIn.value !== row.userId) {
-    return landed(INTEGRATION_LANDING_STATUS.EXPIRED, row.provider);
-  }
+  if (Option.isNone(signedIn) || signedIn.value !== row.userId) return { to: BEGIN_TO.SIGN_IN };
 
   const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(row.userId)))[
     row.provider

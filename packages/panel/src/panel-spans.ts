@@ -1,4 +1,8 @@
-import { SENTRY_LOOP_STALL_ATTRIBUTE, SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import {
+  SENTRY_LOOP_STALL_ATTRIBUTE,
+  SENTRY_SURFACE_SPAN,
+  SENTRY_WINDOW_SPAN,
+} from "@repo/features/sentry-tracing";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { useCallback, useRef } from "react";
@@ -7,8 +11,8 @@ export const PANEL_SPAN = {
   TASK_OPEN: "task.open",
   TRANSCRIPT_FIRST_PAINT: "transcript.first_paint",
   TRANSCRIPT_CAUGHT_UP: "transcript.caught_up",
-  WINDOW_FIRST_PAINT: "window.first_paint",
-  WINDOW_FIRST_USABLE: "window.first_usable",
+  WINDOW_FIRST_PAINT: SENTRY_WINDOW_SPAN.FIRST_PAINT,
+  WINDOW_FIRST_USABLE: SENTRY_WINDOW_SPAN.FIRST_USABLE,
   KEYSTROKE_COMPOSER: "keystroke.composer",
   KEYSTROKE_COMMAND_PALETTE: "keystroke.command_palette",
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
@@ -36,6 +40,8 @@ export const PANEL_SPAN_ATTRIBUTE = {
   HOST_STALL: SENTRY_LOOP_STALL_ATTRIBUTE,
   NEWEST: "transcript.newest_ms",
   FIRST_ROWS: "transcript.first_rows_ms",
+  LIVE_SEAL: "transcript.live_seal_ms",
+  LIVE_ROWS: "transcript.live_rows_ms",
   DESCRIPTION_CHARS: "task.description_chars",
   TASK_COUNT: "window.task_count",
   ITEM_COUNT: "inbox.item_count",
@@ -54,8 +60,18 @@ export const PANEL_SPAN_ATTRIBUTE = {
 
 export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
+export const TRANSCRIPT_PATH_ATTRIBUTE = "transcript.path";
+
+export const TRANSCRIPT_PATH = {
+  HELD: "held",
+  SYNC: "sync",
+} as const;
+
+export type TranscriptPath = (typeof TRANSCRIPT_PATH)[keyof typeof TRANSCRIPT_PATH];
+
 type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
-  Partial<SurfaceOpenAttributes>;
+  Partial<SurfaceOpenAttributes> &
+  Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>>;
 
 export interface PanelSpan {
   readonly name: PanelSpanName;
@@ -391,6 +407,7 @@ export function endWindowSpan(
 ): void {
   if (windowStart === undefined || windowStart.ended.has(name)) return;
   windowStart.ended.add(name);
+  performance.mark(name);
   recordPanelSpan({ name, startedAt: windowStart.at, endedAt: Date.now(), attributes });
 }
 

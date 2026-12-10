@@ -1,61 +1,104 @@
-import type { Plugin } from "vite";
-
-const DEPLOYMENT_QUERY = "dpl";
+import type { HtmlTagDescriptor, Plugin } from "vite";
+import { DEPLOYMENT_META } from "../src/app/deployment-meta";
 
 const PRELOAD_HELPER = "\0vite/preload-helper.js";
-const HELPER_STYLESHEET_TEST = 'dep.endsWith(".css")';
 
-const PATH_STYLESHEET_TEST = 'new URL(dep).pathname.endsWith(".css")';
+const PRELOAD_START = "let promise = Promise.resolve();";
+const PRELOAD_IMPORT = "return baseModule().catch(handlePreloadError);";
+const PRELOAD_STYLESHEET_SETTLE = "const handleSettle = (e) => {";
 
-const QUOTED = /(["'`])(\.\/[^"'`\s]+?\.js)\1/g;
+const PIN_SECONDS = 30;
 
-function baseName(fileName: string): string {
-  return fileName.slice(fileName.lastIndexOf("/") + 1);
+const OWN_DEPLOYMENT_IMPORT = "__vespinImportFromOwnDeployment";
+
+const PIN_DEPLOYMENT = `const ownDeployment = () =>
+  document.querySelector('meta[name="${DEPLOYMENT_META.DEPLOYMENT}"]')?.getAttribute("content");
+const pinDeployment = () => {
+  const deployment = ownDeployment();
+  if (deployment) document.cookie = "__vdpl=" + encodeURIComponent(deployment) + "; Path=/assets; Max-Age=${PIN_SECONDS}; Secure; SameSite=Strict";
+};
+const fromOwnDeployment = (href) => {
+  const deployment = ownDeployment();
+  return deployment && !href.includes("?dpl=") ? href + "?dpl=" + encodeURIComponent(deployment) : undefined;
+};
+const restyleFromOwnDeployment = (link) => {
+  const href = fromOwnDeployment(link.href);
+  if (href) link.href = href;
+  return href !== undefined;
+};
+globalThis.${OWN_DEPLOYMENT_IMPORT} = (error, href) => {
+  pinDeployment();
+  return import(/* @vite-ignore */ href).catch((again) => {
+    const own = fromOwnDeployment(href);
+    if (again === error || own === undefined) throw error;
+    return import(/* @vite-ignore */ own);
+  });
+};
+pinDeployment();
+`;
+
+const DYNAMIC_IMPORT = /\bimport\((["'])(\.\/[^"'`\s]+?\.js)\1\)/g;
+
+interface DeploymentBuild {
+  readonly deployment: string | undefined;
+  readonly commit: string | undefined;
 }
 
-function withDeploymentImports(code: string, chunks: ReadonlySet<string>, query: string): string {
-  return code.replace(QUOTED, (whole, quote: string, specifier: string) =>
-    chunks.has(specifier.slice(2)) ? `${quote}${specifier}${query}${quote}` : whole,
+function metaTag(name: string, content: string | undefined): readonly HtmlTagDescriptor[] {
+  return content === undefined || content === ""
+    ? []
+    : [{ tag: "meta", attrs: { name, content }, injectTo: "head-prepend" }];
+}
+
+function replacedOnce(code: string, search: string, replacement: string): string {
+  if (!code.includes(search)) throw new Error(`Vite's preload helper no longer holds ${search}`);
+
+  return code.replace(search, replacement);
+}
+
+function withPinnedPreload(code: string): string {
+  const pinned = replacedOnce(
+    replacedOnce(code, PRELOAD_START, `pinDeployment();${PRELOAD_START}`),
+    PRELOAD_IMPORT,
+    `pinDeployment();${PRELOAD_IMPORT}`,
+  );
+
+  const restyled = replacedOnce(
+    pinned,
+    PRELOAD_STYLESHEET_SETTLE,
+    `${PRELOAD_STYLESHEET_SETTLE}if (e.type === "error" && restyleFromOwnDeployment(link)) return;`,
+  );
+
+  return `${PIN_DEPLOYMENT}${restyled}`;
+}
+
+function withOwnDeploymentRetry(code: string): string {
+  return code.replace(
+    DYNAMIC_IMPORT,
+    (call, quote: string, specifier: string) =>
+      `${call}.catch((error)=>globalThis.${OWN_DEPLOYMENT_IMPORT}(error,new URL(${quote}${specifier}${quote},import.meta.url).href))`,
   );
 }
 
-export function skewProtection(id: string | undefined): Plugin {
-  const query =
-    id === undefined || id === "" ? "" : `?${DEPLOYMENT_QUERY}=${encodeURIComponent(id)}`;
+export function skewProtection({ deployment, commit }: DeploymentBuild): Plugin {
+  const pinned = deployment !== undefined && deployment !== "";
 
   return {
     name: "skew-protection",
     apply: "build",
-    config() {
-      if (query === "") return undefined;
-
-      return {
-        experimental: {
-          renderBuiltUrl: (fileName, { type }) =>
-            type === "asset" ? `/${fileName}${query}` : undefined,
-        },
-      };
-    },
+    transformIndexHtml: () => [
+      ...metaTag(DEPLOYMENT_META.DEPLOYMENT, pinned ? deployment : undefined),
+      ...metaTag(DEPLOYMENT_META.COMMIT, commit),
+    ],
     transform(code, id) {
-      if (query === "" || id !== PRELOAD_HELPER) return undefined;
+      if (!pinned || id !== PRELOAD_HELPER) return undefined;
 
-      if (!code.includes(HELPER_STYLESHEET_TEST))
-        throw new Error(`Vite's preload helper no longer tests ${HELPER_STYLESHEET_TEST}`);
-
-      return { code: code.replaceAll(HELPER_STYLESHEET_TEST, PATH_STYLESHEET_TEST), map: null };
+      return { code: withPinnedPreload(code), map: null };
     },
-    generateBundle: {
-      order: "post",
-      handler(_options, bundle) {
-        if (query === "") return;
+    renderChunk(code) {
+      const retried = pinned ? withOwnDeploymentRetry(code) : code;
 
-        for (const output of Object.values(bundle)) {
-          if (output.type !== "chunk") continue;
-          const chunks = new Set([...output.imports, ...output.dynamicImports].map(baseName));
-
-          if (chunks.size > 0) output.code = withDeploymentImports(output.code, chunks, query);
-        }
-      },
+      return retried === code ? undefined : { code: retried, map: null };
     },
   };
 }

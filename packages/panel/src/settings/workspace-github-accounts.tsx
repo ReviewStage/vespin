@@ -6,7 +6,7 @@ import {
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { githubAccountPictureUrl } from "@repo/features/tasks-model";
-import { countWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { countWords, loadingWords, readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceGithubInstallation } from "@repo/features/workspace-wire";
 import { ANNOUNCE, type RepositoryLineEntry, RepositoryLines, SettingsRowMark } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -24,7 +24,7 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 
 const WORDS = {
-  READING: readingWords(TERM.REPOSITORY.many),
+  READING: loadingWords(TERM.REPOSITORY.many),
   NOT_READ: readFailedWords(TERM.REPOSITORY.many),
 } as const;
 

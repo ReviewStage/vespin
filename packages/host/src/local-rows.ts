@@ -1,4 +1,4 @@
-import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
+import type { KeptAnswer, KeptHeldKeys, KeptLoad, KeptName, RowsStore } from "@repo/sync";
 import { Effect, Predicate, Schema, Semaphore } from "effect";
 import type {
   LocalDatabaseConnection,
@@ -16,6 +16,8 @@ const heldRowSchema = Schema.Struct({ key: Schema.String, position: Schema.Numbe
 
 const lastPositionSchema = Schema.Struct({ last: Schema.NullOr(Schema.Number) });
 
+const firstPositionSchema = Schema.Struct({ first: Schema.NullOr(Schema.Number) });
+
 const heldKeySchema = Schema.Struct({ kind: Schema.String, key: Schema.String });
 
 const storedReadRowSchema = Schema.Struct({
@@ -26,7 +28,15 @@ const storedReadRowSchema = Schema.Struct({
 
 const decodeHeldRows = Schema.decodeUnknownSync(Schema.Array(heldRowSchema));
 const decodeLastPosition = Schema.decodeUnknownSync(Schema.Array(lastPositionSchema));
+const decodeFirstPosition = Schema.decodeUnknownSync(Schema.Array(firstPositionSchema));
 const decodeStoredReadRows = Schema.decodeUnknownEffect(Schema.Array(storedReadRowSchema));
+
+const heldReadSchema = Schema.Struct({
+  cursor: Schema.NullOr(Schema.String),
+  keys: Schema.fromJsonString(Schema.Array(Schema.String)),
+});
+
+const decodeHeldRead = Schema.decodeUnknownEffect(Schema.Array(heldReadSchema));
 
 const decodeCursor = Schema.decodeUnknownEffect(
   Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
@@ -34,6 +44,9 @@ const decodeCursor = Schema.decodeUnknownEffect(
 
 const STORED_READ =
   "SELECT CASE WHEN ROW_NUMBER() OVER (ORDER BY h.position) = 1 THEN c.cursor END AS cursor, h.kind AS kind, h.key AS key FROM cursor AS c LEFT JOIN held AS h ON h.read = c.read AND h.workspace = c.workspace WHERE c.read = ? AND c.workspace = ? ORDER BY h.position";
+
+const HELD_READ =
+  "SELECT c.cursor AS cursor, (SELECT json_group_array(key) FROM (SELECT h.key AS key FROM held AS h WHERE h.read = c.read AND h.workspace = c.workspace ORDER BY h.position)) AS keys FROM cursor AS c WHERE c.read = ? AND c.workspace = ?";
 
 function rowsRead(
   connection: LocalDatabaseConnection,
@@ -101,15 +114,40 @@ function everyHeldWritten(
   return [...stored.keys()].filter((key) => !now.has(key));
 }
 
+function aheadWritten(
+  connection: LocalDatabaseConnection,
+  { heldKept }: Statements,
+  answer: KeptAnswer,
+  ahead: readonly string[],
+): void {
+  const workspace = answer.workspace ?? NO_WORKSPACE;
+
+  const [stood] = decodeFirstPosition(
+    connection
+      .prepare("SELECT MIN(position) AS first FROM held WHERE read = ? AND workspace = ?")
+      .all(answer.read, workspace),
+  );
+
+  const before = (stood?.first ?? 0) - ahead.length;
+
+  for (const [at, key] of ahead.entries()) {
+    heldKept.run(answer.read, workspace, answer.kind, key, before + at);
+  }
+}
+
 function appendedWritten(
   connection: LocalDatabaseConnection,
-  { heldGone, heldKept }: Statements,
+  statements: Statements,
   answer: KeptAnswer,
   appended: readonly string[],
+  ahead: readonly string[],
 ): readonly string[] {
+  const { heldGone, heldKept } = statements;
   const workspace = answer.workspace ?? NO_WORKSPACE;
 
   for (const key of answer.deleted) heldGone.run(answer.read, workspace, key);
+
+  if (ahead.length > 0) aheadWritten(connection, statements, answer, ahead);
 
   const [stood] = decodeLastPosition(
     connection
@@ -169,7 +207,7 @@ function written(connection: LocalDatabaseConnection, answer: KeptAnswer): void 
     const left =
       "every" in held
         ? everyHeldWritten(connection, statements, answer, held.every)
-        : appendedWritten(connection, statements, answer, held.appended);
+        : appendedWritten(connection, statements, answer, held.appended, held.ahead ?? []);
 
     for (const { key, row } of answer.upserted) rowKept.run(answer.kind, key, JSON.stringify(row));
 
@@ -207,7 +245,11 @@ const storedOf = Effect.fnUntraced(function* (connection: LocalDatabaseConnectio
 const LOAD_SLICE_KEYS = { FIRST: 32, FEWEST: 16, MOST: 4096 } as const;
 
 const SLICE_ROWS =
-  "SELECT r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]') ORDER BY j.key";
+  "SELECT j.key AS at, r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]')";
+
+function inSliceOrder(found: readonly LocalDatabaseRow[]): readonly LocalDatabaseRow[] {
+  return found.toSorted((one, other) => Number(one["at"]) - Number(other["at"]));
+}
 
 interface Parsed {
   readonly at: number;
@@ -236,7 +278,7 @@ const sliceLoaded = Effect.fnUntraced(function* (
   rows: unknown[],
 ) {
   const keys = JSON.stringify(slice.map(({ kind, key }) => [kind, key]));
-  const found = yield* rowsRead(connection, SLICE_ROWS, [keys]);
+  const found = inSliceOrder(yield* rowsRead(connection, SLICE_ROWS, [keys]));
   let at = 0;
   let characters = 0;
 
@@ -256,6 +298,33 @@ function nextSliceKeys(read: number, characters: number): number {
 
   return Math.min(LOAD_SLICE_KEYS.MOST, Math.max(LOAD_SLICE_KEYS.FEWEST, fits));
 }
+
+const heldOf = Effect.fnUntraced(function* (connection: LocalDatabaseConnection, name: KeptName) {
+  const named = [name.read, name.workspace ?? NO_WORKSPACE];
+  const [stored] = yield* decodeHeldRead(yield* rowsRead(connection, HELD_READ, named));
+
+  if (stored === undefined) return undefined;
+
+  return {
+    keys: stored.keys,
+    cursor: yield* decodeCursor(stored.cursor),
+  } satisfies KeptHeldKeys;
+});
+
+const keyedFrom = Effect.fnUntraced(function* (
+  connection: LocalDatabaseConnection,
+  name: KeptName,
+  keys: readonly string[],
+) {
+  const rows: unknown[] = [];
+  yield* sliceLoaded(
+    connection,
+    keys.map((key) => ({ kind: name.kind, key })),
+    rows,
+  );
+
+  return rows;
+});
 
 const loadedFrom = Effect.fnUntraced(function* (
   connection: LocalDatabaseConnection,
@@ -288,6 +357,24 @@ export function localRows(connection: LocalDatabaseConnection): RowsStore {
         writing.withPermits(1),
         Effect.catch((failure) =>
           Effect.logWarning(`the local rows of ${answer.read} were not written: ${failure._tag}`),
+        ),
+      ),
+    held: (name) =>
+      heldOf(connection, name).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`the held keys of ${name.read} were not read: ${failure._tag}`),
+            undefined,
+          ),
+        ),
+      ),
+    keyed: (name, keys) =>
+      keyedFrom(connection, name, keys).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`the local rows of ${name.read} were not read: ${failure._tag}`),
+            undefined,
+          ),
         ),
       ),
     loaded: (name) =>

@@ -1,5 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { ATTACHMENT_BODY, type AttachmentBody } from "@repo/database/models/attachment-body";
+import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { Effect, Option } from "effect";
@@ -9,7 +9,6 @@ export function attachmentBytes(
   body: AttachmentBody,
 ): Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure> {
   return Effect.gen(function* () {
-    if (body.kind === ATTACHMENT_BODY.INLINE) return Option.some(body.bytes);
     const store = yield* BlobStore;
 
     return yield* store.get(body.blobKey);

@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   createAgent,
   hasRepository,
   readAgent,
 } from "@repo/database/models/agent-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
 import { OPEN_INTERNET } from "@repo/sandbox";
+import { COMMIT_AUTHOR } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
 import {
@@ -25,6 +29,7 @@ import {
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
 import {
   type AgentRepositoryRead,
+  agentAuthorship,
   agentCheckoutPlan,
   agentRepositoryRead,
   cloneAgentRepository,
@@ -72,9 +77,9 @@ function developerReach(pushes: boolean) {
   };
 }
 
-const openAgent = (installation: InstallationFixture) =>
+const openAgent = (installation: InstallationFixture, owner = openGithubUser()) =>
   Effect.gen(function* () {
-    const userId = yield* openGithubUser();
+    const userId = yield* owner;
 
     const task = yield* startTask(userId, {
       name: "Teammate invitations",
@@ -101,7 +106,25 @@ const openAgent = (installation: InstallationFixture) =>
     const { agent } = started.value;
     assert.ok(hasRepository(agent));
 
-    return { agent, target: { userId, conversationId: agent.conversationId } };
+    return {
+      agent,
+      workspaceId: task.workspaceId,
+      target: { userId, conversationId: agent.conversationId },
+    };
+  });
+
+const askedBy = (agent: Agent, workspaceId: string, requester: string, ts: string) =>
+  Effect.gen(function* () {
+    yield* joinWorkspace(workspaceId, requester);
+
+    const originId = yield* recordOrigin({
+      source: { kind: ORIGIN_KIND.SLACK_MESSAGE, workspaceId, channel: "C01", ts },
+      requesterUserId: requester,
+    });
+
+    yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+      { originId, how: ORIGIN_LINK_HOW.NAMED },
+    ]);
   });
 
 const authorOf = (userId: string, agent: Agent) =>
@@ -218,6 +241,76 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             repositories: [RELAY.name],
             permissions: { contents: "write", pull_requests: "write" },
           },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "an agent whose origin names a teammate as its requester commits as the teammate, though its owner has no GitHub sign-in",
+    () =>
+      Effect.gen(function* () {
+        const installation = installationOf(9);
+        const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
+        yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
+        const github = githubReaching([installation], undefined, {}, developerReach(true));
+        const sandbox = sandboxDouble(() => undefined);
+
+        yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
+
+        assert.deepEqual(sandbox.identities, [
+          {
+            name: DEVELOPER.name,
+            email: `${DEVELOPER.id}+${DEVELOPER.login}@users.noreply.github.com`,
+          },
+        ]);
+        assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.DEVELOPER);
+      }),
+  );
+
+  it.effect(
+    "an agent started by a Manager acting on its own, with no member behind it, commits as the App though its owner may push, even where the initiative was recorded naming a member",
+    () =>
+      Effect.gen(function* () {
+        const installation = installationOf(11);
+        const { agent, target } = yield* openAgent(installation);
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.INITIATIVE, agentId: agent.id },
+          requesterUserId: target.userId,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+        const github = githubReaching([installation], undefined, {}, developerReach(true));
+        const sandbox = sandboxDouble(() => undefined);
+
+        yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
+
+        assert.deepEqual(sandbox.identities, [BOT_IDENTITY]);
+        assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.APP_AUTOMATION);
+      }),
+  );
+
+  it.effect(
+    "each further requester is credited as a co-author unless they chose the bot alone",
+    () =>
+      Effect.gen(function* () {
+        const installation = installationOf(10);
+        const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
+        const declining = yield* openGithubUser();
+
+        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
+        yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
+        yield* askedBy(agent, workspaceId, declining, "3.000");
+        const github = githubReaching([installation], undefined, {}, developerReach(true));
+
+        const authorship = yield* agentAuthorship(target, agent).pipe(Effect.provide(github.layer));
+
+        assert.deepEqual(authorship.coAuthors, [
+          `Co-authored-by: ${DEVELOPER.name} <${DEVELOPER.id}+${DEVELOPER.login}@users.noreply.github.com>`,
+          `Co-authored-by: ${BOT_IDENTITY.name} <${BOT_IDENTITY.email}>`,
         ]);
       }),
   );

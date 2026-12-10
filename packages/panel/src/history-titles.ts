@@ -27,6 +27,8 @@ export const ADMIN_WORDS = "Admin";
 
 export const AUTOMATIONS_WORDS = "Automations";
 
+export const MACHINES_WORDS = "Machines";
+
 export const AUTOMATION_RUNS_WORDS = "Runs";
 
 export const NEW_AUTOMATION_WORDS = "New automation";
@@ -88,6 +90,7 @@ type TitleTasksControl = Pick<
   | "typedNames"
   | "boundFor"
   | "activeTaskId"
+  | "hostTaskId"
   | "agents"
   | "pages"
   | "mainTabs"
@@ -125,7 +128,7 @@ function stateStepTitle(tasks: StepTitleTasks): StepTitle | undefined {
 
   if (name === undefined) return undefined;
 
-  if (tasks.activeTaskId !== tasks.boundFor) return { label: name };
+  if (tasks.hostTaskId !== tasks.boundFor) return { label: name };
   const { boundFor } = tasks;
   const columnTab = tasks.mainTabs.tab;
   const columnAgent = agentOfTab(columnTab);

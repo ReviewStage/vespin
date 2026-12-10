@@ -1,4 +1,9 @@
-import { inboxPushOf, inboxPushOfRequest, PUSH_KIND } from "@repo/features/inbox-push-wire";
+import {
+  agentsPushStateOf,
+  inboxPushOf,
+  inboxPushOfRequest,
+  PUSH_KIND,
+} from "@repo/features/inbox-push-wire";
 import {
   BackgroundNotificationTaskResult,
   dismissNotificationAsync,
@@ -8,6 +13,7 @@ import {
 } from "expo-notifications";
 import { defineTask } from "expo-task-manager";
 import { settleInboxWidget } from "./inbox-widget/inbox-widget-file.js";
+import { liveActivityModule } from "./live-activity/live-activity-module.js";
 
 const SETTLED_PUSH_TASK = "inbox-settled-push";
 
@@ -34,6 +40,24 @@ function settledItemOf(payload: NotificationTaskPayload): string | undefined {
   return push?.kind === PUSH_KIND.SETTLED ? push.itemId : undefined;
 }
 
+function agentsStateOf(payload: NotificationTaskPayload): string | undefined {
+  if ("actionIdentifier" in payload) return undefined;
+  const state = agentsPushStateOf(payload.data);
+
+  return state === undefined ? undefined : JSON.stringify(state);
+}
+
+function keepAgentsWidget(contentState: string): Promise<BackgroundNotificationTaskResult> {
+  return liveActivityModule.keepAgentsWidget(contentState).then(
+    () => BackgroundNotificationTaskResult.NewData,
+    (cause: unknown) => {
+      console.error("The agents widget was not moved by the background push.", cause);
+
+      return BackgroundNotificationTaskResult.Failed;
+    },
+  );
+}
+
 defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   if (error !== null && error !== undefined) {
     console.error("The background push could not be read.", error);
@@ -41,6 +65,9 @@ defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
     return Promise.resolve(BackgroundNotificationTaskResult.Failed);
   }
 
+  const agentsState = agentsStateOf(data);
+
+  if (agentsState !== undefined) return keepAgentsWidget(agentsState);
   const itemId = settledItemOf(data);
 
   if (itemId === undefined) return Promise.resolve(BackgroundNotificationTaskResult.NoData);

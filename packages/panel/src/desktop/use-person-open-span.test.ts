@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   SURFACE_KIND,
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -96,7 +95,6 @@ function opened(recorded: readonly PanelSpan[]) {
     return {
       kind: each?.[SURFACE_OPEN_ATTRIBUTE.KIND],
       source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-      placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
       switched: each?.[SURFACE_OPEN_ATTRIBUTE.SWITCH],
       rows: each?.[SURFACE_OPEN_ATTRIBUTE.ROWS],
     };
@@ -107,22 +105,22 @@ test.each([
   {
     first: "rows already in memory",
     steps: [page(DANA, LIVE, 4)],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "rows in memory, and is shown again",
     steps: [page(DANA, LIVE, 4), { ...page(DANA, LIVE, 4), shown: false }],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "the list the device kept",
     steps: [page(DANA), page(DANA, KEPT, 4)],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "the kept list while it is still laid",
     steps: [page(DANA), { ...page(DANA), kept: true }, { ...page(DANA, NEVER, 4), kept: true }],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "the kept list it was laying when its read failed",
@@ -130,17 +128,17 @@ test.each([
       page(DANA),
       { ...page(DANA, HELD_STANDING.NEVER_FAILED, 4), kept: true, listFailed: true },
     ],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "rows held for other reads when it opens",
     steps: [page(DANA, NEVER, 4)],
-    attributes: { source: SURFACE_SOURCE.MIXED, placeholder: SURFACE_PLACEHOLDER.NONE },
+    attributes: { source: SURFACE_SOURCE.MIXED },
   },
   {
     first: "rows held for other reads while its list still reads",
     steps: [page(DANA), page(DANA, NEVER, 4)],
-    attributes: { source: SURFACE_SOURCE.MIXED, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.MIXED },
   },
   {
     first: "the kept list over a failed read, once its person is named",
@@ -149,23 +147,23 @@ test.each([
       { ...page(DANA, KEPT, 3), listFailed: true, named: false },
       { ...page(DANA, KEPT, 4), listFailed: true },
     ],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "the kept list over a failed read",
     steps: [page(DANA), { ...page(DANA, KEPT, 4), listFailed: true }],
-    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.LOCAL },
   },
   {
     first: "the service's answer that they have no tasks",
     steps: [page(DANA), { ...page(DANA, LIVE), listed: true }],
-    attributes: { source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.NETWORK },
     rows: 0,
   },
   {
     first: "the service's answer",
     steps: [page(DANA), page(DANA, LIVE, 4)],
-    attributes: { source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+    attributes: { source: SURFACE_SOURCE.NETWORK },
   },
 ])(
   "a person page first drawn from $first times its open once, saying where its rows came from",

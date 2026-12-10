@@ -124,6 +124,7 @@ export function useInboxListing(tasks: TasksControl) {
   const agents = useTaskAgents(
     useAgents({
       taskId,
+      settledTaskId: taskId,
       repository: chosenTask?.repository ?? null,
       agentsFollowed: tasks.agentsCarried,
       list: { failed: tasks.listFailed, onRetry: tasks.onRetryList },

@@ -15,8 +15,10 @@ import {
   settleAutomationRun,
   withAutomationLocked,
 } from "@repo/database/models/automation-store";
+import { readRunOriginsUngated } from "@repo/database/models/origins";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { automationLineMetadata, storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
@@ -51,6 +53,7 @@ import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
+import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -489,11 +492,32 @@ function runStartWords(automation: Automation, firedAt: Date): string {
   return trigger.kind === AUTOMATION_TRIGGER.SCHEDULE ? words : `${words} UTC`;
 }
 
+const ASKED_STANDING_CAUSE: WorkCause = { origins: [] };
+
+const runCause = (runId: string) =>
+  Effect.map(
+    Effect.all([
+      recordedOrigins({ kind: ORIGIN_KIND.AUTOMATION_RUN, runId }, null, ORIGIN_LINK_HOW.ONLY),
+      readRunOriginsUngated(runId),
+    ]),
+    ([own, asked]): WorkCause => ({
+      origins: [
+        ...own,
+        ...asked.map((each) => ({
+          originId: each.id,
+          how: ORIGIN_LINK_HOW.INHERITED,
+          said: null,
+        })),
+      ],
+    }),
+  );
+
 const runTaskOf = Effect.fnUntraced(function* (
   automation: Automation,
   run: ActedRun,
   repository: string | null,
   standing: boolean,
+  cause: WorkCause,
 ) {
   const { userId } = automation;
   const id = calledId(userId, run.id);
@@ -517,6 +541,7 @@ const runTaskOf = Effect.fnUntraced(function* (
       );
 
       if (!made) return Option.none<string>();
+      yield* linkCause({ kind: ORIGIN_SUBJECT.TASK, taskId: id }, cause);
     }
 
     yield* attachRunTask(run.id, id);
@@ -538,7 +563,8 @@ const startRunAgent = Effect.fnUntraced(function* (
   if (repository === undefined)
     return yield* failedRun(run, AUTOMATION_RUN_REASON.REPOSITORY_CHANGED);
   const handed = automationStart(automation, run, GITHUB_ACCESS.APP);
-  const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting));
+  const cause = yield* runCause(run.id);
+  const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting), cause);
 
   if (Option.isNone(taskId)) return yield* failedRun(run, AUTOMATION_RUN_REASON.CREATOR_LEFT);
   const where: StartWhere = { taskId: taskId.value };
@@ -556,6 +582,10 @@ const startRunAgent = Effect.fnUntraced(function* (
       automationId: automation.id,
       automationOrigin: handed.origin,
       automationRunId: run.id,
+      cause:
+        Option.isSome(adopting) && run.firing.kind === AUTOMATION_FIRING.MANUAL
+          ? ASKED_STANDING_CAUSE
+          : cause,
       title: Option.isSome(adopting) ? undefined : subjectTitle(run.firing),
     }),
   );

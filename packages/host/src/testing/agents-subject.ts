@@ -751,6 +751,12 @@ function fakeService() {
 
         return editAnswer;
       }),
+    chatThreadDelete: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatThreadDelete:${agentId}:${messageId}`);
+
+        return { deleted: true };
+      }),
     chatSend: (agentId, request) =>
       Effect.andThen(
         Effect.suspend(() => chatSendGate),
@@ -1024,6 +1030,13 @@ function fakeService() {
           Effect.sync(() => saveAnswer),
         ),
       ),
+    readSlackConfigToken: () => Effect.succeed({ saved: false }),
+    saveSlackConfigToken: () => Effect.succeed({ saved: true }),
+    removeSlackConfigToken: () => Effect.succeed({ saved: false }),
+    listSlackManagerApps: () => Effect.succeed({ managers: [] }),
+    createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
+    slackManagerAppInstallUrl: () =>
+      Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
     readSound: () => Effect.succeed({ clip: null }),
     addSound: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSound: () =>

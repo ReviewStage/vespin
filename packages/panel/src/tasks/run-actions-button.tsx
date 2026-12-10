@@ -18,7 +18,7 @@ import { heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Badge, PlayIcon, SplitButton, STATUS_TONE, useMenu } from "@repo/ui";
+import { Badge, PlayIcon, SplitButton, STATUS_TONE, useKeptShownWhile, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -250,8 +250,9 @@ export function useRunActions(
   const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
   const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);
   const offered = actions.length > 0;
-  const shells = useQuery(shellsQuery(agentId, shown, offered && !local)).data;
-  const localRuns = useQuery(localRunsQuery(agentId, shown, offered && local)).data;
+  const live = useKeptShownWhile(agent !== undefined) && shown;
+  const shells = useQuery(shellsQuery(agentId, live, offered && !local)).data;
+  const localRuns = useQuery(localRunsQuery(agentId, live, offered && local)).data;
 
   const desktop = useAppStateSlice(selectCapability(HOST_CAPABILITY.DESKTOP_APP)) === true;
 
@@ -303,7 +304,7 @@ export function useRunActions(
     actions: listedActions,
     primary: primaryRunAction(listedActions),
     busy,
-    keyed: desktop && shown,
+    keyed: desktop && live,
     subject: shortcutSubject(SHORTCUT_SUBJECT.AGENT, agentId),
     onEdit: () => openSettings({ page: SETTINGS_VIEW.ENVIRONMENT, workspaceId: place.workspaceId }),
   };

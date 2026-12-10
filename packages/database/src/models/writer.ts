@@ -178,6 +178,7 @@ export interface SettledAgentTurn {
   readonly turnId: string;
   readonly status: TurnStatus;
   readonly failure: string | null;
+  readonly failureDetail: string | null;
   readonly ranMs: number;
   readonly switchPending?: boolean;
   readonly handOverRefused?: true;
@@ -310,6 +311,7 @@ export type LineSender =
       readonly name: string;
     }
   | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
+  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
   | {
       readonly kind: typeof MESSAGE_SENDER.AGENT;
       readonly agentId: string;
@@ -321,6 +323,7 @@ export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
     case MESSAGE_SENDER.AUTOMATION:
     case MESSAGE_SENDER.AGENT:
+    case MESSAGE_SENDER.SLACK:
       return sender.name;
     case MESSAGE_SENDER.GITHUB:
       return sender.login;
@@ -343,6 +346,7 @@ interface AwaitingLineWrite {
 interface AwaitingChatMessage {
   readonly agentId: string;
   readonly userId: string;
+  readonly authorUserId: string | null;
   readonly authorName: string;
   readonly id: string;
   readonly inReplyTo: string | null;
@@ -1210,6 +1214,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
   const settledAt = new Date(event.at);
   const status = turnStatusOf(event.status);
   const failure = event.failure ?? (status === TURN_STATUS.FAILED ? event.status : undefined);
+  const failureDetail = event.failureDetail?.slice(0, TURN_FAILURE_DETAIL.CHARS);
 
   const ended = yield* endTurn(context.target, {
     turnId: event.turnId,
@@ -1218,7 +1223,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
     status,
     settledAt,
     failure: nullable(failure),
-    failureDetail: nullable(event.failureDetail?.slice(0, TURN_FAILURE_DETAIL.CHARS)),
+    failureDetail: nullable(failureDetail),
     usage: nullable(
       event.usage === undefined
         ? undefined
@@ -1255,6 +1260,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       turnId: event.turnId,
       status,
       failure: failure ?? null,
+      failureDetail: failureDetail ?? null,
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
       switchPending: context.switchPending,
     });
@@ -1959,7 +1965,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     id: chat.id,
     clientKey: line.clientKey,
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: chat.userId,
+    authorUserId: chat.authorUserId,
     authorName: chat.authorName,
     text: chat.text ?? line.text,
     attachments,

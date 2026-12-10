@@ -54,8 +54,8 @@ export default function SettingsLayout() {
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS] }}
         />
         <Stack.Screen
-          name="integrations"
-          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.INTEGRATIONS] }}
+          name="connected-accounts"
+          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.CONNECTED_ACCOUNTS] }}
         />
         <Stack.Screen name="integration" />
         <Stack.Screen

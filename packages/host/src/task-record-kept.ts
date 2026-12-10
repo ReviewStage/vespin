@@ -6,6 +6,7 @@ import {
   fieldKind,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
@@ -27,6 +28,7 @@ function recordWindow(collection: RowCollection<Task, string>, taskId: string) {
 export const TASK_RECORD: RowKind<Task, FieldChange<Task>> = {
   ...fieldKind<Task>((task) => task.id),
   stored: SWITCHED_STORED.TASK_RECORD,
+  byKeys: readByField<Task>("id"),
   indexed: [{ field: (task) => task.id }],
   first: (rows) => recordWindow(rows, WARMED_TASK),
 };

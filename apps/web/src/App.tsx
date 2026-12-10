@@ -17,10 +17,8 @@ import {
   TerminalIcon,
   WaveformIcon,
 } from "@repo/ui";
-import { KanbanIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
-import { GUIDES_PATH } from "./guides";
+import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
 import {
-  DOCS_URL,
   SITE_PAGE,
   SiteBarDownload,
   SiteDownload,
@@ -72,10 +70,10 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
   },
   {
-    id: "slack",
-    icon: <ProviderMark provider={MARK_PROVIDER.SLACK} />,
-    title: "Slack",
-    words: `Mention @${PRODUCT_NAME} to start an agent, and trade messages and files with it in the thread.`,
+    id: "memory",
+    icon: <LightbulbIcon />,
+    title: "Memory",
+    words: "Agents remember your conventions, like how you name branches or write migrations.",
   },
   {
     id: "automations",
@@ -122,32 +120,34 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
+        title="Chief of Staff"
+        lead="One chat for all your work."
+        scene={LANDING_SCENE.CHIEF}
+      />
+      <LandingSection
+        title="Managers"
+        lead="Owners that remember their area, so you don't repeat yourself."
+        scene={LANDING_SCENE.MANAGERS}
+      />
+      <LandingSection
         title="Monitor all your agents with one inbox."
         lead="Agents only post to your inbox when something needs your attention."
-        more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
-      />
-      <LandingSection
-        title="Your team and agents, in one place."
-        lead="Agents hand off work and message each other, and anyone on your team can jump in with an @mention."
-        scene={LANDING_SCENE.AGENTS}
-      />
-      <LandingSection
-        title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
-        more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
-        scene={LANDING_SCENE.KEYS}
-      />
-      <LandingSection
-        title="Check in from anywhere."
-        lead="Use the Mac app at your desk, or the web app on your phone."
-        more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
-        scene={LANDING_SCENE.DEVICES}
       />
       <LandingSection
         title="Start agents from Slack or your terminal."
         lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
         scene={LANDING_SCENE.STARTS}
+      />
+      <LandingSection
+        title="Bring your own subscriptions and keys."
+        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
+        scene={LANDING_SCENE.KEYS}
+      />
+      <LandingSection
+        title="Check in from anywhere."
+        lead="Use the Mac app at your desk, or the web app on your phone."
+        scene={LANDING_SCENE.DEVICES}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>

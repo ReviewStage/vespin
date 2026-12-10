@@ -38,8 +38,8 @@ import {
   scrollTargetLayout,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -47,11 +47,9 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
-  createContext,
   Fragment,
   type ReactNode,
   useCallback,
-  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -94,7 +92,6 @@ import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
-  type MarkdownLook,
   type MarkdownVideo,
   type MarkdownWordPicture,
   Picture,
@@ -106,7 +103,7 @@ import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
-import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
+import { type MessageReminded, messageMarkDue, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
@@ -532,7 +529,7 @@ function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.S4 })]}>
-      <ReminderMark at={reminded.at} onRemove={reminded.onRemove} />
+      <ReminderMark at={reminded.at} look={reminded.look} onRemove={reminded.onRemove} />
       <Spacer />
     </HStack>
   );
@@ -563,7 +560,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
@@ -591,7 +588,7 @@ function SettledDid({ settles }: { readonly settles: SettledSaid }) {
   );
 }
 
-export function EventLine({
+function EventLine({
   event,
   now,
 }: {
@@ -766,18 +763,6 @@ export function MessageAnswer({
   );
 }
 
-const MessageWordsLook = createContext<MarkdownLook>(MARKDOWN_LOOK.CONVERSATION);
-
-export function MessageWordsLookProvider({
-  look,
-  children,
-}: {
-  readonly look: MarkdownLook;
-  readonly children: ReactNode;
-}) {
-  return <MessageWordsLook value={look}>{children}</MessageWordsLook>;
-}
-
 export function MessageBody({
   message,
   drawing,
@@ -793,7 +778,6 @@ export function MessageBody({
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
-  const look = useContext(MessageWordsLook);
 
   return scoped(
     <View style={[styles.body, style]}>
@@ -807,7 +791,7 @@ export function MessageBody({
       {message.words.trim() === "" ? null : (
         <MessageWords>
           <Markdown
-            look={look}
+            look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
             repository={drawing.repository}
             githubWords={drawing.githubWords}
@@ -860,9 +844,7 @@ export type ThreadDrawing = Pick<
   | "now"
 >;
 
-export const THREAD_WORDS_INSET = WORDS_INSET;
-
-export function MessageView({
+function MessageView({
   message,
   head,
   repository,
@@ -989,7 +971,7 @@ export function MessageView({
                 accessibilityElement("contain"),
                 accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
               ]),
-          ...(message.reminded !== undefined
+          ...(messageMarkDue(message.reminded)
             ? [
                 padding({ vertical: SPACE.S1 }),
                 background(

@@ -226,13 +226,19 @@ async function evictedOverBudget(
   return evictedKinds;
 }
 
+async function madeFresh(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<void> {
+  if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
+  await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
+}
+
 async function prepared(
   driver: SQLiteDriver,
   generations: Generations,
   sizes: KeptSqliteSizes,
 ): Promise<number> {
-  if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
-  await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
+  const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
+
+  if (pages?.page_count === 0) await madeFresh(driver, sizes);
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
   await driver.exec(OPENED_TABLE);

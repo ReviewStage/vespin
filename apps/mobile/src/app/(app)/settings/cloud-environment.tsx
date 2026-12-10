@@ -20,7 +20,7 @@ import {
   sandboxVcpusOf,
 } from "@repo/features/sandbox-size";
 import { agoText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
@@ -61,10 +61,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   id: String(vcpus),
-  label:
-    vcpus === SANDBOX_SIZE.VCPUS
-      ? `${sandboxSizeWords(vcpus)} (${SANDBOX_SIZE_WORDS.DEFAULT})`
-      : sandboxSizeWords(vcpus),
+  label: sandboxSizeWords(vcpus),
 }));
 
 function changerWords(
@@ -280,7 +277,7 @@ function CloudEnvironmentPage({
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
             read={size}
-            reading={readingWords("the sandbox size")}
+            reading={loadingWords("the sandbox size")}
             failed={SANDBOX_SIZE_WORDS.READ_FAILED}
             footer={() =>
               manages
@@ -306,7 +303,7 @@ function CloudEnvironmentPage({
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
             read={environment}
-            reading={readingWords("the variables")}
+            reading={loadingWords("the variables")}
             failed={VARIABLE_WORDS.READ_FAILED}
             footer={({ variables }) =>
               [
@@ -350,7 +347,7 @@ function CloudEnvironmentPage({
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.INSTALL}
             read={setup}
-            reading={readingWords("the scripts")}
+            reading={loadingWords("the scripts")}
             failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
             footer={({ install }) =>
               install == null
@@ -370,7 +367,7 @@ function CloudEnvironmentPage({
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.SETUP}
             read={setup}
-            reading={readingWords("the scripts")}
+            reading={loadingWords("the scripts")}
             failed={CLOUD_SCRIPT_WORDS.READ_FAILED}
             footer={({ setups }) =>
               setups.length === 0

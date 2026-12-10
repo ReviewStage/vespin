@@ -22,6 +22,7 @@ export const endedAt = (
   at: number,
   said?: string,
   failure: TurnFailure = TURN_FAILURE.MODEL,
+  failureDetail?: string,
 ) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
@@ -63,6 +64,7 @@ export const endedAt = (
       sequence: 3,
       status,
       ...(status === RUN_STATUS.FAILED ? { failure } : undefined),
+      ...(failureDetail === undefined ? undefined : { failureDetail }),
       responseIds: [],
       at,
     });

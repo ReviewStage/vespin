@@ -12,7 +12,10 @@ export const managerChatReaction = pgTable(
     agentId: uuid("agent_id")
       .notNull()
       .references(() => agentTable.id, { onDelete: "cascade" }),
-    messageId: text("message_id").notNull(),
+    messageId: text("message_id"),
+    inboxMessageId: uuid("inbox_message_id").references(() => inboxMessage.id, {
+      onDelete: "cascade",
+    }),
     reactorKind: text("reactor_kind").$type<ManagerChatAuthor>().notNull(),
     reactorUserId: text("reactor_user_id").references(() => user.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
@@ -26,6 +29,15 @@ export const managerChatReaction = pgTable(
       foreignColumns: [inboxMessage.agentId, inboxMessage.chatId],
     }).onDelete("cascade"),
     index("manager_chat_reaction_of_message").on(table.agentId, table.messageId),
+    index("manager_chat_reaction_of_inbox_message")
+      .on(table.inboxMessageId)
+      .where(sql`${table.inboxMessageId} is not null`),
+    uniqueIndex("manager_chat_reaction_message_member")
+      .on(table.inboxMessageId, table.kind, table.reactorUserId)
+      .where(sql`${table.inboxMessageId} is not null and ${table.reactorUserId} is not null`),
+    uniqueIndex("manager_chat_reaction_message_manager")
+      .on(table.inboxMessageId, table.kind)
+      .where(sql`${table.inboxMessageId} is not null and ${table.reactorUserId} is null`),
     uniqueIndex("manager_chat_reaction_member")
       .on(table.agentId, table.messageId, table.kind, table.reactorUserId)
       .where(sql`${table.reactorUserId} is not null`),
@@ -38,6 +50,10 @@ export const managerChatReaction = pgTable(
     check(
       "manager_chat_reaction_reactor",
       sql`(${table.reactorKind} = ${literal(MANAGER_CHAT_AUTHOR.PERSON)} and ${table.reactorUserId} is not null) or (${table.reactorKind} = ${literal(MANAGER_CHAT_AUTHOR.AGENT)} and ${table.reactorUserId} is null)`,
+    ),
+    check(
+      "manager_chat_reaction_target",
+      sql`${table.messageId} is not null or ${table.inboxMessageId} is not null`,
     ),
     check("manager_chat_reaction_kind", sql`${table.kind} <> '' and ${table.emoji} <> ''`),
   ],

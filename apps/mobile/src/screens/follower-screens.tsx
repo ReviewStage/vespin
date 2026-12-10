@@ -1,6 +1,6 @@
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   BAR_TITLE,
   EmptyState,
@@ -23,7 +23,7 @@ import { TaskMissing } from "./task-missing.js";
 const WORDS = {
   CANCEL: "Cancel",
   MEMBERS: "Members",
-  READING: readingWords("the members"),
+  READING: loadingWords("the members"),
   READ_FAILED: readFailedWords("the members"),
   NO_ONE: "No one else is in this workspace",
 } as const;

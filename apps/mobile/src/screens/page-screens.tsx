@@ -2,10 +2,11 @@ import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { PagePicked } from "@repo/features/page-pick";
-import { PAGE_OWNER } from "@repo/features/page-wire";
+import { PAGE_OWNER, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
@@ -24,7 +25,7 @@ import { useMemo, useState } from "react";
 import { PAGE_NEWEST, usePageHtml } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useLiveFollowsOf } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -50,11 +51,12 @@ const PAGE_WORDS = {
 
 function usePageCommenting(
   page: Omit<CommentedPage, "taskId" | "version"> & {
-    readonly taskId: string | undefined;
+    readonly place: PagePlace | undefined;
     readonly version: number | undefined;
   },
 ) {
-  const { taskId, pageId, version, title } = page;
+  const { place, pageId, version, title } = page;
+  const taskId = place !== undefined && "taskId" in place ? place.taskId : undefined;
   const threads = useTaskComments(taskId, pageId);
   const openThread = useOpenCommentThread();
   const openNew = useOpenNewPageComment();
@@ -93,23 +95,20 @@ function usePageCommenting(
 
 function usePageAddress(
   workspaceId: string | undefined,
-  taskId: string | undefined,
+  place: PagePlace | undefined,
   pageId: string,
 ): string | undefined {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspace = workspaces.find(({ id }) => id === workspaceId);
 
-  if (workspace === undefined || taskId === undefined) return undefined;
+  if (workspace === undefined || place === undefined) return undefined;
 
-  return linkOf(
-    { kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId },
-    workspace.slug ?? workspace.id,
-  );
+  return linkOf({ kind: LINK_DESTINATION.PAGE, ...place, pageId }, workspace.slug ?? workspace.id);
 }
 
 type PageOpened = {
   readonly workspaceId: string | undefined;
-  readonly taskId: string | undefined;
+  readonly place: PagePlace | undefined;
   readonly pageId: string;
   readonly version: number | undefined;
   readonly title: string;
@@ -121,15 +120,28 @@ export function openedVersion(version: string): number | undefined {
   return version === "" ? undefined : Number(version);
 }
 
-function useVersionOf(taskId: string | undefined, pageId: string, named: number | undefined) {
+function samePlace(one: PagePlace, other: PagePlace): boolean {
+  return pagePlaceId(one) === pagePlaceId(other) && "taskId" in one === "taskId" in other;
+}
+
+function heldPagesAt(state: AppStateSnapshot, place: PagePlace) {
+  const pages = state[LIVE_READ.PAGES];
+
+  return "taskId" in place
+    ? pages[PAGE_OWNER.TASK][place.taskId]
+    : pages[PAGE_OWNER.AGENT][place.agentId];
+}
+
+function useVersionOf(place: PagePlace | undefined, pageId: string, named: number | undefined) {
   const acts = useHostActs();
-  const follows = named === undefined ? taskId : undefined;
-  useLiveFollow(follows, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
+  const follows = named === undefined ? place : undefined;
+  useLiveFollowsOf(follows === undefined ? [] : [follows], samePlace, (at) =>
+    acts[ACT_KIND.TASKS_PAGES_FOLLOW](at),
+  );
 
   const { data: held } = useQuery({
     ...appStateQuery,
-    select: (state) =>
-      follows === undefined ? undefined : state[LIVE_READ.PAGES][PAGE_OWNER.TASK][follows],
+    select: (state) => (follows === undefined ? undefined : heldPagesAt(state, follows)),
   });
 
   if (named !== undefined) return { version: named, missing: false };
@@ -144,7 +156,7 @@ function useVersionOf(taskId: string | undefined, pageId: string, named: number 
 
 export function PageScreen({
   workspaceId,
-  taskId,
+  place,
   pageId,
   version: asked,
   title,
@@ -152,25 +164,25 @@ export function PageScreen({
   seekAgain,
 }: PageOpened) {
   useSurfaceOpen(PRODUCT_SURFACE.PAGE, pageId);
-  const { version, missing } = useVersionOf(taskId, pageId, asked);
-  const readAt = version ?? (taskId === undefined ? undefined : PAGE_NEWEST);
+  const { version, missing } = useVersionOf(place, pageId, asked);
+  const readAt = version ?? (place === undefined ? undefined : PAGE_NEWEST);
 
-  const html = usePageHtml(taskId, pageId, readAt);
+  const html = usePageHtml(place, pageId, readAt);
   const { again: readAgain } = html;
 
   const again = () => {
-    if (taskId === undefined) seekAgain?.();
+    if (place === undefined) seekAgain?.();
     readAgain();
   };
 
   const read = "html" in html.read || !(missing || lost) ? html.read : { failed: true as const };
-  const address = usePageAddress(workspaceId, taskId, pageId);
+  const address = usePageAddress(workspaceId, place, pageId);
   const named = "title" in read && read.title !== "" ? read.title : title;
   const shown = usePageShownCount(asked !== undefined, "html" in read);
   const [drawn, setDrawn] = useState<number | undefined>(undefined);
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
-  const comments = usePageCommenting({ taskId, pageId, version: drawn, title: named });
+  const comments = usePageCommenting({ place, pageId, version: drawn, title: named });
   const rail = useSideRail();
 
   const actions = [
@@ -269,17 +281,22 @@ function TaskPage({
   workspaceId: named,
   taskId,
   ...opened
-}: Omit<PageOpened, "taskId"> & { readonly taskId: string }) {
+}: Omit<PageOpened, "place"> & { readonly taskId: string }) {
   const chosen = useTasksWorkspace();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspace = named === undefined ? chosen : workspaceOfSlug(workspaces, named);
   const found = useFoundTask(taskId, named ?? chosen?.id);
 
+  const place = useMemo(
+    () => (found.taskId === undefined ? undefined : { taskId: found.taskId }),
+    [found.taskId],
+  );
+
   return (
     <PageScreen
       {...opened}
       workspaceId={workspace?.id ?? chosen?.id}
-      taskId={found.taskId}
+      place={place}
       lost={found.taskId === undefined && found.standing !== HELD_STANDING.NEVER}
     />
   );

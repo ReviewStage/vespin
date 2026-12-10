@@ -1,6 +1,6 @@
 import { type RegisteredRouter, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRoutedExits } from "./places/routed-exits.js";
-import { ROUTED_PLACE, routedPlaceOf, useWindowPlace } from "./places/routed-places.js";
+import { ROUTED_PLACE, routedPlaceOf, useWindowPlaceAt } from "./places/routed-places.js";
 import { type RouteAccess, useRouteAccess } from "./route-gates.js";
 import type { HistorySpot } from "./tasks/use-description-history.js";
 
@@ -157,12 +157,10 @@ export function useVersionHistoryRoute(input: { narrow: boolean }): VersionHisto
   const exits = useRoutedExits();
   const router = useRouter();
   const navigate = useNavigate();
-  const here = useWindowPlace();
+  const here = useWindowPlaceAt(ROUTED_PLACE.VERSION_HISTORY);
   const access = useRouteAccess();
   const { onGiveWay, onPreload } = useVersionHistoryExits();
-
-  const standing =
-    here.place === ROUTED_PLACE.VERSION_HISTORY ? standingOf(here.leaf, here.params) : undefined;
+  const standing = here === undefined ? undefined : standingOf(here.leaf, here.params);
 
   const standingNow = () => standingNowOf(router, access);
 

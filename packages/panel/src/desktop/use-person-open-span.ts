@@ -1,4 +1,4 @@
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { useEffect, useRef } from "react";
@@ -56,7 +56,6 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
         switched: now.applied,
         heldSome: now.drawn,
         heldNewest: now.drawn && now.first !== FIRST_DRAW.KEPT,
-        placeholder: now.drawn ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
       },
       userId,
     );

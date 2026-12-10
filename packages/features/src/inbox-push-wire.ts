@@ -8,6 +8,7 @@ export const PUSH_KIND = {
   RUN_FAILED: "run-failed",
   SETTLED: "settled",
   REMINDER: "reminder",
+  AGENTS: "agents",
 } as const;
 
 export const PUSH_CATEGORY = {
@@ -52,6 +53,11 @@ const runFailedPushSchema = EffectSchema.Struct({
 const settledPushSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(PUSH_KIND.SETTLED),
   itemId: idSchema,
+});
+
+const agentsPushSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(PUSH_KIND.AGENTS),
+  state: EffectSchema.Record(EffectSchema.String, EffectSchema.Unknown),
 });
 
 const threadReminderPushSchema = EffectSchema.Struct({
@@ -104,6 +110,12 @@ export interface InboxPushAction {
 const decodePush = EffectSchema.decodeUnknownOption(inboxPushSchema);
 
 export const inboxPushOf = flow(decodePush, Option.getOrUndefined);
+
+export const agentsPushStateOf = flow(
+  EffectSchema.decodeUnknownOption(agentsPushSchema),
+  Option.map((push) => push.state),
+  Option.getOrUndefined,
+);
 
 const EXPO_PUSH_TRIGGER = "push";
 

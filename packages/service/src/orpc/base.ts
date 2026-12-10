@@ -9,6 +9,7 @@ import {
 } from "@orpc/server";
 import type { ResponseHeadersHandlerPluginContext } from "@orpc/server/plugins";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { TxidRowSchema } from "@repo/database/core/txid";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   KeyedWrite,
@@ -17,7 +18,18 @@ import {
 } from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
-import { Clock, Context, Effect, Option, Predicate, Ref, References, Result, Tracer } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  Ref,
+  References,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
 import { Headers } from "effect/http";
 import {
   admittedHostVersion,
@@ -43,6 +55,7 @@ import {
 } from "../http/http-effect.js";
 import { callerTrace } from "../observability/caller-trace.js";
 import type { WebServices } from "../runtime.js";
+import { LaneCaller, LookLane } from "../sync/lane.js";
 
 export interface HostedContext
   extends WithEffectContext<WebServices>,
@@ -78,6 +91,20 @@ function lateSessionCookiesDropped(
   });
 }
 
+type TxidRow = typeof TxidRowSchema.Type;
+
+const answeredTxid = Schema.decodeUnknownOption(TxidRowSchema);
+
+function ownWriteRecorded(
+  services: Context.Context<WebServices>,
+  caller: LaneCaller["Service"],
+  answered: Option.Option<TxidRow>,
+) {
+  if (Option.isNone(answered) || Option.isNone(caller.userId)) return Effect.void;
+
+  return Context.get(services, LookLane).wrote(answered.value.txid, caller.userId.value);
+}
+
 const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServices>>(function* ({
   context,
   path,
@@ -100,18 +127,33 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
         : { client: `${client.platform}/${client.version}`, apiVersion: client.apiVersion }),
     });
 
+    const caller: LaneCaller["Service"] = { userId: Option.none() };
+
     const handedOn = next({
-      context: { "effect/context": Context.add(annotated, Tracer.ParentSpan, span) },
+      context: {
+        "effect/context": Context.add(
+          Context.add(annotated, Tracer.ParentSpan, span),
+          LaneCaller,
+          caller,
+        ),
+      },
     });
 
+    const recorded = Effect.tap(handedOn, (answered) =>
+      ownWriteRecorded(services, caller, answeredTxid(answered.output)),
+    );
+
     return Effect.flatMap(Clock.currentTimeMillis, (askedAt) =>
-      handedOn.pipe(Effect.onExit(() => lateSessionCookiesDropped(services, span, askedAt))),
+      recorded.pipe(Effect.onExit(() => lateSessionCookiesDropped(services, span, askedAt))),
     );
   });
 });
 
 function forAccount(context: HostedContext, userId: string): WithEffectContext<WebServices> {
   const services = context["effect/context"];
+
+  for (const caller of Option.toArray(Context.getOption(services, LaneCaller)))
+    caller.userId = Option.some(userId);
 
   return {
     "effect/context": Context.add(services, References.CurrentLogAnnotations, {

@@ -20,7 +20,7 @@ import {
 } from "../../../../packages/host/src/testing/tasks-subject.js";
 import { windowFocus } from "../../../../packages/host/src/window-focus.js";
 import { entityPool } from "../../../../packages/sync/src/index.js";
-import type { WireValue } from "../../../../packages/wire/src/index.js";
+import { TURN_STATUS, type WireValue } from "../../../../packages/wire/src/index.js";
 import { noNetwork } from "../../../../packages/wire/src/testing/http-client-fake.js";
 import { HOUSEKEEPING, type Housekeeping } from "./housekeeping.js";
 
@@ -31,6 +31,13 @@ export interface Relaunched {
   readonly listedMs: number;
   readonly tasks: number;
   readonly agents: number;
+  readonly blocks?: Blocks;
+}
+
+interface Blocks {
+  readonly settledMs: number;
+  readonly worstGapMs: number;
+  readonly worstGapBeforeListedMs: number;
 }
 
 export interface Counts {
@@ -54,6 +61,46 @@ const toldView = Schema.decodeUnknownOption(
 const uuid = (prefix: number, at: number) =>
   `${String(prefix).padStart(8, "0")}-0000-4000-8000-${at.toString(16).padStart(12, "0")}`;
 
+const QUIET_MS = 1000;
+
+const SETTLE_CAP_MS = 10_000;
+
+function mainThreadGaps(now: () => number) {
+  const channel = new MessageChannel();
+  let last = now();
+  let worst = 0;
+  let running = true;
+
+  channel.port1.onmessage = () => {
+    const at = now();
+    worst = Math.max(worst, at - last);
+    last = at;
+
+    if (running) channel.port2.postMessage(undefined);
+  };
+
+  channel.port2.postMessage(undefined);
+
+  return {
+    worst: () => Math.max(worst, now() - last),
+    stop: () => {
+      running = false;
+      channel.port1.close();
+    },
+  };
+}
+
+async function quietened(changedAt: () => number, now: () => number): Promise<boolean> {
+  const startedAt = now();
+
+  while (now() - changedAt() < QUIET_MS) {
+    if (now() - startedAt >= SETTLE_CAP_MS) return false;
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+
+  return true;
+}
+
 const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 function accountRows(tasks: number, agents: number) {
@@ -64,6 +111,11 @@ function accountRows(tasks: number, agents: number) {
   const agentRows = Array.from({ length: agents }, (_, at) => ({
     ...agentListRow(uuid(1, at % tasks), 20_000 + at),
     id: uuid(2, at),
+    turnId: uuid(3, at),
+    turnStatus: TURN_STATUS.SETTLED,
+    queuedAt: 20_000 + at,
+    startedAt: 20_000 + at,
+    settledAt: 30_000 + at,
   }));
 
   return { service: fakeService(rows), agents: agentRows };
@@ -146,6 +198,7 @@ export const relaunched = (
   backend: LocalStoreBackendSeam,
   { mark, now }: Marks,
   housekeeping: Housekeeping,
+  probesBlocks = false,
 ) =>
   Effect.gen(function* () {
     const service: FakeService = accountRows(0, 0).service;
@@ -153,6 +206,9 @@ export const relaunched = (
     const poolDrawn = yield* Deferred.make<void>();
     const said = yield* Deferred.make<Counts>();
     let saidAt = 0;
+    let changedAt = 0;
+    let gaps: ReturnType<typeof mainThreadGaps> | undefined;
+    let worstGapAtChange = 0;
     const opened = yield* pooled(backend, Deferred.await(poolDrawn));
     const { copy, pool } = opened;
 
@@ -161,7 +217,11 @@ export const relaunched = (
       now: () => 0,
       createId: () => crypto.randomUUID(),
       emit: (kind: GatewayEventKind, payload: WireValue) => {
-        if (kind !== GATEWAY_EVENT.TASKS_CHANGED || saidAt !== 0) return;
+        if (kind !== GATEWAY_EVENT.TASKS_CHANGED) return;
+        changedAt = now();
+        worstGapAtChange = gaps?.worst() ?? 0;
+
+        if (saidAt !== 0) return;
         const view = Option.getOrUndefined(toldView(payload));
 
         if (view?.listed !== true) return;
@@ -224,16 +284,35 @@ export const relaunched = (
       ),
     );
     mark("launch.store.opening");
+    gaps = probesBlocks ? mainThreadGaps(now) : undefined;
     const startedAt = now();
     yield* storeOpened(opened, housekeeping === HOUSEKEEPING.EARLY ? Effect.void : tasks.listLaid);
     const openedAt = now();
     mark("launch.store.opened");
     yield* tasks.open;
     const counts = yield* Deferred.await(said);
+    const worstGapBeforeListedMs = gaps?.worst() ?? 0;
+    const probing = gaps;
 
-    return {
+    const quiet =
+      probing !== undefined && (yield* Effect.promise(() => quietened(() => changedAt, now)));
+
+    probing?.stop();
+
+    const timed: Relaunched = {
       openMs: openedAt - startedAt,
       listedMs: saidAt - openedAt,
       ...counts,
+    };
+
+    if (probing === undefined) return timed;
+
+    return {
+      ...timed,
+      blocks: {
+        settledMs: quiet ? changedAt - openedAt : Number.NaN,
+        worstGapMs: quiet ? worstGapAtChange : Number.NaN,
+        worstGapBeforeListedMs,
+      },
     } satisfies Relaunched;
   });

@@ -295,6 +295,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatReact: SCREEN_ONLY,
     chatPin: SCREEN_ONLY,
     chatEdit: SCREEN_ONLY,
+    chatThreadDelete: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
   automations: {
@@ -415,6 +416,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   pullRequests: { reviewOptions: SCREEN_ONLY },
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   linkPreviews: { read: SCREEN_ONLY },
+  slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
+  slackManagerApp: { list: SCREEN_ONLY, create: SECRET, installUrl: NEEDS_BROWSER },
   supportAccess: { grant: SECURITY, revoke: SECURITY },
   taskFiles: {
     skills: SCREEN_ONLY,
@@ -467,6 +470,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaces: {
     machines: SCREEN_ONLY,
     setExperiment: INTERNAL,
+    setPullRequestFooter: INTERNAL,
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,

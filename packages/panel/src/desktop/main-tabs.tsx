@@ -29,6 +29,7 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import {
   agentTab,
   draftTab,
@@ -45,13 +46,13 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { useDraftedAgents } from "../composer-drafts.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { leftMark } from "../draft-mark.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";
-import { AgentTab } from "../tasks/agent-tab.js";
 import { AgentTabCard } from "../tasks/agent-tab-card.js";
 import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -59,7 +60,6 @@ import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider, type SuggestDoor } from "../tasks/fork-action.js";
-import { ManagerChatTab } from "../tasks/manager-chat-tab.js";
 import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
@@ -77,6 +77,12 @@ import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import { type AgentTerminalDoors, type ShownShell, useAgentActions } from "./agent-actions.js";
 import { AgentHistory } from "./agent-history.js";
+import {
+  AGENT_TAB,
+  agentTabLoaded,
+  MANAGER_CHAT_TAB,
+  managerChatLoaded,
+} from "./pages-on-demand.js";
 import type { TaskCards } from "./side-panel.js";
 import {
   type AddEntry,
@@ -147,7 +153,7 @@ export function AgentMenuTab({
   agents,
   look,
   doors,
-  shown,
+  surfaceOpen,
   keys,
   terminals,
   onOpenBrowser,
@@ -158,7 +164,7 @@ export function AgentMenuTab({
   agents: AgentsControl;
   look: TabLook;
   doors: TabDoors;
-  shown: boolean;
+  surfaceOpen: boolean;
   keys: boolean;
   terminals: Pick<AgentTerminalDoors, "onOpenTerminal" | "onOpenLocal">;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
@@ -167,7 +173,7 @@ export function AgentMenuTab({
 }): React.JSX.Element {
   const actions = useAgentActions(agent, agents, {
     label: look.label,
-    shown,
+    shown: surfaceOpen,
     terminals,
     onOpenBrowser,
     run,
@@ -301,7 +307,7 @@ interface StripAgentTabProps {
   drafted: boolean;
   pinned: boolean;
   others: boolean;
-  shown: boolean;
+  surfaceOpen: boolean;
   keys: boolean;
   phone: boolean;
   onChoose: (tab: MainTab) => void;
@@ -326,7 +332,7 @@ function PhoneAgentMenuTab({
 
   const run = useRunActions(
     runAgent,
-    tab.shown,
+    tab.surfaceOpen,
     runAgent === undefined || onShowShell === undefined
       ? undefined
       : (terminal) => onShowShell(runAgent.id, terminal),
@@ -347,7 +353,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   drafted,
   pinned,
   others,
-  shown,
+  surfaceOpen,
   keys,
   phone,
   onChoose,
@@ -412,7 +418,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     agents,
     look,
     doors,
-    shown,
+    surfaceOpen,
     keys,
     terminals: { onOpenTerminal, onOpenLocal },
     onOpenBrowser,
@@ -697,10 +703,12 @@ export function MainTabBars({
   const phone = onShown !== undefined;
   const tabSubject = (entry: DrawnTab) => shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(entry.tab));
   useShortcutTarget(chosen === undefined ? undefined : tabSubject(chosen), CHOSEN_TAB_KEYS);
-  useAppCommand(APP_COMMAND.CLOSE_TAB, keys ? chosen?.close : undefined);
+  const answering = keys && shown;
+  const surfaceOpen = useShownWhileKept(shown);
+  useAppCommand(APP_COMMAND.CLOSE_TAB, answering ? chosen?.close : undefined);
   useAppCommand(
     APP_COMMAND.CLOSE_OTHER_TABS,
-    keys && chosen !== undefined ? closeOthersOf(chosen) : undefined,
+    answering && chosen !== undefined ? closeOthersOf(chosen) : undefined,
   );
 
   const doorsOf = (entry: DrawnTab): TabDoors => ({
@@ -755,8 +763,8 @@ export function MainTabBars({
                   drafted={drafted.includes(entry.agentId)}
                   pinned={pins.pinned(entry.agentId)}
                   others={closeOthersOf(entry) !== undefined}
-                  shown={shown}
-                  keys={keys}
+                  surfaceOpen={surfaceOpen}
+                  keys={keys && surfaceOpen}
                   phone={phone}
                   onChoose={main.onChoose}
                   onCloseTab={(tab) => entryOf(tab)?.close?.()}
@@ -778,7 +786,7 @@ export function MainTabBars({
           <NewAgentButton
             start={newAgentStarts(main, agents)[0]}
             asked={main.newTabAsked}
-            answers={keys}
+            answers={answering}
             onAnswered={main.onNewTabAnswered}
           />
         </MainTabsRow>
@@ -890,31 +898,37 @@ export function MainTabContent({
                 })
           }
         >
-          {chat && agent !== undefined ? (
-            <ManagerChatTab
-              agent={agent}
-              control={agents}
-              shown={shown}
-              onOpenTarget={onOpenTarget}
-              cards={cards.agent(agentId)}
-              threads={threads}
-            />
-          ) : (
-            <AgentTab
-              agentId={agentId}
-              agent={agent}
-              control={agents}
-              shown={shown}
-              onOpenSubagent={(callId, task, status) =>
-                onOpenDelegation(agentId, callId, task, status)
-              }
-              onOpenPullRequest={onOpenPullRequest}
-              onOpenTarget={onOpenTarget}
-              cards={cards.agent(agentId)}
-              onHeld={views.onAgentHeld}
-              threads={threads}
-            />
-          )}
+          <LazyBoundary
+            fallback={<AgentTabSkeleton chat={chat && agent !== undefined} reading />}
+            loaded={chat && agent !== undefined ? managerChatLoaded : agentTabLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            {chat && agent !== undefined ? (
+              <MANAGER_CHAT_TAB
+                agent={agent}
+                control={agents}
+                shown={shown}
+                onOpenTarget={onOpenTarget}
+                cards={cards.agent(agentId)}
+                threads={threads}
+              />
+            ) : (
+              <AGENT_TAB
+                agentId={agentId}
+                agent={agent}
+                control={agents}
+                shown={shown}
+                onOpenSubagent={(callId, task, status) =>
+                  onOpenDelegation(agentId, callId, task, status)
+                }
+                onOpenPullRequest={onOpenPullRequest}
+                onOpenTarget={onOpenTarget}
+                cards={cards.agent(agentId)}
+                onHeld={views.onAgentHeld}
+                threads={threads}
+              />
+            )}
+          </LazyBoundary>
         </ForkProvider>
       );
     }

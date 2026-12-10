@@ -12,7 +12,7 @@ import type { HandoffActivity } from "@repo/features/ios-system-activity";
 import type { StandingCall, VoiceCallPress } from "@repo/features/voice-wire";
 import { actPortFor, type PlatformActProcedures } from "@repo/host/act-port";
 import { CONTACT_MAILTO, WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
-import { GUIDED_PERMISSION_PANE } from "@repo/settings/mac-permissions";
+import { GUIDED_PERMISSION_PANE, type GuidedPermission } from "@repo/settings/mac-permissions";
 import {
   MICROPHONE_STATUS,
   type MicrophoneRoute,
@@ -59,6 +59,7 @@ interface WindowSurfaceDependencies {
     "open" | "close" | "drag" | "fit" | "art" | "paneOpened" | "paneLeft"
   >;
   notificationPrompt: Pick<NotificationPrompt, "ask">;
+  resetStaleGrant: (permission: GuidedPermission) => Promise<void>;
   notificationSettingsUrl: () => string;
 }
 
@@ -127,7 +128,11 @@ export function windowSurfaceProcedures(
     ].handler(() => dependencies.notificationPrompt.ask()),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN
-    ].handler(({ input }) => dependencies.permissionGuide.open(input.permission)),
+    ].handler(async ({ input }) => {
+      await dependencies.resetStaleGrant(input.permission);
+
+      return dependencies.permissionGuide.open(input.permission);
+    }),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE
     ].handler(() => dependencies.permissionGuide.close()),

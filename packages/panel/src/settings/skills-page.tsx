@@ -25,7 +25,7 @@ import {
   skillActions,
   skillGroups,
 } from "@repo/features/skills-settings-words";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -201,7 +201,7 @@ function SkillFileDialog({
     >
       {read.kind === LIST.READING ? (
         <ReplayMask>
-          <SpinnerRegion label={`Reading ${skill.name}`} delay />
+          <SpinnerRegion label={`Loading ${skill.name}`} delay />
         </ReplayMask>
       ) : read.kind === LIST.FAILED ? (
         <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
@@ -431,7 +431,7 @@ function ShownSkills({
 
   const rows = (shown: readonly SkillRow[] | undefined, none: string = SKILLS_LINE.NONE) =>
     shown === undefined ? (
-      <SettingsRowsSkeleton label={readingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
+      <SettingsRowsSkeleton label={loadingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
     ) : shown.length === 0 ? (
       <SettingsLine>{none}</SettingsLine>
     ) : (
@@ -538,7 +538,7 @@ export function SkillsPage({
         />
       </SettingsSection>
     ) : (
-      <SettingsSectionsSkeleton label={readingWords("your skills")} sections={SKILLS_SKELETON} />
+      <SettingsSectionsSkeleton label={loadingWords("your skills")} sections={SKILLS_SKELETON} />
     );
   }
 

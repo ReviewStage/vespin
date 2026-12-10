@@ -58,6 +58,7 @@ import {
   type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
+  type ManagerChatThreadDeleteParams,
   type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
 import {
@@ -308,6 +309,7 @@ import {
 } from "./manager-threads-follow.js";
 import { messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
+import type { InboxAnswers } from "./outbox-landed.js";
 import {
   agentPullRequests,
   keptAgentPublished,
@@ -381,6 +383,7 @@ export type AgentClient = Pick<
   | "chatReact"
   | "chatPin"
   | "chatEdit"
+  | "chatThreadDelete"
   | "chatSend"
   | "choose"
   | "rename"
@@ -469,6 +472,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  messagesStood?: Effect.Effect<void>;
+  inboxAnswered?: Pick<InboxAnswers, "told" | "cleared">;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -927,6 +932,9 @@ export function composeAgents(
             ? undefined
             : { keptWords: dependencies.keptWords }),
           carried: older.carried,
+          ...(dependencies.inboxAnswered === undefined
+            ? undefined
+            : { answers: dependencies.inboxAnswered }),
           ...(dependencies.tasksListed === undefined
             ? undefined
             : { tasksListed: dependencies.tasksListed }),
@@ -1831,6 +1839,11 @@ function composed(
     asked(client.chatEdit(agentId, messageId, request)),
   );
 
+  const chatThreadDeleted = queues.inTurn(
+    ({ agentId, messageId, clientKey }: ManagerChatThreadDeleteParams) =>
+      asked(client.chatThreadDelete(agentId, messageId, { clientKey })),
+  );
+
   const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
     asked(client.pressReplyButton(params)),
   );
@@ -2243,12 +2256,18 @@ function composed(
     };
   };
 
+  const messagesStood = dependencies.messagesStood ?? Effect.void;
+
   const threadStarts = inboxStarts({
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
+    held: accountWide.held,
     tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
+    on: () => dependencies.messagesOn?.() === true,
+    sender: () => dependencies.reader?.(),
+    stood: messagesStood,
   });
 
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
@@ -2274,6 +2293,7 @@ function composed(
     messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
+    stood: messagesStood,
   });
 
   const acts: AgentsActs = {
@@ -2360,9 +2380,14 @@ function composed(
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
+    AGENTS_INBOX_UNSEND: (params) =>
+      Effect.andThen(messageWritten.inboxUnsent(params), (letGo) =>
+        letGo ? threadStarts.letGo(params.clientKey) : Effect.void,
+      ),
     AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
+    AGENTS_CHAT_THREAD_DELETE: declaredWrite(dependencies.pool, chatThreadDeleted),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
@@ -2748,7 +2773,7 @@ function composed(
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
       ...messageWritten.queueable,
-      threadStarts.queueable,
+      ...threadStarts.queueable,
     ],
   };
 }

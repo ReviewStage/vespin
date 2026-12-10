@@ -5,6 +5,7 @@ import {
   inboxThreadOrder,
 } from "@repo/features/inbox-wire";
 import type { RowKind } from "@repo/sync";
+import { readByField } from "@repo/sync";
 import { Schema } from "effect";
 
 const threadMessageSchema = Schema.Struct({
@@ -41,6 +42,7 @@ export function threadOfRows(rows: readonly ThreadMessage[]): readonly InboxMess
 export const INBOX_MESSAGE: RowKind<ThreadMessage, NoChange> = {
   key: (message) => message.id,
   stored: { name: "inboxMessage", version: INBOX_KEPT_VERSION },
+  byKeys: readByField<ThreadMessage>("id"),
   indexed: [{ field: (message) => message.threadId }],
   drawn: () => undefined,
 };

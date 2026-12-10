@@ -38,8 +38,7 @@ export const MACHINE_SETTINGS_WORDS = {
     `${countWords(count, { one: "app", many: "apps" })} always allowed`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
-  DEFAULT_DETAIL:
-    "Where cloud agents run commands and use apps, unless told to use another machine. It doesn't change where agents run.",
+  DEFAULT_DETAIL: "Where cloud agents run commands and use apps by default.",
   DEFAULT_FAILED: "Could not change your default machine. Try again.",
 } as const;
 

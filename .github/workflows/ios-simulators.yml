@@ -5,8 +5,17 @@ on:
     branches: [main]
     paths:
       - apps/mobile/**
+      - packages/agent-runner/**
       - packages/brand/**
+      - packages/credentials/**
+      - packages/features/**
+      - packages/gateway/**
+      - packages/host/**
+      - packages/runtime/**
+      - packages/settings/**
+      - packages/sync/**
       - packages/ui-native/**
+      - packages/wire/**
       - patches/**
       - pnpm-lock.yaml
       - .github/workflows/ios-simulators.yml
@@ -15,8 +24,17 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review, labeled, closed, converted_to_draft]
     paths:
       - apps/mobile/**
-      - packages/ui-native/**
+      - packages/agent-runner/**
       - packages/brand/**
+      - packages/credentials/**
+      - packages/features/**
+      - packages/gateway/**
+      - packages/host/**
+      - packages/runtime/**
+      - packages/settings/**
+      - packages/sync/**
+      - packages/ui-native/**
+      - packages/wire/**
       - patches/**
       - .github/workflows/ios-simulators.yml
   schedule:

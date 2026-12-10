@@ -24,6 +24,7 @@
       "dependsOn": ["^transit"],
       "env": ["CI", "GITHUB_EVENT_NAME"],
       "passThroughEnv": [
+        "CHROME_BIN",
         "TURNSTILE_SELECT_*",
         "ACTIONS_ID_TOKEN_REQUEST_*",
         "GITHUB_EVENT_PATH",

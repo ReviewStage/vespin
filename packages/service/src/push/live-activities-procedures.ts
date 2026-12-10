@@ -7,12 +7,14 @@ import {
 import type { LiveActivityTokenRequest } from "@repo/features/live-activity-wire";
 import type { PushDeviceDoneAnswer } from "@repo/features/push-device-wire";
 import { Effect } from "effect";
+import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 
 export interface LiveActivitiesProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -44,7 +46,13 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
 
   return {
     startToken: signedIn.startToken.effect(function* ({ input, context: { userId } }) {
-      return yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.START);
+      const done = yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.START);
+      yield* afterResponse(
+        "a launched phone's widget push",
+        refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
+      );
+
+      return done;
     }),
 
     activityToken: signedIn.activityToken.effect(function* ({ input, context: { userId } }) {

@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -141,7 +140,6 @@ function recordedOf(spans: readonly PanelSpan[]) {
 
     return {
       source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-      placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
     };
   });
 }
@@ -151,14 +149,14 @@ test.each([
     applied: true,
     held: HELD_HISTORY.NONE,
     drawn: "2,1",
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   { applied: false, held: HELD_HISTORY.NONE, drawn: READING, recorded: [] },
   {
     applied: true,
     held: HELD_HISTORY.ANSWERED,
     drawn: "9",
-    recorded: [{ source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+    recorded: [{ source: SURFACE_SOURCE.NETWORK }],
   },
   { applied: true, held: HELD_HISTORY.REFUSED, drawn: FAILED, recorded: [] },
 ])(

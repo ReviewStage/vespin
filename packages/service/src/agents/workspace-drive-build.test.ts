@@ -6,7 +6,7 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDLE, SandboxUnavailable } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   Cause,
@@ -174,12 +174,41 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         );
 
         yield* Effect.promise(() => read.promise);
-        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
         answered.resolve();
         assert.ok((yield* Fiber.join(starting)) !== null);
 
         const kept = sandbox.state.sandboxes.get(builder.name)?.expiresAt ?? 0;
         assert.ok(kept > (yield* Clock.currentTimeMillis));
+      }),
+  );
+
+  it.effect(
+    "a drive whose copies are a day old opens again to refresh them, though it misses none",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done"),
+        ]);
+
+        const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
+        assert.ok(builder !== null);
+        const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId).pipe(Effect.provide(services));
+
+        yield* TestClock.adjust(Duration.hours(1));
+        assert.equal(yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services)), null);
+
+        yield* TestClock.adjust(Duration.hours(20));
+        const refresher = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
+        assert.ok(refresher !== null);
+        const refresh = yield* driveRoundStarted(refresher, 1).pipe(Effect.provide(services));
+        assert.deepEqual(refresh?.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
       }),
   );
 

@@ -1,8 +1,8 @@
 import { ADMIN_PAGE_PATH } from "@repo/features/admin-wire";
+import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
 import { APP_HOME_LINK, PANEL_ASSET_BASE } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
 import { openTargetOf } from "@repo/features/open-address";
-import { hostedPageFramePath } from "@repo/features/page-frame";
 import { isGitHubAddress, isMailAddress, isWebAddress } from "@repo/host/acts";
 import type { AppPlatform } from "@repo/panel/app-platform";
 import { COMMAND_KEY, type CommandKey } from "@repo/settings/shortcuts";

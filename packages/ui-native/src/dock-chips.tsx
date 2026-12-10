@@ -200,7 +200,7 @@ export function DockChips({
   const capsules = !capsuled ? (
     <Spacer />
   ) : (
-    <FadingScroll>
+    <FadingScroll inset={{ leading: BAR_MARGIN, trailing: atEnd === undefined ? BAR_MARGIN : 0 }}>
       <HStack
         spacing={ROW_GAP}
         modifiers={[

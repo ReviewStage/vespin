@@ -1,26 +1,27 @@
-import type { InboxFields } from "@repo/features/inbox-digest";
+import type { LaterThread } from "@repo/features/later-model";
 import type { RefObject } from "react";
 import { useSteadyDoor } from "../steady-door.js";
 import type { InboxResolver } from "./inbox-close.js";
-import { type InboxReminder, useInboxReminding } from "./inbox-remind.js";
+import type { InboxLaterDoors } from "./inbox-item-actions.js";
+import { useInboxLatering } from "./inbox-remind.js";
 import type { InboxListMark } from "./inbox-selection.js";
+import type { ItemLaters } from "./message-later.js";
 
 interface InboxListDoors {
   readonly onMark?: InboxListMark | undefined;
   readonly onResolve?: InboxResolver | undefined;
-  readonly onRemind?: InboxReminder | undefined;
+  readonly laters?: ItemLaters | undefined;
 }
 
 interface InboxRowDoors {
   readonly onMark: InboxListMark | undefined;
   readonly onResolve: InboxResolver | undefined;
-  readonly onRemind: InboxReminder | undefined;
-  readonly onPickRemind: ((item: InboxFields) => void) | undefined;
+  readonly later: InboxLaterDoors | undefined;
 }
 
 interface InboxRowActs {
   readonly row: InboxRowDoors;
-  readonly onPick: (item: InboxFields, onAt?: (at: number) => void) => void;
+  readonly onPick: (item: LaterThread, onAt?: (at: number) => void) => void;
   readonly layers: React.ReactNode;
 }
 
@@ -34,24 +35,22 @@ export function useInboxRowActs({
   doors: InboxListDoors;
   room: RefObject<HTMLElement | null>;
   rowOf: (itemId: string) => HTMLElement | undefined;
-  chosen: InboxFields | undefined;
+  chosen: LaterThread | undefined;
   shown: boolean;
 }): InboxRowActs {
-  const { onMark, onResolve, onRemind } = doors;
+  const { onMark, onResolve, laters } = doors;
   const mark = useSteadyDoor(onMark);
   const resolve = useSteadyDoor(onResolve);
-  const remind = useSteadyDoor(onRemind);
-  const reminding = useInboxReminding({ room, rowOf, chosen, active: shown, onRemind });
-  const pickRemind = useSteadyDoor(reminding.onPick);
+  const latering = useInboxLatering({ room, rowOf, chosen, active: shown, laters });
+  const pickLater = useSteadyDoor(latering.onPick);
 
   return {
     row: {
       onMark: mark,
       onResolve: resolve,
-      onRemind: remind,
-      onPickRemind: onRemind === undefined ? undefined : pickRemind,
+      later: laters === undefined ? undefined : { laters, onPick: pickLater },
     },
-    onPick: reminding.onPick,
-    layers: reminding.popover,
+    onPick: latering.onPick,
+    layers: latering.popover,
   };
 }

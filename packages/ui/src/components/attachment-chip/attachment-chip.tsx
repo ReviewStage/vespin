@@ -6,7 +6,7 @@ import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { FILE_TEXT_EXTENT, FileText } from "../file-text/file-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import { SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
+import { SPINNER_MEANS, SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
   UPLOAD_COVER_SIZE,
@@ -65,7 +65,13 @@ function ChipFace({
   retries: boolean;
 }): React.JSX.Element {
   if (state === ATTACHMENT_CHIP_STATE.LOADING) {
-    return <Spinner label={`Reading ${name}`} size={SPINNER_SIZE.INLINE} />;
+    return (
+      <Spinner
+        label={`Loading ${name}`}
+        size={SPINNER_SIZE.INLINE}
+        means={SPINNER_MEANS.PROGRESS}
+      />
+    );
   }
 
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;

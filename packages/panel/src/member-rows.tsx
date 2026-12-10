@@ -2,12 +2,9 @@ import { readerFirst } from "@repo/features/member-order";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readFailedWords, TERM } from "@repo/features/words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
-import { ErrorState, MENU_DETAIL, Spinner } from "@repo/ui";
+import { ErrorState, Spinner } from "@repo/ui";
 import { memberActor, type PersonActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { UserIcon, UsersIcon } from "lucide-react";
 import { ACTOR_SIZE, ActorMark, PersonCard } from "./actor-ref.js";
-import type { MenuAction } from "./desktop/action-menu.js";
 import { unreadShown } from "./failure-report.js";
 import type { Directory } from "./member-directory.js";
 
@@ -29,7 +26,7 @@ export function memberReadNote(
     );
   }
 
-  return reader.reading ? <Spinner delay label="Reading members" /> : undefined;
+  return reader.reading ? <Spinner delay label="Loading members" /> : undefined;
 }
 
 export interface MemberRow {
@@ -59,72 +56,4 @@ export function memberRows(
       card: <PersonCard actor={actor} />,
     };
   });
-}
-
-export const PEOPLE_FILTER = {
-  ANYONE: "anyone",
-  ME: "me",
-  PERSON: "person",
-} as const;
-
-export type PeopleFilter =
-  | { readonly kind: typeof PEOPLE_FILTER.ANYONE }
-  | { readonly kind: typeof PEOPLE_FILTER.ME }
-  | { readonly kind: typeof PEOPLE_FILTER.PERSON; readonly userId: string; readonly name: string };
-
-export function peopleFilterActions({
-  members,
-  readerId,
-  chosen,
-  onChoose,
-  meWithoutId = false,
-  meFirst = false,
-}: {
-  members: readonly WorkspaceMember[] | undefined;
-  readerId: string | undefined;
-  chosen: PeopleFilter | { readonly kind: typeof PEOPLE_FILTER.PERSON; readonly userId: string };
-  onChoose: (filter: PeopleFilter) => void;
-  meWithoutId?: boolean;
-  meFirst?: boolean;
-}): MenuAction[] {
-  const rows = memberRows(members, readerId);
-  const mine = rows.find((row) => row.actor.you);
-
-  const me: MenuAction[] =
-    readerId === undefined && !meWithoutId
-      ? []
-      : [
-          {
-            label: PEOPLE_FILTER_WORDS.ME,
-            icon: mine?.icon ?? <UserIcon />,
-            card: mine?.card,
-            checked: chosen.kind === PEOPLE_FILTER.ME,
-            onSelect: () => onChoose({ kind: PEOPLE_FILTER.ME }),
-          },
-        ];
-
-  const anyone: MenuAction = {
-    label: PEOPLE_FILTER_WORDS.ANYONE,
-    icon: <UsersIcon />,
-    checked: chosen.kind === PEOPLE_FILTER.ANYONE,
-    onSelect: () => onChoose({ kind: PEOPLE_FILTER.ANYONE }),
-  };
-
-  return [
-    ...(meFirst ? [...me, anyone] : [anyone, ...me]),
-    ...rows
-      .filter((row) => !row.actor.you)
-      .map((row) => ({
-        key: row.member.userId,
-        label: row.label,
-        icon: <ReplayMask>{row.icon}</ReplayMask>,
-        detail: row.detail,
-        detailPlace: MENU_DETAIL.BESIDE,
-        card: row.card,
-        replayMasked: true,
-        checked: chosen.kind === PEOPLE_FILTER.PERSON && chosen.userId === row.member.userId,
-        onSelect: () =>
-          onChoose({ kind: PEOPLE_FILTER.PERSON, userId: row.member.userId, name: row.label }),
-      })),
-  ];
 }

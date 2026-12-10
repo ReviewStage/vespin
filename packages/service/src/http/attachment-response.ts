@@ -1,4 +1,4 @@
-import { ATTACHMENT_BODY, type AttachmentBody } from "@repo/database/models/attachment-body";
+import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { pictureMediaTypeSchema } from "@repo/features/picture-wire";
 import { Effect, Option, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
@@ -66,16 +66,6 @@ export function servedAttachment(
   served: { readonly contentType: string; readonly body: AttachmentBody },
 ): Effect.Effect<HttpServerResponse.HttpServerResponse, HostedRefusal> {
   const { contentType, body } = served;
-
-  if (body.kind === ATTACHMENT_BODY.INLINE) {
-    return Effect.succeed(
-      HttpServerResponse.uint8Array(body.bytes, {
-        status: HOSTED_HTTP_STATUS.OK,
-        contentType,
-        headers: servedBytesHeaders(contentType),
-      }),
-    );
-  }
 
   return redirectsTo(request, contentType)
     ? redirected(body.blobKey)
