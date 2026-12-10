@@ -5,6 +5,11 @@ on:
     tags:
       - "ios-v*"
   workflow_dispatch:
+    inputs:
+      build_number:
+        description: An uploaded build to hand to every tester group without building; leave empty to build and upload a new one
+        type: string
+        required: false
 
 permissions: {}
 
@@ -28,7 +33,7 @@ jobs:
   testflight:
     name: Archive and upload to TestFlight
     needs: gate
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.gate.outputs.signable == 'true' }}
+    if: ${{ !inputs.build_number && (github.event_name == 'workflow_dispatch' || needs.gate.outputs.signable == 'true') }}
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
@@ -232,3 +237,47 @@ jobs:
             -exportOptionsPlist "$export_options" \
             -exportPath "$export_path" \
             "${authentication[@]}" | xcbeautify
+
+  testers:
+    name: Hand the build to every tester group
+    needs: [gate, testflight]
+    if: ${{ !cancelled() && (needs.testflight.result == 'success' || (needs.testflight.result == 'skipped' && inputs.build_number)) }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions: {}
+    env:
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_OPT_OUT_USAGE: "1"
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      LANG: en_US.UTF-8
+      PILOT_APP_IDENTIFIER: dev.vespin.ios
+      PILOT_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+      PILOT_CHANGELOG: Build ${{ inputs.build_number || github.run_number }} of Vespin for iOS. Use it as you usually would, and send feedback or a screenshot from TestFlight.
+      PILOT_DISTRIBUTE_EXTERNAL: "true"
+      PILOT_DISTRIBUTE_ONLY: "true"
+      PILOT_GROUPS: Users
+      PILOT_NOTIFY_EXTERNAL_TESTERS: "true"
+      PILOT_WAIT_PROCESSING_TIMEOUT_DURATION: "4500"
+    steps:
+      - name: Submit for Beta App Review and add to the groups
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+        run: |
+          for secret_name in APP_STORE_CONNECT_KEY_P8_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "error: required GitHub Actions secret is missing: $secret_name" >&2
+              exit 1
+            fi
+          done
+          if [[ ! "$PILOT_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "error: build_number '$PILOT_BUILD_NUMBER' is not a whole number" >&2
+            exit 1
+          fi
+          key_directory=$(mktemp -d "$RUNNER_TEMP/vespin-asc.XXXXXX")
+          trap 'rm -rf "$key_directory"' EXIT
+          export PILOT_API_KEY_PATH="$key_directory/api-key.json"
+          jq -n '{key_id: env.APP_STORE_CONNECT_KEY_ID, issuer_id: env.APP_STORE_CONNECT_ISSUER_ID, key: env.APP_STORE_CONNECT_KEY_P8_BASE64, is_key_content_base64: true}' > "$PILOT_API_KEY_PATH"
+          chmod 600 "$PILOT_API_KEY_PATH"
+          fastlane run upload_to_testflight
