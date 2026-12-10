@@ -1,19 +1,14 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
-import {
-  CHAT_EDIT_WORDS,
-  CHAT_NEW_WORDS,
-  CHAT_THREAD_WORDS,
-  repliesWords,
-} from "@repo/features/manager-chat-view";
+import { CHAT_NEW_WORDS, CHAT_THREAD_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
+import { EditedMark, type EditHistory } from "./edit-history.js";
 import { MessageActions, MessageFrame } from "./message.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
@@ -67,6 +62,7 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  history,
   faded = false,
   later,
   settled,
@@ -87,6 +83,7 @@ export function ChannelMessage({
   under?: ReactNode;
   messageId?: string | undefined;
   edited?: boolean | undefined;
+  history?: EditHistory | undefined;
   faded?: boolean | undefined;
   later?: LaterMark | undefined;
   settled?: SettledSaid | undefined;
@@ -153,7 +150,7 @@ export function ChannelMessage({
           {children}
           {edited ? (
             <span className="ui-channel-message-edited ms-ui-4 text-caption text-muted-foreground">
-              <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>
+              <EditedMark history={history} />
             </span>
           ) : null}
         </div>

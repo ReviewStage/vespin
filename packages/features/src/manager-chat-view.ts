@@ -273,6 +273,10 @@ export const CHAT_EDIT_WORDS = {
   SAVE: "Save",
   CANCEL: "Cancel",
   REFUSED: "Could not edit the message.",
+  HISTORY: "Edit history",
+  HISTORY_SHOW: "Edited. Show earlier versions",
+  HISTORY_FAILED: "Could not read the earlier versions.",
+  HISTORY_NONE: "No earlier versions were kept for this message.",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";

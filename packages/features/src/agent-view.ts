@@ -773,7 +773,12 @@ export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
 
 export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
 
-const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+export const managerChatVersionsParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 

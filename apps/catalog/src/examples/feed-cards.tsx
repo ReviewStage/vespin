@@ -5,6 +5,7 @@ import {
   Avatar,
   BUTTON_SIZE,
   ChannelMessage,
+  EDIT_HISTORY_READ,
   FeedCard,
   FeedCardSkeleton,
   IconButton,
@@ -325,6 +326,38 @@ function FeedCards(): React.JSX.Element {
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-edited"
+        title="An edited message: its (edited) mark opens the earlier versions, newest first, each with who wrote it and when"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            actions={<Actions unread={false} />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              edited
+              history={{
+                by: "Ada Lovelace",
+                onOpen: () => {},
+                read: {
+                  state: EDIT_HISTORY_READ.READ,
+                  versions: [
+                    { text: "Wait for the fix; it lands tonight.", writtenAt: SENT_AT + 60_000 },
+                    { text: "Wait for the fix.", writtenAt: SENT_AT },
+                  ],
+                },
+              }}
+            >
+              <Text>Wait for the fix; it lands within the hour.</Text>
             </ChannelMessage>
           </FeedCard>
         </div>
