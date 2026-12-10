@@ -1127,6 +1127,7 @@ function drawTwoRuns(
   below: readonly string[],
   view: { top: number; height: number; belowAt?: number },
   runs?: React.RefObject<VirtualRuns | null>,
+  belowEnds?: boolean[],
 ): TwoRuns {
   const scroller = createRef<HTMLDivElement>();
   vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (
@@ -1154,12 +1155,14 @@ function drawTwoRuns(
     keys: readonly string[],
     className: string,
     handle: React.RefObject<VirtualRowsHandle | null>,
+    ends?: boolean[],
   ) =>
     createElement(VirtualRows, {
       scroller,
       keys,
       className,
       handle,
+      onAtEnd: ends === undefined ? undefined : (at: boolean) => ends.push(at),
       estimate: 40,
       anchor: VIRTUAL_ROWS_ANCHOR.START,
       listItems: true,
@@ -1189,7 +1192,7 @@ function drawTwoRuns(
       "div",
       { ref: scroller },
       run(above, "run-above", first),
-      run(below, "run-below", second),
+      run(below, "run-below", second, belowEnds),
     );
   }
 
@@ -1259,6 +1262,26 @@ test("a run left below the view in its first frame draws its row in the next fra
   });
 
   expect(drawn("run-below")).toEqual(["below 0"]);
+});
+
+test("a run left below the view in its first frame says it is at its end once the view grows over its end, with no scroll", () => {
+  const resized = standInResizeObserver();
+  const ends: boolean[] = [];
+
+  const { drawn, view } = drawTwoRuns(
+    nameRows("above", 20),
+    nameRows("below", 5),
+    { top: 0, height: 400 },
+    undefined,
+    ends,
+  );
+
+  expect(drawn("run-below")).toEqual([]);
+
+  view.height = 1100;
+  act(() => resized());
+
+  expect(ends.at(-1)).toBe(true);
 });
 
 test("a list's keys hold every run in order, a run left undrawn in its first frame among them", () => {

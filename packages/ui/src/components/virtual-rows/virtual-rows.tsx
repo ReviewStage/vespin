@@ -478,9 +478,12 @@ export function VirtualRows({
       if (!leftUnseen.current || box === null || !seenIn(virtualizer, box)) return;
       leftUnseen.current = false;
 
-      if (virtualizer !== null && box.clientHeight > 0)
-        virtualizer.scrollRect = { width: box.clientWidth, height: box.clientHeight };
+      const sized = virtualizer !== null && box.clientHeight > 0;
+
+      if (sized) virtualizer.scrollRect = { width: box.clientWidth, height: box.clientHeight };
       lay(true);
+
+      if (sized) virtualizer.options.onChange?.(virtualizer, false);
     },
     [scroller],
   );
