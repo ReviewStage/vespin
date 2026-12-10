@@ -39,6 +39,10 @@ const OPTION_GAP = "\u2003";
 const STEP_MARK = { TICKED: "☑", UNTICKED: "☐" } as const;
 
 const ASK_HINT = {
+  DO: {
+    after: "tick what you did, then Send",
+    alone: "Tick what you did, then Send.",
+  },
   BUTTONS: {
     after: "tap an option or reply in this thread",
     alone: "Tap an option or reply in this thread.",
@@ -46,10 +50,6 @@ const ASK_HINT = {
   PICKS: {
     after: "tick your picks, then Submit, or reply in this thread",
     alone: "Tick your picks, then Submit, or reply in this thread.",
-  },
-  DONE: {
-    after: "press Mark done or reply in this thread",
-    alone: "Press Mark done or reply in this thread.",
   },
   REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
 } as const;
@@ -64,9 +64,11 @@ const SUBMIT_LABEL = "Submit";
 
 export const SLACK_PICKS_ACTION = "picks";
 
-const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE] as const;
+const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE, INBOX_REPLY.ANSWERED] as const;
 
-const DONE_BUTTON = "Mark done";
+type SlackDoReply = (typeof SLACK_DO_REPLIES)[number];
+
+const DO_BUTTON = { SEND: "Send", NOT_DONE: "Couldn't do it" } as const;
 
 const SETTLED_LINE = {
   [INBOX_ASK_STATUS.ANSWERED]: `Answered in ${PRODUCT_NAME}`,
@@ -93,6 +95,40 @@ interface AskControls {
 
 const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
 
+function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
+  const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
+    type: "button",
+    text: { type: "plain_text", text },
+    action_id: randomUUID(),
+    value: Schema.encodeSync(SlackChoiceSchema)({ item: itemId, ask: askId, reply }),
+    ...(primary ? { style: "primary" } : undefined),
+  });
+
+  const options = steps.map((step, at) => ({
+    text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
+    value: String(at),
+  }));
+
+  const ticks =
+    options.length === 0
+      ? []
+      : [
+          {
+            type: "actions",
+            elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options }],
+          },
+        ];
+
+  return {
+    blocks: ticks,
+    buttons: [
+      button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
+      button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
+    ],
+    hint: ASK_HINT.DO,
+  };
+}
+
 function askControls(
   itemId: string,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
@@ -103,19 +139,7 @@ function askControls(
 
   const ask = knownAsk(message.ask);
 
-  if (ask?.type === INBOX_ASK.DO) {
-    const reply = INBOX_REPLY.DONE;
-
-    const button = {
-      type: "button",
-      text: { type: "plain_text", text: DONE_BUTTON },
-      action_id: randomUUID(),
-      value: Schema.encodeSync(SlackChoiceSchema)({ item: itemId, ask: message.id, reply }),
-      style: "primary",
-    };
-
-    return { blocks: [], buttons: [button], hint: ASK_HINT.DONE };
-  }
+  if (ask?.type === INBOX_ASK.DO) return doControls(itemId, message.id, ask.steps);
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
 
@@ -273,6 +297,10 @@ function contextBlock(line: string, link: string | undefined): SlackBlock {
   return { type: "context", elements: link === undefined ? [words] : [words, opener] };
 }
 
+function fitsATick(step: string): boolean {
+  return step.length <= SLACK_TEXT_BOUND.OPTION;
+}
+
 function waitingLine(item: InboxItem, hint: AskHint): string {
   const name = inboxWaitsOn(item)?.name;
 
@@ -416,8 +444,12 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
+  const known = knownAsk(asked.ask);
+
+  const ticks = known?.type === INBOX_ASK.DO && known.steps.every(fitsATick);
+
   return [
-    ...details,
+    ...(ticks ? [] : details),
     ...controls.blocks,
     ...actions,
     contextBlock(waitingLine(item, controls.hint), link),

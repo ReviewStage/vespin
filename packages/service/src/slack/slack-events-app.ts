@@ -250,10 +250,16 @@ const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (reply !== undefined) {
     const ask = yield* pressedAsk(member, choice);
-    const steps = ask?.type === INBOX_ASK.DO ? ask.steps : [];
-    const ticked = reply === INBOX_REPLY.DONE ? steps.map((_, at) => at) : [];
+    const steps = ask?.type === INBOX_ASK.DO ? ask.steps.map((_, at) => at) : [];
+    const ticked = tickedPlaces(press).filter((at) => steps.includes(at));
 
-    return { ask: choice.ask, reply, steps: ticked };
+    if (reply === INBOX_REPLY.NOT_DONE) return { ask: choice.ask, reply, steps: ticked };
+
+    if (reply === INBOX_REPLY.DONE || ticked.length === steps.length) {
+      return { ask: choice.ask, reply: INBOX_REPLY.DONE, steps };
+    }
+
+    return ticked.length === 0 ? undefined : { ask: choice.ask, reply, steps: ticked };
   }
 
   if (choice.choice !== undefined) {
@@ -304,6 +310,8 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(member)) return;
   const answers = yield* pressedAnswer(member.value, choice, press);
+
+  if (answers === undefined) return;
 
   yield* answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, choice.item, {
     text: "",
