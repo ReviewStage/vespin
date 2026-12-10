@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
@@ -94,11 +95,17 @@ function woken(kept: string, runs: string) {
   return { layer, sandbox };
 }
 
-const SESSION_RUNNING = {
-  sessionId: "session-terminal",
-  name: SANDBOX,
-  sandboxSessionId: RUNNING_SESSION,
-};
+const recordedRunning = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const task = yield* startTask(userId, { name: "Teammate invitations" });
+  const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+  const sessionId = `wrun_${randomUUID()}`;
+  yield* adoptedSessionSandbox(
+    { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+  );
+  return { sessionId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
+});
 
 const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
 const GH_TOKEN = "/vercel/.config/vespin/github-token";
@@ -117,9 +124,10 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     () =>
       Effect.gen(function* () {
         const api = standing(SANDBOX_STATUS.RUNNING);
+        const running = yield* recordedRunning;
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(SESSION_RUNNING, {
+          sandbox.setCredential(running, {
             token: Redacted.make("ghs_fixture"),
             fullName: REPOSITORY,
             access: { kind: GITHUB_ACCESS.APP },
@@ -137,9 +145,10 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect("a member's own token is held to the repository's git address under their login", () =>
     Effect.gen(function* () {
       const api = standing(SANDBOX_STATUS.RUNNING);
+      const running = yield* recordedRunning;
 
       yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(SESSION_RUNNING, {
+        sandbox.setCredential(running, {
           token: Redacted.make(MEMBER_TOKEN),
           fullName: REPOSITORY,
           access: {
