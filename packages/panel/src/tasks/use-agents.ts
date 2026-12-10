@@ -17,9 +17,11 @@ import {
   type AgentRunsOnRequest,
   type AgentSummary,
   CONTEXT_WINDOW,
+  isUploadedAttachment,
   type ListedAgent,
   type MessageAttachment,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -137,6 +139,24 @@ export function agentRenameMutation(send: (asked: AgentRenameAsk) => Promise<Age
 type AgentDeleteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_DELETE>
   | Unreached<typeof AGENT_CALL_FAILURE.UNANSWERED>;
+
+function startRefusalOf(
+  refused: Parameters<typeof startRefusalNote>[0],
+  taskId: string,
+  attachments: readonly MessageAttachment[],
+): StartFailure {
+  const uploads = attachments.filter(isUploadedAttachment);
+
+  if (refused.failure !== AGENT_CALL_FAILURE.INVALID_CHOICE || uploads.length === 0) {
+    return { ...startRefusalNote(refused, taskId), cause: refused };
+  }
+
+  return {
+    reason: FAILURE_REASON.OTHER,
+    text: uploads.map((file) => ATTACHMENT_REFUSAL.NOT_UPLOADED(file.name)).join(" "),
+    cause: refused,
+  };
+}
 
 function deleteAnswered(answer: AgentDeleteAnswer): ActedResult {
   if (!("failure" in answer)) return { status: ACTION_RESULT_STATUS.ACCEPTED };
@@ -1592,7 +1612,7 @@ export function useAgents(input: {
       ...pickedModeOf(permissionMode),
     });
 
-    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
     dropHeld(taskId, draftId);
     writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
     landed(taskId, answer.agent);
@@ -1662,7 +1682,7 @@ export function useAgents(input: {
 
     const answer = await askStart(taskId, asked);
 
-    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
     dropHeld(taskId, draftId);
     writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
     landed(taskId, answer.agent);

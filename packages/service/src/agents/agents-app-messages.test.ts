@@ -105,6 +105,7 @@ import {
   request,
   SNAPSHOT,
   sessionCookieOf,
+  startAs,
   startedAgentOf,
   TASK,
   TASK_AGENTS,
@@ -355,6 +356,77 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         assert.deepEqual(yield* sendWith(lapsed.presigned.upload), invalid);
         assert.equal(agentSessions.sent.length, 0);
+      }),
+  );
+
+  it.effect(
+    "a start hands its first turn a member's uploaded video in the order attached, and one whose upload is gone is refused with nothing handed",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+        const { owner, task, ask, blobs } = yield* openTask({ agentSessions });
+        const video = new Uint8Array(5_000_000);
+        video.set(mp4Bytes(4, 3));
+        const picture = Buffer.from(pngBytes(2, 2)).toString("base64");
+
+        const uploaded = Effect.gen(function* () {
+          const presigned = readAnswer(
+            attachmentUploadAnswerSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* ask(
+              request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                method: "POST",
+                body: { mediaType: "video/mp4", byteCount: video.byteLength },
+              }),
+            ),
+          );
+
+          blobs.acceptUpload(presigned.url, "video/mp4", video);
+
+          return { upload: presigned.upload, stored: new URL(presigned.url).pathname.slice(1) };
+        });
+
+        const startWith = (upload: string) =>
+          ask(
+            startAs(owner, task.id, {
+              idempotencyKey: randomUUID(),
+              task: "Watch the recording.",
+              attachments: [
+                {
+                  name: "recording.mp4",
+                  mediaType: "video/mp4",
+                  upload,
+                  byteCount: video.byteLength,
+                },
+                { name: "screen.png", mediaType: "image/png", data: picture },
+              ],
+            }),
+          );
+
+        const kept = yield* uploaded;
+        const started = yield* startWith(kept.upload);
+        const handed = agentSessions.opened.at(-1)?.message.message;
+        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        assert.equal(started.status, HOSTED_HTTP_STATUS.CREATED, JSON.stringify(started.body));
+        assert.deepEqual(
+          files.map((part) => [part.filename, part.providerOptions?.[STORED_FILE_OPTION]]),
+          [
+            ["recording.mp4", { blobKey: kept.stored, byteCount: video.byteLength }],
+            ["screen.png", undefined],
+          ],
+        );
+
+        const gone = yield* uploaded;
+        blobs.objects.delete(gone.stored);
+        const handedBefore = agentSessions.opened.length;
+
+        assert.deepEqual(
+          yield* startWith(gone.upload),
+          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+        assert.equal(agentSessions.opened.length, handedBefore);
       }),
   );
 

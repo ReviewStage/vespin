@@ -312,7 +312,7 @@ test("a draft asks nothing of the service, one per plan, until its first message
   assert.equal(tab.control().draft?.id, other, "another plan's draft stands");
 });
 
-test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused", async () => {
+test("a plan's Start stands its agent's tab at once under the press's key, which gives way to the agent the list carries once made, or to nothing where it was refused, naming a file whose upload was not kept", async () => {
   const tab = mount({ taskId: TASK, repository: "acme/relay", listedAgents: [] });
   let land: (answer: WireBoundaryInput) => void = () => undefined;
   tab.answer(
@@ -350,6 +350,19 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
     "That model isn't offered any more. Choose another.",
     "and answers why",
   );
+
+  const video = {
+    name: "Screen Recording.mov",
+    mediaType: "video/mp4",
+    upload: "signed-upload",
+    byteCount: 52_428_800,
+  } as const;
+
+  tab.answer(ACT_KIND.AGENTS_START, { failure: AGENT_CALL_FAILURE.INVALID_CHOICE });
+  await act(async () => {
+    refused = await tab.control().startPrompt("draft-video", "Watch it.", undefined, [video], []);
+  });
+  assert.equal(refused?.text, "Screen Recording.mov couldn't be uploaded.", "by the file it lost");
 });
 
 test("continuing an agent starts on the task from its whole transcript under the agent's own key, a press asked again after no answer carrying the same key, and the new agent's tab opens as a Start's does", async () => {

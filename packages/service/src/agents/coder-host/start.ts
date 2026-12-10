@@ -214,7 +214,7 @@ export type StartAsk = StartPlace & {
 
 export type KeptFiles = (
   target: ConversationTarget,
-) => Effect.Effect<readonly HandedFile[], never, DatabaseServices>;
+) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
 
 export interface StartReach {
   readonly repository: string;
@@ -1071,7 +1071,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       const kept =
         ask.keptFiles === undefined
           ? []
-          : yield* ask.keptFiles({ userId: agent.userId, conversationId: agent.conversationId });
+          : yield* ask
+              .keptFiles({ userId: agent.userId, conversationId: agent.conversationId })
+              .pipe(
+                Effect.tapError((refusal) =>
+                  discardedAt(
+                    userId,
+                    agent,
+                    `a Start's attached files could not be kept: ${refusal.error}`,
+                    refusal.error,
+                    { failure: SERVER_AGENT_START_FAILURE.FIRST_LINE, startedBy: starterOf(ask) },
+                  ),
+                ),
+              );
 
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
@@ -1223,12 +1235,11 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { note } = request;
   const choice = yield* requestedChoice(request);
   const files = request.attachments ?? [];
-  const uploaded = files.filter(isUploadedAttachment);
+  const uploads = files.some(isUploadedAttachment);
 
-  const keptFiles: KeptFiles | undefined =
-    uploaded.length === 0
-      ? undefined
-      : (target) => Effect.orElseSucceed(handedFilesOf(userId, target, uploaded), () => []);
+  const keptFiles: KeptFiles | undefined = uploads
+    ? (target) => handedFilesOf(userId, target, files)
+    : undefined;
 
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     ...whereOf(where),
@@ -1237,7 +1248,9 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     choice,
     prompt: request.prompt,
     attachments:
-      request.attachments === undefined ? undefined : inlineAttachmentsOf(request.attachments),
+      request.attachments === undefined || uploads
+        ? undefined
+        : inlineAttachmentsOf(request.attachments),
     keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
