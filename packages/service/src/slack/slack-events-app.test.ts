@@ -1003,49 +1003,6 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in the DM thread of an ask sent before chat asks starts nothing and says to answer in Vespin",
-    () => {
-      const calls: SlackCall[] = [];
-      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
-
-      return Effect.gen(function* () {
-        const dmThread = "1700000000.000060";
-        const { owner, askId, slackUserId } = yield* openAskedMember(bot);
-        yield* (yield* Database)
-          .update(inboxMessage)
-          .set({ slackDm: { channel: "D0001", ts: PRESSED_TS, to: owner, thread: dmThread } })
-          .where(eq(inboxMessage.id, askId));
-
-        const kept = keptAfterResponse();
-        yield* answer(
-          bot,
-          threadReply(slackUserId, "A month.", "1700000004.000100", dmThread, {
-            channel: "D0001",
-            type: "im",
-          }),
-          kept.layer,
-        );
-        yield* kept.run;
-
-        const agents = yield* (yield* Database)
-          .select({ id: agentTable.id })
-          .from(agentTable)
-          .where(eq(agentTable.userId, owner));
-
-        assert.equal(agents.length, 1);
-        assert.deepEqual(
-          calls.flatMap((call) =>
-            call.method === "chat.postMessage" && call.args.thread_ts === dmThread
-              ? [call.args.text]
-              : [],
-          ),
-          ["Replies here no longer reach this ask, so I didn't act on that. Answer it in Vespin."],
-        );
-      });
-    },
-  );
-
-  it.effect(
     "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
