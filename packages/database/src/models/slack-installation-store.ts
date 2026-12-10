@@ -631,6 +631,7 @@ const SlackPostSchema = Schema.Struct({
   channelId: Schema.String,
   ts: Schema.String,
   managerApp: Schema.Boolean,
+  opener: Schema.Boolean,
 });
 
 export type SlackPost = typeof SlackPostSchema.Type;
@@ -661,6 +662,7 @@ const findChatMessage = SqlSchema.findOneOption({
           channelId: slackChatMessage.channelId,
           ts: slackChatMessage.ts,
           managerApp: slackChatMessage.managerApp,
+          opener: slackChatMessage.opener,
         })
         .from(slackChatMessage)
         .where(and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId))),
