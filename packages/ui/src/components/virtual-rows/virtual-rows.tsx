@@ -24,6 +24,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -170,6 +171,21 @@ function seenIn(
   if (first === undefined || last === undefined) return true;
 
   return last.end > box.scrollTop && first.start < box.scrollTop + box.clientHeight;
+}
+
+function viewUndrawn(virtualizer: Virtualizer<HTMLElement, HTMLElement>): boolean {
+  const range = virtualizer.range;
+
+  if (range === null) return false;
+
+  return virtualizer
+    .getVirtualIndexes()
+    .some(
+      (index) =>
+        index >= range.startIndex &&
+        index <= range.endIndex &&
+        !virtualizer.elementsCache.has(virtualizer.options.getItemKey(index)),
+    );
 }
 
 function sameKeys(a: readonly string[], b: readonly string[]): boolean {
@@ -389,18 +405,21 @@ export function VirtualRows({
   const [scrolledEarly, setScrolledEarly] = useState(false);
   const firstFrame = !fromEnd && overscan === undefined && !painted && !scrolledEarly;
   const leftUnseen = useRef(false);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
 
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (unplaced) return [];
 
-      const unseen = firstFrame && seenNone(made.current, range);
-      leftUnseen.current ||= unseen;
+      const unseen = seenNone(made.current, range);
+      const blank = firstFrame && unseen;
+      leftUnseen.current ||= blank;
+      const reach = unseen ? { ...range, overscan: 0 } : range;
 
-      const drawn = unseen
+      const drawn = blank
         ? []
         : defaultRangeExtractor(
-            drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
+            drawsToEnd.current ? { ...reach, endIndex: range.count - 1 } : reach,
           );
 
       const key = focused.current;
@@ -458,7 +477,11 @@ export function VirtualRows({
     measureElement: measured,
     observeElementRect: sizeWhileShown,
     initialRect: windowRect(),
-    onChange: (instance) => onAtEnd?.(instance.isAtEnd()),
+    onChange: (instance, sync) => {
+      if (sync && viewUndrawn(instance)) flushSync(redraw);
+      onAtEnd?.(instance.isAtEnd());
+    },
+    useFlushSync: false,
     directDomUpdates: true,
     directDomUpdatesMode: "position",
   });

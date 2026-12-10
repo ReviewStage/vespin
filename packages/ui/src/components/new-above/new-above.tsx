@@ -370,13 +370,36 @@ function showDelta(box: HTMLElement, place: HTMLElement): number {
   return line - head < frame.height - SEEN_INSET * 2 ? Math.min(head, middle) : middle;
 }
 
+function undrawnAround(
+  box: HTMLElement,
+  order: readonly string[],
+  undrawn: readonly string[],
+): Omit<ChangedAround, "onShow"> {
+  const standing = box.scrollTop < AT_TOP ? undefined : heldAt(box)?.key;
+  const at = standing === undefined ? -1 : order.indexOf(standing);
+  const placed = undrawn.map((key) => ({ key, index: order.indexOf(key) }));
+
+  return {
+    above: placed
+      .filter((each) => each.index < at)
+      .toSorted((a, b) => b.index - a.index)
+      .map((each) => each.key),
+    below: placed
+      .filter((each) => each.index >= at)
+      .toSorted((a, b) => a.index - b.index)
+      .map((each) => each.key),
+  };
+}
+
 export function useChangedAround({
   scroller,
   changed,
+  order,
   onSeen,
 }: {
   scroller: RefObject<HTMLElement | null>;
   changed: readonly string[];
+  order?: readonly string[] | undefined;
   onSeen: (key: string) => void;
 }): ChangedAround {
   const [around, setAround] = useState<{
@@ -399,11 +422,17 @@ export function useChangedAround({
     const roof = box.scrollTop < AT_TOP ? Number.NEGATIVE_INFINITY : top + SEEN_INSET;
     const above: { key: string; at: number }[] = [];
     const below: { key: string; at: number }[] = [];
+    const undrawn: string[] = [];
 
     for (const key of changed) {
       const place = placeOf(box, key);
 
-      if (place === undefined) continue;
+      if (place === undefined) {
+        undrawn.push(key);
+
+        continue;
+      }
+
       const at = markOf(place);
 
       if (at < roof) above.push({ key, at });
@@ -411,15 +440,23 @@ export function useChangedAround({
       else seen.current(key);
     }
 
+    const far = order === undefined ? undefined : undrawnAround(box, order, undrawn);
+
     const next = {
-      above: above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
-      below: below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
+      above: [
+        ...above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
+        ...(far?.above ?? []),
+      ],
+      below: [
+        ...below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
+        ...(far?.below ?? []),
+      ],
     };
 
     setAround((was) =>
       sameKeys(was.above, next.above) && sameKeys(was.below, next.below) ? was : next,
     );
-  }, [scroller, changed]);
+  }, [scroller, changed, order]);
 
   useLayoutEffect(measure);
 
