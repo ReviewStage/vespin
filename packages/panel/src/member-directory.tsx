@@ -108,7 +108,7 @@ export function useWorkspaceDirectory(
   return held ? around : own;
 }
 
-export function slackPersonActor(author: InboxSlackAuthor): Actor {
+function slackPersonActor(author: InboxSlackAuthor): Actor {
   const pictureUrl = slackAvatarUrl(author.picture);
 
   return {
