@@ -5,12 +5,17 @@ import {
   INBOX_REPLY,
   type InboxReplyKind,
   SETUP_CARD,
-  type SetupCard,
 } from "./inbox-wire.js";
-import { SETUP_ACT, type SetupAct, setupAskCard, setupResultCard } from "./setup-card-model.js";
+import {
+  type InboxSetupReadAsk,
+  SETUP_ACT,
+  type SetupAct,
+  setupAskCard,
+  setupResultCard,
+} from "./setup-card-model.js";
 import { SETUP_RESULT } from "./tool-call-model.js";
 
-function ask(card: SetupCard, key: string, title: string, answered: boolean) {
+function ask(card: InboxSetupReadAsk["card"], key: string, title: string, answered: boolean) {
   return {
     type: INBOX_ASK.SETUP,
     card,
@@ -24,7 +29,7 @@ function ask(card: SetupCard, key: string, title: string, answered: boolean) {
 describe("setupAskCard", () => {
   it.each<{
     name: string;
-    card: SetupCard;
+    card: InboxSetupReadAsk["card"];
     key: string;
     title: string;
     reply: InboxReplyKind | undefined;
