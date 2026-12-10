@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   portable:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_portable != 'false' }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -37,6 +39,8 @@ jobs:
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   tests:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_tests != 'false' }}
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -45,6 +49,9 @@ jobs:
       id-token: write
     env:
       TURNSTILE_SELECT_URL: https://select.withturnstile.com
+      TURNSTILE_SELECT_SHARD: ${{ strategy.job-index }}
+      # Split the service shards by measured test time, so they finish together.
+      TURNSTILE_SELECT_BALANCE: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -63,13 +70,26 @@ jobs:
             task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: ./.github/actions/setup
-      - run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
+      - uses: ./.github/actions/turnstile-select
+      - id: select
+        name: Skip this job when the pull request can't affect its packages
+        run: tu-select-js slice --turbo-filter "${{ matrix.task }}" >> "$GITHUB_OUTPUT" || echo "run_tests=true" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.run_tests != 'false'
+        uses: ./.github/actions/setup
+      - if: steps.select.outputs.run_tests != 'false'
+        uses: ./.github/actions/turnstile-select
+      - if: steps.select.outputs.run_tests != 'false'
+        name: Keep test runs that skip tests out of the Turborepo cache
+        run: pnpm exec tu-select-js turbo-prep
+      - if: steps.select.outputs.run_tests != 'false'
+        run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   postgres:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_postgres != 'false' }}
     name: Postgres migrations and store
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -122,7 +142,8 @@ jobs:
 
   agent-image:
     name: Agent image
-    if: ${{ github.event_name != 'pull_request' }}
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_agent-image != 'false' && (github.event_name != 'pull_request') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -199,6 +220,8 @@ jobs:
           DIGEST: ${{ steps.optimized.outputs.digest }}
 
   agent-image-host:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_agent-image-host != 'false' }}
     name: Agent image (host, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -283,8 +306,8 @@ jobs:
 
   agent-image-host-publish:
     name: Publish the host agent image
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
-    needs: [agent-image-host]
+    needs: [select-jobs, agent-image-host]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_agent-image-host-publish != 'false' && needs.agent-image-host.result == 'success' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -332,7 +355,8 @@ jobs:
 
   merge-group-head:
     name: Merge group holds the PR's head
-    if: ${{ github.event_name == 'merge_group' }}
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.run_merge-group-head != 'false' && (github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -368,3 +392,30 @@ jobs:
       - run: for result in $RESULTS; do test "$result" = success || test "$result" = skipped; done
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+  select-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    if: github.event_name == 'pull_request'
+    permissions:
+      id-token: write
+    outputs:
+      run_portable: ${{ steps.plan.outputs.run_portable }}
+      run_tests: ${{ steps.plan.outputs.run_tests }}
+      run_postgres: ${{ steps.plan.outputs.run_postgres }}
+      run_agent-image: ${{ steps.plan.outputs.run_agent-image }}
+      run_agent-image-host: ${{ steps.plan.outputs.run_agent-image-host }}
+      run_agent-image-host-publish: ${{ steps.plan.outputs.run_agent-image-host-publish }}
+      run_merge-group-head: ${{ steps.plan.outputs.run_merge-group-head }}
+    steps:
+      - id: plan
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          token=$(curl -fsS --max-time 10 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=turnstile-select" | jq -er .value) || { echo "turnstile-select jobs: no GitHub Actions OIDC token, so every job runs" >&2; exit 0; }
+          plan=$(jq -nc --arg pr "$PR_NUMBER" --arg job "$GITHUB_JOB" '{pr_number: ($pr | tonumber? // null), job: $job}' | curl -fsS --max-time 45 -X POST "${TURNSTILE_SELECT_URL%/}/v1/jobs/plan" -H "Authorization: Bearer $token" -H "content-type: application/json" --data @-) || { echo "turnstile-select jobs: could not reach Turnstile Select, so every job runs" >&2; exit 0; }
+          jq -r '(.run // {}) | to_entries[] | select((.key | test("^[A-Za-z_][A-Za-z0-9_-]*$")) and (.value | type == "boolean")) | "run_\(.key)=\(.value)"' <<<"$plan" >> "$GITHUB_OUTPUT"
+          jq -r '"turnstile-select jobs: \(.reason // "")"' <<<"$plan" >&2
+        env:
+          TURNSTILE_SELECT_URL: https://select.withturnstile.com
+          PR_NUMBER: ${{ github.event.pull_request.number }}

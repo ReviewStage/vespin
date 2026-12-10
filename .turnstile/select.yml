@@ -1,1 +1,20 @@
 mode: shadow
+
+# Files no test reads. A pull request that only changes these doesn't make Turnstile
+# Select run every test. Remove an entry if a test starts reading files from it.
+ignore:
+  - ".agents/skills/changelog-screenshots/scripts/**"
+  - ".agents/skills/changelog-screenshots/staging/releases/**"
+  - ".claude/**"
+  - ".coderabbit.yaml"
+  - ".editorconfig"
+  - ".gitattributes"
+  - ".github/ISSUE_TEMPLATE/**"
+  - ".gitignore"
+  - ".husky/**"
+  - ".vscode/**"
+  - "apps/e2e/**"
+  - "apps/mobile/.revyl/**"
+  - "apps/mobile/modules/**"
+  - "apps/mobile/scripts/**"
+  - "apps/mobile/share-extension/**"
