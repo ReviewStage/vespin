@@ -317,7 +317,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
 
 test("a refused message carrying a video sent by upload sends the same upload again on Try again, and one whose upload was not kept says so by the file's name", async () => {
   const tab = await drawnTab([]);
-  const video = new Uint8Array(2_000_000);
+  const video = new Uint8Array(4_000_000);
   video.set(mp4Bytes(4, 3));
 
   fakeActPort({

@@ -2,6 +2,8 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  base64Bytes,
+  isUploadedAttachment,
   spellsText,
   type UploadedAttachment,
   type UploadedAttachmentType,
@@ -19,7 +21,7 @@ import { isStillGif } from "@repo/features/gif-frames";
 import { pastedFile } from "@repo/features/long-paste";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
 import { uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
@@ -56,11 +58,30 @@ async function stillGifOf(file: File): Promise<string | undefined> {
   return bytes !== undefined && isStillGif(bytes) ? base64Of(bytes) : undefined;
 }
 
+interface Room {
+  readonly most: number;
+  readonly held: number;
+  readonly inlineBytes: number;
+}
+
+function inlineBytesOf(file: AgentAttachment | UploadedAttachment): number {
+  return isUploadedAttachment(file) ? 0 : base64Bytes(file.data);
+}
+
+function roomOf(held: readonly (AgentAttachment | UploadedAttachment)[], most: number): Room {
+  const inline = held.reduce((sum, file) => sum + inlineBytesOf(file), 0);
+
+  return { most, held: held.length, inlineBytes: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - inline };
+}
+
 async function uploadOf<Uploaded extends UploadedAttachment>(
   file: File,
   upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
 ): Promise<FileRead<Uploaded> | undefined> {
   if (upload === undefined || isPictureFile(file)) return undefined;
+
+  if (file.size <= Math.min(AGENT_BOUNDS.MAX_FILE_BYTES, inlineBytes)) return undefined;
   const mediaType = await uploadedTypeOf(file);
 
   if (mediaType === undefined) return undefined;
@@ -82,8 +103,9 @@ async function uploadOf<Uploaded extends UploadedAttachment>(
 async function attachmentOf<Uploaded extends UploadedAttachment>(
   file: File,
   upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
 ): Promise<FileRead<Uploaded>> {
-  const uploaded = await uploadOf(file, upload);
+  const uploaded = await uploadOf(file, upload, inlineBytes);
 
   if (uploaded !== undefined) return uploaded;
   const { name } = file;
@@ -153,20 +175,27 @@ async function readFiles<Uploaded extends UploadedAttachment>(
   files: readonly File[],
   names: readonly string[] | undefined,
   upload: FileUploader<Uploaded> | undefined,
+  room: Room,
 ): Promise<FilesRead<Uploaded>> {
   const attachments: Held<Uploaded>[] = [];
   let refusal: string | undefined;
+  let inlineBytes = room.inlineBytes;
 
   for (const [at, file] of files.entries()) {
-    if (attachments.length >= AGENT_BOUNDS.MAX_ATTACHMENTS) {
-      refusal ??= REFUSAL.FULL(AGENT_BOUNDS.MAX_ATTACHMENTS);
+    if (room.held + attachments.length >= room.most) {
+      refusal ??= REFUSAL.FULL(room.most);
       break;
     }
 
-    const read = await attachmentOf(file, upload);
+    const read = await attachmentOf(file, upload, inlineBytes);
 
-    if ("refusal" in read) refusal ??= read.refusal;
-    else attachments.push({ ...read.attachment, name: names?.[at] ?? read.attachment.name });
+    if ("refusal" in read) {
+      refusal ??= read.refusal;
+      continue;
+    }
+
+    attachments.push({ ...read.attachment, name: names?.[at] ?? read.attachment.name });
+    inlineBytes -= inlineBytesOf(read.attachment);
   }
 
   return { attachments, refusal };
@@ -257,6 +286,15 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
   const minted = useRef(new Set<string>());
   const settling = useRef(false);
   const wordsNow = useRef(options.words ?? "");
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const usedNames = () =>
     new Set([...heldNow().map((file) => file.name), ...stashed.current.keys(), ...minted.current]);
@@ -307,8 +345,12 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
 
     for (const name of chipped) placed.current.add(name);
     setReading((count) => count + 1);
-    void readFiles(files, names, latest.current.upload)
-      .then((read) => take(read, chipped))
+    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
+
+    void readFiles(files, names, upload, roomOf(heldNow(), most))
+      .then((read) => {
+        if (mounted.current) take(read, chipped);
+      })
       .finally(() => setReading((count) => count - 1));
   };
 
@@ -336,13 +378,18 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
         .then(async (files) => {
           const kept = files.flatMap((file, at) => (file === undefined ? [] : [at]));
 
+          const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
+
           const done = await readFiles(
             kept.flatMap((at) => files[at] ?? []),
             kept.map((at) => names[at] ?? ""),
-            latest.current.upload,
+            upload,
+            roomOf(heldNow(), most),
           );
 
           const lost = names.find((_, at) => files[at] === undefined);
+
+          if (!mounted.current) return;
           take(
             { ...done, refusal: lost === undefined ? done.refusal : REFUSAL.UNREADABLE(lost) },
             names,

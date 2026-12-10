@@ -21,7 +21,7 @@ import { BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
 const CLIENT_UPLOAD_PURPOSE = "client-attachment-upload-v1";
 
-export const CLIENT_UPLOAD_SECONDS = 30 * 60;
+const CLIENT_UPLOAD_SECONDS = 30 * 60;
 
 export const CLIENT_UPLOAD_LANDING_SECONDS = 24 * 60 * 60;
 
@@ -34,7 +34,7 @@ const ClientUploadClaimsJson = Schema.fromJsonString(
   }),
 );
 
-export class ClientUploadUnkeyed extends Data.TaggedError("ClientUploadUnkeyed")<{}> {}
+export class ClientUploadUnkeyed extends Data.TaggedError("ClientUploadUnkeyed") {}
 
 export interface LandedClientUpload {
   readonly reserved: ReservedUpload;
