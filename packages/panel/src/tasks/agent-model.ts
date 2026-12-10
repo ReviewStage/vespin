@@ -571,7 +571,6 @@ export function workingLineWords(
 
 export interface TabTurn {
   readonly turnId: string | undefined;
-  readonly queuedAt: number | undefined;
   readonly working: boolean;
   readonly drawsLine: boolean;
   readonly phase: WorkingPhase;
@@ -597,7 +596,6 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
 
   return {
     turnId: turn?.id,
-    queuedAt: turn?.queuedAt,
     working: open || sends.unanswered || sends.rewinding,
     drawsLine: open || sends.rewinding,
     phase: workingPhaseOf(turn, open, sends.rewinding),

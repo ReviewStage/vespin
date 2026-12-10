@@ -689,7 +689,7 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   );
 });
 
-test("a connection's call a member answered folds into its turn once the turn ends, and stays folded through the next turn", async () => {
+test("a connection's call a member answered stands while its turn works, a follow-up queued behind it included, and folds once the turn ends for good", async () => {
   installScrollIntoView();
   handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } } });
   pushedTranscripts(() => []);
@@ -722,7 +722,8 @@ test("a connection's call a member answered folds into its turn once the turn en
   });
 
   const first = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e01";
-  const second = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e02";
+  const followUp = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e02";
+  const second = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e03";
 
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -746,10 +747,13 @@ test("a connection's call a member answered folds into its turn once the turn en
   await draw(working(turnOf(first, 1_000, TURN_STATUS.RUNNING), [ask]));
   assert.ok((container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 
+  await draw(working(turnOf(followUp, 2_000, TURN_STATUS.QUEUED), []));
+  assert.ok((container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
+
   await draw({
     ...FAILED_BOOT,
     status: AGENT_STATUS.COMPLETED,
-    turn: turnOf(first, 1_000, TURN_STATUS.SETTLED),
+    turn: turnOf(followUp, 2_000, TURN_STATUS.SETTLED),
     pendingApprovals: [],
   });
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");

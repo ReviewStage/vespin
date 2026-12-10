@@ -63,7 +63,6 @@ import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
-import type { TabTurn } from "./agent-model.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -374,6 +373,8 @@ function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string)
 
 const NO_ASKS: readonly AgentPendingApproval[] = [];
 
+const NO_FOLDED: ReadonlySet<string> = new Set();
+
 function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
   const [words, setWords] = useState("");
 
@@ -499,14 +500,22 @@ export function looseApprovals(
   );
 }
 
-export function turnAsks(
+export function useTurnAsks(
   asks: readonly ApprovalView[],
-  turn: Pick<TabTurn, "working" | "queuedAt">,
+  working: boolean,
 ): readonly ApprovalView[] {
-  const since = turn.working ? turn.queuedAt : undefined;
+  const [folded, setFolded] = useState<ReadonlySet<string>>(NO_FOLDED);
 
-  return asks.filter(
-    (ask) => ask.settled === undefined || (since !== undefined && ask.approval.askedAt >= since),
+  const ended = working
+    ? []
+    : asks.filter((ask) => ask.settled !== undefined && !folded.has(ask.approval.id));
+
+  if (ended.length > 0) setFolded(new Set([...folded, ...ended.map((ask) => ask.approval.id)]));
+
+  return useMemo(
+    () =>
+      asks.filter((ask) => ask.settled === undefined || (working && !folded.has(ask.approval.id))),
+    [asks, folded, working],
   );
 }
 
