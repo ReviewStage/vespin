@@ -773,7 +773,7 @@ export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
 
 export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
 
-export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 
