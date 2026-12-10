@@ -47,9 +47,11 @@ import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
+  type ChatRunMark,
   type ChatRunPlace,
   chatMessageLanding,
   chatPinnedWords,
+  chatSendingPlaces,
   type ManagerChatLine,
   managerChatView,
   managerWorkingLine,
@@ -1320,6 +1322,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    sending,
     threadRead,
     failure,
     threadPage,
@@ -2177,6 +2180,7 @@ export function ManagerThreadBox({
   messages,
   replyScope,
   landed,
+  runBefore,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2185,6 +2189,7 @@ export function ManagerThreadBox({
   messages: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
+  runBefore: ChatRunMark | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2195,21 +2200,25 @@ export function ManagerThreadBox({
     cards: undefined,
   });
 
+  const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
+  const goingKeys = new Set(going.map((line) => line.clientKey));
+
+  const places = chatSendingPlaces(
+    runBefore,
+    chatBox.sending.filter((message) => goingKeys.has(message.clientKey)),
+  );
+
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
-        {chatBox.composer.sent.flatMap((line) =>
-          landed.has(line.clientKey)
-            ? []
-            : [
-                <SendingLine
-                  key={line.clientKey}
-                  line={line}
-                  place={CHAT_RUN_ALONE}
-                  readerId={control.me}
-                />,
-              ],
-        )}
+        {going.map((line) => (
+          <SendingLine
+            key={line.clientKey}
+            line={line}
+            place={places.get(line.clientKey) ?? CHAT_RUN_ALONE}
+            readerId={control.me}
+          />
+        ))}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}

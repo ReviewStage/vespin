@@ -78,7 +78,9 @@ import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
+  type ChatSendingMark,
   chatRunOpens,
+  chatSendingPlaces,
   inboxRunMark,
 } from "@repo/features/manager-chat-view";
 import {
@@ -646,12 +648,32 @@ interface RunEntry {
 
 const RUN_BREAK = undefined;
 
-function continuingKeys(drawn: readonly (RunEntry | undefined)[]): ReadonlySet<string> {
-  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+function pendingSendingMark(
+  reply: PendingInboxReply,
+  readerId: string | undefined,
+): ChatSendingMark {
+  return {
+    clientKey: reply.key,
+    sentAt: reply.at,
+    ...(readerId === undefined ? undefined : { sentBy: readerId }),
+  };
+}
 
-  return new Set(
-    drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
-  );
+function runEnd(drawn: readonly (RunEntry | undefined)[]): ChatRunMark | undefined {
+  return drawn.at(-1)?.mark;
+}
+
+function continuingKeys(
+  drawn: readonly (RunEntry | undefined)[],
+  sending: readonly ChatSendingMark[] = [],
+): ReadonlySet<string> {
+  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+  const placed = chatSendingPlaces(runEnd(drawn), sending);
+
+  return new Set([
+    ...drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+    ...[...placed].flatMap(([key, place]) => (place.opens ? [] : [key])),
+  ]);
 }
 
 const ITEM_LINE = {
@@ -1282,26 +1304,21 @@ function TaskThreadBody({
       ? [RUN_BREAK]
       : [];
 
-  const continuing = continuingKeys([
-    ...(root === undefined
-      ? []
-      : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
-    ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
-    ...shown.flatMap((each) => [
-      ...(each.id === newId ? [RUN_BREAK] : []),
-      { key: each.id, mark: inboxRunMark(each) },
-      ...afterwards(each),
-    ]),
-    ...undelivered.map(() => RUN_BREAK),
-    ...pending.map((reply) => ({
-      key: reply.key,
-      mark: {
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: readerId ?? null,
-        createdAt: reply.at,
-      },
-    })),
-  ]);
+  const continuing = continuingKeys(
+    [
+      ...(root === undefined
+        ? []
+        : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
+      ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
+      ...shown.flatMap((each) => [
+        ...(each.id === newId ? [RUN_BREAK] : []),
+        { key: each.id, mark: inboxRunMark(each) },
+        ...afterwards(each),
+      ]),
+      ...undelivered.map(() => RUN_BREAK),
+    ],
+    pending.map((reply) => pendingSendingMark(reply, readerId)),
+  );
 
   const lineOf = (key: string, line: ItemLine) =>
     answering === undefined ? null : (
@@ -1903,19 +1920,19 @@ function ManagerThreadCard({
   const landed = useMemo(() => threadClientKeys(read), [read]);
   const cardLines = managerCardLines(thread, asks);
 
-  const continuing = continuingKeys(
-    cardLines.flatMap((each) => {
-      if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
-      const at = replyAt.get(each.message.id);
-      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+  const cardRun = cardLines.flatMap((each) => {
+    if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
+    const at = replyAt.get(each.message.id);
+    const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      return [
-        ...(broken ? [RUN_BREAK] : []),
-        { key: each.message.id, mark: each.message },
-        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
-      ];
-    }),
-  );
+    return [
+      ...(broken ? [RUN_BREAK] : []),
+      { key: each.message.id, mark: each.message },
+      ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+    ];
+  });
+
+  const continuing = continuingKeys(cardRun);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -1994,6 +2011,7 @@ function ManagerThreadCard({
             messages={messages}
             replyScope={scope}
             landed={landed}
+            runBefore={runEnd(cardRun)}
           />
         </LazyBoundary>
       )}
