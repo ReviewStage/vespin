@@ -108,14 +108,20 @@ export function chatMessageLanding(
 export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
   "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
->;
+> & {
+  readonly authorHandle?: string | undefined;
+};
 
 function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
 
-  if (a.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return true;
+  if (a.authorUserId !== null && b.authorUserId !== null) return a.authorUserId === b.authorUserId;
 
-  return a.authorUserId !== null && a.authorUserId === b.authorUserId;
+  if (a.authorHandle !== undefined && b.authorHandle !== undefined) {
+    return a.authorHandle === b.authorHandle;
+  }
+
+  return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 }
 
 function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
