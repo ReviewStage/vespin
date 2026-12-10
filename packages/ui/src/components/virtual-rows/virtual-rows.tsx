@@ -528,7 +528,12 @@ export function VirtualRows({
   useEffect(() => {
     const box = scroller.current;
 
-    if (box === null) return;
+    if (box === null) {
+      setMargin((placed) => placed ?? 0);
+
+      return;
+    }
+
     setSized((count) => count + 1);
 
     const heard = new ResizeObserver(() => {
