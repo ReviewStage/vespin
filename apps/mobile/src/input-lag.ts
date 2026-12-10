@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
@@ -28,6 +29,18 @@ const RIG_WRITE_EVERY_MS = 5000;
 const RIG_BEAT_MS = 100;
 
 const RIG_BUSY_WINDOW_MS = 30_000;
+
+const RIG_HOLDS_KEPT = 3;
+
+const INPUT_MARK = { FIRST_TAP: "firstTap", FIRST_KEY: "firstKey" } as const;
+
+type InputMark = (typeof INPUT_MARK)[keyof typeof INPUT_MARK];
+
+interface RigHold {
+  readonly ms: number;
+  readonly at_ms: number | undefined;
+  readonly after: LaunchPhase | InputMark | undefined;
+}
 
 interface EventTimingInit extends PerformanceObserverInit {
   readonly durationThreshold?: number;
@@ -51,6 +64,7 @@ interface RigMarks {
   menu_shown: ProductLagMilliseconds[];
   longest_record_us: number;
   longest_js_hold_ms: number;
+  longest_js_holds: RigHold[];
   js_busy_percent: number[];
 }
 
@@ -74,6 +88,8 @@ let screensMountedAt: number | undefined;
 
 let endWatched = false;
 
+const firstInputs = new Map<InputMark, number | undefined>();
+
 const rig: RigMarks | undefined = ON_RIG
   ? {
       tap_lag: [],
@@ -82,6 +98,7 @@ const rig: RigMarks | undefined = ON_RIG
       menu_shown: [],
       longest_record_us: 0,
       longest_js_hold_ms: 0,
+      longest_js_holds: [],
       js_busy_percent: [],
     }
   : undefined;
@@ -126,6 +143,44 @@ function keep(heard: HeardCount): void {
   setTimeout(handToHost, HAND_AFTER_MS);
 }
 
+function noteFirstInput(mark: InputMark): void {
+  if (rig === undefined || firstInputs.has(mark)) return;
+  firstInputs.set(mark, sinceLaunch());
+}
+
+function stepBefore(atMs: number): LaunchPhase | InputMark | undefined {
+  const steps: (readonly [LaunchPhase | InputMark, number | undefined])[] = [
+    ...Object.values(LAUNCH_PHASE).map((phase) => [phase, launchPhaseMs(phase)] as const),
+    ...firstInputs,
+  ];
+
+  let latest: { readonly step: LaunchPhase | InputMark; readonly ms: number } | undefined;
+
+  for (const [step, ms] of steps) {
+    if (ms === undefined || ms > atMs || (latest !== undefined && ms < latest.ms)) continue;
+    latest = { step, ms };
+  }
+
+  return latest?.step;
+}
+
+function keepHold(marks: RigMarks, ms: number, startedAt: number): void {
+  const smallest = marks.longest_js_holds.at(RIG_HOLDS_KEPT - 1);
+
+  if (smallest !== undefined && smallest.ms >= ms) return;
+
+  const since = sinceLaunch();
+
+  const atMs =
+    since === undefined ? undefined : Math.round(since - (performance.now() - startedAt));
+
+  const hold = { ms, at_ms: atMs, after: atMs === undefined ? undefined : stepBefore(atMs) };
+
+  marks.longest_js_holds = [...marks.longest_js_holds, hold]
+    .sort((left, right) => right.ms - left.ms)
+    .slice(0, RIG_HOLDS_KEPT);
+}
+
 function noteRecordCost(startedAt: number): void {
   if (rig === undefined) return;
   rig.longest_record_us = Math.max(
@@ -168,6 +223,7 @@ function tapHeard(at: number): void {
   keepTapEnd(at);
   keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag });
   rig?.tap_lag.push(productLagMilliseconds(lag));
+  noteFirstInput(INPUT_MARK.FIRST_TAP);
   noteRecordCost(heardAt);
 }
 
@@ -190,6 +246,7 @@ export function noteKey(typedAt: number, field: KeyField): void {
   stretch.lags.push(lag);
   stretch.lastAt = heardAt;
   rig?.key_lag.push(productLagMilliseconds(lag));
+  noteFirstInput(INPUT_MARK.FIRST_KEY);
 
   if (!endWatched) watchStretchEnd();
   noteRecordCost(heardAt);
@@ -208,8 +265,11 @@ function startRig(marks: RigMarks): void {
     windowHeld += held;
 
     if (screensMountedAt !== undefined) {
-      const since = Math.max(0, now - Math.max(lastBeat + RIG_BEAT_MS, screensMountedAt));
-      marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, Math.round(since));
+      const startedAt = Math.max(lastBeat + RIG_BEAT_MS, screensMountedAt);
+      const since = Math.round(Math.max(0, now - startedAt));
+      marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, since);
+
+      if (since > 0) keepHold(marks, since, startedAt);
     }
 
     lastBeat = now;

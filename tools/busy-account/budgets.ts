@@ -26,6 +26,12 @@ type ScaleBudgets = { [Key in BudgetKey]: number | null };
 
 type LaneBudgets = Record<(typeof SCALES)[number], ScaleBudgets>;
 
+interface Hold {
+  readonly ms: number;
+  readonly at_ms?: number;
+  readonly after?: string;
+}
+
 interface Marks {
   readonly tap_lag?: readonly number[];
   readonly tap_paint?: readonly number[];
@@ -33,6 +39,7 @@ interface Marks {
   readonly menu_shown?: readonly number[];
   readonly longest_record_us?: number;
   readonly longest_js_hold_ms?: number;
+  readonly longest_js_holds?: readonly Hold[];
   readonly js_busy_percent?: readonly number[];
 }
 
@@ -84,6 +91,26 @@ function scaleBudgets(directory: string): ScaleBudgets {
     js_busy_mean_percent: mean(busy),
     longest_record_us: marks?.longest_record_us ?? null,
   };
+}
+
+function holdWords({ ms, at_ms, after }: Hold): string {
+  const at = at_ms === undefined ? "at an unknown time" : `at ${(at_ms / 1000).toFixed(1)} s`;
+
+  return `${ms} ms ${at}, after ${after ?? "no step"}`;
+}
+
+function holdsLines(laneDirectory: string): string {
+  const lines = SCALES.flatMap((scale) => {
+    const holds = readJson<Marks>(join(laneDirectory, scale, "marks.json"))?.longest_js_holds;
+
+    return holds === undefined || holds.length === 0
+      ? []
+      : [`- ${scale}: ${holds.map(holdWords).join("; ")}`];
+  });
+
+  return lines.length === 0
+    ? ""
+    : `\nLongest JS holds after screens, since launch:\n${lines.join("\n")}\n`;
 }
 
 function flagged(now: number | null, before: number | null | undefined): boolean {
@@ -146,7 +173,7 @@ function main(): void {
   }
 
   const previous = previousPath === undefined ? undefined : readJson<LaneBudgets>(previousPath);
-  const written = table(lane, previous);
+  const written = `${table(lane, previous)}${holdsLines(laneDirectory)}`;
   writeFileSync(join(laneDirectory, "budgets.json"), `${JSON.stringify(lane, null, 2)}\n`);
   writeFileSync(join(laneDirectory, "budgets.md"), written);
   process.stdout.write(written);
