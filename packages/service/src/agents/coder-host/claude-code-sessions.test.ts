@@ -106,6 +106,7 @@ import {
   runnerSandboxApi,
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
+import { sandboxesMovedTo } from "../../workspace-sandbox-size/workspace-sandbox-size.js";
 import { changedAgent } from "../agent-change.js";
 import { AgentRepositoryCopies } from "../agent-repository-copy.js";
 import { withRecordedSandbox } from "../agent-sandbox-open.js";
@@ -139,6 +140,7 @@ import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
+import { readNativeTurnHanded } from "./turn-message.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -1701,6 +1703,43 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(refused, TURN_HANDOVER.FAILED);
         assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.FAILED);
         assert.match((yield* newestFailureDetail(agent)) ?? "", /plan limit/u);
+      }),
+  );
+
+  it.effect(
+    "a workspace's new size stops a sandbox whose provider takes sizes and tells its agent, and leaves a plan-sized one alone",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent } = yield* openedIdle;
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+        const running = () =>
+          api.sandboxes.some((each) => !each.deleted && each.status === "running");
+
+        const moved = (sandboxes: Layer.Layer<SandboxRegistry>) =>
+          Effect.gen(function* () {
+            const after = keptAfterResponse();
+
+            yield* sandboxesMovedTo(agent.organizationId, 2, 4).pipe(
+              Effect.andThen(after.run),
+              Effect.provide(Layer.mergeAll(api.layer, sandboxes, after.layer)),
+            );
+          });
+
+        yield* moved(
+          registrySlowed((each) => ({
+            ...each,
+            capabilities: { ...each.capabilities, sizes: false },
+          })).pipe(Layer.provide(api.layer)),
+        );
+
+        assert.equal(running(), true);
+        assert.equal((yield* readNativeTurnHanded(target)).resized, undefined);
+
+        yield* moved(registrySlowed((each) => each).pipe(Layer.provide(api.layer)));
+
+        assert.equal(running(), false);
+        assert.notEqual((yield* readNativeTurnHanded(target)).resized, undefined);
       }),
   );
 
