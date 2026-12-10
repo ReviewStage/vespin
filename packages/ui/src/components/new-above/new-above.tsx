@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -370,25 +371,15 @@ function showDelta(box: HTMLElement, place: HTMLElement): number {
   return line - head < frame.height - SEEN_INSET * 2 ? Math.min(head, middle) : middle;
 }
 
-function undrawnAround(
-  box: HTMLElement,
-  order: readonly string[],
-  undrawn: readonly string[],
-): Omit<ChangedAround, "onShow"> {
-  const standing = box.scrollTop < AT_TOP ? undefined : heldAt(box)?.key;
-  const at = standing === undefined ? -1 : order.indexOf(standing);
-  const placed = undrawn.map((key) => ({ key, index: order.indexOf(key) }));
+function inOrder(
+  keys: readonly { key: string; at: number }[],
+  indexOf: ReadonlyMap<string, number> | undefined,
+  toward: 1 | -1,
+): string[] {
+  const rank = (each: { key: string; at: number }) =>
+    indexOf === undefined ? each.at : (indexOf.get(each.key) ?? each.at);
 
-  return {
-    above: placed
-      .filter((each) => each.index < at)
-      .toSorted((a, b) => b.index - a.index)
-      .map((each) => each.key),
-    below: placed
-      .filter((each) => each.index >= at)
-      .toSorted((a, b) => a.index - b.index)
-      .map((each) => each.key),
-  };
+  return keys.toSorted((a, b) => toward * (rank(a) - rank(b))).map((each) => each.key);
 }
 
 export function useChangedAround({
@@ -414,18 +405,24 @@ export function useChangedAround({
     seen.current = onSeen;
   });
 
+  const indexOf = useMemo(
+    () => (order === undefined ? undefined : new Map(order.map((key, index) => [key, index]))),
+    [order],
+  );
+
   const measure = useCallback(() => {
     const box = scroller.current;
 
     if (box === null) return;
     const { top, bottom } = box.getBoundingClientRect();
     const roof = box.scrollTop < AT_TOP ? Number.NEGATIVE_INFINITY : top + SEEN_INSET;
+    const drawn = new Map(placesIn(box).map((place) => [placeKeyOf(place), place]));
     const above: { key: string; at: number }[] = [];
     const below: { key: string; at: number }[] = [];
     const undrawn: string[] = [];
 
     for (const key of changed) {
-      const place = placeOf(box, key);
+      const place = drawn.get(key);
 
       if (place === undefined) {
         undrawn.push(key);
@@ -440,23 +437,24 @@ export function useChangedAround({
       else seen.current(key);
     }
 
-    const far = order === undefined ? undefined : undrawnAround(box, order, undrawn);
+    if (indexOf !== undefined && undrawn.length > 0) {
+      const standing = box.scrollTop < AT_TOP ? undefined : heldAt(box)?.key;
+      const at = (standing === undefined ? undefined : indexOf.get(standing)) ?? -1;
 
-    const next = {
-      above: [
-        ...above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
-        ...(far?.above ?? []),
-      ],
-      below: [
-        ...below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
-        ...(far?.below ?? []),
-      ],
-    };
+      for (const key of undrawn) {
+        const index = indexOf.get(key) ?? -1;
+
+        if (index < at) above.push({ key, at: index });
+        else below.push({ key, at: index });
+      }
+    }
+
+    const next = { above: inOrder(above, indexOf, -1), below: inOrder(below, indexOf, 1) };
 
     setAround((was) =>
       sameKeys(was.above, next.above) && sameKeys(was.below, next.below) ? was : next,
     );
-  }, [scroller, changed, order]);
+  }, [scroller, changed, indexOf]);
 
   useLayoutEffect(measure);
 

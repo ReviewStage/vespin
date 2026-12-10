@@ -119,6 +119,7 @@ import {
   GroupHeader,
   GroupSectionBody,
   IconButton,
+  joinRefs,
   KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
@@ -2202,16 +2203,20 @@ const FeedSlot = memo(function FeedSlot({
   entry,
   whole,
   doors,
+  found,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
+  found: boolean;
 }): React.JSX.Element {
   const viewed = useViewedCard(entry.key);
+  const [place, { near }] = useNearView();
+  const placed = useMemo(() => (found ? joinRefs(place, viewed) : viewed), [found, place, viewed]);
 
   return (
-    <div ref={viewed} data-place-key={entry.key}>
-      <FeedEntryCard entry={entry} whole={whole} doors={doors} near />
+    <div ref={placed} data-place-key={entry.key}>
+      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={!found || near} />
     </div>
   );
 });
@@ -2577,6 +2582,31 @@ function wordsSelected(): boolean {
   return selection !== null && !selection.isCollapsed;
 }
 
+function useHeldDrawn(
+  from: KeptPlace | undefined,
+  lines: RefObject<HTMLElement | null>,
+  runs: VirtualRuns,
+): KeptPlace | undefined {
+  const [drawn, setDrawn] = useState<KeptPlace | undefined>(undefined);
+  const opened = useRef(false);
+
+  useLayoutEffect(() => {
+    const key = from?.held?.key;
+    const opening = !opened.current;
+    opened.current ||= from !== undefined;
+
+    if (opening || key === undefined || cardElement(lines.current, key) !== undefined) {
+      setDrawn(from);
+
+      return;
+    }
+
+    if (!runs.bringIn(key, () => setDrawn(from))) setDrawn(from);
+  }, [from, lines, runs]);
+
+  return drawn;
+}
+
 function cardElement(lines: HTMLElement | null, key: string): HTMLElement | undefined {
   return [...(lines?.querySelectorAll<HTMLElement>("[data-place-key]") ?? [])].find(
     (each) => each.dataset.placeKey === key,
@@ -2700,7 +2730,10 @@ function useFeedTriage({
     }
 
     folds.onChoose(entry.key, true);
-    requestAnimationFrame(() => editor()?.focus());
+    const focusDrawn = () => requestAnimationFrame(() => editor()?.focus());
+
+    if (cardElement(lines.current, entry.key) === undefined) runs.bringIn(entry.key, focusDrawn);
+    else focusDrawn();
   };
 
   const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
@@ -3028,7 +3061,7 @@ function OpenedFeed({
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
-  const from = landed && focusKey === undefined ? laying.opened : undefined;
+  const opened = landed && focusKey === undefined ? laying.opened : undefined;
   const waiting = !landed && ordered.entries.length === 0;
 
   useInboxOpenSpan({
@@ -3051,6 +3084,7 @@ function OpenedFeed({
   const stream = useRef<HTMLDivElement>(null);
   const sectionsBox = useRef<HTMLDivElement>(null);
   const runs = useVirtualRuns();
+  const from = useHeldDrawn(opened, stream, runs);
   usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
@@ -3261,7 +3295,7 @@ function OpenedFeed({
     ) : null;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
-    <FeedSlot entry={entry} whole={whole} doors={doors} />
+    <FeedSlot entry={entry} whole={whole} doors={doors} found={findAll} />
   );
 
   const runPlace: FeedRunPlace = {

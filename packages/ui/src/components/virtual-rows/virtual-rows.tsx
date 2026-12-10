@@ -414,7 +414,7 @@ export function VirtualRows({
       const unseen = seenNone(made.current, range);
       const blank = firstFrame && unseen;
       leftUnseen.current ||= blank;
-      const reach = unseen ? { ...range, overscan: 0 } : range;
+      const reach = unseen && overscan === undefined ? { ...range, overscan: 0 } : range;
 
       const drawn = blank
         ? []
@@ -429,7 +429,7 @@ export function VirtualRows({
 
       return [...drawn, at].sort((a, b) => a - b);
     },
-    [unplaced, firstFrame],
+    [unplaced, firstFrame, overscan],
   );
 
   const measured = useCallback(
