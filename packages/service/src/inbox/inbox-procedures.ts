@@ -67,7 +67,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
+import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   acknowledgeInboxItem,
   answerInboxAsk,
@@ -296,6 +296,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, id, heardFrom } = sent;
@@ -336,9 +337,15 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const reply = inboxAnswersReply(answers, text);
 
+  const mirrored =
+    outcome === INBOX_ASK_ANSWER.TAKEN && sent.inSlack !== true
+      ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
+      : Effect.void;
+
   if (!inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
+    yield* mirrored;
 
     return { item, outcome, ...writtenIn };
   }
@@ -364,6 +371,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     asChat,
     heardFrom,
   );
+  yield* mirrored;
 
   return { item, outcome, ...writtenIn };
 });
@@ -379,6 +387,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -701,6 +710,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly id?: string | undefined;
     readonly answersNothing?: boolean | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, revision, id, heardFrom } = asked;
@@ -722,6 +732,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       attachments,
       answers,
       heardFrom,
+      inSlack: asked.inSlack,
     });
   }
 

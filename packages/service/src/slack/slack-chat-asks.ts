@@ -5,12 +5,12 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { markersAsNames } from "@repo/features/file-marker";
+import { answerPicksNothing } from "@repo/features/inbox-list-model";
 import {
   answerWords,
+  fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
-  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
@@ -24,7 +24,7 @@ import {
   threadAnswered,
 } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import type { HeardFrom } from "../inbox/inbox-procedures.js";
@@ -35,11 +35,11 @@ import {
   readInboxItem,
 } from "../inbox/inbox-store.js";
 import type { SlackBlock, SlackTeammate } from "./slack-bot.js";
-import { slackClipped, slackControlsPlain, slackMarkdownBlock } from "./slack-markdown.js";
+import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
 
-const UNNAMED_ANSWERER = "a former member";
+const ANSWERED_LINE = "Answered";
 
 const PICKED_MARK = "✓";
 
@@ -106,7 +106,6 @@ export interface SlackAnswerer {
 
 export interface ChatAsk {
   readonly item: InboxItem;
-  readonly answeredAs: string | undefined;
 }
 
 interface AskControls {
@@ -311,26 +310,6 @@ const findOpenChatAskInThread = SqlSchema.findOneOption({
     ),
 });
 
-const findAnswerAuthor = SqlSchema.findOneOption({
-  Request: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
-  Result: Schema.Struct({ name: Schema.String }),
-  execute: ({ itemId, askId }) =>
-    Database.use((db) =>
-      db
-        .select({ name: sql<string>`${inboxMessage.authorName}` })
-        .from(inboxMessage)
-        .where(
-          and(
-            eq(inboxMessage.itemId, itemId),
-            isNotNull(inboxMessage.chatId),
-            sql`${inboxMessage.answers}->>'ask' = ${askId}`,
-          ),
-        )
-        .orderBy(desc(inboxMessage.createdAt))
-        .limit(1),
-    ),
-});
-
 function settledLine(status: InboxAskStatus | undefined): string {
   return status === undefined || status === INBOX_ASK_STATUS.OPEN
     ? `No longer open in ${PRODUCT_NAME}`
@@ -434,49 +413,30 @@ function askMessageOf(item: InboxItem): InboxMessage | undefined {
   return (item.thread ?? []).findLast((message) => message.ask !== undefined);
 }
 
-function answerOf(item: InboxItem, asked: InboxMessage): InboxMessage | undefined {
-  return (item.thread ?? []).findLast((message) => message.answers?.ask === asked.id);
-}
-
-function answerQuote(answer: InboxMessage | undefined): readonly SlackBlock[] {
-  const words = slackControlsPlain(markersAsNames(answer?.text ?? "")).trim();
-
-  if (words === "") return [];
-
-  const quoted = words
-    .split("\n")
-    .map((line) => `> ${line}`)
-    .join("\n");
-
-  return [slackMarkdownBlock(quoted, DETAIL_CHARS)];
-}
-
-function answeredLine(
-  { item, answeredAs }: ChatAsk,
-  answers: InboxAnswers | undefined,
-  drawn: boolean,
-): string {
-  const by = `Answered by ${answeredAs ?? item.answeredBy?.name ?? UNNAMED_ANSWERER}`;
-
-  if (answers === undefined) return by;
-
-  return drawn && answers.reply !== INBOX_REPLY.NOT_DONE
-    ? by
-    : `${by}: ${answerWords(threadAnswered(item.thread ?? [], answers))}`;
-}
-
-function pickedBlocks(
+function answerStampLine(
   ask: InboxReadAsk,
-  answers: InboxAnswers | undefined,
-): readonly SlackBlock[] | undefined {
+  answers: InboxAnswers,
+  thread: readonly InboxMessage[],
+): readonly SlackBlock[] {
+  const known = knownAsk(ask);
+  const picked = (answers.choices ?? []).length > 0 || (answers.steps ?? []).length > 0;
+  const shown = known?.type === INBOX_ASK.DECIDE || known?.type === INBOX_ASK.DO;
+
+  const drawnByPicks =
+    shown &&
+    picked &&
+    (answers.reply === INBOX_REPLY.CHOSE || answers.reply === INBOX_REPLY.ANSWERED);
+
+  if (drawnByPicks || answerPicksNothing(answers)) return [];
+
+  return contextBlock(answerWords(threadAnswered(thread, answers)), undefined);
+}
+
+function heldBlocks(ask: InboxReadAsk, answers: InboxAnswers): readonly SlackBlock[] {
   const known = knownAsk(ask);
 
-  if (answers === undefined) return undefined;
-
-  if (known?.type === INBOX_ASK.DECIDE && answers.reply === INBOX_REPLY.CHOSE) {
+  if (known?.type === INBOX_ASK.DECIDE) {
     const chosen = new Set(answers.choices ?? []);
-
-    if (chosen.size === 0) return undefined;
     const detailed = known.options.some(({ detail }) => detailOf(detail) !== undefined);
 
     if (known.multiple === true) {
@@ -498,13 +458,40 @@ function pickedBlocks(
     ]);
   }
 
-  if (known?.type !== INBOX_ASK.DO || known.steps.length === 0) return undefined;
+  if (known?.type === INBOX_ASK.DO && known.steps.length > 0) {
+    const ticked = new Set(answers.steps ?? []);
 
-  if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length === 0)
-    return undefined;
-  const ticked = new Set(answers.steps ?? []);
+    if (ticked.size === 0)
+      return [slackMarkdownBlock(askDetailLines(ask).join("\n"), DETAIL_CHARS)];
 
-  return boundedSections(known.steps.map((step, at) => markedHead(step, ticked.has(at))));
+    return boundedSections(known.steps.map((step, at) => markedHead(step, ticked.has(at))));
+  }
+
+  if (known?.type === INBOX_ASK.ANSWER) {
+    const values = new Map((answers.values ?? []).map(({ label, value }) => [label, value]));
+
+    return boundedSections(
+      (known.fields ?? []).map(({ label }) => {
+        const value = values.get(label);
+
+        return value === undefined
+          ? markedHead(label, false)
+          : `${markedHead(label, true)}: ${slackMrkdwnLiteral(fieldValueWords(value))}`;
+      }),
+    );
+  }
+
+  return [];
+}
+
+export function chatAnswerBlocks(item: InboxItem, answerId: string): readonly SlackBlock[] {
+  const thread = item.thread ?? [];
+  const answers = thread.find((message) => message.id === answerId)?.answers;
+  const asked = thread.find((message) => message.id === answers?.ask)?.ask;
+
+  if (answers === undefined || asked === undefined) return [];
+
+  return [...heldBlocks(asked, answers), ...answerStampLine(asked, answers, thread)];
 }
 
 export function slackAnswerer(
@@ -577,16 +564,7 @@ export function chatAskOf(
 
     if (Option.isNone(found) || asked === undefined) return Option.none();
 
-    if (asked.ask?.status !== INBOX_ASK_STATUS.ANSWERED) {
-      return Option.some({ item: found.value, answeredAs: undefined });
-    }
-
-    const author = yield* findAnswerAuthor({ itemId: found.value.id, askId: asked.id });
-
-    return Option.some({
-      item: found.value,
-      answeredAs: Option.getOrUndefined(Option.map(author, ({ name }) => name)),
-    });
+    return Option.some({ item: found.value });
   });
 }
 
@@ -600,38 +578,17 @@ export function chatAskSettled(
   );
 }
 
-export function answeredAhead(
-  askId: string,
-  answers: InboxAnswers,
-  answeredAs: string | undefined,
-): (chatAsk: ChatAsk) => ChatAsk {
-  return (chatAsk) => {
-    const { item } = chatAsk;
-    const answerer = inboxWaitsOn(item);
-    const thread = item.thread ?? [];
-    const asked = thread.find((message) => message.id === askId);
-
-    if (asked?.ask?.status !== INBOX_ASK_STATUS.OPEN || answerer === undefined) return chatAsk;
-    const settled = { ...asked, ask: { ...asked.ask, status: INBOX_ASK_STATUS.ANSWERED } };
-
-    const answer: InboxMessage = {
-      id: randomUUID(),
-      author: INBOX_MESSAGE_AUTHOR.MEMBER,
-      member: answerer,
-      text: "",
-      answers,
-      createdAt: asked.createdAt,
-    };
-
-    return {
-      answeredAs,
-      item: {
-        ...item,
-        answeredBy: answerer,
-        thread: [...thread.map((message) => (message.id === askId ? settled : message)), answer],
-      },
-    };
-  };
+export function answeredAhead(askId: string): (chatAsk: ChatAsk) => ChatAsk {
+  return ({ item }) => ({
+    item: {
+      ...item,
+      thread: (item.thread ?? []).map((message) =>
+        message.id === askId && message.ask?.status === INBOX_ASK_STATUS.OPEN
+          ? { ...message, ask: { ...message.ask, status: INBOX_ASK_STATUS.ANSWERED } }
+          : message,
+      ),
+    },
+  });
 }
 
 export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): readonly SlackBlock[] {
@@ -643,19 +600,7 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const lines = askDetailLines(asked.ask);
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
-  if (status === INBOX_ASK_STATUS.ANSWERED) {
-    const answer = answerOf(item, asked);
-    const answers = answer?.answers;
-    const picked = pickedBlocks(asked.ask, answers);
-    const quote = answerQuote(answer);
-    const ownWords = answers?.reply === INBOX_REPLY.ANSWERED && quote.length > 0;
-
-    return [
-      ...(picked ?? details),
-      ...quote,
-      ...contextBlock(answeredLine(chatAsk, answers, picked !== undefined || ownWords), link),
-    ];
-  }
+  if (status === INBOX_ASK_STATUS.ANSWERED) return contextBlock(ANSWERED_LINE, link);
 
   if (status !== INBOX_ASK_STATUS.OPEN) {
     return [...details, ...contextBlock(settledLine(status), link)];

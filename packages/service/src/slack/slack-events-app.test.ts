@@ -72,7 +72,7 @@ import { unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
+import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
@@ -87,7 +87,7 @@ import { recordingHarness } from "../testing/native-harness-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
-import { postChatReplyToSlack } from "./slack-chat-mirror.js";
+import { editChatAnswerInSlack, postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
@@ -1572,7 +1572,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           return JSON.stringify([
             channel,
             ts,
-            blocks.includes("✓ *Team*\u2003~Enterprise~") && blocks.includes("Answered by "),
+            blocks.includes("Answered") && !blocks.includes("Team"),
             drawn.some((block) => block.type === "actions"),
             blocks.includes("(edited)"),
           ]);
@@ -1581,6 +1581,44 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(
           [...new Set(drawings)],
           [JSON.stringify(["C0001", thread, true, false, false])],
+        );
+
+        const answeredInThread = calls
+          .slice(updatedBefore)
+          .flatMap((call) =>
+            call.method === "chat.postMessage" &&
+            call.args.thread_ts === thread &&
+            (call.args.username ?? "").endsWith("(Vespin)")
+              ? [(call.args.blocks ?? "").includes("✓ *Team*\u2003~Enterprise~")]
+              : [],
+          );
+
+        assert.deepEqual(answeredInThread, [true]);
+
+        const [answerRow] = yield* database
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), isNotNull(inboxMessage.answers)));
+
+        const editedBefore = calls.length;
+        yield* editInboxMessage(owner, {
+          agentId: manager.id,
+          messageId: answerRow?.id ?? "",
+          text: "Team, for now.",
+          answers: undefined,
+        });
+        yield* editChatAnswerInSlack(answerRow?.id ?? "").pipe(Effect.provide(bot));
+
+        assert.ok(
+          calls
+            .slice(editedBefore)
+            .some(
+              (call) =>
+                call.method === "chat.update" &&
+                ["✓ *Team*", "Team, for now.", "(edited)"].every((words) =>
+                  (call.args.blocks ?? "").includes(words),
+                ),
+            ),
         );
 
         yield* ask("call-do", "Turn on the Enterprise flag.", {
@@ -1593,12 +1631,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
         const beforeAsk = yield* askStatuses;
         const kept = keptAfterResponse();
+        const repliedBefore = calls.length;
         yield* answer(
           bot,
           threadReply(slackUserId, "Flipped it on staging only.", "1700000007.000300", thread),
           kept.layer,
         );
         yield* kept.run;
+        yield* kept.run;
+
+        assert.ok(
+          !calls
+            .slice(repliedBefore)
+            .some((call) => (call.args.username ?? "").endsWith("(Vespin)")),
+        );
 
         assert.deepEqual(beforeAsk, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [
@@ -1870,7 +1916,17 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
-        assert.ok(rewritten.some((blocks) => blocks.includes("Answered by Hunter")));
+        assert.ok(rewritten.some((blocks) => blocks.includes("Answered")));
+        assert.ok(
+          calls
+            .slice(updatedBefore)
+            .some(
+              (call) =>
+                call.method === "chat.postMessage" &&
+                call.args.thread_ts === thread &&
+                call.args.username === "Hunter (Vespin)",
+            ),
+        );
 
         yield* ask("call-do", {
           text: "Confirm the booking.",

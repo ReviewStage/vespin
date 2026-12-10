@@ -74,7 +74,7 @@ import {
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import { editChatAnswerInSlack, postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
@@ -371,6 +371,7 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
           undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
         ),
       );
+      yield* afterResponse("an answer's Slack edit", editChatAnswerInSlack(messageId));
 
       return { changed: true };
   }

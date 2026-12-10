@@ -4,52 +4,94 @@ import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
+  type InboxAnswers,
   type InboxItem,
+  type InboxReadAsk,
 } from "@repo/features/inbox-wire";
 import { expect, it } from "vitest";
-import { chatAskBlocks } from "./slack-chat-asks.js";
+import { chatAnswerBlocks, chatAskBlocks } from "./slack-chat-asks.js";
 
 const ASK_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 
-const ITEM: InboxItem = {
-  id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
-  agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
-  key: "retest",
-  revision: 1,
-  version: 1,
-  title: "Retest 3",
-  needsReply: true,
-  status: INBOX_STATUS.ANSWERED,
-  postedAt: 1_000,
-  updatedAt: 2_000,
-  answeredBy: { userId: "dean", name: "Dean Stratakos" },
-  thread: [
-    {
-      id: ASK_ID,
-      author: INBOX_MESSAGE_AUTHOR.AGENT,
-      text: "Press Mark done on this one in Slack.",
-      createdAt: 1_000,
-      ask: {
-        type: INBOX_ASK.DO,
-        steps: ["Press Mark done.", "Check the settled post."],
-        status: INBOX_ASK_STATUS.ANSWERED,
+const ANSWER_ID = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+const STEPS = ["Press Mark done.", "Check the settled post."];
+
+function answeredItem(ask: InboxReadAsk, answers: Omit<InboxAnswers, "ask">): InboxItem {
+  return {
+    id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+    agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+    key: "retest",
+    revision: 1,
+    version: 1,
+    title: "Retest 3",
+    needsReply: true,
+    status: INBOX_STATUS.ANSWERED,
+    postedAt: 1_000,
+    updatedAt: 2_000,
+    thread: [
+      {
+        id: ASK_ID,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Press Mark done on this one in Slack.",
+        createdAt: 1_000,
+        ask,
       },
-    },
-    {
-      id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-      author: INBOX_MESSAGE_AUTHOR.MEMBER,
-      text: "<!channel> The layout held,\nbut it still says (edited).",
-      answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
-      createdAt: 2_000,
-    },
-  ],
+      {
+        id: ANSWER_ID,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: "",
+        answers: { ask: ASK_ID, ...answers },
+        createdAt: 2_000,
+      },
+    ],
+  };
+}
+
+const TODO: InboxReadAsk = {
+  type: INBOX_ASK.DO,
+  steps: STEPS,
+  status: INBOX_ASK_STATUS.ANSWERED,
 };
 
-it("quotes an answer in the member's own words in the settled post", () => {
-  const drawn = JSON.stringify(chatAskBlocks({ item: ITEM, answeredAs: undefined }, undefined));
+it("leaves only an answered footer on the agent's settled ask", () => {
+  const item = answeredItem(TODO, { reply: INBOX_REPLY.DONE, steps: [0, 1] });
 
-  expect(drawn).toContain(
-    JSON.stringify("> !channel The layout held,\n> but it still says (edited)."),
-  );
-  expect(drawn).toContain(JSON.stringify("Answered by Dean Stratakos"));
+  expect(chatAskBlocks({ item }, undefined)).toEqual([
+    { type: "context", elements: [{ type: "mrkdwn", text: "Answered" }] },
+  ]);
+});
+
+it.each([
+  {
+    name: "a pick, every option drawn with the others struck",
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    } satisfies InboxReadAsk,
+    answers: { reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+    drawn: ["✓ *Merge now*", "~Wait~"],
+    unsaid: [],
+  },
+  {
+    name: "a to-do done, its ticked steps and its reply",
+    ask: TODO,
+    answers: { reply: INBOX_REPLY.DONE, steps: [0, 1] },
+    drawn: ["✓ *Press Mark done.*", "✓ *Check the settled post.*", '"Done"'],
+    unsaid: [],
+  },
+  {
+    name: "an answer in the member's own words, the steps as asked and no reply words",
+    ask: TODO,
+    answers: { reply: INBOX_REPLY.ANSWERED },
+    drawn: ["1. Press Mark done.\\n2. Check the settled post."],
+    unsaid: ["own words", "~"],
+  },
+])("draws the member's answer of $name", ({ ask, answers, drawn, unsaid }) => {
+  const blocks = JSON.stringify(chatAnswerBlocks(answeredItem(ask, answers), ANSWER_ID));
+
+  for (const words of drawn) expect(blocks).toContain(words);
+
+  for (const words of unsaid) expect(blocks).not.toContain(words);
 });
