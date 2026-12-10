@@ -109,12 +109,10 @@ RUN sh /tmp/agy-install.sh \
 # `gh` with a token of no worth, so it asks GitHub at all: the sandbox's firewall sets the
 # repository's own credential on GitHub's hosts in its place (`sandbox-firewall.ts`). Its `stack`
 # runs GitHub's own `gh stack` extension below for every user, the `agent` user the SDK makes at
-# launch among them, where an extension `gh` installs is one user's alone. Note that the
-# placeholder is written in two parts, because the repository check refuses a literal shaped as a
-# GitHub token.
+# launch among them, where an extension `gh` installs is one user's alone.
 COPY --chmod=0755 <<'EOF' /usr/local/bin/gh
 #!/usr/bin/env bash
-export GH_TOKEN="${GH_TOKEN:-"ghp_"000000000000000000000000000000000000}"
+export GH_TOKEN="${GH_TOKEN:-sandbox-placeholder}"
 if [ "${1:-}" = stack ]; then shift; exec /usr/local/lib/gh-stack/gh-stack "$@"; fi
 exec /usr/bin/gh "$@"
 EOF
