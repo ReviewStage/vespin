@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "feat/inbox-card-stack-focus-view": true,
       "**": false
     }
   },
