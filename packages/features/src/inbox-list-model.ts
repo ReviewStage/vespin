@@ -51,14 +51,14 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
-import { countWords, loadingWords, TERM } from "./words.js";
+import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
   READING_EARLIER: loadingWords("earlier messages"),
-  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+  EARLIER_NOT_READ: readFailedWords("the thread's earlier messages"),
 } as const;
 
 export const INBOX_FEED_EMPTY = {
