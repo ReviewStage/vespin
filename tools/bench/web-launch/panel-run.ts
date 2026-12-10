@@ -151,8 +151,8 @@ async function buildApp(root: string, outDir: string): Promise<void> {
     plugins: [
       {
         name: "app-page-only",
-        config(config: { build: { rollupOptions: { input: unknown } } }) {
-          config.build.rollupOptions.input = { app: path.join(web, "app.html") };
+        config(config: { build: { rolldownOptions: { input: unknown } } }) {
+          config.build.rolldownOptions.input = { app: path.join(web, "app.html") };
         },
       },
     ],
