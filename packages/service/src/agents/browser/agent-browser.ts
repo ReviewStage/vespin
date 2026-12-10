@@ -2,7 +2,13 @@ import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
-import { ptyLinesOf, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  ptyLinesOf,
+  Sandbox,
+  type SandboxRunning,
+  type SandboxService,
+} from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   Context,
@@ -369,6 +375,50 @@ function ownScope<A, E>(
   });
 }
 
+export function cdpOverBridge(
+  api: SandboxService,
+  pty: SandboxPtyService,
+  running: Effect.Effect<SandboxRunning, BrowserUnreachable>,
+  bridge: CommandAsk,
+): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
+  return ownScope(
+    Effect.gen(function* () {
+      const target = yield* running;
+      const shell = yield* api.openInteractive(target).pipe(Effect.mapError(sandboxUnavailable));
+
+      const socket = yield* pty
+        .connect(shell)
+        .pipe(Effect.catch(() => bridgeFailed(BRIDGE_FAILURE.NO_PTY)));
+
+      yield* socket.send({
+        text: JSON.stringify({
+          type: "start",
+          command: bridge.command,
+          args: bridge.args,
+          env: AGENT_BROWSER.PTY.ENV,
+          cwd: AGENT_BROWSER.PTY.CWD,
+          cols: AGENT_BROWSER.PTY.COLS,
+          rows: AGENT_BROWSER.PTY.ROWS,
+        }),
+      });
+
+      return yield* cdpSessionOver(socket);
+    }),
+  ).pipe(
+    Effect.retry({
+      schedule: Schedule.max([
+        Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
+        Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
+      ]),
+      while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
+    }),
+    Effect.timeoutOrElse({
+      duration: AGENT_BROWSER.BRIDGE_BOUND,
+      orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
+    }),
+  );
+}
+
 export function agentBrowserOver(
   api: SandboxService,
   pty: SandboxPtyService,
@@ -479,45 +529,11 @@ export function agentBrowserOver(
     connect: (sessionId) =>
       Effect.andThen(
         ensure(sessionId),
-        ownScope(
-          Effect.gen(function* () {
-            const { running } = yield* ensured(sessionId);
-
-            const shell = yield* api
-              .openInteractive(running)
-              .pipe(Effect.mapError(sandboxUnavailable));
-
-            const socket = yield* pty
-              .connect(shell)
-              .pipe(Effect.catch(() => bridgeFailed(BRIDGE_FAILURE.NO_PTY)));
-
-            const bridge = browserBridge();
-            yield* socket.send({
-              text: JSON.stringify({
-                type: "start",
-                command: bridge.command,
-                args: bridge.args,
-                env: AGENT_BROWSER.PTY.ENV,
-                cwd: AGENT_BROWSER.PTY.CWD,
-                cols: AGENT_BROWSER.PTY.COLS,
-                rows: AGENT_BROWSER.PTY.ROWS,
-              }),
-            });
-
-            return yield* cdpSessionOver(socket);
-          }),
-        ).pipe(
-          Effect.retry({
-            schedule: Schedule.max([
-              Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
-              Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
-            ]),
-            while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
-          }),
-          Effect.timeoutOrElse({
-            duration: AGENT_BROWSER.BRIDGE_BOUND,
-            orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
-          }),
+        cdpOverBridge(
+          api,
+          pty,
+          Effect.map(ensured(sessionId), ({ running }) => running),
+          browserBridge(),
         ),
       ),
   };

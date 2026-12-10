@@ -12,7 +12,7 @@ import {
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
-const SANDBOX_DESKTOP = {
+export const SANDBOX_DESKTOP = {
   DISPLAY: 78,
   WIDTH: 1280,
   HEIGHT: 800,
