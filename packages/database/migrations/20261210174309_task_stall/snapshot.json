@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "2c56c08a-ea5e-4e59-a80a-cba1f1708741",
+  "id": "2e7ae44e-4850-4e7e-be80-d54a156063eb",
   "prevIds": ["a12cda1b-5e6c-4c1d-8b9d-ead9b0845aaa", "ddd0cb32-cdb8-4ef7-99f4-9b2a3f94d9d2"],
   "ddl": [
     {
@@ -750,12 +750,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "task_stall",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "task_pin",
       "entityType": "tables",
       "schema": "public"
@@ -781,6 +775,12 @@
     {
       "isRlsEnabled": false,
       "name": "task_section_entry",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "task_stall",
       "entityType": "tables",
       "schema": "public"
     },
@@ -16506,45 +16506,6 @@
       "table": "task_page_version"
     },
     {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "task_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "task_stall"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "nudged_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "task_stall"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "escalated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "task_stall"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -16868,6 +16829,58 @@
       "entityType": "columns",
       "schema": "public",
       "table": "task_section_entry"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "escalated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
     },
     {
       "type": "text",
@@ -26930,19 +26943,6 @@
     },
     {
       "nameExplicit": false,
-      "columns": ["task_id"],
-      "schemaTo": "public",
-      "tableTo": "task",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "task_stall_task_id_task_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "task_stall"
-    },
-    {
-      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -27096,6 +27096,32 @@
       "entityType": "fks",
       "schema": "public",
       "table": "task_section_entry"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "task_stall_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["nudged_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "task_stall_nudged_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
     },
     {
       "nameExplicit": false,
@@ -28497,19 +28523,19 @@
       "entityType": "pks"
     },
     {
-      "columns": ["task_id"],
-      "nameExplicit": false,
-      "name": "task_stall_pkey",
-      "schema": "public",
-      "table": "task_stall",
-      "entityType": "pks"
-    },
-    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "task_section_pkey",
       "schema": "public",
       "table": "task_section",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["task_id"],
+      "nameExplicit": false,
+      "name": "task_stall_pkey",
+      "schema": "public",
+      "table": "task_stall",
       "entityType": "pks"
     },
     {

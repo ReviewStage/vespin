@@ -15,9 +15,9 @@ import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, openChiefOfStaff, openTaskAgent, openWorkspace } from "../../testing/index.js";
 import {
+  claimedStallEscalation,
+  claimedStallNudge,
   quietTasks,
-  recordStallEscalation,
-  recordStallNudge,
   unansweredStalls,
 } from "../task-stalls.js";
 import { createTask } from "../task-store.js";
@@ -109,9 +109,23 @@ const quietAt = (taskId: string, now: Date) =>
   );
 
 const unansweredAt = (taskId: string, now: Date) =>
-  Effect.map(unansweredStalls(new Date(now.getTime() - UNANSWERED_FOR), 100), (rows) =>
-    rows.filter((row) => row.taskId === taskId),
+  Effect.map(
+    unansweredStalls(
+      new Date(now.getTime() - UNANSWERED_FOR),
+      new Date(now.getTime() - QUIET_FOR),
+      100,
+    ),
+    (rows) => rows.filter((row) => row.taskId === taskId),
   );
+
+const nudgedAt = (taskId: string, now: Date) =>
+  Effect.gen(function* () {
+    const [quiet] = yield* quietAt(taskId, now);
+
+    if (quiet === undefined) return yield* Effect.die("the task is not quiet");
+
+    return yield* claimedStallNudge(quiet, now);
+  });
 
 it.layer(getTestDB())("a quiet In progress task", (it) => {
   it.effect("is nudged once a stall, and again only after a line from outside starts a turn", () =>
@@ -130,8 +144,8 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
         quiet.map((row) => [row.ownerAgentId, row.ownerIsManager]),
         [[opened.agentId, false]],
       );
+      assert.equal(yield* nudgedAt(opened.taskId, at(2 * HOUR + 31 * MINUTE)), true);
 
-      yield* recordStallNudge(opened.taskId, at(2 * HOUR + 31 * MINUTE));
       yield* turnFrom(
         opened,
         MESSAGE_SENDER.APP,
@@ -143,7 +157,7 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
 
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(5 * HOUR), at(5 * HOUR + MINUTE));
 
-      assert.equal((yield* quietAt(opened.taskId, at(6 * HOUR))).length, 1);
+      assert.equal(yield* nudgedAt(opened.taskId, at(6 * HOUR)), true);
     }),
   );
 
@@ -152,20 +166,40 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       const opened = yield* openQuietTask;
       const chief = yield* openChiefOfStaff(opened.owner, opened.organizationId);
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(HOUR), at(2 * HOUR));
-      const nudgedAt = at(3 * HOUR);
-      yield* recordStallNudge(opened.taskId, nudgedAt);
+      yield* nudgedAt(opened.taskId, at(3 * HOUR));
 
       assert.deepEqual(yield* unansweredAt(opened.taskId, at(6 * HOUR)), []);
       const unanswered = yield* unansweredAt(opened.taskId, at(7 * HOUR));
 
       assert.deepEqual(
-        unanswered.map((row) => [row.chiefOfStaffId, row.ownerAgentId, row.nudgedAt.getTime()]),
-        [[chief.id, opened.agentId, nudgedAt.getTime()]],
+        unanswered.map((row) => [row.chiefOfStaffId, row.nudgedAgentId, row.nudgedAt.getTime()]),
+        [[chief.id, opened.agentId, at(3 * HOUR).getTime()]],
       );
 
-      yield* recordStallEscalation(opened.taskId, at(7 * HOUR));
+      const [stall] = unanswered;
 
+      if (stall === undefined) return yield* Effect.die("the stall was not read");
+
+      assert.equal(yield* claimedStallEscalation(stall, at(7 * HOUR)), true);
+      assert.equal(yield* claimedStallEscalation(stall, at(7 * HOUR + MINUTE)), false);
       assert.deepEqual(yield* unansweredAt(opened.taskId, at(9 * HOUR)), []);
+    }),
+  );
+
+  it.effect("leaves a newer stall unescalated when an escalation read before it lands late", () =>
+    Effect.gen(function* () {
+      const opened = yield* openQuietTask;
+      yield* openChiefOfStaff(opened.owner, opened.organizationId);
+      yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(HOUR), at(2 * HOUR));
+      yield* nudgedAt(opened.taskId, at(3 * HOUR));
+      const [stale] = yield* unansweredAt(opened.taskId, at(7 * HOUR));
+
+      if (stale === undefined) return yield* Effect.die("the stall was not read");
+      yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(7 * HOUR), at(7 * HOUR + MINUTE));
+      yield* nudgedAt(opened.taskId, at(8 * HOUR));
+
+      assert.equal(yield* claimedStallEscalation(stale, at(8 * HOUR)), false);
+      assert.equal((yield* unansweredAt(opened.taskId, at(12 * HOUR + MINUTE))).length, 1);
     }),
   );
 });

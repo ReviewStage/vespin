@@ -26,14 +26,13 @@ export interface QuietTask {
   readonly ownerAgentId: string;
   readonly ownerUserId: string;
   readonly ownerIsManager: boolean;
-  readonly quietSince: Date;
+  readonly nudgedBefore: Date | null;
 }
 
 export interface UnansweredStall {
   readonly taskId: string;
   readonly taskName: string;
-  readonly ownerAgentId: string;
-  readonly ownerUserId: string;
+  readonly nudgedAgentId: string | null;
   readonly nudgedAt: Date;
   readonly chiefOfStaffId: string;
   readonly chiefOfStaffUserId: string;
@@ -62,7 +61,7 @@ const OPEN_ASK = queryBuilder
     and(
       eq(inboxItem.taskId, task.id),
       eq(inboxItem.status, INBOX_STATUS.OPEN),
-      isNotNull(inboxItem.openAskMessageId),
+      or(isNotNull(inboxItem.openAskMessageId), eq(inboxItem.needsReply, true)),
     ),
   );
 
@@ -97,7 +96,7 @@ const QuietRowSchema = Schema.Struct({
   ownerAgentId: Schema.String,
   ownerUserId: Schema.String,
   ownerKind: Schema.String,
-  quietSince: InstantColumnSchema,
+  nudgedBefore: Schema.NullOr(InstantColumnSchema),
 });
 
 const findQuiet = SqlSchema.findAll({
@@ -112,6 +111,7 @@ const findQuiet = SqlSchema.findAll({
           ownerId: TASK_OWNER.as("quiet_owner_id"),
           lastEnded: LAST_TURN_ENDED.as("quiet_last_ended"),
           switchedOnAt: sql<Date>`${workspaceExperiment.changedAt}`.as("quiet_switched_on_at"),
+          nudgedBefore: sql<Date | null>`${taskStall.nudgedAt}`.as("quiet_nudged_before"),
         })
         .from(task)
         .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
@@ -126,7 +126,9 @@ const findQuiet = SqlSchema.findAll({
           ownerAgentId: owner.id,
           ownerUserId: owner.userId,
           ownerKind: owner.kind,
-          quietSince: sql<Date>`${quiet.lastEnded}`.mapWith(turns.settledAt).as("quiet_since"),
+          nudgedBefore: sql<Date | null>`${quiet.nudgedBefore}`
+            .mapWith(taskStall.nudgedAt)
+            .as("nudged_before"),
         })
         .from(quiet)
         .innerJoin(owner, eq(owner.id, quiet.ownerId))
@@ -144,17 +146,20 @@ const findQuiet = SqlSchema.findAll({
 const UnansweredRowSchema = Schema.Struct({
   taskId: Schema.String,
   taskName: Schema.String,
-  ownerAgentId: Schema.String,
-  ownerUserId: Schema.String,
+  nudgedAgentId: Schema.NullOr(Schema.String),
   nudgedAt: InstantColumnSchema,
   chiefOfStaffId: Schema.String,
   chiefOfStaffUserId: Schema.String,
 });
 
 const findUnanswered = SqlSchema.findAll({
-  Request: Schema.Struct({ nudgedBefore: Schema.Date, limit: Schema.Number }),
+  Request: Schema.Struct({
+    nudgedBefore: Schema.Date,
+    quietBefore: Schema.Date,
+    limit: Schema.Number,
+  }),
   Result: UnansweredRowSchema,
-  execute: ({ nudgedBefore, limit }) =>
+  execute: ({ nudgedBefore, quietBefore, limit }) =>
     Database.use((db) => {
       const unanswered = db
         .select({
@@ -164,7 +169,9 @@ const findUnanswered = SqlSchema.findAll({
           servedUserId: sql<string | null>`coalesce(${task.assigneeId}, ${task.userId})`.as(
             "unanswered_served_user_id",
           ),
-          ownerId: TASK_OWNER.as("unanswered_owner_id"),
+          nudgedAgentId: sql<string | null>`${taskStall.nudgedAgentId}`.as(
+            "unanswered_nudged_agent_id",
+          ),
           nudgedAt: sql<Date>`${taskStall.nudgedAt}`.as("unanswered_nudged_at"),
         })
         .from(task)
@@ -175,6 +182,8 @@ const findUnanswered = SqlSchema.findAll({
             NOTHING_WAITED_ON,
             NO_LINE_SINCE_NUDGE,
             lte(taskStall.nudgedAt, nudgedBefore),
+            gt(taskStall.nudgedAt, workspaceExperiment.changedAt),
+            sql`${LAST_TURN_ENDED} < ${quietBefore.toISOString()}::timestamptz`,
             isNull(taskStall.escalatedAt),
           ),
         )
@@ -184,14 +193,12 @@ const findUnanswered = SqlSchema.findAll({
         .select({
           taskId: unanswered.taskId,
           taskName: unanswered.taskName,
-          ownerAgentId: owner.id,
-          ownerUserId: owner.userId,
+          nudgedAgentId: unanswered.nudgedAgentId,
           nudgedAt: sql<Date>`${unanswered.nudgedAt}`.mapWith(taskStall.nudgedAt).as("nudged_at"),
           chiefOfStaffId: chief.id,
           chiefOfStaffUserId: chief.userId,
         })
         .from(unanswered)
-        .innerJoin(owner, eq(owner.id, unanswered.ownerId))
         .innerJoin(
           chief,
           and(
@@ -206,25 +213,46 @@ const findUnanswered = SqlSchema.findAll({
     }),
 });
 
-const upsertNudge = SqlSchema.void({
-  Request: Schema.Struct({ taskId: Schema.String, at: Schema.Date }),
-  execute: ({ taskId, at }) =>
+const ClaimedSchema = Schema.Struct({ taskId: Schema.String });
+
+const claimNudge = SqlSchema.findAll({
+  Request: Schema.Struct({
+    taskId: Schema.String,
+    agentId: Schema.String,
+    at: Schema.Date,
+    nudgedBefore: Schema.NullOr(Schema.Date),
+  }),
+  Result: ClaimedSchema,
+  execute: ({ taskId, agentId, at, nudgedBefore }) =>
     Database.use((db) =>
       db
         .insert(taskStall)
-        .values({ taskId, nudgedAt: at, escalatedAt: null })
+        .values({ taskId, nudgedAt: at, nudgedAgentId: agentId, escalatedAt: null })
         .onConflictDoUpdate({
           target: taskStall.taskId,
-          set: { nudgedAt: at, escalatedAt: null },
-        }),
+          set: { nudgedAt: at, nudgedAgentId: agentId, escalatedAt: null },
+          setWhere: nudgedBefore === null ? sql`false` : eq(taskStall.nudgedAt, nudgedBefore),
+        })
+        .returning({ taskId: taskStall.taskId }),
     ),
 });
 
-const updateEscalated = SqlSchema.void({
-  Request: Schema.Struct({ taskId: Schema.String, at: Schema.Date }),
-  execute: ({ taskId, at }) =>
+const claimEscalation = SqlSchema.findAll({
+  Request: Schema.Struct({ taskId: Schema.String, nudgedAt: Schema.Date, at: Schema.Date }),
+  Result: ClaimedSchema,
+  execute: ({ taskId, nudgedAt, at }) =>
     Database.use((db) =>
-      db.update(taskStall).set({ escalatedAt: at }).where(eq(taskStall.taskId, taskId)),
+      db
+        .update(taskStall)
+        .set({ escalatedAt: at })
+        .where(
+          and(
+            eq(taskStall.taskId, taskId),
+            eq(taskStall.nudgedAt, nudgedAt),
+            isNull(taskStall.escalatedAt),
+          ),
+        )
+        .returning({ taskId: taskStall.taskId }),
     ),
 });
 
@@ -242,15 +270,27 @@ export function quietTasks(
 
 export function unansweredStalls(
   nudgedBefore: Date,
+  quietBefore: Date,
   limit: number,
 ): TaskStallEffect<readonly UnansweredStall[]> {
-  return findUnanswered({ nudgedBefore, limit });
+  return findUnanswered({ nudgedBefore, quietBefore, limit });
 }
 
-export function recordStallNudge(taskId: string, at: Date): TaskStallEffect<void> {
-  return upsertNudge({ taskId, at });
+export function claimedStallNudge(quiet: QuietTask, at: Date): TaskStallEffect<boolean> {
+  return Effect.map(
+    claimNudge({
+      taskId: quiet.taskId,
+      agentId: quiet.ownerAgentId,
+      at,
+      nudgedBefore: quiet.nudgedBefore,
+    }),
+    (rows) => rows.length > 0,
+  );
 }
 
-export function recordStallEscalation(taskId: string, at: Date): TaskStallEffect<void> {
-  return updateEscalated({ taskId, at });
+export function claimedStallEscalation(stall: UnansweredStall, at: Date): TaskStallEffect<boolean> {
+  return Effect.map(
+    claimEscalation({ taskId: stall.taskId, nudgedAt: stall.nudgedAt, at }),
+    (rows) => rows.length > 0,
+  );
 }
