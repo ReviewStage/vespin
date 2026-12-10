@@ -31,7 +31,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "../desktop/place-columns.js";
 import { unreadShown } from "../failure-report.js";
 import { useFailedAgents } from "../task-list-collections.js";
@@ -175,9 +175,12 @@ export function InboxSplit({
     [tasks, agents, acts, resolve, onViewThread],
   );
 
-  useEffect(() => {
-    if (chosen !== undefined && tasks.shown) readViewedEntry(chosen, acts);
-  }, [chosen?.key, tasks.shown]);
+  const choose = (key: string) => {
+    setChosenKey(key);
+    const entry = entries.find((each) => each.key === key);
+
+    if (entry !== undefined) readViewedEntry(entry, acts);
+  };
 
   const step = (event: React.KeyboardEvent<HTMLElement>) => {
     const by = stepOf(event.key);
@@ -190,7 +193,7 @@ export function InboxSplit({
 
     if (next === undefined) return;
     event.preventDefault();
-    setChosenKey(next.key);
+    choose(next.key);
   };
 
   const landed = !reading && !pending;
@@ -229,7 +232,7 @@ export function InboxSplit({
                     agents={agents}
                     readerId={readerId}
                     now={now}
-                    onChoose={setChosenKey}
+                    onChoose={choose}
                   />
                 ))}
               </List>
