@@ -318,12 +318,20 @@ function answeredLine(item: InboxItem, answers: InboxAnswers | undefined, drawn:
 }
 
 function pickedLines(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+  const drawn = pickedMarks(ask, answers);
+
+  return drawn === undefined || drawn.length > DETAIL_CHARS ? undefined : drawn;
+}
+
+function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
   const known = knownAsk(ask);
 
   if (answers === undefined) return undefined;
 
   if (known?.type === INBOX_ASK.DECIDE && answers.reply === INBOX_REPLY.CHOSE) {
     const chosen = new Set(answers.choices ?? []);
+
+    if (chosen.size === 0) return undefined;
 
     return known.options
       .map(({ label }) => (chosen.has(label) ? `${PICKED_MARK} **${label}**` : `~~${label}~~`))
@@ -391,7 +399,10 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
   if (status === INBOX_ASK_STATUS.ANSWERED) {
     const answers = answerOf(item, asked);
     const picked = pickedLines(asked.ask, answers);
-    const shown = picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS)];
+    const keptDetails = knownAsk(asked.ask)?.type === INBOX_ASK.DECIDE ? details : [];
+
+    const shown =
+      picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS), ...keptDetails];
 
     return [...shown, contextBlock(answeredLine(item, answers, picked !== undefined), link)];
   }
