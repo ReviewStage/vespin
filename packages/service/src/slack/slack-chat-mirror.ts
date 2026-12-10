@@ -12,12 +12,13 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
-import { agentLink } from "../agents/written-mentions.js";
+import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   type SlackAgentBot,
@@ -181,9 +182,11 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function managerLink(manager: Agent) {
-  return agentLink(manager.userId, manager.organizationId, manager.id).pipe(
-    Effect.map((link): string | undefined => link),
+function chatMessageLink(manager: Agent, messageId: string) {
+  return workspaceStepOf(manager.userId, manager.organizationId).pipe(
+    Effect.map((step): string | undefined =>
+      linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId }, step),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -209,7 +212,12 @@ function chatReplyContent(
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
+
+    const link =
+      "manager" in author && !direct
+        ? yield* chatMessageLink(manager, author.messageId)
+        : undefined;
+
     const mirrored = mirroredAttachments(author);
     const mark = drawn.edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);

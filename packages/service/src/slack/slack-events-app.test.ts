@@ -1288,9 +1288,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           mirroredPosts.map(({ args }) => JSON.stringify(args.blocks).includes("Open in Vespin")),
           [true, false],
         );
+
+        const answered = yield* database
+          .select({ id: chatColumns.id, author: chatColumns.authorUserId })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.threadRoot, root)))
+          .orderBy(inboxMessage.seq);
+
+        const answerId = answered.find(({ author }) => author === null)?.id ?? "";
+
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),
-          new RegExp(`/agent/${manager.id}\\|Open in Vespin`),
+          new RegExp(`/agent/${manager.id}/message/${answerId}\\|Open in Vespin`),
         );
         const beforePicture = calls.length;
         const picturesSlack = fakeSlack(calls, "1700000003.000100");
