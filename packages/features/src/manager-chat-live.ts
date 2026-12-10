@@ -195,6 +195,7 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
     width: EffectSchema.optionalKey(EffectSchema.Number),
     height: EffectSchema.optionalKey(EffectSchema.Number),
     byteCount: EffectSchema.optionalKey(EffectSchema.Number),
+    at: EffectSchema.optionalKey(EffectSchema.Number),
   }),
   EffectSchema.Struct({
     name: EffectSchema.String,

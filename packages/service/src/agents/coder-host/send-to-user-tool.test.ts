@@ -175,6 +175,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
     }),
   );
 
+  it.effect("a picture keeps the place in the words it was written at", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+
+      const posted = yield* sent(
+        manager,
+        `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.`,
+      );
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.equal(line?.text, "Before.\n\n\n\nAfter.");
+
+      assert.deepEqual(
+        line?.attachments.map((file) => ("at" in file ? file.at : undefined)),
+        [9],
+      );
+    }),
+  );
+
   it.effect(
     "a retry of a message already sent, under the same call key, answers that message and rolls no picture off",
     () =>

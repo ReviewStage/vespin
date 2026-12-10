@@ -14,7 +14,8 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
   inboxSandboxPicturePaths,
-  withoutPictures,
+  type PicturesCut,
+  trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
 import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -187,12 +188,18 @@ function titleOf(text: string): string {
   return cutLine(line.trim(), INBOX_BOUNDS.MAX_TITLE_CHARS);
 }
 
-function chatWordsOf(text: string): string {
-  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+function chatWordsOf(text: string, cut: ReadonlySet<string>): PicturesCut {
+  return cut.size === 0
+    ? { text, places: new Map() }
+    : trimmedWithoutPictures(text, (destination) => cut.has(destination));
+}
 
-  return read.size === 0
-    ? text
-    : withoutPictures(text, (destination) => read.has(destination)).trim();
+function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
+  const at = places.get(picture.path);
+
+  return at === undefined || !("id" in picture.attachment)
+    ? picture.attachment
+    : { ...picture.attachment, at };
 }
 
 function altsOf(text: string): ReadonlyMap<string, string> {
@@ -401,15 +408,16 @@ export function runSendToUser(
     if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
-    const attachments = pictures.map((each) => each.attachment);
-    const kept = new Set(pictures.map((each) => each.path));
 
-    const words =
+    const cut = chatWordsOf(
+      text,
       asked === undefined
-        ? kept.size === 0
-          ? text
-          : withoutPictures(text, (destination) => kept.has(destination)).trim()
-        : chatWordsOf(text);
+        ? new Set(pictures.map((each) => each.path))
+        : new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]),
+    );
+
+    const attachments = pictures.map((each) => placedAttachment(each, cut.places));
+    const words = cut.text;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 

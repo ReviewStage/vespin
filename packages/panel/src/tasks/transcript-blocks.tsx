@@ -201,7 +201,7 @@ import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
 import type { CallRoute } from "./agent-machines.js";
-import { KeptAppIcon } from "./agent-pictures.js";
+import { KeptAppIcon, useChatPictureDrawer } from "./agent-pictures.js";
 import { useDescriptionPictureDrawer } from "./description-pictures.js";
 import { useInboxPictureDrawer } from "./inbox-pictures.js";
 import {
@@ -534,6 +534,7 @@ const UNNAMED_PICTURE = "Picture";
 function PictureElement({ node }: MarkdownNodeProps): ReactNode {
   const descriptionPicture = useDescriptionPictureDrawer();
   const inboxPicture = useInboxPictureDrawer();
+  const chatPicture = useChatPictureDrawer();
   const address = String(node?.properties[PICTURE_ELEMENT.ADDRESS] ?? "");
   const said = String(node?.properties[PICTURE_ELEMENT.WORDS] ?? "");
   const caption = String(node?.properties[PICTURE_ELEMENT.CAPTION] ?? "");
@@ -542,7 +543,8 @@ function PictureElement({ node }: MarkdownNodeProps): ReactNode {
     return descriptionPicture(address, said, caption === "" ? undefined : caption);
   }
 
-  const itemPicture = inboxPicture?.(address, said, caption === "" ? undefined : caption);
+  const itemPicture =
+    chatPicture?.(address) ?? inboxPicture?.(address, said, caption === "" ? undefined : caption);
 
   if (itemPicture !== undefined) return itemPicture;
   const words = said === "" ? UNNAMED_PICTURE : said;
@@ -563,13 +565,23 @@ function markDocumentStep(): (tree: MarkdownNode) => void {
   return markDocument;
 }
 
-function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolean): MarkdownSteps {
+function markPictureRowsStep(): (tree: MarkdownNode) => void {
+  return markPictureRows;
+}
+
+function remarkPluginsFor(
+  typed: boolean,
+  asDocument: boolean,
+  autolinks: boolean,
+  pictureRows: boolean,
+): MarkdownSteps {
   return [
     MARKDOWN_STEP.TRANSCRIPT_REMARK,
     ...(typed ? [MARKDOWN_STEP.LINE_BREAKS] : []),
     markTaskKeysStep,
     ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
+    ...(pictureRows && !asDocument ? [markPictureRowsStep] : []),
   ];
 }
 
@@ -894,6 +906,7 @@ export function TranscriptWords({
   streaming = false,
   line = false,
   autolinks = true,
+  pictureRows = false,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -902,10 +915,11 @@ export function TranscriptWords({
   streaming?: boolean | undefined;
   line?: boolean | undefined;
   autolinks?: boolean | undefined;
+  pictureRows?: boolean | undefined;
 }): ReactNode {
   const remarkPlugins = useMemo(
-    () => remarkPluginsFor(typed, asDocument, autolinks),
-    [typed, asDocument, autolinks],
+    () => remarkPluginsFor(typed, asDocument, autolinks, pictureRows),
+    [typed, asDocument, autolinks, pictureRows],
   );
 
   const { components, allowedTags, literal } = useElementDraw(element);

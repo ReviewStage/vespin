@@ -75,6 +75,7 @@ import {
   sizeLabel,
 } from "@repo/features/attachment-model";
 import { carryOnLineWords } from "@repo/features/carry-on-words";
+import { type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import {
@@ -487,6 +488,7 @@ export type TranscriptItem = {
       readonly files?: readonly SaidFile[] | undefined;
       readonly drawn?: string | undefined;
       readonly shown?: readonly ShownMedia[] | undefined;
+      readonly placed?: readonly ChatPiece<ShownMedia>[] | undefined;
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
@@ -2809,15 +2811,25 @@ function chatLineItems(
   }
 
   const work = chatWork(line, view, reading);
-  const media = chatShownMedia(message.attachments.filter(keptChatFile));
+  const kept = message.attachments.filter(keptChatFile);
+  const media = chatShownMedia(kept);
   const carried = message.attachments.filter((file) => !keptChatFile(file));
+  const places = new Map(kept.map((file) => [file.id, file.at] as const));
+
+  const placed =
+    text === "" || media.length === 0
+      ? undefined
+      : chatPieces(text, media, (shown) =>
+          shown.id === undefined ? undefined : places.get(shown.id),
+        );
 
   return [
     {
       ...said,
       ...answered,
       ...chatSaidFiles(text, carried),
-      shown: media.length === 0 ? undefined : media,
+      shown: media.length === 0 || placed !== undefined ? undefined : media,
+      placed,
       sender: undefined,
       received: true,
       manager: true,

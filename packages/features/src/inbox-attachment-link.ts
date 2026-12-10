@@ -108,7 +108,13 @@ export function inboxSandboxPicturePaths(text: string): readonly string[] {
   return [...paths];
 }
 
-export function withoutPictures(text: string, cut: (destination: string) => boolean): string {
+export interface PicturesCut {
+  readonly text: string;
+  readonly places: ReadonlyMap<string, number>;
+}
+
+function picturesCut(text: string, cut: (destination: string) => boolean): PicturesCut {
+  const places = new Map<string, number>();
   let kept = "";
   let at = 0;
 
@@ -121,12 +127,32 @@ export function withoutPictures(text: string, cut: (destination: string) => bool
     if (insideCode(text, match.index) || closed === undefined || !cut(destination)) continue;
 
     kept += text.slice(at, match.index);
+
+    if (!places.has(destination)) places.set(destination, kept.length);
     at = closed;
   }
 
-  return kept + text.slice(at);
+  return { text: kept + text.slice(at), places };
+}
+
+export function trimmedWithoutPictures(
+  text: string,
+  cut: (destination: string) => boolean,
+): PicturesCut {
+  const whole = picturesCut(text, cut);
+  const trimmed = whole.text.trim();
+  const lead = whole.text.length - whole.text.trimStart().length;
+
+  const places = new Map(
+    [...whole.places].map(([destination, at]) => [
+      destination,
+      Math.min(Math.max(at - lead, 0), trimmed.length),
+    ]),
+  );
+
+  return { text: trimmed, places };
 }
 
 export function withoutSandboxPictures(text: string, cut: (path: string) => boolean): string {
-  return withoutPictures(text, (destination) => !SCHEMED.test(destination) && cut(destination));
+  return picturesCut(text, (destination) => !SCHEMED.test(destination) && cut(destination)).text;
 }

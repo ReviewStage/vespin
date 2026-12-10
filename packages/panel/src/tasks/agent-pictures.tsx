@@ -325,6 +325,67 @@ export function ShownPictures({
   return <ShownSet door={door} shown={all} />;
 }
 
+interface ChatPictureDoor {
+  readonly door: AgentPictureDoor;
+  readonly byId: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
+  readonly open: (id: string) => void;
+}
+
+const ChatPicturesContext = createContext<ChatPictureDoor | undefined>(undefined);
+
+export function ChatPictures({
+  shown,
+  children,
+}: {
+  shown: readonly ShownPicture[];
+  children: ReactNode;
+}): ReactNode {
+  const door = useContext(AgentPicturesContext);
+  const { open, viewer } = useViewer(door);
+
+  const chat = useMemo(() => {
+    if (door === undefined) return undefined;
+
+    const kept = shown.flatMap((each) =>
+      each.picture === undefined ? [] : [{ ...each, picture: each.picture }],
+    );
+
+    const items = kept.map((each) => ({
+      picture: each.picture,
+      words: each.caption === "" ? each.name : each.caption,
+    }));
+
+    return {
+      door,
+      byId: new Map(kept.map((each) => [each.picture.id, each] as const)),
+      open: (id: string) => open(items, id),
+    };
+  }, [door, shown, open]);
+
+  return (
+    <ChatPicturesContext value={chat}>
+      {children}
+      {viewer}
+    </ChatPicturesContext>
+  );
+}
+
+export function useChatPictureDrawer(): ((address: string) => ReactNode | undefined) | undefined {
+  const chat = useContext(ChatPicturesContext);
+
+  return useMemo(() => {
+    if (chat === undefined) return undefined;
+
+    return (address: string) => {
+      const shown = chat.byId.get(address);
+
+      return shown === undefined ? undefined : (
+        <ShownOne door={chat.door} shown={shown} onOpen={() => chat.open(address)} />
+      );
+    };
+  }, [chat]);
+}
+
 export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
 
