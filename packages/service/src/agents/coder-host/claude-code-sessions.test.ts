@@ -656,6 +656,86 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a stored video too large for a request body is named to the agent as too large to reach a Mac whose host cannot fetch files",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "start-key",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        assert.ok(Option.isSome(started));
+        const agent = started.value.agent;
+        const onMac = runnerSandboxApi();
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(onMac.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(machines),
+          Effect.provide(services(onMac)),
+        );
+
+        const written = yield* writtenLine(agent, "Watch the recording.");
+
+        const opened = yield* deliveredOpen(sessions, {
+          ...written,
+          message: [
+            { type: "text", text: "Watch the recording." },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "recording.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: { blobKey: "attachments/recording", byteCount: 50_000_000 },
+              },
+            },
+          ],
+        });
+
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+        assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
+
+        const claimed = Option.getOrThrow(
+          yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+            Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+          ),
+        );
+
+        assert.ok("secrets" in claimed);
+        const { stdin } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
+
+        assert.ok(
+          stdin.includes(
+            "[recording.mp4 (video/mp4, 50,000,000 bytes) was attached, but it is too large to reach this machine; updating Vespin on it lets such files through]",
+          ),
+        );
+      }),
+  );
+
+  it.effect(
     "a local agent goes on on the account's Claude plan once its machine's own login is at its limit, handed the plan's token for that launch where its machine takes it",
     () =>
       Effect.gen(function* () {
