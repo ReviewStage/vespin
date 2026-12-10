@@ -430,6 +430,10 @@ export function VirtualRows({
   made.current = virtualizer;
 
   useLayoutEffect(() => {
+    if (!fromEnd && scroller.current === null) virtualizer.scrollOffset = null;
+  });
+
+  useLayoutEffect(() => {
     const row = held.current;
     held.current = undefined;
 

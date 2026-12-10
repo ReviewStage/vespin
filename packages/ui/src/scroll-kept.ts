@@ -47,6 +47,7 @@ interface Held {
 interface Hold {
   readonly place: ScrollPlace;
   readonly another: boolean;
+  readonly fresh: boolean;
 }
 
 export const ScrollPlacesContext = createContext<ScrollPlaces | undefined>(undefined);
@@ -70,10 +71,10 @@ function holdOf(
       last.part !== part ||
       (last.document !== undefined && last.document !== document));
 
-  return { place, another };
+  return { place, another, fresh: last === undefined };
 }
 
-function holdPlace(box: HTMLElement, { place, another }: Hold): () => void {
+function holdPlace(box: HTMLElement, { place, another, fresh }: Hold): () => void {
   let made: number | undefined;
   let ours: number | undefined;
   let held = true;
@@ -121,6 +122,9 @@ function holdPlace(box: HTMLElement, { place, another }: Hold): () => void {
   if (another && !place.settled && box.scrollTop !== 0) {
     box.scrollTop = 0;
     made = 0;
+  } else if (fresh && place.settled && place.top > 0) {
+    box.scrollTop = place.top;
+    ours = box.scrollTop;
   }
 
   deadline = setTimeout(letGo, LANDING_MS);
@@ -185,7 +189,7 @@ export function useScrollKept(
     () =>
       place === undefined
         ? undefined
-        : (box: HTMLElement) => ({ place: place(box), another: false }),
+        : (box: HTMLElement) => ({ place: place(box), another: false, fresh: false }),
     [place],
   );
 

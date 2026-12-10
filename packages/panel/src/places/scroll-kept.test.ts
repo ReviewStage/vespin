@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { KEPT_SCROLL, type KeptScrollName, ScrollPlacesContext, usePlaceKept } from "@repo/ui";
 import { relayout } from "@repo/ui/testing/resize-observer";
+import { VirtualRows } from "@repo/ui/virtual-rows";
 import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -11,21 +12,37 @@ import { DocumentPlaces } from "./scroll-kept.js";
 
 const noRenders = () => () => {};
 
+const ROW_HEIGHT = 40;
+
 class Scroller {
   top = 0;
   room = 0;
   written = false;
 
-  constructor(readonly box: HTMLElement) {
+  constructor(
+    readonly box: HTMLElement,
+    room = 0,
+  ) {
+    this.room = room;
     Object.defineProperty(box, "scrollTop", {
       configurable: true,
       get: () => this.top,
       set: (asked: number) => {
-        const was = this.top;
-        this.top = Math.max(0, Math.min(asked, this.room));
-        this.written ||= this.top !== was;
+        this.write(asked);
       },
     });
+    Object.defineProperty(box, "scrollTo", {
+      configurable: true,
+      value: (asked: ScrollToOptions) => {
+        this.write(asked.top ?? this.top);
+      },
+    });
+  }
+
+  write(asked: number): void {
+    const was = this.top;
+    this.top = Math.max(0, Math.min(asked, this.room));
+    this.written ||= this.top !== was;
   }
 
   scrollBy(reader: number): void {
@@ -63,10 +80,12 @@ afterEach(() => {
 function Kept({
   name,
   document,
+  rows,
   onBox,
 }: {
   name: KeptScrollName;
   document: string | undefined;
+  rows: readonly string[] | undefined;
   onBox: (box: HTMLElement) => void;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -81,12 +100,20 @@ function Kept({
         if (box !== null) onBox(box);
       },
     },
-    createElement("div"),
+    rows === undefined
+      ? createElement("div")
+      : createElement(VirtualRows, {
+          scroller,
+          keys: rows,
+          estimate: ROW_HEIGHT,
+          children: (index: number) => rows[index],
+        }),
   );
 }
 
 interface Opened {
   readonly document: string | undefined;
+  readonly rows?: readonly string[];
 }
 
 function drawn(history: RouterHistory, opened: Opened = { document: "task-7" }) {
@@ -113,8 +140,10 @@ function drawn(history: RouterHistory, opened: Opened = { document: "task-7" }) 
             ? createElement(Kept, {
                 name: KEPT_SCROLL.DESCRIPTION,
                 document: asked.length === 0 ? opened.document : asked[0],
+                rows: opened.rows,
                 onBox: (box) => {
-                  if (scroller?.box !== box) scroller = new Scroller(box);
+                  if (scroller?.box !== box)
+                    scroller = new Scroller(box, (opened.rows?.length ?? 0) * ROW_HEIGHT);
                 },
               })
             : null,
@@ -155,6 +184,24 @@ test("a document opened again by Back stands where it was left on that entry, an
   history.forward();
   history.forward();
   assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7", undefined).top, 120);
+});
+
+test("a list opened again by Back stands at its place, its rows drawn there, in the commit that draws it", () => {
+  const history = createMemoryHistory({ initialEntries: ["/acme/tasks"] });
+  const rows = Array.from({ length: 200 }, (_, index) => `task-${index}`);
+  const { shown, show, stop } = drawn(history, { document: undefined, rows });
+  shown().scrollBy(2000);
+  show(false);
+
+  history.push("/acme/inbox");
+  history.back();
+  show(true);
+
+  const scroller = shown();
+  assert.equal(scroller.top, 2000);
+  assert.ok(scroller.box.textContent?.includes("task-50"));
+  assert.ok(!scroller.box.textContent?.includes("task-0task-1"));
+  stop();
 });
 
 test("a place kept on an entry stands when the entry is replaced", () => {
