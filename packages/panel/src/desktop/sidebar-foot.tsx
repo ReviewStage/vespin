@@ -321,7 +321,7 @@ export function SidebarFoot({
   onSettingsPreload: () => void;
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
-  const preloadSettings = usePlacePreload(onSettingsPreload, true);
+  const preloadSettings = usePlacePreload(onSettingsPreload);
 
   return (
     <SidebarFootBox>

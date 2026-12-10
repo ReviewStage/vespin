@@ -332,9 +332,9 @@ function SidebarTasksRow({
   disabled: boolean;
   onOpen: () => void;
   onOpenInTab: (() => void) | undefined;
-  onPreload: () => void;
+  onPreload: (() => void) | undefined;
 }): React.JSX.Element {
-  const preload = usePlacePreload(onPreload, !disabled);
+  const preload = usePlacePreload(disabled ? undefined : onPreload);
 
   return (
     <NavItem
@@ -367,9 +367,9 @@ function SidebarAutomationsRow({
   disabled: boolean;
   onOpen: () => void;
   onOpenInTab: (() => void) | undefined;
-  onPreload: () => void;
+  onPreload: (() => void) | undefined;
 }): React.JSX.Element {
-  const preload = usePlacePreload(onPreload, !disabled);
+  const preload = usePlacePreload(disabled ? undefined : onPreload);
 
   return (
     <NavItem
@@ -652,6 +652,7 @@ function SidebarColumn({
     arriveFor(() => tasks.agentView.onOpen(agentId, home));
 
   const phone = room === SHELL_ROOM.NARROW;
+  const placed = tasks.workspace !== undefined;
 
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
@@ -844,7 +845,7 @@ function SidebarColumn({
           disabled={!tasks.signedIn}
           onOpen={placeDoors.onBoard}
           onOpenInTab={placeDoors.onBoardInTab}
-          onPreload={placeDoors.onBoardPreload}
+          onPreload={placed ? placeDoors.onBoardPreload : undefined}
         />
         <HeldAutomationsRow
           current={inAutomations}
@@ -853,7 +854,7 @@ function SidebarColumn({
           disabled={!tasks.signedIn}
           onOpen={placeDoors.onAutomations}
           onOpenInTab={placeDoors.onAutomationsInTab}
-          onPreload={placeDoors.onAutomationsPreload}
+          onPreload={placed ? placeDoors.onAutomationsPreload : undefined}
         />
       </SidebarPlaces>
       <SidebarRule />
