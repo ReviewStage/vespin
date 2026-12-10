@@ -67,7 +67,7 @@ export const EXPERIMENTS = [
     key: SYNC_FAMILY.TASKS.switch,
     flags: SYNC_SWITCHES,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
+    listed: false,
     name: "Instant sync",
     detail:
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
