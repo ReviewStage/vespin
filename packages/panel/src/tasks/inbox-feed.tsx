@@ -211,7 +211,6 @@ import {
 import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
-import { useWindowReturned } from "../use-page-visible.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
 import { agentName, providerOf } from "./agent-model.js";
@@ -2918,29 +2917,6 @@ export interface InboxFeedProps {
   findable?: boolean | undefined;
 }
 
-function placeAfresh(
-  place: KeptPlace | undefined,
-  before: readonly { readonly key: string }[],
-  after: readonly { readonly key: string }[],
-): KeptPlace | undefined {
-  const held = place?.held;
-
-  if (place === undefined || held === undefined) return undefined;
-
-  const standing = new Set(after.map((entry) => entry.key));
-
-  const from = Math.max(
-    0,
-    before.findIndex((entry) => entry.key === held.key),
-  );
-
-  const kept = before.slice(from).find((entry) => standing.has(entry.key));
-
-  if (kept === undefined) return undefined;
-
-  return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
-}
-
 function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
@@ -3075,16 +3051,11 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
     [session],
   );
 
-  const layAfresh = useCallback(
-    (laid: FeedLaid, kept?: KeptPlace) => {
-      forget(laid);
-      session.place = kept;
-      setLayings((count) => count + 1);
-    },
-    [forget, session],
-  );
+  const bringUpToDate = useCallback(() => {
+    forget(FEED_NOTHING_LAID);
+    setLayings((count) => count + 1);
+  }, [forget]);
 
-  const bringUpToDate = useCallback(() => layAfresh(FEED_NOTHING_LAID), [layAfresh]);
   const openings = useOpenings(props.shown, () => forget(FEED_NOTHING_LAID));
 
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
@@ -3094,7 +3065,7 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
       <Fragment key={props.tasks.me}>
         <Fragment key={holderId}>
           <Fragment key={openings}>
-            <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
+            <InboxOpening {...props} layings={layings} session={session} />
           </Fragment>
         </Fragment>
       </Fragment>
@@ -3105,7 +3076,6 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
 type OpenedFeedProps = InboxFeedProps & {
   session: FeedSession;
   layings: number;
-  onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
 };
 
 function InboxOpening(props: OpenedFeedProps): React.JSX.Element {
@@ -3134,7 +3104,6 @@ function OpenedFeed({
   findable = true,
   session,
   layings,
-  onLayAfresh,
   openSlot,
 }: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
@@ -3402,21 +3371,6 @@ function OpenedFeed({
       },
     },
   });
-
-  const comeBack = () => {
-    const afresh = feedOrder(undefined, entries).entries;
-
-    const laidAfresh = feedLay(afresh, FEED_NOTHING_LAID, focusKey, (entry) =>
-      feedEntryHandled(entry, readerId, now),
-    );
-
-    onLayAfresh(
-      FEED_NOTHING_LAID,
-      placeAfresh(session.place, cards, openCards(laidAfresh, sectionsOpen)),
-    );
-  };
-
-  useWindowReturned(shown ? comeBack : undefined);
 
   const triage = useFeedTriage({
     readerId,
