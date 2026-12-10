@@ -259,6 +259,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           memberCount: 1,
           personal: true,
           experiments: GRADUATED_SERVED,
+          pullRequestFooter: true,
         },
       ]);
     }),
@@ -333,6 +334,7 @@ it.effect(
             memberCount: 1,
             personal: true,
             experiments: GRADUATED_SERVED,
+            pullRequestFooter: true,
           },
         ]);
       }).pipe(Effect.provide(database));

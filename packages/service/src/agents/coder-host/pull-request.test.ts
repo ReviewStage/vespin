@@ -16,6 +16,7 @@ import {
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { updateTask } from "@repo/database/models/task-store";
+import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -206,6 +207,24 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         );
         assert.ok(JSON.parse(openings[0]?.body ?? "{}").body.startsWith(`${INPUT.body}\n\n`));
       }),
+  );
+
+  it.effect("a workspace that turned the footer off gets the description as written", () =>
+    Effect.gen(function* () {
+      const managers = yield* openManagersAgent(53);
+      const now = yield* Clock.currentTimeMillis;
+
+      yield* setWorkspacePullRequestFooter({
+        organizationId: managers.agent.organizationId,
+        on: false,
+        changedBy: managers.target.userId,
+        now: new Date(now),
+      });
+
+      const { openings } = yield* open(managers, managers.target, opened);
+
+      assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
+    }),
   );
 
   it.effect(

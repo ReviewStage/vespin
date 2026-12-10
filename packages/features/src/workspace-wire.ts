@@ -139,6 +139,7 @@ export const workspaceSchema = EffectSchema.Struct({
   personal: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   invitedBy: EffectSchema.optionalKey(EffectSchema.Struct({ name: EffectSchema.String })),
   experiments: EffectSchema.optionalKey(EffectSchema.Array(workspaceExperimentSchema)),
+  pullRequestFooter: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type Workspace = typeof workspaceSchema.Type;
@@ -188,6 +189,11 @@ export const workspaceSlugSetRequestSchema = EffectSchema.Struct({
 export const workspaceExperimentSetRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   experiment: EffectSchema.String,
+  on: EffectSchema.Boolean,
+});
+
+export const workspacePullRequestFooterSetRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
   on: EffectSchema.Boolean,
 });
 

@@ -7,6 +7,7 @@ import {
   type SubjectOrigin,
 } from "@repo/database/models/origins";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
+import { readWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
@@ -186,8 +187,10 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
     return names.get(requester);
   });
 
-const footerOf = (userId: string, agent: Agent): FooterEffect<string> =>
+const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined> =>
   Effect.gen(function* () {
+    if (!(yield* readWorkspacePullRequestFooter(agent.organizationId))) return undefined;
+
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
     const [first] = yield* readSubjectOrigins(userId, {
