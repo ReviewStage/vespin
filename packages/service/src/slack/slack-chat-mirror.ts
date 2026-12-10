@@ -55,7 +55,11 @@ const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
 const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
 
 export type ChatReplyAuthor =
-  | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
+  | {
+      readonly member: string;
+      readonly messageId?: string | undefined;
+      readonly attachments?: readonly AgentAttachment[];
+    }
   | {
       readonly manager: true;
       readonly messageId: string;
@@ -312,7 +316,7 @@ export function postChatReplyToSlack(
 
     const posted = yield* bot.reply(channelId, threadTs, content);
 
-    if (Option.isSome(posted) && "manager" in author) {
+    if (Option.isSome(posted) && author.messageId !== undefined) {
       yield* recordSlackChatMessage({
         agentId: manager.id,
         chatId: author.messageId,
@@ -323,7 +327,7 @@ export function postChatReplyToSlack(
         direct: false,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 
-      if (yield* chatAskSettled(manager, author.messageId)) {
+      if ("manager" in author && (yield* chatAskSettled(manager, author.messageId))) {
         yield* updateChatReplyInSlack(manager, author.messageId, text, AS_POSTED);
       }
     }

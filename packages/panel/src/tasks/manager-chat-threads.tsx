@@ -150,6 +150,12 @@ export function ChatSlackMark({ message }: { message: SlackMarked | undefined })
   return <SlackThreadMark href={message.slackThreadUrl} onOpen={openLink} />;
 }
 
+export function MessageSlackMark({ href }: { href: string }): ReactNode {
+  const openLink = useOpenLink();
+
+  return <SlackThreadMark href={href} onOpen={openLink} />;
+}
+
 export function ThreadSlackMark({ agentId, root }: { agentId: string; root: string }): ReactNode {
   return <ChatSlackMark message={useSlackRoot(agentId, root)} />;
 }
