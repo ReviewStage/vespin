@@ -677,6 +677,7 @@ function ChannelSaid({
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
                         typed={!sender.manager}
+                        quoteLines
                         linkCards
                         repository={drawing.repository}
                         linkStanding={drawing.linkStanding}
@@ -2253,6 +2254,7 @@ function RowBody({
               <MessageWords>
                 <Markdown
                   words={item.words}
+                  quoteLines
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}

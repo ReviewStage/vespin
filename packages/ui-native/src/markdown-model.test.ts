@@ -3,6 +3,7 @@ import {
   lineLinkCard,
   linkCardLine,
   MARKDOWN_BLOCK,
+  type MarkdownBlock,
   type MarkdownChip,
   markdownBlocks,
   markdownPlain,
@@ -49,15 +50,26 @@ describe("markdownPlain", () => {
 });
 
 describe("markdownBlocks", () => {
-  it("keeps a quote's lines apart where a paragraph's run on", () => {
-    const [words, quote] = markdownBlocks("Changes\nbelow:\n\n> Merged it:\n> • pinned", READING);
-    const [quoted] = quote?.kind === MARKDOWN_BLOCK.QUOTE ? quote.blocks : [];
+  it("keeps a quote's lines apart where a paragraph's run on, only where quote lines are asked", () => {
+    const words = "Changes\nbelow:\n\n> Merged it:\n> • pinned";
 
-    const textOf = (block: typeof words) =>
+    const quotedOf = (quoteLines: boolean) => {
+      const [, quote] = markdownBlocks(words, { ...READING, quoteLines });
+
+      return quote?.kind === MARKDOWN_BLOCK.QUOTE ? quote.blocks[0] : undefined;
+    };
+
+    const textOf = (block: MarkdownBlock | undefined) =>
       block?.kind === MARKDOWN_BLOCK.PARAGRAPH
         ? block.runs.map((run) => ("text" in run ? run.text : "")).join("")
         : undefined;
 
-    expect([textOf(words), textOf(quoted)]).toEqual(["Changes below:", "Merged it:\n• pinned"]);
+    const [paragraph] = markdownBlocks(words, { ...READING, quoteLines: true });
+
+    expect([textOf(paragraph), textOf(quotedOf(true)), textOf(quotedOf(false))]).toEqual([
+      "Changes below:",
+      "Merged it:\n• pinned",
+      "Merged it: • pinned",
+    ]);
   });
 });

@@ -216,6 +216,7 @@ export interface MarkdownReading {
   readonly now: number;
   readonly zone: string;
   readonly typed?: boolean | undefined;
+  readonly quoteLines?: boolean | undefined;
   readonly githubWords?: boolean | undefined;
   readonly diagrams?: boolean | undefined;
   readonly pictures?: Pick<ReadonlySet<string>, "has"> | undefined;
@@ -739,7 +740,8 @@ function tableBlock(node: Table, reader: Reader): MarkdownBlock {
 }
 
 function quoteBlock(node: Blockquote, outside: Reader): MarkdownBlock {
-  const reader = { ...outside, reading: { ...outside.reading, typed: true } };
+  const typed = outside.reading.typed === true || outside.reading.quoteLines === true;
+  const reader = { ...outside, reading: { ...outside.reading, typed } };
   const [first, ...rest] = node.children;
   const words = first?.type === "paragraph" ? first.children[0] : undefined;
   const marker = words?.type === "text" ? alertMarkerOf(words.value) : undefined;

@@ -368,7 +368,7 @@ function ParsedMarkdown({
 
   if (look === MARKDOWN_LOOK.TRANSCRIPT || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
     const line = look === MARKDOWN_LOOK.TRANSCRIPT_LINE;
-    const steps = line ? lineSteps : (remarkPlugins ?? TRANSCRIPT_REMARK_STEPS);
+    const steps = line ? lineSteps : remarkPlugins;
     const root = line ? cn(className, "whitespace-nowrap") : cn(MARKDOWN_CLASS.FLOW, className);
 
     return (
@@ -377,7 +377,7 @@ function ParsedMarkdown({
           mode={streaming ? "streaming" : "static"}
           className={root}
           components={transcriptComponents}
-          remarkPlugins={steps}
+          {...(steps === undefined ? {} : { remarkPlugins: steps })}
           {...(line ? { parseMarkdownIntoBlocksFn: oneBlock } : {})}
           rehypePlugins={transcriptSteps}
           {...(allowedTags === undefined ? {} : { allowedTags })}

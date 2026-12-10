@@ -282,6 +282,7 @@ test("a quote opening on an alert's marker reads as that alert, its marker taken
 test("a transcript's quote keeps each of its lines on a line of its own, as the words around it run on", () => {
   const { container } = drawn({
     look: MARKDOWN_LOOK.TRANSCRIPT,
+    remarkPlugins: [MARKDOWN_STEP.TRANSCRIPT_REMARK],
     words: "Changes\nbelow:\n\n> Merged it:\n> • pinned\n> • select runs",
   });
 
