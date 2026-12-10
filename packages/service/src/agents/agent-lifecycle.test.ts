@@ -22,7 +22,13 @@ import { agentSandboxName } from "./agent-sandbox-open.js";
 
 const BEAT_AT = new Date("2026-12-10T05:00:00Z");
 
-const UNREACHED = Layer.mergeAll(Layer.mock(Sandbox)({}), Layer.mock(HttpClient.HttpClient)({}));
+const UNREACHED = Layer.mergeAll(
+  Layer.mock(Sandbox)({}),
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("unreached")),
+  ),
+);
 
 it.layer(getTestDB())("warming an agent", (it) => {
   it.effect("hiding an archived agent's panel releases its chat hold", () =>
@@ -34,10 +40,13 @@ it.layer(getTestDB())("warming an agent", (it) => {
       const sessionId = randomUUID();
       const sandboxName = agentSandboxName(sessionId);
 
-      const [{ conversationId }] = yield* db
+      const [row] = yield* db
         .select({ conversationId: agentTable.conversationId })
         .from(agentTable)
         .where(eq(agentTable.id, agentId));
+
+      assert.ok(row);
+      const { conversationId } = row;
 
       yield* db
         .update(conversations)
