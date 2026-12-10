@@ -69,6 +69,8 @@ const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.CHAT]: managerChat.prefetch,
 };
 
+const placesPrefetched = Promise.withResolvers<void>();
+
 const PREFETCH_ORDER: readonly PlaceOnDemand[] = [
   PLACE_ON_DEMAND.TAB,
   PLACE_ON_DEMAND.CHAT,
@@ -119,7 +121,7 @@ export const managerSettingsLoaded = managerSettings.loaded;
 export const prefetchManagerSettings = managerSettings.prefetch;
 
 export function prefetchPullRequestTab(): void {
-  pullRequestTab.load().catch(() => undefined);
+  void placesPrefetched.promise.then(() => pullRequestTab.load()).catch(() => undefined);
 }
 
 export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
@@ -136,7 +138,7 @@ export function prefetchAgentPlaces(landing?: PlaceOnDemand): Promise<void> {
     (after, place) => after.then(() => PLACES_ON_DEMAND[place]()),
     first,
   ).then(
-    () => undefined,
-    () => undefined,
+    () => placesPrefetched.resolve(),
+    () => placesPrefetched.resolve(),
   );
 }
