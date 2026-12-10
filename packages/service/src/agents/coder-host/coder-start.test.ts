@@ -356,10 +356,10 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "What should I own first?",
             "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.",
             "Send nothing else: no welcome, and no list of what you can do.",
-            "When the member answers, picking one of the jobs or naming one in their own words, that job is yours: set yourself up for it in that same turn, without asking first.",
+            "When the member who made you answers, picking one of the jobs or naming one in their own words, that job is yours: set yourself up for it in that same turn, without asking first and with no line before these calls. Another member's answer is ordinary chat, not this setup.",
             "Write your own instructions with `update_agent` on your own agentId, the whole text, replacing any a template gave you: the job you now own and what stays outside it, how and when you report to the member, and whom you ask when a call is not yours to make.",
             "Make one standing check for it with `create_automation`, its runs landing on your own agentId, on a schedule that fits the job, such as every weekday at 10 for a daily sweep, after `list_automations` with your agentId shows none already does; give it your own model and effort, personal scope, and no Slack delivery.",
-            "Then reply in one `chat_send` line naming the job and the check in plain words, such as \"I'll check every weekday at 10\", and that they can change either in your settings or by telling you, and start the job's first pass at once.",
+            "Then reply in one `chat_send` line naming the job and the check in plain words, as the tools accepted them, such as \"I'll check every weekday at 10\", and that they can change either in your settings or by telling you, and start the job's first pass at once. Where a call was refused, say what stands and what did not instead.",
           ].join("\n"),
           "the kickoff reads the workspace, asks which of three jobs within its instructions to own first, its name filled in, and has the answer write its instructions and standing check",
         );
