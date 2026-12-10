@@ -311,6 +311,7 @@
     "./description-comment-live": "./src/description-comment-live.js",
     "./description-comment-model": "./src/description-comment-model.js",
     "./manager-chat-live": "./src/manager-chat-live.js",
+    "./chat-picture-places": "./src/chat-picture-places.js",
     "./manager-chat-ask": "./src/manager-chat-ask.js",
     "./manager-chat-view": "./src/manager-chat-view.js",
     "./manager-chat-thread-read": "./src/manager-chat-thread-read.js",

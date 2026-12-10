@@ -98,6 +98,30 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
     }),
   );
 
+  it.effect("an edit keeps a message's pictures but lets go of where its words placed them", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const picture = { id: "p1", mediaType: "image/png", caption: "The form", at: 12 };
+      yield* writeManagerChatMessage(owner, said(manager.id, { attachments: [picture] }));
+
+      yield* editManagerSaid({
+        userId: owner,
+        managerId: manager.id,
+        messageId: "a1b2c3d4",
+        text: "Done, the form ships today",
+        now: NOW,
+      });
+
+      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        Option.map(message, (each) => each.attachments),
+        Option.some([{ id: "p1", mediaType: "image/png", caption: "The form" }]),
+      );
+    }),
+  );
+
   it.effect("another account cannot edit a Manager's message", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

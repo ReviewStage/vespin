@@ -157,6 +157,27 @@ const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PA
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
+  it.effect("a picture keeps the place in the words it was written at", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.` }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.equal(line?.text, "Before.\n\n\n\nAfter.");
+
+      assert.deepEqual(
+        line?.attachments.map((file) => ("at" in file ? file.at : undefined)),
+        [9],
+      );
+    }),
+  );
+
   it.effect("a picture in a reply on a Slack-mirrored thread is shared in that Slack thread", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;

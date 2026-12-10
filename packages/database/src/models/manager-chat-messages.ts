@@ -454,7 +454,15 @@ function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
   return Effect.andThen(
     keepInboxMessageVersions(edited, text, now),
     Database.use((db) =>
-      db.update(inboxMessage).set({ text, editedAt: now }).where(edited).returning(MESSAGE_COLUMNS),
+      db
+        .update(inboxMessage)
+        .set({
+          text,
+          editedAt: now,
+          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
+        })
+        .where(edited)
+        .returning(MESSAGE_COLUMNS),
     ),
   );
 }
