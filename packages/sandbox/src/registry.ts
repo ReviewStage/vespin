@@ -76,6 +76,7 @@ export interface SandboxProviderEntry {
   readonly putAway?: PutAway;
   readonly swapRemovedForSnapshot?: boolean;
   readonly activity?: ProviderActivity;
+  readonly callBound?: number;
 }
 
 export interface SandboxRegistryService {
@@ -133,6 +134,7 @@ function openedOver(
     swapRemovedForSnapshot: entry.swapRemovedForSnapshot,
     activity: entry.activity,
     commands: entry.commands,
+    callBound: entry.callBound,
   });
 }
 

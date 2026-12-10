@@ -9,7 +9,19 @@ import {
   type Provider,
   type ProviderInstance,
 } from "computesdk";
-import { Cause, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  Cause,
+  Data,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Schema,
+  Semaphore,
+} from "effect";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -18,7 +30,13 @@ import {
   type NativeCommands,
   type NativeProcess,
 } from "./native-commands.js";
-import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
+import {
+  type ProviderRefusal,
+  REFUSAL,
+  type RefusalClassifier,
+  type RefusalWait,
+  refused,
+} from "./refusal.js";
 import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import { scrubbedOutput } from "./scrubbed-output.js";
 import { isShellTierJob, shellTierAttached } from "./shell-tier-jobs.js";
@@ -94,6 +112,16 @@ const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
 
+const WAIT_SLICE = Duration.seconds(30);
+
+const POLL_SHARE = 0.5;
+
+const WAITED_OUT = {
+  FIRST: Duration.millis(250),
+  RETRIES: 4,
+  LONGEST: Duration.seconds(60),
+} as const;
+
 const STALE_FILES = {
   OLDER_THAN_MINUTES: 10,
   BOUND: Duration.seconds(10),
@@ -167,6 +195,31 @@ class LeftBehind extends Data.TaggedError("LeftBehind")<{
   readonly refused: Refused;
   readonly instanceId: string;
 }> {}
+
+function waitOf({ refusal }: Refused): RefusalWait | undefined {
+  return refusal.code === REFUSAL.UNSUPPORTED ? undefined : refusal.wait;
+}
+
+function retriedWithin(refusal: Refused, elapsed: number, backoff: Duration.Duration): boolean {
+  const wait = waitOf(refusal);
+
+  return (
+    wait !== undefined &&
+    Duration.isLessThanOrEqualTo(
+      Duration.sum(Duration.millis(elapsed), wait.after ?? backoff),
+      WAITED_OUT.LONGEST,
+    )
+  );
+}
+
+const WAITED_OUT_RETRY = Schedule.max([
+  Schedule.jittered(Schedule.exponential(WAITED_OUT.FIRST)),
+  Schedule.recurs(WAITED_OUT.RETRIES),
+]).pipe(
+  Schedule.setInputType<Refused>(),
+  Schedule.while(({ input, elapsed, duration }) => retriedWithin(input, elapsed, duration)),
+  Schedule.modifyDelay(({ input, duration }) => Effect.succeed(waitOf(input)?.after ?? duration)),
+);
 
 function said(text: string): string {
   return cutText(
@@ -372,6 +425,7 @@ export interface ComputeSandboxConfig {
   readonly swapRemovedForSnapshot?: boolean | undefined;
   readonly activity?: ProviderActivity | undefined;
   readonly commands: NativeCommands;
+  readonly callBound?: number | undefined;
 }
 
 function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never> {
@@ -390,21 +444,49 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const capabilities = { ...offered, sizes: taken.sizes && offered.sizes };
   const putAway = putAwayOf(capabilities, config.putAway);
 
+  const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
+
+  const pollBound =
+    config.callBound === undefined
+      ? undefined
+      : Semaphore.makeUnsafe(Math.max(1, Math.floor(config.callBound * POLL_SHARE)));
+
+  const heldToBound = <A>(effect: Effect.Effect<A, Refused>) =>
+    bound === undefined
+      ? effect
+      : Effect.uninterruptibleMask((restore) =>
+          Effect.andThen(
+            restore(bound.take(1)),
+            Effect.flatMap(Effect.forkDetach(Effect.ensuring(effect, bound.release(1))), (sent) =>
+              restore(Fiber.join(sent)),
+            ),
+          ),
+        );
+
+  const polled = <A>(effect: Effect.Effect<A, Refused>) =>
+    pollBound === undefined ? effect : pollBound.withPermit(effect);
+
   const called = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal) => Promise<A>,
   ): Effect.Effect<A, Refused> =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) =>
-        cause instanceof Refused
-          ? cause
-          : cause instanceof CommandGone
-            ? gone(call, cause.detail)
-            : isSizeUnsupported(cause)
-              ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-              : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
-    }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
+    heldToBound(
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) =>
+          cause instanceof Refused
+            ? cause
+            : cause instanceof CommandGone
+              ? gone(call, cause.detail)
+              : isSizeUnsupported(cause)
+                ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
+                : new Refused({
+                    call,
+                    refusal: config.classify(cause),
+                    detail: causeDetail(cause),
+                  }),
+      }),
+    ).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]), Effect.retry(WAITED_OUT_RETRY));
 
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
@@ -652,8 +734,25 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
+  const endedInSlice = (process: NativeProcess, within: Duration.Duration) =>
+    polled(called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)));
+
+  const endedBySlices = (
+    process: NativeProcess,
+    within: Duration.Duration,
+  ): Effect.Effect<Option.Option<number | undefined>, Refused> => {
+    const slice = Duration.min(within, WAIT_SLICE);
+    const left = Duration.subtract(within, slice);
+
+    return Effect.flatMap(endedInSlice(process, slice), (ended) =>
+      Option.isSome(ended) || Duration.isLessThanOrEqualTo(left, Duration.zero)
+        ? Effect.succeed(ended)
+        : endedBySlices(process, left),
+    );
+  };
+
   const endedWithin = (process: NativeProcess, within: Duration.Duration) =>
-    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)).pipe(
+    endedBySlices(process, within).pipe(
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
     );

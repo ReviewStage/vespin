@@ -1,8 +1,34 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d524301990e73a5ff 100644
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..e4ee80493580443f4893d24640bae4554f0e0720 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -246,7 +246,8 @@ mkdir -- "$d"
+@@ -64,6 +64,7 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -72,6 +73,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -123,7 +125,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);
+@@ -246,7 +249,8 @@ mkdir -- "$d"
  cat > "$d/cmd"
  date +%s.%N > "$d/started"
  cat /proc/sys/kernel/random/boot_id > "$d/boot"
@@ -12,7 +38,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
  i=0
  while [ ! -s "$d/pid" ]; do
    i=$((i+1))
-@@ -270,6 +271,19 @@ if [ "$max" -gt 0 ]; then
+@@ -270,6 +274,19 @@ if [ "$max" -gt 0 ]; then
    dd if="$d/out" iflag=skip_bytes,count_bytes skip="$off" count="$max" bs=65536 status=none | base64 -w0
  fi
  `;
@@ -32,7 +58,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
  function jobScript(job, vars, script) {
    let s = `J=${JOBS_DIR}
  d=$J/${shellQuote(job)}
-@@ -560,7 +574,7 @@ ${value}`;
+@@ -560,7 +577,7 @@ ${value}`;
      }
      if (cmd.includes("\0")) throw new InstaboxError("the command contains a NUL byte", { code: "bad_request" });
      const jobId = randomSuffix(8);
@@ -41,7 +67,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
        cwd: opts.cwd,
        envs: opts.envs,
        timeoutMs: opts.timeoutMs,
-@@ -582,10 +596,30 @@ ${value}`;
+@@ -582,10 +599,30 @@ ${value}`;
      return {
        pid,
        jobId,
@@ -73,7 +99,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
    /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
    async readJob(jobId, off, max, w, signal) {
      const r = await this.exec(jobScript(jobId, { off: String(off), max: String(max), w: String(w) }, JOB_READ), {
-@@ -608,6 +642,14 @@ ${value}`;
+@@ -608,6 +645,14 @@ ${value}`;
      if (m) return { status: "exited", exitCode: Number(m[1]), bytes };
      return { status: head === "running" ? "running" : "lost", bytes };
    }
@@ -88,7 +114,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
    /** `readJob` for the wait loop. Reads change nothing, so a transient error is retried for up to 2 minutes. */
    async pollJob(jobId, off, w, until, signal) {
      let delay = 1e3;
-@@ -659,7 +701,8 @@ ${value}`;
+@@ -659,7 +704,8 @@ ${value}`;
              { code: "job_lost" }
            );
          }
@@ -98,7 +124,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
          if (r.exitCode !== 0) throw new CommandExitError(r);
          return r;
        }
-@@ -1718,28 +1761,29 @@ var Files = class {
+@@ -1718,28 +1764,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -134,7 +160,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1902,7 +1946,7 @@ var Files = class {
+@@ -1902,7 +1949,7 @@ var Files = class {
        });
      }
    }
@@ -143,7 +169,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1917,7 +1961,8 @@ var Files = class {
+@@ -1917,7 +1964,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -153,7 +179,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2133,6 +2178,12 @@ var Files = class {
+@@ -2133,6 +2181,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };
@@ -166,7 +192,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
  function arg(path) {
    return shellQuote(path.startsWith("-") ? `./${path}` : path);
  }
-@@ -2787,6 +2838,32 @@ var Sandbox = class _Sandbox {
+@@ -2787,6 +2841,32 @@ var Sandbox = class _Sandbox {
      } while (cursor);
      return out;
    }
@@ -200,10 +226,26 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d52430199
    static async kill(sandboxId, opts = {}) {
      return killMachine(new HttpClient(opts), sandboxId);
 diff --git a/dist/index.d.cts b/dist/index.d.cts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49c0bcbd85 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..75d3caec83aa8f712761bc6366fa8f7efbee5845 100644
 --- a/dist/index.d.cts
 +++ b/dist/index.d.cts
-@@ -585,6 +585,11 @@ interface CommandOptions {
+@@ -5,6 +5,7 @@ interface InstaboxErrorInit {
+     requestId?: string;
+     retryable?: boolean;
+     operationId?: string | null;
++    retryAfterSeconds?: number;
+     cause?: unknown;
+ }
+ /** Base class for every error this SDK throws. */
+@@ -17,6 +18,7 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+@@ -585,6 +587,11 @@ interface CommandOptions {
       * `InstaboxError` with code `background_unsupported`, naming what is missing.
       */
      background?: boolean;
@@ -215,7 +257,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
      /**
       * Stops the command: the request is closed, which kills the command in the sandbox, and `run` throws
       * `InstaboxError` with code `aborted`. With `background: true` it only aborts the start.
-@@ -612,12 +617,13 @@ interface CommandHandle {
+@@ -612,12 +619,13 @@ interface CommandHandle {
       * `instabox jobs wait`, `instabox jobs ls`.
       */
      jobId: string;
@@ -232,7 +274,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
       * with code `job_lost` when the job ended without an exit code (the sandbox restarted).
       */
      wait(opts?: CommandWaitOptions): Promise<CommandResult>;
-@@ -677,6 +683,14 @@ declare class Commands {
+@@ -677,6 +685,14 @@ declare class Commands {
      private pollJob;
      /** Follows a job's output until it ends. */
      private waitJob;
@@ -247,7 +289,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
  }
  
  interface ComputerUseTool {
-@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -750,6 +766,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -256,7 +298,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
  }
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
-@@ -1274,6 +1290,12 @@ declare class Sandbox {
+@@ -1274,6 +1292,12 @@ declare class Sandbox {
      static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
      /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
      static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
@@ -270,10 +312,26 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
      static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
      /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49c0bcbd85 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..75d3caec83aa8f712761bc6366fa8f7efbee5845 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -585,6 +585,11 @@ interface CommandOptions {
+@@ -5,6 +5,7 @@ interface InstaboxErrorInit {
+     requestId?: string;
+     retryable?: boolean;
+     operationId?: string | null;
++    retryAfterSeconds?: number;
+     cause?: unknown;
+ }
+ /** Base class for every error this SDK throws. */
+@@ -17,6 +18,7 @@ declare class InstaboxError extends Error {
+     readonly retryable: boolean;
+     /** For `operation_conflict` the active operation, for a failed operation its ID. */
+     readonly operationId?: string | null;
++    readonly retryAfterSeconds?: number;
+     constructor(message: string, init?: InstaboxErrorInit);
+ }
+ /**
+@@ -585,6 +587,11 @@ interface CommandOptions {
       * `InstaboxError` with code `background_unsupported`, naming what is missing.
       */
      background?: boolean;
@@ -285,7 +343,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
      /**
       * Stops the command: the request is closed, which kills the command in the sandbox, and `run` throws
       * `InstaboxError` with code `aborted`. With `background: true` it only aborts the start.
-@@ -612,12 +617,13 @@ interface CommandHandle {
+@@ -612,12 +619,13 @@ interface CommandHandle {
       * `instabox jobs wait`, `instabox jobs ls`.
       */
      jobId: string;
@@ -302,7 +360,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
       * with code `job_lost` when the job ended without an exit code (the sandbox restarted).
       */
      wait(opts?: CommandWaitOptions): Promise<CommandResult>;
-@@ -677,6 +683,14 @@ declare class Commands {
+@@ -677,6 +685,14 @@ declare class Commands {
      private pollJob;
      /** Follows a job's output until it ends. */
      private waitJob;
@@ -317,7 +375,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
  }
  
  interface ComputerUseTool {
-@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -750,6 +766,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -326,7 +384,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
  }
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
-@@ -1274,6 +1290,12 @@ declare class Sandbox {
+@@ -1274,6 +1292,12 @@ declare class Sandbox {
      static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
      /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
      static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
@@ -340,10 +398,36 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49
      static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
      /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
 diff --git a/dist/index.js b/dist/index.js
-index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696da251d0a9 100644
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..22791a18cb6d9fb4b9bdb02f1a8b82bf8edb2f98 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -190,7 +190,8 @@ mkdir -- "$d"
+@@ -8,6 +8,7 @@ var InstaboxError = class extends Error {
+   retryable;
+   /** For `operation_conflict` the active operation, for a failed operation its ID. */
+   operationId;
++  retryAfterSeconds;
+   constructor(message, init = {}) {
+     super(message, init.cause === void 0 ? void 0 : { cause: init.cause });
+     this.name = new.target.name;
+@@ -16,6 +17,7 @@ var InstaboxError = class extends Error {
+     this.requestId = init.requestId;
+     this.retryable = init.retryable ?? false;
+     this.operationId = init.operationId;
++    this.retryAfterSeconds = init.retryAfterSeconds;
+   }
+ };
+ var InstaboxAuthError = class extends InstaboxError {
+@@ -67,7 +69,8 @@ function errorFromResponse(status, body, fallbackMessage) {
+     code: typeof env?.code === "string" ? env.code : `http_${status}`,
+     requestId: typeof env?.requestId === "string" ? env.requestId : void 0,
+     retryable: typeof env?.retryable === "boolean" ? env.retryable : status >= 502 && status <= 504,
+-    operationId: typeof env?.operationId === "string" ? env.operationId : null
++    operationId: typeof env?.operationId === "string" ? env.operationId : null,
++    retryAfterSeconds: typeof env?.retryAfterSeconds === "number" ? env.retryAfterSeconds : void 0
+   };
+   const message = typeof env?.message === "string" && env.message ? env.message : fallbackMessage;
+   if (isLimitCode(init.code)) return new InstaboxQuotaError(message, init);
+@@ -190,7 +193,8 @@ mkdir -- "$d"
  cat > "$d/cmd"
  date +%s.%N > "$d/started"
  cat /proc/sys/kernel/random/boot_id > "$d/boot"
@@ -353,7 +437,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
  i=0
  while [ ! -s "$d/pid" ]; do
    i=$((i+1))
-@@ -214,6 +215,19 @@ if [ "$max" -gt 0 ]; then
+@@ -214,6 +218,19 @@ if [ "$max" -gt 0 ]; then
    dd if="$d/out" iflag=skip_bytes,count_bytes skip="$off" count="$max" bs=65536 status=none | base64 -w0
  fi
  `;
@@ -373,7 +457,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
  function jobScript(job, vars, script) {
    let s = `J=${JOBS_DIR}
  d=$J/${shellQuote(job)}
-@@ -504,7 +518,7 @@ ${value}`;
+@@ -504,7 +521,7 @@ ${value}`;
      }
      if (cmd.includes("\0")) throw new InstaboxError("the command contains a NUL byte", { code: "bad_request" });
      const jobId = randomSuffix(8);
@@ -382,7 +466,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
        cwd: opts.cwd,
        envs: opts.envs,
        timeoutMs: opts.timeoutMs,
-@@ -526,10 +540,30 @@ ${value}`;
+@@ -526,10 +543,30 @@ ${value}`;
      return {
        pid,
        jobId,
@@ -414,7 +498,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
    /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
    async readJob(jobId, off, max, w, signal) {
      const r = await this.exec(jobScript(jobId, { off: String(off), max: String(max), w: String(w) }, JOB_READ), {
-@@ -552,6 +586,14 @@ ${value}`;
+@@ -552,6 +589,14 @@ ${value}`;
      if (m) return { status: "exited", exitCode: Number(m[1]), bytes };
      return { status: head === "running" ? "running" : "lost", bytes };
    }
@@ -429,7 +513,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
    /** `readJob` for the wait loop. Reads change nothing, so a transient error is retried for up to 2 minutes. */
    async pollJob(jobId, off, w, until, signal) {
      let delay = 1e3;
-@@ -603,7 +645,8 @@ ${value}`;
+@@ -603,7 +648,8 @@ ${value}`;
              { code: "job_lost" }
            );
          }
@@ -439,7 +523,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
          if (r.exitCode !== 0) throw new CommandExitError(r);
          return r;
        }
-@@ -1662,28 +1705,29 @@ var Files = class {
+@@ -1662,28 +1708,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -475,7 +559,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1846,7 +1890,7 @@ var Files = class {
+@@ -1846,7 +1893,7 @@ var Files = class {
        });
      }
    }
@@ -484,7 +568,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1861,7 +1905,8 @@ var Files = class {
+@@ -1861,7 +1908,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -494,7 +578,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2077,6 +2122,12 @@ var Files = class {
+@@ -2077,6 +2125,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };
@@ -507,7 +591,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696d
  function arg(path) {
    return shellQuote(path.startsWith("-") ? `./${path}` : path);
  }
-@@ -2731,6 +2782,32 @@ var Sandbox = class _Sandbox {
+@@ -2731,6 +2785,32 @@ var Sandbox = class _Sandbox {
      } while (cursor);
      return out;
    }

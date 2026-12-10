@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { InstaboxQuotaError } from "@insforge/instabox-sdk";
 import { Duration, Effect, Exit, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import { instaboxRefusal } from "./provider/refusals.js";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
@@ -871,4 +873,149 @@ it.effect.each([
 
       assert.deepEqual({ opened, deleted: memory.state.deleted }, answered);
     }),
+);
+
+const promisesSettled = Effect.promise(() => Promise.resolve()).pipe(
+  Effect.andThen(TestClock.adjust(Duration.zero)),
+  Effect.repeat({ times: 50 }),
+);
+
+const WORK = { command: "work", sudo: false } as const;
+
+it.effect.each([
+  {
+    said: "a busy quota_exceeded is taken again after a short backoff",
+    refusal: { code: "quota_exceeded" },
+    notBefore: Duration.millis(150),
+    by: Duration.seconds(1),
+  },
+  {
+    said: "a rate_limited start is taken again after the seconds it names",
+    refusal: { code: "rate_limited", retryAfterSeconds: 12 },
+    notBefore: Duration.seconds(11),
+    by: Duration.seconds(13),
+  },
+])("past the call bound a call waits rather than fails, and $said", ({ refusal, notBefore, by }) =>
+  Effect.gen(function* () {
+    const held = Promise.withResolvers<void>();
+    const counted = { busyLeft: 1, inFlight: 0, mostInFlight: 0 };
+
+    const memory = memorySandbox(
+      {
+        start: async (command) => {
+          if (command.ask.args[0] === "refused" && counted.busyLeft > 0) {
+            counted.busyLeft -= 1;
+            throw new InstaboxQuotaError("too many at once", {
+              status: 429,
+              retryable: true,
+              ...refusal,
+            });
+          }
+
+          counted.inFlight += 1;
+          counted.mostInFlight = Math.max(counted.mostInFlight, counted.inFlight);
+          await held.promise;
+          counted.inFlight -= 1;
+        },
+      },
+      { callBound: 2, classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const [refused, ...holding] = yield* Effect.forEach(
+      ["refused", "held", "held", "held"],
+      (arg) => Effect.forkChild(memory.service.start(NAME, { ...WORK, args: [arg] })),
+    );
+
+    yield* promisesSettled;
+    const inFlightAtBound = counted.inFlight;
+    held.resolve();
+    const heldStarts = yield* Effect.forEach(holding, (start) => Fiber.join(start));
+    yield* promisesSettled;
+    yield* TestClock.adjust(Duration.subtract(notBefore, Duration.millis(1)));
+    const waitedOut = refused?.pollUnsafe() === undefined;
+    yield* TestClock.adjust(Duration.subtract(by, notBefore));
+    const retried = refused === undefined ? undefined : yield* Fiber.join(refused);
+
+    assert.equal(inFlightAtBound, 2);
+    assert.equal(counted.mostInFlight, 2);
+    assert.ok(waitedOut);
+    assert.deepEqual(
+      [...heldStarts, retried].map((id) => typeof id),
+      ["string", "string", "string", "string"],
+    );
+  }),
+);
+
+it.effect("a caller that gives up keeps its slot until the provider answers", () =>
+  Effect.gen(function* () {
+    const held = Promise.withResolvers<void>();
+    const reached: string[] = [];
+
+    const memory = memorySandbox(
+      {
+        start: async (command) => {
+          reached.push(command.ask.args[0] ?? "");
+
+          if (command.ask.args[0] === "slow") await held.promise;
+        },
+      },
+      { callBound: 1, classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const slow = yield* Effect.forkChild(memory.service.start(NAME, { ...WORK, args: ["slow"] }));
+
+    yield* promisesSettled;
+    yield* Fiber.interrupt(slow);
+
+    const next = yield* Effect.forkChild(memory.service.start(NAME, { ...WORK, args: ["next"] }));
+
+    yield* promisesSettled;
+    const reachedWhileHeld = [...reached];
+    held.resolve();
+    const started = yield* Fiber.join(next);
+
+    assert.deepEqual(reachedWhileHeld, ["slow"]);
+    assert.deepEqual(reached, ["slow", "next"]);
+    assert.equal(typeof started, "string");
+  }),
+);
+
+it.effect("a retry whose wait would end past a minute is not taken", () =>
+  Effect.gen(function* () {
+    const counted = { attempts: 0 };
+
+    const memory = memorySandbox(
+      {
+        start: async () => {
+          counted.attempts += 1;
+
+          throw new InstaboxQuotaError("too many starts", {
+            status: 429,
+            code: "rate_limited",
+            retryable: true,
+            retryAfterSeconds: 40,
+          });
+        },
+      },
+      { classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const start = yield* Effect.forkChild(
+      Effect.flip(memory.service.start(NAME, { ...WORK, args: [] })),
+    );
+
+    yield* promisesSettled;
+    yield* TestClock.adjust(Duration.seconds(41));
+    yield* promisesSettled;
+    const failure = yield* Fiber.join(start);
+
+    assert.equal(counted.attempts, 2);
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
 );
