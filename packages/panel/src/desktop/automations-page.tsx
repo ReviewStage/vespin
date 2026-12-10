@@ -59,8 +59,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  GAP,
-  Inline,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
@@ -695,16 +693,16 @@ function AutomationsTabs({
   ] as const;
 
   return (
-    <Inline gap={GAP.SECTION}>
+    <>
       <ChoiceBar<AutomationsTabKind>
         label={AUTOMATIONS_TABS_HEARD.TABS}
         items={tabs}
         value={tab}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
+        look={CHOICE_BAR_LOOK.UNDERLINE}
         onChange={(kind) => door.open({ kind })}
       />
       {children}
-    </Inline>
+    </>
   );
 }
 
