@@ -665,7 +665,20 @@ const WAITING = {
 it.effect.each([
   {
     name: "keeps a turn under way past Gemini's silence limit while a command agy moved to the background still runs, though the model wrote after it",
-    updates: [{ sessionUpdate: "tool_call", ...BACKGROUNDED }, WAITING],
+    updates: [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: RUN_COMMAND.toolCallId,
+        kind: RUN_COMMAND.kind,
+        title: "sleep 1500",
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "in_progress",
+      },
+      WAITING,
+    ],
     end: undefined,
   },
   {
@@ -676,6 +689,9 @@ it.effect.each([
         sessionUpdate: "tool_call_update",
         toolCallId: RUN_COMMAND.toolCallId,
         status: "completed",
+        content: [
+          { type: "content", content: { type: "text", text: "Command exited with code 0." } },
+        ],
       },
       WAITING,
     ],

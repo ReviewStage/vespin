@@ -283,8 +283,10 @@ const HeardUpdateSchema = Schema.Struct({
   toolCallId: Schema.optionalKey(Schema.String),
   kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  content: Schema.optionalKey(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+  content: Schema.optionalKey(Schema.Unknown),
 });
+
+const ChunkTextSchema = Schema.Struct({ text: Schema.String });
 
 const decodeSettings = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
@@ -298,6 +300,7 @@ const decodePromptResult = Schema.decodeUnknownOption(PromptResultSchema);
 const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSchema);
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
+const decodeChunkText = Schema.decodeUnknownOption(ChunkTextSchema);
 
 interface ConfigOption {
   readonly id: string;
@@ -537,14 +540,21 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
     for (const call of heard.calls) if (!heard.commands.has(call)) heard.calls.delete(call);
   }
 
-  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
+  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) {
+    heard.said += Option.match(decodeChunkText(content), {
+      onSome: ({ text }) => text,
+      onNone: () => "",
+    });
+  }
 
   const isCall =
     sessionUpdate === GEMINI_UPDATE.TOOL_CALL || sessionUpdate === GEMINI_UPDATE.TOOL_CALL_UPDATE;
 
-  if (!isCall || toolCallId === undefined || status === undefined || status === null) return;
+  if (!isCall || toolCallId === undefined) return;
 
   if (kind === COMMAND_KIND) heard.commands.add(toolCallId);
+
+  if (status === undefined || status === null) return;
 
   if (CALL_UNDER_WAY.has(status)) heard.calls.add(toolCallId);
   else heard.calls.delete(toolCallId);
