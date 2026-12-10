@@ -3038,7 +3038,7 @@ function PullRequestTabBody({
                       items={tabsOf(parts, published, held, changes, chapters)}
                       value={view}
                       onChange={onView}
-                      look={CHOICE_BAR_LOOK.FILL}
+                      look={CHOICE_BAR_LOOK.UNDERLINE}
                       fold={tabsFold}
                       panels={ids}
                     />
