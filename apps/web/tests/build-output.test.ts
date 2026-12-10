@@ -18,7 +18,6 @@ import {
 } from "../server/build-output";
 import {
   bundledFunction,
-  commonJsDynamicImportChunks,
   functionBundlePlan,
   profilerBinaryFiles,
 } from "../server/function-bundles";
@@ -47,6 +46,13 @@ const LOAD_ENVIRONMENT = { PATH: process.env.PATH ?? "" } as const;
 
 const LOAD_CONCURRENCY = 4;
 
+const COMMON_JS_FORMAT = "cjs";
+
+const SPLIT_CHUNKS = join("chunks", "");
+
+const NAMES_LOST_BEHIND_IMPORT =
+  "const lost = []; for (const [chunk, source] of JSON.parse(process.argv[1])) { const built = await import(chunk).catch((error) => error); if (built instanceof Error) { lost.push(`${chunk}: ${built.message}`); continue; } if (source === null) continue; const names = Object.keys(await import(source)).filter((name) => !(name in built)); if (names.length > 0) lost.push(`${chunk} lost ${names.join(', ')}`); } console.log(JSON.stringify(lost));";
+
 const execFileAsync = promisify(execFile);
 
 interface EmittedTree {
@@ -54,6 +60,7 @@ interface EmittedTree {
   readonly functions: readonly EmittedFunction[];
   readonly paths: readonly string[];
   readonly metafile: Metafile;
+  readonly outdir: string;
 }
 
 let emittedTree: Promise<EmittedTree> | undefined;
@@ -95,7 +102,7 @@ async function emitTree(): Promise<EmittedTree> {
 
   const paths = await emitBuildOutput({ outputDirectory, functions });
 
-  return { outputDirectory, functions, paths, metafile };
+  return { outputDirectory, functions, paths, metafile, outdir };
 }
 
 function emitted(tree: EmittedTree, path: string): EmittedFunction {
@@ -142,11 +149,29 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
   }
 });
 
-test("no CommonJS module is split behind import(), where its chunk would drop its named exports", {
+test("every chunk behind import() loads, and a CommonJS module's keeps the names Node gives it", {
   timeout: 180_000,
 }, async () => {
-  const { metafile } = await emitFromTask();
-  assert.deepEqual(commonJsDynamicImportChunks(metafile, WEB), []);
+  const { metafile, outdir } = await emitFromTask();
+
+  const chunks = Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) =>
+    entryPoint !== undefined && relative(outdir, join(WEB, output)).startsWith(SPLIT_CHUNKS)
+      ? [
+          [
+            join(WEB, output),
+            metafile.inputs[entryPoint]?.format === COMMON_JS_FORMAT ? join(WEB, entryPoint) : null,
+          ] as const,
+        ]
+      : [],
+  );
+
+  const checked = await execFileAsync(
+    process.execPath,
+    ["--input-type=module", "-e", NAMES_LOST_BEHIND_IMPORT, JSON.stringify(chunks)],
+    { cwd: outdir, encoding: "utf8", env: LOAD_ENVIRONMENT },
+  );
+
+  assert.deepEqual(JSON.parse(checked.stdout), []);
 });
 
 test("each .func loads with nothing above it available", { timeout: 180_000 }, async () => {
