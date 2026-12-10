@@ -97,7 +97,7 @@ function quietOnDemand<Loaded, Props extends object>(
     const [failed, setFailed] = useState<LoadFailure>();
 
     useEffect(() => {
-      if (landed !== undefined) return;
+      if (landed !== undefined || place.loaded()) return;
       let mounted = true;
 
       place.load().then(
@@ -115,6 +115,7 @@ function quietOnDemand<Loaded, Props extends object>(
     }, [landed]);
 
     if (failed !== undefined) throw failed.cause;
+
     const drawn = landed ?? place.landed();
 
     return drawn === undefined ? null : createElement(pick(drawn), props);
