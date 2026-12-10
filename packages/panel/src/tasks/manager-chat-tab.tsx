@@ -74,7 +74,7 @@ import {
   GlyphSlot,
   NewMessagesRule,
   PlaceholderScope,
-  SlackWrittenMark,
+  SlackThreadMark,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
@@ -270,7 +270,7 @@ interface RowThread {
 function slackMarkOf(message: ManagerChatLiveMessage): ReactNode {
   if (message.slackMirrored === true) return <ChatSlackMark message={message} />;
 
-  return message.slackWritten === true ? <SlackWrittenMark /> : null;
+  return message.slackWritten === true ? <SlackThreadMark /> : null;
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {

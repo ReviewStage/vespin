@@ -4,7 +4,6 @@ import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/pro
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { Badge } from "../badge/badge.js";
 import { TextLink } from "../text-link/text-link.js";
-import { Tooltip } from "../tooltip/hint.js";
 
 export function SlackThreadMark({
   href,
@@ -33,19 +32,5 @@ export function SlackThreadMark({
     <TextLink href={href} newTab onClick={press}>
       {mark}
     </TextLink>
-  );
-}
-
-export function SlackWrittenMark(): React.JSX.Element {
-  return (
-    <Tooltip label={CHAT_THREAD_WORDS.WRITTEN_IN_SLACK}>
-      <span
-        role="img"
-        aria-label={CHAT_THREAD_WORDS.WRITTEN_IN_SLACK}
-        className="ui-slack-written-mark inline-flex"
-      >
-        <ProviderMark provider={MARK_PROVIDER.SLACK} size={PROVIDER_MARK_SIZE.CAPTION} />
-      </span>
-    </Tooltip>
   );
 }
