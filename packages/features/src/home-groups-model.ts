@@ -63,8 +63,13 @@ interface CutRows {
   readonly cut: readonly (readonly DrawnTaskRow[])[];
 }
 
-interface PlacedRun<Agent> {
+interface PinnedRun<Agent> {
+  readonly id: string;
   readonly run: HomeRun<Agent>;
+}
+
+interface Pin {
+  readonly id: string;
   readonly place: PinPlace;
 }
 
@@ -136,40 +141,54 @@ function runTogether<Agent>(entries: readonly HomeRun<Agent>[]): readonly HomeRu
   return runs;
 }
 
-function pinnedBranches<Agent>(rows: readonly DrawnTaskRow[]): readonly PlacedRun<Agent>[] {
-  const branches: { readonly place: PinPlace; readonly rows: DrawnTaskRow[] }[] = [];
+function pinnedBranches<Agent>(rows: readonly DrawnTaskRow[]): readonly PinnedRun<Agent>[] {
+  const branches: { readonly id: string; readonly rows: DrawnTaskRow[] }[] = [];
 
   for (const row of rows) {
     const open = branches.at(-1);
 
-    if (row.depth > 0 && open !== undefined) {
-      open.rows.push(row);
-      continue;
-    }
-
-    const { pinPosition, pinnedAt } = row.task;
-    branches.push({ place: { position: pinPosition, at: pinnedAt ?? 0 }, rows: [row] });
+    if (row.depth > 0 && open !== undefined) open.rows.push(row);
+    else branches.push({ id: row.task.id, rows: [row] });
   }
 
-  return branches.map(({ place, rows: branch }) => ({
+  return branches.map(({ id, rows: branch }) => ({
+    id,
     run: { kind: HOME_RUN.ROWS, rows: branch },
-    place,
   }));
+}
+
+function pinRanks<Agent extends HomeManager>(
+  group: TaskTreeGroup | undefined,
+  managers: readonly PinnedManager<Agent>[],
+): ReadonlyMap<string, number> {
+  const pins: readonly Pin[] = [
+    ...(group?.rows ?? []).flatMap(({ task, depth }) =>
+      depth === 0
+        ? [{ id: task.id, place: { position: task.pinPosition, at: task.pinnedAt ?? 0 } }]
+        : [],
+    ),
+    ...managers.map(({ agent, place }) => ({ id: agent.id, place })),
+  ];
+
+  return new Map(inPinOrder(pins, (pin) => pin.place).map((pin, at) => [pin.id, at]));
 }
 
 function pinnedRuns<Agent extends HomeManager>(
   group: TaskTreeGroup | undefined,
   managers: readonly PinnedManager<Agent>[],
+  ranks: ReadonlyMap<string, number>,
 ): readonly HomeRun<Agent>[] {
-  const placed: readonly PlacedRun<Agent>[] = [
+  const runs: readonly PinnedRun<Agent>[] = [
     ...pinnedBranches<Agent>(group?.rows ?? []),
-    ...managers.map(({ agent, place }) => ({
+    ...managers.map(({ agent }) => ({
+      id: agent.id,
       run: { kind: HOME_RUN.MANAGER, agent } as const,
-      place,
     })),
   ];
 
-  return runTogether(inPinOrder(placed, (each) => each.place).map((each) => each.run));
+  const rank = (each: PinnedRun<Agent>) => ranks.get(each.id) ?? ranks.size;
+
+  return runTogether(runs.toSorted((a, b) => rank(a) - rank(b)).map((each) => each.run));
 }
 
 function emptyLeft(group: TaskTreeGroup | undefined): TaskTreeGroup | undefined {
@@ -191,7 +210,9 @@ export function homeGroups<Agent extends HomeManager>(input: {
 
   const unreadManagers = input.managers.filter(managerChatUnread);
   const readManagers = input.managers.filter((agent) => !managerChatUnread(agent));
-  const pinnedManagers = pinnedManagersOf(readManagers, input.pins);
+  const everyPinnedManager = pinnedManagersOf(input.managers, input.pins);
+  const ranks = pinRanks(tree.pinned, everyPinnedManager);
+  const pinnedManagers = everyPinnedManager.filter(({ agent }) => !managerChatUnread(agent));
   const pinnedIds = new Set(pinnedManagers.map(({ agent }) => agent.id));
 
   const entries: readonly HomeRun<Agent>[] = [
@@ -203,7 +224,7 @@ export function homeGroups<Agent extends HomeManager>(input: {
 
   return {
     unread: runTogether(entries),
-    pinned: pinnedRuns(pinnedLeft, pinnedManagers),
+    pinned: pinnedRuns(pinnedLeft, pinnedManagers, ranks),
     tree:
       cuts.length === 0
         ? tree

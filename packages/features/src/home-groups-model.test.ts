@@ -95,6 +95,39 @@ it("holds pinned tasks and pinned Managers in one pin order, each unread one in 
   });
 });
 
+it("keeps the pinned tasks in the same order whether a pinned Manager among them reads unread or not", () => {
+  const loose = task("Loose pin", { pinnedAt: 20 });
+  const placed = task("Placed pin", { pinnedAt: 30, pinPosition: "a2" });
+
+  const tree: TaskTree = {
+    pinned: {
+      kind: TASK_TREE_GROUP.PINNED,
+      key: TASK_TREE_GROUP.PINNED,
+      title: "Pinned",
+      rows: [
+        { task: loose, depth: 0, open: undefined },
+        { task: placed, depth: 0, open: undefined },
+      ],
+    },
+    following: undefined,
+    sections: [],
+    tasksHead: "My tasks",
+    tasks: [],
+  };
+
+  const read = manager("Release manager", {});
+  const unread = { ...read, saidAt: 30_000 };
+  const pins = [{ agentId: read.id, taskId: null, pinnedAt: 10, pinPosition: "a1" }];
+
+  expect([
+    names(homeGroups({ tree, managers: [read], pins }).pinned),
+    names(homeGroups({ tree, managers: [unread], pins }).pinned),
+  ]).toEqual([
+    ["Loose pin", "Release manager", "Placed pin"],
+    ["Loose pin", "Placed pin"],
+  ]);
+});
+
 it("counts Later's open items and the workspace's automations, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
   const later = [
     { savedAt: 1, remindAt: null, completedAt: null },
