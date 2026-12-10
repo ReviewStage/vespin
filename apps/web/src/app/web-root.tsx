@@ -8,6 +8,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import { browserLinkPlatform } from "../link-platform";
 import { fetchTakingEarlySession } from "./early-session";
+import { preloadForLanding } from "./landing-preloads";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { composeWeb, WebHostTag } from "./web-host";
 import type { WebPanel } from "./web-panel";
@@ -43,6 +44,7 @@ function panelAfterHost(
 
   document.addEventListener("visibilitychange", noteHidden);
   startMarkdownForLanding(history.location.pathname);
+  preloadForLanding(history.location.pathname);
 
   return new Promise<WebPanel>((resolve, reject) => {
     setTimeout(() => {

@@ -525,12 +525,11 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   }, [listStanding, collections]);
 }
 
-function useInboxLandsOnFirstUse(tasks: SidebarTasksControl): void {
-  const usable = tasks.listStanding !== HELD_STANDING.NEVER;
+function useInboxStartsWithShell(): void {
   const inboxOn = useInboxOn();
   useEffect(() => {
-    if (usable && inboxOn) void landPlaces([PLACE_ON_DEMAND.INBOX]);
-  }, [usable, inboxOn]);
+    if (inboxOn) void landPlaces([PLACE_ON_DEMAND.INBOX]);
+  }, [inboxOn]);
 }
 
 const HeldChiefOfStaff = memo(ChiefOfStaffGroup);
@@ -561,7 +560,7 @@ function SidebarColumn({
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
-  useInboxLandsOnFirstUse(tasks);
+  useInboxStartsWithShell();
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const runs = useVirtualRuns();

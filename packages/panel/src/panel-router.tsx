@@ -36,8 +36,6 @@ import {
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
 import {
-  inboxPageLoaded,
-  landPlaces,
   PLACE_ON_DEMAND,
   type PlaceOnDemand,
   prefetchAgentPlaces,
@@ -116,14 +114,6 @@ const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: 
 function markdownFirst(): Promise<void> | undefined {
   return markdownLoaded() ? undefined : loadMarkdown();
 }
-
-function inboxFirst(): Promise<void> | undefined {
-  return markdownLoaded() && inboxPageLoaded()
-    ? undefined
-    : Promise.all([loadMarkdown(), landPlaces([PLACE_ON_DEMAND.INBOX])]).then(() => undefined);
-}
-
-const MARKDOWN_LOADERS: ReadonlySet<unknown> = new Set([markdownFirst, inboxFirst]);
 
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -262,7 +252,7 @@ const inboxRoute = createRoute({
     });
   },
   component: InboxPlace,
-  loader: inboxFirst,
+  loader: markdownFirst,
 });
 
 const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/" });
@@ -645,7 +635,7 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   const landing = matchedRoutes.flatMap((route) => PLACES_DRAWN_ON_DEMAND.get(route) ?? []);
 
   if (landing.length > 0) void prefetchAgentPlaces(landing);
-  const drawsMarkdown = matchedRoutes.some((route) => MARKDOWN_LOADERS.has(route.options.loader));
+  const drawsMarkdown = matchedRoutes.some((route) => route.options.loader === markdownFirst);
 
   return Promise.all([
     ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
