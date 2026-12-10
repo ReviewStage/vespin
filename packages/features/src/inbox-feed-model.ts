@@ -91,10 +91,8 @@ export function feedReminderMark(
   };
 }
 
-export function earlierRepliesWords(count: number | undefined): string {
-  if (count === undefined) return "Earlier replies";
-
-  return countWords(count, { one: "earlier reply", many: "earlier replies" });
+export function earlierMessagesWords(count: number): string {
+  return countWords(count, { one: "earlier message", many: "earlier messages" });
 }
 
 interface FeedStanding {
