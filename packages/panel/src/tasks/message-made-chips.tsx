@@ -4,10 +4,18 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
-import { GLYPH_INK, GlyphSlot, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
+import {
+  GLYPH_INK,
+  GlyphSlot,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextButton,
+} from "@repo/ui";
 import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -58,25 +66,69 @@ function thingKey(thing: MadeThing): string {
   }
 }
 
-function madeChips(
-  made: readonly MadeThing[],
+const NOTHING_UNDER: readonly MadeThing[] = [];
+
+function underOf(thing: MadeThing): readonly MadeThing[] {
+  return thing.kind === MADE_KIND.PULL_REQUEST ? NOTHING_UNDER : (thing.under ?? NOTHING_UNDER);
+}
+
+function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors): ReactNode {
+  const link = madeLink(thing, stepOf);
+
+  return link === undefined ? undefined : linkChip(link.href, link.words, doors);
+}
+
+const SHOWN_BEFORE_MORE = 3;
+
+function everyUnder(thing: MadeThing): readonly MadeThing[] {
+  return underOf(thing).flatMap((each) => [each, ...everyUnder(each)]);
+}
+
+function chipsOf(
+  things: readonly MadeThing[],
   stepOf: WorkspaceStepOf,
   doors: MentionDoors,
-): readonly ReactNode[] {
-  return made.flatMap((thing) => {
-    const link = madeLink(thing, stepOf);
-    const chip = link === undefined ? undefined : linkChip(link.href, link.words, doors);
+): ReactNode {
+  return things.map((thing) => (
+    <Fragment key={thingKey(thing)}>{chipOf(thing, stepOf, doors)}</Fragment>
+  ));
+}
 
-    return chip === undefined ? [] : [<Fragment key={thingKey(thing)}>{chip}</Fragment>];
-  });
+function MadeChips({
+  every,
+  stepOf,
+  doors,
+}: {
+  every: readonly MadeThing[];
+  stepOf: WorkspaceStepOf;
+  doors: MentionDoors;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const hidden = every.length - SHOWN_BEFORE_MORE;
+
+  if (open || hidden <= 1) return chipsOf(every, stepOf, doors);
+
+  return (
+    <>
+      {chipsOf(every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        <TextButton aria-expanded={false} onClick={() => setOpen(true)}>
+          <ReplayUnmask>{`+${hidden} more`}</ReplayUnmask>
+        </TextButton>
+      </Text>
+    </>
+  );
 }
 
 export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefined }): ReactNode {
   const doors = useMentionDoors();
   const stepOf = useWorkspaceStepOf();
-  const chips = made === undefined ? [] : madeChips(made, stepOf, doors);
 
-  if (chips.length === 0) return null;
+  const every = (made ?? NOTHING_UNDER)
+    .flatMap((thing) => [thing, ...everyUnder(thing)])
+    .filter((thing) => chipOf(thing, stepOf, doors) !== undefined);
+
+  if (every.length === 0) return null;
 
   return (
     <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
@@ -87,7 +139,7 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
         </Text>
-        {chips}
+        <MadeChips every={every} stepOf={stepOf} doors={doors} />
       </div>
     </div>
   );
