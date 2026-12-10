@@ -935,10 +935,6 @@ body {
   width: 320px;
 }
 
-.catalog-tab-row[data-frame="true"] {
-  background: var(--ui-color-sidebar);
-}
-
 .catalog-end-mark {
   display: inline-flex;
   width: 14px;
