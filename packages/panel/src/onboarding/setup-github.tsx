@@ -6,6 +6,7 @@ import {
   githubHeldVerb,
 } from "@repo/features/github-held-elsewhere";
 import {
+  byLastPushed,
   GITHUB_ACCESS,
   type GitHubAccess,
   type GitHubRepositoriesAnswer,
@@ -13,7 +14,14 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { andList, loadingWords, noMatchWords, readFailedWords, TERM } from "@repo/features/words";
+import {
+  andList,
+  loadingWords,
+  noMatchWords,
+  readFailedWords,
+  SELECTION_WORDS,
+  TERM,
+} from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -24,11 +32,13 @@ import {
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
+  Checkbox,
   ChoiceBar,
   ChoiceList,
   type ChoiceOption,
   ErrorLine,
   GAP,
+  Inline,
   MARK_PROVIDER,
   NoticeCard,
   ProviderButton,
@@ -115,11 +125,7 @@ function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checkl
 
   for (const one of [...reached, ...unchecked]) byName.set(one.fullName.toLowerCase(), one);
 
-  const repositories = [...byName.values()].sort(
-    (one, other) =>
-      other.updatedAt - one.updatedAt ||
-      one.fullName.localeCompare(other.fullName, undefined, { sensitivity: "base" }),
-  );
+  const repositories = [...byName.values()].sort(byLastPushed);
 
   return {
     rows: repositories.map((one) => ({ fullName: one.fullName, private: one.private })),
@@ -154,7 +160,7 @@ function tokenChecklist(
     if (!onApp.has(key)) byName.set(key, one);
   }
 
-  const offered = [...byName.values()].sort((one, other) => other.updatedAt - one.updatedAt);
+  const offered = [...byName.values()].sort(byLastPushed);
   const unnamed = listed.filter((one) => !byName.has(one.fullName.toLowerCase()));
 
   const rows = [...offered, ...unnamed].map((one): ListedRepository => {
@@ -170,7 +176,11 @@ function tokenChecklist(
   const empty =
     listing.data !== undefined ? WORDS.NONE : listing.isError ? WORDS.NOT_READ : WORDS.READING;
 
-  return { rows, checked: listed.map((one) => one.fullName), empty };
+  const checked = rows.flatMap((one) =>
+    held.has(one.fullName.toLowerCase()) ? [one.fullName] : [],
+  );
+
+  return { rows, checked, empty };
 }
 
 function countOf(checked: number): string | undefined {
@@ -276,6 +286,15 @@ function RepositoryChecklist({
   const [query, setQuery] = useState("");
   const sought = query.trim().toLowerCase();
   const shown = list.rows.filter((one) => one.fullName.toLowerCase().includes(sought));
+  const choosable = shown.flatMap((one) => (one.disabled === undefined ? [one.fullName] : []));
+  const chosen = choosable.filter((one) => list.checked.includes(one));
+
+  const every = chosen.length === choosable.length;
+
+  const chooseEvery = (all: boolean) => {
+    if (!all) for (const one of chosen) onToggle(one, false);
+    else for (const one of choosable) if (!chosen.includes(one)) onToggle(one, true);
+  };
 
   const options: readonly ChoiceOption<string>[] = shown.map((one) => {
     const { owner, name } = namesOf(one.fullName);
@@ -304,12 +323,22 @@ function RepositoryChecklist({
 
   return (
     <Stack gap={GAP.CONTROL}>
-      <SearchField
-        label={WORDS.SEARCH}
-        placeholder={WORDS.SEARCH}
-        value={query}
-        onChange={setQuery}
-      />
+      <Inline wrap={false} growFirst>
+        <SearchField
+          label={WORDS.SEARCH}
+          placeholder={WORDS.SEARCH}
+          value={query}
+          onChange={setQuery}
+        />
+        {readOnly || choosable.length === 0 ? null : (
+          <Checkbox
+            label={every ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL}
+            checked={chosen.length > 0 && every}
+            mixed={chosen.length > 0 && !every}
+            onChange={chooseEvery}
+          />
+        )}
+      </Inline>
       <SettingsSection>
         {options.length === 0 ? (
           <SettingsLine>{empty}</SettingsLine>
