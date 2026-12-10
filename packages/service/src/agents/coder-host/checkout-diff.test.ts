@@ -176,3 +176,71 @@ test("a file whose patch runs past the diff's byte bound is still listed, its pa
     },
   );
 });
+
+const CUT_AFTER_BIG_FILE = [
+  "diff --git a/data/big.json b/data/big.json",
+  "new file mode 100644",
+  "index 0000000..1234567",
+  "--- /dev/null",
+  "+++ b/data/big.json",
+  "@@ -0,0 +1,5000 @@",
+  "",
+].join("\n");
+
+test.each([
+  {
+    cut: "inside its +++ line",
+    next: [
+      "diff --git a/data/fixture.json b/data/fixture.json",
+      "new file mode 100644",
+      "index 0000000..7654321",
+      "--- /dev/null",
+      "+++ b/data/fi",
+    ],
+    listed: { path: "data/fixture.json", previousPath: null, additions: 0 },
+  },
+  {
+    cut: "inside its rename to line, its two paths of different lengths",
+    next: [
+      "diff --git a/fixture.json b/data/moved/fixture.json",
+      "similarity index 90%",
+      "rename from fixture.json",
+      "rename to data/mo",
+    ],
+    listed: { path: "data/moved/fixture.json", previousPath: "fixture.json", additions: 0 },
+  },
+  {
+    cut: "right after a line break",
+    next: [
+      "diff --git a/data/fixture.json b/data/fixture.json",
+      "--- a/data/fixture.json",
+      "+++ b/data/fixture.json",
+      "@@ -1 +1,2 @@",
+      "+kept",
+      "",
+    ],
+    listed: { path: "data/fixture.json", previousPath: null, additions: 1 },
+  },
+  {
+    cut: "right after its header line, which alone cannot name a renamed file",
+    next: ["diff --git a/fixture.json b/data/moved/fixture.json", ""],
+    listed: null,
+  },
+])("a diff cut $cut lists the cut file by its whole lines", ({ next, listed }) => {
+  const tail = next.join("\n");
+  const length = CHECKOUT_DIFF_BOUNDS.MAX_BYTES - CUT_AFTER_BIG_FILE.length - tail.length - 1;
+  const read = checkoutDiffFiles(`${CUT_AFTER_BIG_FILE}${"+".padEnd(length, "x")}\n${tail}`);
+
+  assert.deepEqual(
+    read.files.map(({ path, previousPath, additions, omitted }) => ({
+      path,
+      previousPath,
+      additions,
+      omitted,
+    })),
+    [
+      { path: "data/big.json", previousPath: null, additions: 1, omitted: PATCH_OMITTED.TOO_LARGE },
+      ...(listed === null ? [] : [{ ...listed, omitted: PATCH_OMITTED.TOO_LARGE }]),
+    ],
+  );
+});

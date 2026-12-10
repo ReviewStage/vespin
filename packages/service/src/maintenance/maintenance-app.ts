@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
-import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
@@ -75,7 +74,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
         Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
       ),
-    pruneMachineAsks,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
     nudgeQuietTasks: (now) =>
