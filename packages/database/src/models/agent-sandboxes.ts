@@ -1,3 +1,4 @@
+import { SANDBOX_RECORD_KIND } from "@repo/wire";
 import {
   and,
   asc,
@@ -9,6 +10,7 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   type SQL,
   type SQLWrapper,
@@ -16,7 +18,13 @@ import {
 } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import {
   AGENT_SANDBOX_STATE,
@@ -25,6 +33,7 @@ import {
   agentSandboxTable,
 } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
+import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import {
@@ -148,18 +157,62 @@ const ReleaseRowSchema = Schema.Struct({
 
 export type AgentSandboxRelease = typeof ReleaseRowSchema.Type;
 
+const sessionsNaming = (db: DatabaseClient, placed?: SQL) =>
+  db
+    .select({ sessionId: agentSessionSandboxTable.sessionId })
+    .from(agentSessionSandboxTable)
+    .where(and(eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName), placed));
+
 const findReleasable = SqlSchema.findAll({
-  Request: Schema.Struct({ ...BoundsSchema.fields, limit: Schema.Int, releasing: Schema.Boolean }),
+  Request: Schema.Struct({
+    ...BoundsSchema.fields,
+    namespace: Schema.String,
+    providers: Schema.Array(Schema.String),
+    limit: Schema.Int,
+    releasing: Schema.Boolean,
+  }),
   Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ limit, releasing, ...bounds }) =>
+  execute: ({ namespace, providers, limit, releasing, ...bounds }) =>
     Database.use((db) =>
       db
         .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
         .from(agentSandboxTable)
         .where(
-          releasing
-            ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
-            : and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), releaseDue(bounds)),
+          and(
+            releasing
+              ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
+              : and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), releaseDue(bounds)),
+            or(
+              exists(
+                sessionsNaming(
+                  db,
+                  and(
+                    eq(agentSessionSandboxTable.namespace, namespace),
+                    inArray(agentSessionSandboxTable.provider, [...providers]),
+                  ),
+                ),
+              ),
+              and(
+                notExists(sessionsNaming(db)),
+                or(
+                  sql`starts_with(${agentSandboxTable.sandboxName}, ${namespace})`,
+                  exists(
+                    db
+                      .select({ id: sandboxNamespaceRecordTable.id })
+                      .from(sandboxNamespaceRecordTable)
+                      .where(
+                        and(
+                          eq(sandboxNamespaceRecordTable.namespace, namespace),
+                          inArray(sandboxNamespaceRecordTable.provider, [...providers]),
+                          eq(sandboxNamespaceRecordTable.kind, SANDBOX_RECORD_KIND.SANDBOX),
+                          eq(sandboxNamespaceRecordTable.id, agentSandboxTable.sandboxName),
+                        ),
+                      ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))
         .limit(limit),
@@ -569,7 +622,13 @@ export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): Sandb
   return markAgentUnused({ agentId, usedAt });
 }
 
+export interface SandboxReleaseScope {
+  readonly namespace: string;
+  readonly providers: readonly string[];
+}
+
 export function releasableAgentSandboxes(
+  scope: SandboxReleaseScope,
   bounds: AgentSandboxReleaseBounds,
   limit: number,
 ): SandboxUseEffect<
@@ -577,8 +636,8 @@ export function releasableAgentSandboxes(
 > {
   return Effect.map(
     Effect.all([
-      findReleasable({ ...bounds, limit, releasing: false }),
-      findReleasable({ ...bounds, limit, releasing: true }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: false }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: true }),
     ]),
     ([due, releasing]) => [...due, ...releasing],
   );

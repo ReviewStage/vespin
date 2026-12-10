@@ -376,8 +376,14 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     now: number,
   ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | SandboxRegistry> {
     const releases = yield* SandboxReleases;
+    const registry = yield* SandboxRegistry;
     const bounds = releaseBounds(now);
-    const rows = yield* releasableAgentSandboxes(bounds, SANDBOX_RELEASE.SWEEP_LIMIT);
+
+    const rows = yield* releasableAgentSandboxes(
+      { namespace: registry.namespace, providers: registry.cloudProviders },
+      bounds,
+      SANDBOX_RELEASE.SWEEP_LIMIT,
+    );
 
     const sent = yield* Effect.forEach(
       rows,
@@ -413,7 +419,10 @@ const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombston
   Effect.gen(function* () {
     if (tombstone.instanceId !== null) yield* api.delete(tombstone.instanceId);
 
-    if (tombstone.snapshotId !== null && !(yield* snapshotStillNeeded(api.provider, tombstone.snapshotId))) {
+    if (
+      tombstone.snapshotId !== null &&
+      !(yield* snapshotStillNeeded(api.provider, tombstone.snapshotId))
+    ) {
       yield* api.deleteSnapshot(tombstone.snapshotId);
     }
 

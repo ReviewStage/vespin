@@ -6,6 +6,7 @@ import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxe
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
+import { webSqlClient } from "@repo/service/db/sql-client";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
@@ -23,7 +24,7 @@ const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
 });
 
 const sandboxLayer = Layer.merge(
-  deploymentSandboxLayer(registryLayer, process.env),
+  deploymentSandboxLayer(registryLayer, process.env).pipe(Layer.provide(webSqlClient)),
   vercelSandboxSessionsLayer,
 );
 

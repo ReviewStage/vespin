@@ -131,6 +131,7 @@ const DECLARED_TABLES = [
   "runner_line",
   "sandbox_firewall",
   "sandbox_firewall_clone",
+  "sandbox_namespace_record",
   "sandbox_owner",
   "sandbox_release_tombstone",
   "sandbox_terminal_lease",
