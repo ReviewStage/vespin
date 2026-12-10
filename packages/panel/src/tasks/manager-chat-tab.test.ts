@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -265,7 +266,7 @@ test("a thread opened under sync-messages draws its root and replies from the de
   assert.ok(text.includes("Yes, after the last fix lands."), text);
 });
 
-test("a reply still sending in an Inbox thread card joins the reader's own reply above it, with no header of its own", async () => {
+test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {
   installScrollIntoView();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
@@ -293,6 +294,13 @@ test("a reply still sending in an Inbox thread card joins the reader's own reply
     createdAt: first.createdAt + 30_000,
   });
 
+  const third = kept("9c4e1a73-5f2b-4c9d-8e16-4f7a9b2c3d58", "", UNSEQUENCED, {
+    ...dana,
+    text: "Ship it anyway.",
+    createdAt: first.createdAt + 60_000,
+    refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  });
+
   handState(
     { [SYNC_FAMILY.MESSAGES.switch]: true },
     {
@@ -300,7 +308,7 @@ test("a reply still sending in an Inbox thread card joins the reader's own reply
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
       },
-      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [second, first, root] } } },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [third, second, first, root] } } },
     },
   );
   pushedTranscripts(() => [
@@ -333,12 +341,17 @@ test("a reply still sending in an Inbox thread card joins the reader's own reply
   );
   await settle();
 
-  const sending = [...container.querySelectorAll(".ui-channel-message")].find((each) =>
-    each.textContent?.includes("And tag it 0.61."),
-  );
+  const lineOf = (words: string) =>
+    [...container.querySelectorAll(".ui-channel-message")].find((each) =>
+      each.textContent?.includes(words),
+    );
 
-  assert.ok(sending !== undefined, container.textContent ?? "");
+  const sending = lineOf("And tag it 0.61.");
+  const failed = lineOf("Ship it anyway.");
+
+  assert.ok(sending !== undefined && failed !== undefined, container.textContent ?? "");
   assert.ok(sending.hasAttribute("data-continues"), sending.outerHTML);
+  assert.ok(!failed.hasAttribute("data-continues"), failed.outerHTML);
 });
 
 const ASKED_ITEM_ID = "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c";

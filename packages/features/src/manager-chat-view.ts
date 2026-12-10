@@ -52,6 +52,7 @@ export interface ChatSendingMark {
   readonly sentAt: number;
   readonly sentBy?: string;
   readonly threadRoot?: string;
+  readonly refused?: unknown;
 }
 
 interface ChatSendingPlaces {
@@ -123,7 +124,9 @@ function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-export function chatSendingMark(message: ChatSendingMark): ChatRunMark {
+function sendingMark(message: ChatSendingMark): ChatRunMark | undefined {
+  if (message.refused !== undefined) return undefined;
+
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -149,10 +152,12 @@ export function chatRunOpens(drawn: readonly (ChatRunMark | undefined)[]): reado
   });
 }
 
-function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
+function placesOf(run: readonly (ChatRunMark | undefined)[]): readonly ChatRunPlace[] {
   return run.map((mark, index) => {
     const before = run[index - 1];
     const after = run[index + 1];
+
+    if (mark === undefined) return CHAT_RUN_ALONE;
 
     return {
       opens: before === undefined || !continuesRun(before, mark),
@@ -166,7 +171,7 @@ export function chatSendingPlaces(
   sending: readonly ChatSendingMark[],
 ): ReadonlyMap<string, ChatRunPlace> {
   const held = before === undefined ? [] : [before];
-  const places = placesOf([...held, ...sending.map(chatSendingMark)]);
+  const places = placesOf([...held, ...sending.map(sendingMark)]);
 
   return new Map(
     sending.map((message, index) => [
@@ -400,7 +405,7 @@ export function managerChatView(
     placed: Map<string, ChatRunPlace>,
     after: readonly ChatSendingMark[] = [],
   ): readonly ManagerChatLine[] => {
-    const places = placesOf([...run, ...after.map(chatSendingMark)]);
+    const places = placesOf([...run, ...after.map(sendingMark)]);
 
     for (const [key, place] of chatSendingPlaces(run.at(-1), after)) placed.set(key, place);
 
