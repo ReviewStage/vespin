@@ -91,8 +91,8 @@ export function feedReminderMark(
   };
 }
 
-export function earlierMessagesWords(count: number): string {
-  return countWords(count, { one: "earlier message", many: "earlier messages" });
+export function moreRepliesWords(count: number): string {
+  return countWords(count, { one: "more reply", many: "more replies" });
 }
 
 interface FeedStanding {
