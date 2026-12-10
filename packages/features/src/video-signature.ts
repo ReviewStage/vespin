@@ -116,6 +116,8 @@ function docTypeOf(bytes: Uint8Array): string | undefined {
 
       while (end > child.body && bytes[end - 1] === 0) end -= 1;
 
+      if (end - child.body > WEBM_DOC_TYPE.length) return undefined;
+
       return String.fromCharCode(...bytes.subarray(child.body, end));
     }
 

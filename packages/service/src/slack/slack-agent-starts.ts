@@ -37,17 +37,25 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   type AgentAttachment,
+  type AgentAttachmentType,
+  agentAttachmentTypeOf,
   spellsText,
 } from "@repo/features/agent-wire";
+import {
+  ATTACHMENT_VIEW,
+  type AttachmentView,
+  attachmentView,
+} from "@repo/features/attachment-model";
 import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { startsLikePdf } from "@repo/features/media-signature";
+import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
+import { MAX_VIDEO_BYTES } from "@repo/features/video-signature";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
@@ -466,6 +474,21 @@ const readSharedPdf = Effect.fnUntraced(function* (
   return Option.some({ bytes: read.value, mediaType: AGENT_ATTACHMENT_TYPE.PDF });
 });
 
+const PLAYED_VIEWS: ReadonlySet<AttachmentView> = new Set([
+  ATTACHMENT_VIEW.VIDEO,
+  ATTACHMENT_VIEW.AUDIO,
+]);
+
+function playedMediaType(bytes: Uint8Array): AgentAttachmentType | undefined {
+  const sniffed = bytes.byteLength <= MAX_VIDEO_BYTES ? sniffMediaType(bytes) : undefined;
+  const measured = sniffed === undefined ? undefined : measuredMedia(bytes, sniffed);
+
+  if (measured === undefined) return undefined;
+  const view = attachmentView({ name: "", mediaType: measured.contentType, url: "" });
+
+  return PLAYED_VIEWS.has(view) ? agentAttachmentTypeOf(measured.contentType) : undefined;
+}
+
 const readSharedFile = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,
   url: string,
@@ -477,10 +500,11 @@ const readSharedFile = Effect.fnUntraced(function* (
   const bytes = read.value;
 
   const text = bytes.byteLength <= AGENT_BOUNDS.MAX_TEXT_BYTES && spellsText(bytes);
+  const played = text ? undefined : playedMediaType(bytes);
 
   return Option.some({
     bytes,
-    mediaType: text ? AGENT_ATTACHMENT_TYPE.TEXT : AGENT_ATTACHMENT_TYPE.OTHER,
+    mediaType: text ? AGENT_ATTACHMENT_TYPE.TEXT : (played ?? AGENT_ATTACHMENT_TYPE.OTHER),
   });
 });
 
