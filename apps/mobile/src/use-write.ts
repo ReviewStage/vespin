@@ -208,7 +208,7 @@ export function useWrite(): Write {
             const retry = saying.retry !== undefined && saying.retry !== false;
 
             if (sentence !== undefined) return failed(sentence, false, retry);
-            console.error("A write did not go.", cause);
+            console.error("Failed to write.", cause);
 
             return failed(saying.unanswered ?? ACT_UNREACHED_WORDS, true, retry);
           },

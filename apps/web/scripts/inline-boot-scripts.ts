@@ -14,6 +14,7 @@ export const INLINED_BOOT_SCRIPTS = [
     tag: '<script src="/app/boot/boot-mark.js" vite-ignore></script>',
     file: "packages/ui/boot/boot-mark.js",
   },
+  { tag: '<script src="/app-session.js"></script>', file: "apps/web/public/app-session.js" },
 ] as const;
 
 function inlinedScript(file: string): string {

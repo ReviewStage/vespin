@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  answerDeviceAgentRequest,
+  claimDeviceAgentRequest,
+  deviceAgentRequestsWaiting,
+} from "@repo/database/models/device-agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
-import { getTestDB } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB } from "@repo/database/testing";
+import {
+  DEVICE_AGENT_REQUEST_KIND,
+  DEVICE_CAPABILITY,
+  type DeviceAgentAnswer,
+} from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -48,6 +60,21 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       firstLines: () => Effect.succeed({ lines: FIRST_LINES, mark: { firstSequence: 4 } }),
       abandon: () => Effect.void,
     });
+  });
+
+const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswer) =>
+  Effect.gen(function* () {
+    while ((yield* deviceAgentRequestsWaiting(userId, deviceId)).length === 0) {
+      yield* Effect.yieldNow;
+    }
+
+    const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
+    assert.ok(request !== undefined, "a request waits for the Mac");
+    yield* claimDeviceAgentRequest(userId, deviceId, request.id);
+    yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
+    yield* TestClock.adjust("1 second");
+
+    return { kind: request.kind, args: request.args };
   });
 
 const relayInstallation = (id: number) => ({
@@ -175,6 +202,62 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             queued.map((line) => Object.hasOwn(Object(line.payload), "identity")),
             lines,
           );
+        }),
+    );
+
+    it.effect(
+      "a Mac whose host takes uploads probes a file and puts it to the presigned address itself, and one whose host does not reads it back as before, asked nothing new",
+      () =>
+        Effect.gen(function* () {
+          const { userId, deviceId, session } = yield* openLocalAgent();
+          const machine = yield* deviceMachine;
+          const path = "/Users/dev/.vespin/agents/screenshot.png";
+          const head = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+          const presigned = {
+            url: "https://store.blob.example/agent/screenshot.png?signature=fixture",
+            headers: { "x-content-type": "image/png", "x-allow-overwrite": "0" },
+          };
+
+          assert.equal(yield* machine.selfUpload(session), undefined);
+          assert.deepEqual(yield* deviceAgentRequestsWaiting(userId, deviceId), []);
+
+          yield* registerDevice(userId, {
+            id: deviceId,
+            name: "Studio",
+            ...DEVICE_LAYOUT,
+            capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.UPLOAD_FILE],
+          });
+          const upload = yield* machine.selfUpload(session);
+          assert.ok(upload !== undefined, "a host that takes uploads puts the file itself");
+
+          const probing = yield* Effect.forkChild(upload.probe(path, 12));
+
+          const probed = yield* hostAnswered(userId, deviceId, {
+            kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE,
+            size: 70_000_000,
+            head,
+          });
+
+          const uploading = yield* Effect.forkChild(upload.upload(path, presigned));
+
+          const uploaded = yield* hostAnswered(userId, deviceId, {
+            kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE,
+            uploaded: true,
+          });
+
+          assert.deepEqual(
+            [probed, yield* Fiber.join(probing)],
+            [
+              { kind: DEVICE_AGENT_REQUEST_KIND.PROBE_FILE, args: { path, headBytes: 12 } },
+              { size: 70_000_000, head },
+            ],
+          );
+          assert.deepEqual(uploaded, {
+            kind: DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE,
+            args: { path, ...presigned },
+          });
+          yield* Fiber.join(uploading);
         }),
     );
   },

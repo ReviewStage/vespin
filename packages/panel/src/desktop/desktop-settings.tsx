@@ -55,6 +55,7 @@ import {
 import { pageResetControl } from "../settings/reset.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
+import { useUsagePreload } from "../settings/usage-page.js";
 import { useSettingsWrites } from "../settings/writes.js";
 import {
   bestSettingsStop,
@@ -93,7 +94,7 @@ function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
     case SETTINGS_VIEW.AGENTS:
       return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
-    case SETTINGS_VIEW.INTEGRATIONS:
+    case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
     case SETTINGS_VIEW.HOSTS:
       return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
@@ -115,10 +116,12 @@ function SettingsPageRow({
   view,
   current,
   onOpen,
+  onPreload,
 }: {
   view: SettingsView;
   current: boolean;
   onOpen: () => void;
+  onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const page = settingsPageOf(view);
   const menu = useMenu(true);
@@ -131,6 +134,7 @@ function SettingsPageRow({
         icon={page.icon}
         current={current ? NAV_CURRENT.PAGE : undefined}
         roving
+        onPointerEnter={onPreload}
         onClick={onOpen}
         onOpenInTab={openInTab}
         contextMenu={links.length === 0 ? undefined : menu.contextMenu()}
@@ -271,7 +275,7 @@ export function DesktopSettings({
   const page = useRef<HTMLElement>(null);
   const roving = useRovingKeys<HTMLDivElement>();
 
-  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.INTEGRATIONS) {
+  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) {
     setIntegrationsQuery("");
   }
 
@@ -291,6 +295,7 @@ export function DesktopSettings({
   const title = sub !== undefined ? INTEGRATION_NAME[sub] : named ? listed.name : shown.title;
   const writes = useSettingsWrites();
   const billing = useBillingShown(listed);
+  const preloadUsage = useUsagePreload(listed);
   const rows = settingsRowsInput({ ...settings, billing });
 
   const experiments = experimentsShown(
@@ -347,7 +352,7 @@ export function DesktopSettings({
 
     const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
 
-    if (entry.page === SETTINGS_VIEW.INTEGRATIONS && provider) {
+    if (entry.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider) {
       setIntegrationsQuery(integrationNamed(provider, query) ? query : "");
     }
 
@@ -383,7 +388,7 @@ export function DesktopSettings({
   const onList = split.single ? step.onList : undefined;
 
   const pageSearched =
-    settings.view === SETTINGS_VIEW.INTEGRATIONS &&
+    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS &&
     settings.account.status === ACCOUNT_STATUS.SIGNED_IN &&
     !hidden.item;
 
@@ -445,6 +450,7 @@ export function DesktopSettings({
                                 view={view}
                                 current={view === settings.view}
                                 onOpen={() => open(view)}
+                                onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
                               />
                             ))}
                           </Stack>
@@ -468,6 +474,7 @@ export function DesktopSettings({
       >
         <SettingsPage
           key={sub ?? settings.view}
+          subject={sub ?? settings.view}
           title={
             onList === undefined ? (
               <ReplayUnmask>{named ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>

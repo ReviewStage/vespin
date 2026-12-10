@@ -166,7 +166,7 @@ export function SettingsPanel({
 
       {view === SETTINGS_VIEW.HOSTS ? <HostsSection signedIn={signedIn} /> : null}
 
-      {view === SETTINGS_VIEW.INTEGRATIONS ? (
+      {view === SETTINGS_VIEW.CONNECTED_ACCOUNTS ? (
         <IntegrationsSection
           signedIn={signedIn}
           filter={integrationsFilter}

@@ -3,7 +3,7 @@ import { githubImageOf } from "@repo/features/github-image";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { ProviderMark, SKELETON_KIND, Skeleton } from "@repo/ui";
-import { type RenderingPicture, renderingPictures } from "@repo/ui/github-html";
+import { type RenderingPicture, renderingPictures } from "@repo/ui/github-rendering";
 import { PICTURE_STATE, type PictureRead, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";

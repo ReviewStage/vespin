@@ -13,6 +13,8 @@ export const DEVICE_AGENT_BOUNDS = {
   DIFF_WAIT_MS: 60_000,
   MAX_FILES_LINE_BYTES: 3_000_000,
   MAX_LINES_READ_BYTES: 2_000_000,
+  MAX_PROBE_HEAD_BYTES: 4_096,
+  UPLOAD_WAIT_MS: 100_000,
 } as const;
 
 export const DEVICE_AGENT_LINE_KIND = {
@@ -48,6 +50,8 @@ export type DeviceLaunchUnstarted =
 export const DEVICE_AGENT_REQUEST_KIND = {
   READ_FILE: "read_file",
   DIFF_CHECKOUT: "diff_checkout",
+  PROBE_FILE: "probe_file",
+  UPLOAD_FILE: "upload_file",
 } as const;
 
 export type DeviceAgentRequestKind =
@@ -62,6 +66,7 @@ export const DEVICE_CAPABILITY = {
   KEEPS_IDENTITY: "keeps-identity",
   SCRUBBED_ACCOUNT_CREDENTIALS: "account-credentials",
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
+  UPLOAD_FILE: "upload-file",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
@@ -150,6 +155,16 @@ const deviceAgentDiffAnswerSchema = EffectSchema.Struct({
   diff: EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_AGENT_BOUNDS.MAX_DIFF_CHARS)),
 });
 
+const deviceAgentUploadAnswerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE),
+  uploaded: EffectSchema.Boolean,
+});
+
+const deviceAgentProbeFields = {
+  kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.PROBE_FILE),
+  size: EffectSchema.NullOr(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0))),
+};
+
 export const deviceAgentAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.READ_FILE),
@@ -160,6 +175,13 @@ export const deviceAgentAnswerSchema = EffectSchema.Union([
     ),
   }),
   deviceAgentDiffAnswerSchema,
+  EffectSchema.Struct({
+    ...deviceAgentProbeFields,
+    head: EffectSchema.Uint8Array.check(
+      EffectSchema.isMaxLength(DEVICE_AGENT_BOUNDS.MAX_PROBE_HEAD_BYTES),
+    ),
+  }),
+  deviceAgentUploadAnswerSchema,
 ]);
 
 export type DeviceAgentAnswer = typeof deviceAgentAnswerSchema.Type;
@@ -288,6 +310,17 @@ export const deviceAgentDiffArgsSchema = EffectSchema.Struct({
   to: EffectSchema.NullOr(EffectSchema.String),
 });
 
+export const deviceAgentProbeArgsSchema = EffectSchema.Struct({
+  path: EffectSchema.String,
+  headBytes: EffectSchema.Int,
+});
+
+export const deviceAgentUploadArgsSchema = EffectSchema.Struct({
+  path: EffectSchema.String,
+  url: EffectSchema.String,
+  headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+});
+
 const deviceField = { deviceId: wireUuidSchema };
 
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
@@ -363,6 +396,13 @@ export const deviceAgentAnswerRequestSchema = EffectSchema.Struct({
       ),
     }),
     deviceAgentDiffAnswerSchema,
+    EffectSchema.Struct({
+      ...deviceAgentProbeFields,
+      head: EffectSchema.Uint8ArrayFromBase64.check(
+        EffectSchema.isMaxLength(DEVICE_AGENT_BOUNDS.MAX_PROBE_HEAD_BYTES),
+      ),
+    }),
+    deviceAgentUploadAnswerSchema,
   ]),
 });
 

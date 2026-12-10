@@ -91,6 +91,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -190,7 +191,7 @@ const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
   NONE: "No MCP servers are connected.",
-  CONNECT: "Connect one in Integrations",
+  CONNECT: "Connect one in Connected accounts",
 } as const;
 
 function switchedOffName(connection: string): string {
@@ -445,7 +446,7 @@ function copyForSender(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
     .catch((cause: unknown) => {
-      console.error("The webhook's words could not be copied.", cause);
+      console.error("Failed to copy to the clipboard.", cause);
       buzz(BUZZ.ERROR);
     });
 }
@@ -601,13 +602,18 @@ function SentrySections({
         problem={filterAdmitted(filters.project) ? undefined : problem}
         onValues={(project) => filter({ project })}
       />
-      <FilterSection
-        title={SENTRY_WORDS.ENVIRONMENTS}
-        detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters.environment ?? []}
-        problem={filterAdmitted(filters.environment) ? undefined : problem}
-        onValues={(environment) => filter({ environment })}
-      />
+      {triggerEventFilters(
+        draft.integrationTrigger.provider,
+        draft.integrationTrigger.event,
+      ).includes(INTEGRATION_TRIGGER_FILTER.ENVIRONMENT) ? (
+        <FilterSection
+          title={SENTRY_WORDS.ENVIRONMENTS}
+          detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
+          values={filters.environment ?? []}
+          problem={filterAdmitted(filters.environment) ? undefined : problem}
+          onValues={(environment) => filter({ environment })}
+        />
+      ) : null}
       <ListSection title={SENTRY_WORDS.LEVELS} footer={SENTRY_WORDS.LEVELS_DETAIL}>
         {SENTRY_LEVELS.map((choice) => (
           <ToggleRow
@@ -754,7 +760,7 @@ function ServerSections({
         <PushRow
           label={SERVER_WORDS.CONNECT}
           goes={PUSH_ROW_GOES.PAGE}
-          onPress={() => router.push(SETTINGS_ROUTE.INTEGRATIONS)}
+          onPress={() => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS)}
         />
       ) : (
         servers.map((server) => (

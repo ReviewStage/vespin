@@ -8,6 +8,7 @@ import {
   integrationLandingPath,
 } from "@repo/features/integration-wire";
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
+import { failureKind } from "@repo/runtime/effect";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type InstallCallbackSeams, signedInAs } from "../auth/install-initiator.js";
@@ -90,7 +91,16 @@ const callbackEndpoint = (seams: InstallCallbackSeams) =>
     );
 
     return landed(status);
-  }).pipe(Effect.catch(() => Effect.succeed(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE))));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning("custom MCP sign-in callback failed", {
+          failureKind: failureKind(failure),
+        }),
+        landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE),
+      ),
+    ),
+  );
 
 export function customMcpApp(
   seams: InstallCallbackSeams,

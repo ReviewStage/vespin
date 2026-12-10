@@ -86,6 +86,7 @@ jobs:
                     `DIST_DIR=${distDirectory}`,
                     `ASSET_NAME=${zipName}`,
                     `CHECKSUM_NAME=${zipName}.sha256`,
+                    `BLOCKMAP_NAME=${zipName}.blockmap`,
                     `DMG_ASSET_NAME=${dmgName}`,
                     `DMG_CHECKSUM_NAME=${dmgName}.sha256`,
                     `LATEST_DMG_ASSET_NAME=${config.RELEASE_LATEST_DMG_FILE_NAME}`,
@@ -174,6 +175,7 @@ jobs:
           for artifact_path in \
             "$DIST_DIR/$ASSET_NAME" \
             "$DIST_DIR/$CHECKSUM_NAME" \
+            "$DIST_DIR/$BLOCKMAP_NAME" \
             "$DIST_DIR/$DMG_ASSET_NAME" \
             "$DIST_DIR/$DMG_CHECKSUM_NAME" \
             "$DIST_DIR/$LATEST_DMG_ASSET_NAME" \
@@ -219,6 +221,7 @@ jobs:
           path: |
             ${{ env.DIST_DIR }}/${{ env.ASSET_NAME }}
             ${{ env.DIST_DIR }}/${{ env.CHECKSUM_NAME }}
+            ${{ env.DIST_DIR }}/${{ env.BLOCKMAP_NAME }}
             ${{ env.DIST_DIR }}/${{ env.DMG_ASSET_NAME }}
             ${{ env.DIST_DIR }}/${{ env.DMG_CHECKSUM_NAME }}
             ${{ env.DIST_DIR }}/${{ env.LATEST_DMG_ASSET_NAME }}

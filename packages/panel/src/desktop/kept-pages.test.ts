@@ -11,12 +11,13 @@ import type { AppHostRead, AppManagerChat } from "@repo/host/app-state";
 import { HOST_ACTS } from "@repo/host/contract";
 import { ACT } from "@repo/sync";
 import { act } from "react";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { prefetchAgentPlaces } from "./pages-on-demand.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -219,6 +220,8 @@ function writesNaming(sent: readonly SentAct[], subject: string): readonly SentA
     (each) => WRITES.has(each.kind) && JSON.stringify(each.payload).includes(subject),
   );
 }
+
+beforeAll(() => prefetchAgentPlaces());
 
 beforeEach(() => {
   installScrollIntoView();

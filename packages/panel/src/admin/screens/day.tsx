@@ -275,7 +275,7 @@ export function DayScreen({
   }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
   const query = dayReadQuery(day, hideAdmins);
-  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.DASHBOARD, onBack };
@@ -298,13 +298,18 @@ export function DayScreen({
       ),
     failed: (error) =>
       frame(
-        <AdminPage title={formatDayHeading(day)} back={back} controls={controls}>
+        <AdminPage title={formatDayHeading(day)} back={back} subject={day} controls={controls}>
           {error}
         </AdminPage>,
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={formatDayHeading(detail.day)} back={back} controls={controls}>
+        <AdminPage
+          title={formatDayHeading(detail.day)}
+          back={back}
+          subject={day}
+          controls={controls}
+        >
           {refreshed(
             <DaySections day={detail.day} detail={detail} onOpenAccount={onOpenAccount} />,
           )}

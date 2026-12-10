@@ -60,11 +60,12 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
+  connectedDefaultChoice,
   defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
@@ -135,6 +136,7 @@ import {
   agentRuntimeChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
+  macProvidersOf,
   markedRunnable,
   modelRuntimeOf,
   type PayerKind,
@@ -312,7 +314,17 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const runsOnCursor = (choice: ModelChoice | undefined) =>
     choice !== undefined && providerModelOf(choice.model)?.provider === MODEL_PROVIDER.CURSOR;
 
-  const read = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
+  const first = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
+
+  const unpaidDefault =
+    named === undefined &&
+    !first.complete &&
+    first.choices.offered.every(
+      (model) => model.id !== first.choices.defaultChoice.model || model.credentialMissing === true,
+    );
+
+  const read = unpaidDefault ? yield* modelChoicesRead(userId) : first;
+
   const { choices, keys, permissionMode, newAgentServersOff } = read;
   const { offered, defaultChoice } = choices;
 
@@ -633,6 +645,10 @@ function openingOf(
     };
   }
 
+  if (carried?.by !== undefined) {
+    return { sender: { kind: MESSAGE_SENDER.SLACK, name: carried.by }, metadata: carried };
+  }
+
   if (carried !== undefined) {
     return { sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId }, metadata: carried };
   }
@@ -685,6 +701,24 @@ const defaultPlaceOf = Effect.fnUntraced(function* (
   const pick = yield* hostedStoreOrUnavailable(readRunsOnPick(userId));
 
   return Option.getOrElse(pick, (): PlaceRead => ({ machine: AGENT_MACHINE.VERCEL }));
+});
+
+const macDefaultChoice = Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+  accountDefault: ModelChoice,
+): Effect.fn.Return<ModelChoice, HostedRefusal, DatabaseServices | ModelCatalog> {
+  const runs = yield* hostedStoreOrUnavailable(macProvidersOf(userId, deviceId));
+  const provider = providerModelOf(accountDefault.model)?.provider;
+
+  if (provider !== undefined && runs.includes(provider)) {
+    const listed = yield* (yield* ModelCatalog).read;
+    const plan = HARNESS_SPEC[harnessOfProvider(provider)].plan;
+
+    if (signInRefusalOf(listed, accountDefault.model, plan) === undefined) return accountDefault;
+  }
+
+  return connectedDefaultChoice((each) => runs.includes(each));
 });
 
 const machineOfStart = Effect.fnUntraced(function* (
@@ -875,7 +909,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
 
-  const { choice, keys, permissionMode, newAgentServersOff } = read;
+  const { keys, permissionMode, newAgentServersOff } = read;
   const member = ask.automationOrigin === undefined ? userId : undefined;
 
   const reach: Effect.Effect<
@@ -915,6 +949,12 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   );
 
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
+
+  const choice =
+    rules.choice === undefined && where.asked.deviceId !== undefined
+      ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
+      : read.choice;
+
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
 
   const startingMode = startingPermissionMode(

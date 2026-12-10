@@ -180,6 +180,7 @@ const ENTITY_CARD: EntityCards = {
   [ENTITY_KIND.MACHINE]: (machine, at) => (
     <MachineChipCard machineId={machine.machineId} workspace={at.workspace} name={at.name} />
   ),
+  [ENTITY_KIND.SLACK_USER]: OWN_CARD,
 };
 
 function cardOf<K extends EntityKind>(kind: K, entity: EntityOf<K>, at: EntityCardAt): ReactNode {

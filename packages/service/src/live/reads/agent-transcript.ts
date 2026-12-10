@@ -12,6 +12,7 @@ import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentBootSync,
@@ -30,13 +31,18 @@ import {
   voiceCallSync,
 } from "@repo/database/sync/tables";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_TRANSCRIPT_READ,
+  SLACK_SENDER_ROWS,
+  TRANSCRIPT_HEAD,
+} from "@repo/features/agent-transcript-live";
 import {
   AGENT_BOUNDS,
   agentCallIdSchema,
   agentCursorSchema,
   PART_CUT_FIELD,
 } from "@repo/features/agent-wire";
+import { presentedClient } from "@repo/features/client-identity";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { LIVE_POLL } from "@repo/features/live-wire";
 import { TRANSCRIPT_WINDOW } from "@repo/features/transcript-window";
@@ -180,7 +186,26 @@ function windowPartsOf(target: ConversationTarget, reached: SQL, past: MessageCu
   );
 }
 
-function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor | undefined) {
+function slackSenderShownTo(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= SLACK_SENDER_ROWS.API_VERSION;
+}
+
+function senderServed(slackShown: boolean): SQL<string | null> {
+  return slackShown
+    ? sql<string | null>`${messages.sender}`
+    : sql<
+        string | null
+      >`case when ${messages.sender} = ${MESSAGE_SENDER.SLACK} then ${MESSAGE_SENDER.MEMBER} else ${messages.sender} end`;
+}
+
+function windowOf(
+  target: ConversationTarget,
+  reached: SQL,
+  past: MessageCursor | undefined,
+  slackShown: boolean,
+) {
   return liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.window,
     {
@@ -191,7 +216,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         turnId: sql<string | null>`${messages.turnId}`,
         role: messages.role,
         metadata: sql<WindowRow["metadata"]>`${messages.metadata}`,
-        sender: messages.sender,
+        sender: senderServed(slackShown),
         senderName: messages.senderName,
         senderModel: messages.senderModel,
         memberId: outerJoined(user.id),
@@ -275,6 +300,7 @@ interface TranscriptParams {
   readonly conversationId: string;
   readonly parentConversationId: string;
   readonly userId: string;
+  readonly slackSender: string;
 }
 
 function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
@@ -442,6 +468,7 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
         attempt: agentBootTable.attempt,
         phase: agentBootTable.phase,
         failure: agentBootTable.failure,
+        step: agentBootTable.step,
       },
     },
     (selection) =>
@@ -487,7 +514,7 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
     launch,
     boot,
     calls,
-    window: windowOf(target, reached, past),
+    window: windowOf(target, reached, past, params.slackSender === SLACK_SENDER_ROWS.SHOWN),
     windowParts: windowPartsOf(target, reached, past),
   };
 }
@@ -590,7 +617,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
           }),
       })),
   },
-  serve: ({ userId, id }, query) =>
+  serve: ({ userId, id }, query, request) =>
     Effect.gen(function* () {
       const call = query.call;
       const callId = call === undefined ? undefined : yield* callIdOf(call);
@@ -613,6 +640,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
             : childConversationId(target.conversationId, callId),
         parentConversationId: target.conversationId,
         agentId: agent.id,
+        slackSender: slackSenderShownTo(request) ? SLACK_SENDER_ROWS.SHOWN : "",
       };
     }),
   beside: ({ params }) =>

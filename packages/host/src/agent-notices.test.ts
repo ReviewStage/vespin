@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { beforeAll, it } from "@effect/vitest";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
@@ -16,6 +16,8 @@ import {
 
 const DUE_IN = Duration.minutes(1);
 
+beforeAll(() => import("@repo/features/markdown-plain-text"));
+
 function laterRow(id: string, remindAt: number): LaterLiveRow {
   return {
     id,
@@ -30,7 +32,7 @@ function laterRow(id: string, remindAt: number): LaterLiveRow {
       title: "Ship the release",
       authorUserId: null,
       authorName: "Release manager",
-      preview: `Check **${id}** again`,
+      preview: `Check **${id}** again:\n- the notes\n- the build`,
       sentAt: 0,
     },
     savedAt: 0,
@@ -137,7 +139,7 @@ it.effect(
 
       assert.deepEqual(
         posted.map(({ title, body }) => ({ title, body })),
-        [{ title: "Reminder", body: "Check due again" }],
+        [{ title: "Reminder", body: "Check due again:\n• the notes\n• the build" }],
       );
       posted[0]?.onClick();
       assert.deepEqual(opened, [

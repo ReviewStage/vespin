@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
-import { RUNNER_END, RUNNER_EVENT, type RunnerEvent } from "@repo/agent-runner/protocol";
+import {
+  GEMINI_EVENT,
+  RUNNER_END,
+  RUNNER_EVENT,
+  type RunnerEvent,
+} from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -10,7 +15,11 @@ import {
   recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
-import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setPlanUsage,
+} from "@repo/database/models/provider-key-store";
 import { readTask, updateTask } from "@repo/database/models/task-store";
 import {
   type SettledTurnListener,
@@ -124,6 +133,11 @@ const HARNESS = {
     model: "openai/gpt-5.5",
     runtime: CONVERSATION_RUNTIME.CODEX,
     payer: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+  },
+  GEMINI: {
+    model: "google/gemini-4-neon",
+    runtime: CONVERSATION_RUNTIME.GEMINI,
+    payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
   },
 } as const;
 
@@ -717,6 +731,93 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               ],
             ],
           ],
+        );
+      }),
+  );
+
+  const GEMINI_RESET = {
+    FIVE_HOUR: Date.UTC(2026, 11, 10, 2),
+    WEEK: Date.UTC(2026, 11, 14, 8),
+    OTHER: Date.UTC(2026, 11, 10, 1),
+    GUESSED: 10 * 60 * 1000,
+  } as const;
+
+  it.effect.each([
+    {
+      said: "the reset of its spent Gemini window",
+      windows: [
+        { usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
+        { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: GEMINI_RESET.WEEK },
+        { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
+      ],
+      resetsAt: GEMINI_RESET.FIVE_HOUR,
+    },
+    {
+      said: "its guess where only another group's window is spent",
+      windows: [
+        { usedPercent: 60, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
+        { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
+      ],
+      resetsAt: GEMINI_RESET.GUESSED,
+    },
+    {
+      said: "its guess where the spent Gemini window's reset has passed",
+      windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
+      resetsAt: GEMINI_RESET.GUESSED,
+    },
+  ])(
+    "a Gemini plan's limit waits for $said, and agy's read replaces the plan's bars",
+    ({ windows, resetsAt }) =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const plan = yield* saveProviderKey(
+          agent.userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-plan" },
+          "Google AI",
+          null,
+          new Date(0),
+        );
+
+        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+
+        yield* setPlanUsage(
+          agent.userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+          { usedPercent: 70, windowMins: 1440, model: "Gemini" },
+          new Date(-1),
+          new Date(0),
+          plan,
+        );
+
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              { type: GEMINI_EVENT.SESSION, sessionId: "agy-session", made: true, modelId: "m" },
+              { type: GEMINI_EVENT.QUOTA, windows, failed: true },
+              {
+                type: RUNNER_EVENT.END,
+                reason: RUNNER_END.FAILED,
+                detail:
+                  "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED",
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+        const rows = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+
+        assert.deepEqual(
+          rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
+          [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
         );
       }),
   );

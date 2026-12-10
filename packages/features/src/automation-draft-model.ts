@@ -46,6 +46,7 @@ import {
   TRIGGER_PROVIDER,
   type TriggerEvent,
   type TriggerProvider,
+  triggerEventFilters,
 } from "./trigger-catalog.js";
 
 export const SCHEDULE_KIND = {
@@ -302,7 +303,7 @@ export function draftTrigger(draft: AutomationDraft): AutomationTrigger {
     case AUTOMATION_TRIGGER.WEBHOOK:
       return { kind: AUTOMATION_TRIGGER.WEBHOOK };
     case AUTOMATION_TRIGGER.INTEGRATION:
-      return draft.integrationTrigger;
+      return appliedTriggerOf(draft.integrationTrigger);
   }
 }
 
@@ -523,7 +524,7 @@ export function draftProblems(
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
 
   const filters =
-    integration && !filtersAdmitted(integrationFiltersOf(draft.integrationTrigger))
+    integration && !filtersAdmitted(appliedFiltersOf(draft.integrationTrigger))
       ? `Keep each filter to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUES} values of up to ${AUTOMATION_BOUNDS.MAX_FILTER_VALUE_CHARS} characters.`
       : undefined;
 
@@ -802,6 +803,18 @@ export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice)
     default:
       return { ...draft, triggerKind: choice };
   }
+}
+
+function appliedFiltersOf(trigger: IntegrationTrigger): IntegrationTriggerFilters {
+  const filters = integrationFiltersOf(trigger);
+
+  return Object.fromEntries(
+    triggerEventFilters(trigger.provider, trigger.event).map((field) => [field, filters[field]]),
+  );
+}
+
+function appliedTriggerOf(trigger: IntegrationTrigger): IntegrationTrigger {
+  return integrationTriggerOf(trigger.provider, trigger.event, appliedFiltersOf(trigger));
 }
 
 export function withIntegrationEvent(draft: AutomationDraft, event: TriggerEvent): AutomationDraft {

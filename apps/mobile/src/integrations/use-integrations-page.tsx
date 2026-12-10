@@ -277,7 +277,7 @@ function useIntegrationActs(
 
   const retry = () =>
     void acts[ACT_KIND.INTEGRATIONS_RETRY]().catch((cause: unknown) =>
-      console.error("Reading the integrations again did not go.", cause),
+      console.error("Failed to refetch integrations.", cause),
     );
 
   return { refusals, busy, actOf, menuOf, disconnect, retry };

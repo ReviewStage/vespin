@@ -362,7 +362,7 @@ export function WorkspaceScreen({
 }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
   const query = workspaceReadQuery(id);
-  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.WORKSPACES, onBack };
@@ -381,19 +381,19 @@ export function WorkspaceScreen({
       ),
     missing: () =>
       frame(
-        <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
+        <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
           <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>
       frame(
-        <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
+        <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
           {error}
         </AdminPage>,
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={detail.workspace.name} back={back} controls={null}>
+        <AdminPage title={detail.workspace.name} back={back} subject={id} controls={null}>
           {refreshed(<WorkspaceSections detail={detail} onOpenAccount={onOpenAccount} />)}
         </AdminPage>,
       ),

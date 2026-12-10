@@ -17,6 +17,7 @@ import {
 } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import type { GitHubIssueSummary, GitHubPullRequestSummary } from "@repo/features";
 import {
+  byLastPushed,
   GITHUB_ACCESS,
   type GitHubRepositoriesAnswer,
   type WorkspaceTokenRepositoriesAnswer,
@@ -104,22 +105,19 @@ function pickedRepositories(
 
   for (const one of addedOnly) listed.add(nameKey(one.fullName));
 
-  const byRecent = (left: GitHubRepository, right: GitHubRepository) =>
-    right.updatedAt - left.updatedAt;
-
   return {
     repositories: [
       ...checkedApp.map((one) => ({ ...one, access: GITHUB_ACCESS.APP, checked: true })),
       ...addedOnly.map((one) => ({ ...one, access: GITHUB_ACCESS.TOKEN })),
-    ].sort(byRecent),
+    ].sort(byLastPushed),
     unchecked: uncheckedApp
       .map((one) => ({ ...one, access: GITHUB_ACCESS.APP, checked: false }))
-      .sort(byRecent),
+      .sort(byLastPushed),
     addable: onToken
       .flatMap((one) =>
         listed.has(nameKey(one.fullName)) ? [] : [{ ...one, access: GITHUB_ACCESS.TOKEN }],
       )
-      .sort(byRecent),
+      .sort(byLastPushed),
   };
 }
 

@@ -42,6 +42,7 @@ import {
   callTool,
   isServedTool,
   listedTool,
+  loadsFirst,
   type McpContent,
   offeredTools,
   type WorkspaceMcpServices,
@@ -279,7 +280,7 @@ function listWorkspaceTools(
       const tools = offeredTools(standing).map((tool) => ({
         name: tool.name,
         ...listedTool(tool, standing),
-        _meta: tool.alwaysLoad ? ALWAYS_LOADED_META : TOOL_META,
+        _meta: loadsFirst(tool, standing) ? ALWAYS_LOADED_META : TOOL_META,
       }));
 
       return Result.succeed({ tools });

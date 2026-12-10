@@ -97,6 +97,10 @@ function senderOf(row: TranscriptWindowRow): AgentSender | undefined {
       return row.senderName === null
         ? undefined
         : { name: row.senderName, kind: AGENT_SENDER.GITHUB };
+    case MESSAGE_SENDER.SLACK:
+      return row.senderName === null
+        ? undefined
+        : { name: row.senderName, kind: AGENT_SENDER.SLACK };
     case MESSAGE_SENDER.AGENT:
       return row.senderName === null
         ? undefined

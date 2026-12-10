@@ -13,7 +13,7 @@ export const SETTINGS_PAGE = {
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
-  INTEGRATIONS: "integrations",
+  CONNECTED_ACCOUNTS: "connected-accounts",
   MCP: "mcp",
   SKILLS: "skills",
   WORKSPACE: "workspace",

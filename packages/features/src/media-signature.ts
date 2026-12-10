@@ -5,16 +5,21 @@ import {
   isAudioType,
 } from "./conversation-picture-wire.js";
 import { imageDimensions, sniffImageType } from "./image-signature.js";
-import { INBOX_FILE_TYPE } from "./inbox-wire.js";
+import { INBOX_BOUNDS, INBOX_FILE_TYPE } from "./inbox-wire.js";
 import {
+  joinedBytes,
   mp4Dimensions,
   mp4IsSoundOnly,
+  mp4Skeleton,
   startsLikeMp4,
   startsLikeWebm,
   webmDimensions,
+  webmSkeleton,
 } from "./video-signature.js";
 
 const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
+
+const SAMPLED_HEAD_BYTES = INBOX_BOUNDS.MAX_IMAGE_BYTES;
 
 export type PostedFileType = ConversationMediaType | typeof INBOX_FILE_TYPE.PDF;
 
@@ -66,4 +71,29 @@ export function measuredMedia<Type extends ConversationMediaType>(
   return sniffed === CONVERSATION_MEDIA_TYPE.MP4 && mp4IsSoundOnly(bytes)
     ? clip(AUDIO_TYPE.M4A)
     : undefined;
+}
+
+interface MediaSampler {
+  readonly take: (chunk: Uint8Array) => void;
+  readonly sample: () => Uint8Array;
+}
+
+export function mediaSampler(): MediaSampler {
+  const head: Uint8Array[] = [];
+  const skeletons = [mp4Skeleton(), webmSkeleton()];
+  let heard = 0;
+
+  const recognized = () => skeletons.find((each) => each.recognized());
+
+  const take = (chunk: Uint8Array) => {
+    for (const each of skeletons) each.take(chunk);
+    const count = Math.min(SAMPLED_HEAD_BYTES - heard, chunk.byteLength);
+
+    if (count > 0 && recognized() === undefined) head.push(chunk.slice(0, count));
+    heard += count;
+  };
+
+  const sample = () => recognized()?.skeleton() ?? joinedBytes(head);
+
+  return { take, sample };
 }

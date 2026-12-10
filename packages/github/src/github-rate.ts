@@ -47,11 +47,19 @@ export interface RouteOf {
   readonly url: string;
 }
 
+function heldUntilText(until: number): string {
+  const date = new Date(until);
+
+  return Number.isNaN(date.getTime()) ? String(until) : date.toISOString();
+}
+
 export class HeldRequest extends Error {
   readonly held: { readonly identity: GitHubIdentityKind; readonly until: number };
 
   constructor(held: { readonly identity: GitHubIdentityKind; readonly until: number }) {
-    super("GitHub rate limit: held until GitHub's wait is over");
+    super(
+      `GitHub request failed: rate limited for the ${held.identity} identity until ${heldUntilText(held.until)}`,
+    );
     this.name = "HeldRequest";
     this.held = held;
   }

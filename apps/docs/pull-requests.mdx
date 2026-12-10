@@ -3,14 +3,14 @@ title: "Pull requests"
 description: "Review, discuss, and merge an agent's pull request without leaving Vespin"
 ---
 
-An agent opens its pull request on GitHub as you, or as Vespin's app if you choose that in **Settings › Preferences › Commit author**. The PR's row sits over the agent's message box, and pressing it opens the **Pull request** tab in the side panel.
+An agent opens its pull request on GitHub as the member who asked for its work, or as Vespin's app if that member chose it in **Settings › Preferences › Commit author**. If GitHub refuses the member's sign-in or access, it opens as the app. The PR's row sits over the agent's message box, and pressing it opens the **Pull request** tab in the side panel.
 
 To open pull requests on GitHub instead, set **Settings › Preferences › Open pull requests in** to **GitHub**.
 
 ## The tab
 
 <Frame>
-  <img src="/images/pull-request-tab.png" alt="An agent's transcript beside its Pull request tab for #214 Add teammate invitations: the Conversation tab with the description, Dana's resolved thread, and two approvals, with Checks, Chapters, and Files changed beside it and Squash and merge in the header" />
+  <img src="/images/pull-request-tab.png" alt="An agent's transcript beside its Pull request tab for #214: queued second to merge, with its description, Checks, Chapters, Files changed, and the review conversation" />
 </Frame>
 
 | Tab | What it holds |
@@ -30,7 +30,7 @@ Comment on a line from the gutter's **+** in **Files changed**, or select lines 
 
 ## Merge
 
-The merge button merges with the method you pick, and remembers it per repository on that device. While checks run, **Enable auto-merge** has GitHub merge it once its checks and reviews pass. With admin rights, **Bypass rules and merge…** merges without waiting for required checks or reviews.
+The merge button merges with the method you pick, and remembers it per repository for your account. While checks run, **Enable auto-merge** has GitHub merge it once its checks and reviews pass. With admin rights, **Bypass rules and merge** merges without waiting for required checks or reviews.
 
 <kbd>⇧⌘O</kbd> opens the PR on GitHub.
 

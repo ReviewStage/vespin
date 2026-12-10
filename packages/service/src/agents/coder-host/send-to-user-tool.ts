@@ -1,7 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
-import { ATTACHMENT_BODY } from "@repo/database/models/attachment-body";
+import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
+import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
 import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
@@ -25,12 +26,16 @@ import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { agentInboxItemOfKey, type InboxBodyPicture } from "../../inbox/inbox-store.js";
+import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
-import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
+import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
+import {
+  type AttachmentUploads,
+  copyAttachment,
+  withAttachmentUploads,
+} from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
@@ -38,6 +43,7 @@ import {
   askWords,
   INBOX_REFUSAL,
   type InboxWriteResult,
+  openAskStanding,
   pictureWords,
   postChatAsk,
   postToInbox,
@@ -86,13 +92,14 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   ask: inboxThreadPostInputSchema.fields.ask,
   to: inboxThreadPostInputSchema.fields.to,
   title: inboxThreadPostInputSchema.fields.title,
+  replaces: inboxThreadPostInputSchema.fields.replaces,
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
 const readPost = readEither(inboxThreadPostInputSchema, { excess: EXCESS_KEYS.DROP });
 
-const ASK_KEYS = ["ask", "to", "title"] as const;
+const ASK_KEYS = ["ask", "to", "title", "replaces"] as const;
 
 const CHAT_THREAD_WORDS =
   "Reply in threads. When you answer or follow up on a message, set thread_ts to its thread's " +
@@ -118,6 +125,7 @@ const SEND_TO_USER_WORDS =
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
   pictureWords({ pdf: false }) +
+  "Draw the picture a message is about in it, since its reader never sees a transcript. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
@@ -200,9 +208,10 @@ function altsOf(text: string): ReadonlyMap<string, string> {
   return alts;
 }
 
-function phoneBytesOf(
-  file: InboxBodyPicture,
-): Effect.Effect<Uint8Array | undefined, BlobStoreFailure> {
+function phoneBytesOf(file: {
+  readonly mp4Bytes?: Uint8Array | undefined;
+  readonly stored?: StoredAttachment | undefined;
+}): Effect.Effect<Uint8Array | undefined, BlobStoreFailure> {
   const phone = file.stored?.phone;
 
   if (file.mp4Bytes !== undefined || phone === undefined) return Effect.succeed(file.mp4Bytes);
@@ -215,17 +224,29 @@ function phoneBytesOf(
 
 function chatPictureOf(
   file: InboxBodyPicture,
-): Effect.Effect<PictureBytes | undefined, BlobStoreFailure> {
-  const sniffed = sniffMediaType(file.bytes);
-  const measured = sniffed === undefined ? undefined : measuredMedia(file.bytes, sniffed);
+  keptElsewhere: boolean,
+): Effect.Effect<PictureToKeep | undefined, BlobStoreFailure, AttachmentUploads> {
+  const sample = sampleOf(file);
+  const sniffed = sniffMediaType(sample);
+  const measured = sniffed === undefined ? undefined : measuredMedia(sample, sniffed);
 
   if (measured === undefined) return Effect.succeed(undefined);
 
-  return Effect.map(phoneBytesOf(file), (mp4Bytes) => ({
-    bytes: file.bytes,
-    mp4Bytes,
-    ...measured,
-  }));
+  if ("landed" in file) {
+    const stored = keptElsewhere
+      ? copyAttachment(file.stored, measured.contentType)
+      : Effect.succeed(file.stored);
+
+    return Effect.map(stored, (each) => ({
+      stored: each,
+      sha256: file.landed.sha256,
+      ...measured,
+    }));
+  }
+
+  return Effect.flatMap(phoneBytesOf(file), (mp4Bytes) =>
+    pictureToKeep({ bytes: file.bytes, mp4Bytes, ...measured }),
+  );
 }
 
 interface ChatPicture {
@@ -237,12 +258,13 @@ function chatAttachmentsOf(
   target: ConversationTarget,
   text: string,
   files: readonly InboxBodyPicture[],
+  keptElsewhere: boolean,
 ) {
   return Effect.gen(function* () {
-    const drawn: { readonly path: string; readonly picture: PictureBytes }[] = [];
+    const drawn: { readonly path: string; readonly picture: PictureToKeep }[] = [];
 
     for (const file of files) {
-      const picture = yield* chatPictureOf(file);
+      const picture = yield* chatPictureOf(file, keptElsewhere);
 
       if (picture !== undefined) drawn.push({ path: file.path, picture });
     }
@@ -250,7 +272,7 @@ function chatAttachmentsOf(
     if (drawn.length === 0) return Option.some([]);
     const alts = altsOf(text);
 
-    const kept = yield* keepPictureBytes(
+    const kept = yield* keepStoredPictures(
       target,
       drawn.map((each) => each.picture),
     );
@@ -306,7 +328,7 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title } = read.success;
+  const { text, thread_ts: threadTs, ask, to, title, replaces } = read.success;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -328,6 +350,25 @@ export function runSendToUser(
 
     if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
+    }
+
+    const sentBefore = yield* readManagerChatMessageByKey(
+      manager.userId,
+      manager.id,
+      call.clientKey,
+    );
+
+    const askedBefore = Option.isSome(sentBefore)
+      ? Option.isSome(yield* agentInboxItemOfKey(poster, sentBefore.value.id))
+      : false;
+
+    const standing =
+      ask === undefined || threadTs === undefined || askedBefore
+        ? undefined
+        : yield* openAskStanding(poster, threadTs, replaces);
+
+    if (standing !== undefined) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
     }
 
     const asked =
@@ -352,16 +393,10 @@ export function runSendToUser(
     const files =
       asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
 
-    const sentBefore = yield* readManagerChatMessageByKey(
-      manager.userId,
-      manager.id,
-      call.clientKey,
-    );
-
     const chatPictures =
       files.length === 0 || Option.isSome(sentBefore)
         ? Option.some([])
-        : yield* chatAttachmentsOf(target, text, files);
+        : yield* chatAttachmentsOf(target, text, files, asked !== undefined);
 
     if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
 
@@ -393,14 +428,12 @@ export function runSendToUser(
     const posted =
       asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
 
-    const askStands = posted?.status === ACTION_RESULT_STATUS.ACCEPTED;
-
     const inSlack =
       written.threadRoot !== null &&
       !written.repeated &&
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
-        asks: askStands,
+        messageId: written.id,
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;

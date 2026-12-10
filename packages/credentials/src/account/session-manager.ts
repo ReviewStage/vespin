@@ -129,7 +129,8 @@ function unheld<A, E>(
   return use(Effect.succeed(Duration.infinity));
 }
 
-export const RENEWAL_REFUSED = "The service refused the account's renewal, so it signs out.";
+export const RENEWAL_REFUSED =
+  "Session renewal failed: the service refused it, so the account was signed out.";
 
 export class SignInFailed extends Data.TaggedError("SignInFailed")<{
   readonly failure: SignInFailure;

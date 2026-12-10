@@ -5,8 +5,16 @@ import type { Properties } from "hast";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, test } from "vitest";
-import { MARKDOWN_LOOK, Markdown, type MarkdownProps, markdownStep, TaskBox } from "./markdown.js";
+import { afterEach, beforeAll, test } from "vitest";
+import {
+  MARKDOWN_LOOK,
+  MARKDOWN_STEP,
+  Markdown,
+  type MarkdownProps,
+  markdownStep,
+  TaskBox,
+} from "./markdown.js";
+import { loadMarkdown } from "./markdown-load.js";
 import { forgetMarkdownTrees } from "./markdown-trees.js";
 
 declare global {
@@ -16,6 +24,8 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const roots: Root[] = [];
+
+beforeAll(() => loadMarkdown());
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
@@ -148,6 +158,21 @@ test("a transcript draws a link its hardening refuses as the link's words alone,
 
   assert.equal(container.textContent, "See @Nov 26 and run it.");
   assert.equal(container.querySelector("a, button, [href], [role=link]"), null);
+});
+
+test("steps named by their mark draw as the steps they name: HTML parsed, then sanitized", () => {
+  const { container } = drawn({
+    look: MARKDOWN_LOOK.TRANSCRIPT,
+    words: "Say <kbd>hi</kbd><img src=x onerror=alert(1)>",
+    rehypePlugins: [
+      MARKDOWN_STEP.HTML_PARSE,
+      MARKDOWN_STEP.HTML_SANITIZE,
+      MARKDOWN_STEP.HTML_HARDEN,
+    ],
+  });
+
+  assert.equal(container.querySelector("kbd")?.textContent, "hi");
+  assert.equal(container.querySelector("[onerror]"), null);
 });
 
 test("words drawn again are drawn from the tree kept until the trees are forgotten", () => {

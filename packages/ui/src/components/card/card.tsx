@@ -75,7 +75,7 @@ const PADDING_CLASS: Record<CardPadding, string> = {
 
 const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.SURFACE]: "bg-card-surface",
-  [CARD_LOOK.RAISED]: "bg-background",
+  [CARD_LOOK.RAISED]: "bg-background [--ui-sticky-ground:var(--ui-color-overlay)]",
   [CARD_LOOK.TINT]: "bg-muted",
   [CARD_LOOK.CODE]: "bg-card-code",
   [CARD_LOOK.OUTLINE]: "bg-transparent",

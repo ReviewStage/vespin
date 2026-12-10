@@ -11,6 +11,12 @@ interface HeldSession {
   readonly controller: AbortController;
 }
 
+declare global {
+  interface Window {
+    vespinBootSession?: HeldSession;
+  }
+}
+
 let held: HeldSession | undefined;
 
 function fixtureAsked(): boolean {
@@ -34,15 +40,33 @@ function abortWhen(signal: AbortSignal | null | undefined, taken: HeldSession): 
   signal?.addEventListener("abort", () => taken.controller.abort(signal.reason), { once: true });
 }
 
-export function askSessionEarly(): void {
-  if (fixtureAsked()) return;
+function takenBootAsk(): HeldSession | undefined {
+  const booted = window.vespinBootSession;
 
+  delete window.vespinBootSession;
+
+  return booted;
+}
+
+function askedNow(): HeldSession {
   const controller = new AbortController();
 
-  const asked: HeldSession = {
+  return {
     answer: fetch(SESSION_URL, { credentials: "same-origin", signal: controller.signal }),
     controller,
   };
+}
+
+export function askSessionEarly(): void {
+  const booted = takenBootAsk();
+
+  if (fixtureAsked()) {
+    booted?.controller.abort();
+
+    return;
+  }
+
+  const asked = booted ?? askedNow();
 
   asked.answer.catch(() => undefined);
   held = asked;

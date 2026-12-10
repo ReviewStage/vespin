@@ -35,6 +35,15 @@ export interface PersonPage {
   readonly managers: readonly ListedAgent[];
 }
 
+function agentWorksForPerson(
+  agent: Pick<ListedAgent, "worksFor" | "startedBy">,
+  userId: string,
+): boolean {
+  return agent.worksFor === undefined
+    ? agent.startedBy?.userId === userId
+    : agent.worksFor.includes(userId);
+}
+
 function agentsOf(
   userId: string,
   tasks: readonly TaskSummary[],
@@ -47,7 +56,7 @@ function agentsOf(
 
     if (task === undefined || agent.archivedAt !== undefined) return [];
 
-    if (agent.startedBy?.userId !== userId) return [];
+    if (!agentWorksForPerson(agent, userId)) return [];
 
     return [{ task, agent, at: agentLastMovedAt(agent) }];
   });
@@ -57,7 +66,7 @@ export function personPage(
   userId: string,
   tasks: readonly TaskSummary[],
   agents: readonly ListedAgent[] | undefined,
-  workspaceId: string | undefined,
+  workspace: { readonly id: string; readonly managers: readonly ListedAgent[] } | undefined,
 ): PersonPage {
   const theirs = agentsOf(userId, tasks, agents ?? []);
   const newest = (a: PersonAgent, b: PersonAgent) => b.at - a.at;
@@ -75,9 +84,9 @@ export function personPage(
       .toSorted(latest),
     agents: theirs.filter(({ agent }) => !agentAtWork(agent.status)).toSorted(newest),
     managers:
-      workspaceId === undefined
+      workspace === undefined
         ? []
-        : workspaceManagersOf(agents ?? [], workspaceId).filter(
+        : workspaceManagersOf(workspace.managers, workspace.id).filter(
             (agent) => agent.startedBy?.userId === userId,
           ),
   };

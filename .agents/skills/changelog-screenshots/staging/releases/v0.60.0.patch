@@ -1,0 +1,90 @@
+diff --git a/packages/panel/src/desktop/manager-settings-dialog.tsx b/packages/panel/src/desktop/manager-settings-dialog.tsx
+index 128e33c87b..a06a7f008b 100644
+--- a/packages/panel/src/desktop/manager-settings-dialog.tsx
++++ b/packages/panel/src/desktop/manager-settings-dialog.tsx
+@@ -552,7 +552,7 @@ export function useManagerSettingsDialog(
+   acts: ManagerSettingsActs,
+   shown: boolean,
+ ): ManagerSettingsAsk {
+-  const [open, setOpen] = useState(false);
++  const [open, setOpen] = useState(agent.title === "Review manager");
+   const [section, setSection] = useState<Section>(SECTION.GENERAL);
+   const close = () => setOpen(false);
+   const pane = useKeptShown();
+diff --git a/packages/panel/src/tasks/automations-fixture.ts b/packages/panel/src/tasks/automations-fixture.ts
+index cd162ef8e8..393f4c317a 100644
+--- a/packages/panel/src/tasks/automations-fixture.ts
++++ b/packages/panel/src/tasks/automations-fixture.ts
+@@ -81,7 +81,7 @@ function manager(
+     status: AGENT_STATUS.COMPLETED,
+     turnId: null,
+     runStartedAt: NOW - agoDays * DAY,
+-    startedBy: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
++    startedBy: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
+     runtime: AGENT_RUNTIME.CLAUDE_CODE,
+     repository: "ada/relay",
+     settledAt: NOW - agoDays * DAY,
+diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
+index 2a1df554aa..a5039be275 100644
+--- a/packages/panel/src/tasks/settings-fixture.ts
++++ b/packages/panel/src/tasks/settings-fixture.ts
+@@ -123,8 +123,8 @@ const ACCOUNT_ID = "user-ada";
+ const ACCOUNT: AccountSnapshot = {
+   status: ACCOUNT_STATUS.SIGNED_IN,
+   id: ACCOUNT_ID,
+-  email: "ada@example.com",
+-  name: "Ada Lovelace",
++  email: "dean@example.com",
++  name: "Dean Stratakos",
+   provider: ACCOUNT_PROVIDER.GITHUB,
+ };
+ 
+@@ -214,7 +214,7 @@ const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
+ type Person = Pick<WorkspaceMember, "userId" | "name">;
+ 
+ export const FIXTURE_PERSON = {
+-  ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
++  ADA: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
+   MAYA: { userId: "user-maya", name: "Maya Okafor" },
+   THEO: { userId: "user-theo", name: "Theo Lindqvist" },
+   PRIYA: { userId: "user-priya", name: "Priya Raman" },
+@@ -286,7 +286,7 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
+ 
+ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
+   integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
+-  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
++  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.CONNECTED, "Acme"),
+   integrationAccount(INTEGRATION_PROVIDER.NOTION, "notion", INTEGRATION_STATUS.CONNECTED, "Work"),
+   integrationAccount(
+     INTEGRATION_PROVIDER.NOTION,
+@@ -295,7 +295,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
+     "Personal",
+   ),
+   integrationAccount(INTEGRATION_PROVIDER.SENTRY, "sentry", INTEGRATION_STATUS.CONNECTED, "acme"),
+-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Acme"),
++  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Acme"),
+ ];
+ 
+ function integrationAccount(
+@@ -1294,7 +1294,7 @@ const ANSWERS: StagedAnswers = {
+   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+     managers: STAGED_SLACK_MANAGERS,
+-    channelNames: ["general", "releases", "review-manager"],
++    channelNames: ["general", "releases"],
+   }),
+   [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
+     app: null,
+diff --git a/packages/panel/src/tasks/tasks-fixture.ts b/packages/panel/src/tasks/tasks-fixture.ts
+index 37c56aa4fd..8ea0edeb41 100644
+--- a/packages/panel/src/tasks/tasks-fixture.ts
++++ b/packages/panel/src/tasks/tasks-fixture.ts
+@@ -93,7 +93,7 @@ function chosen(
+ 
+ const FIXTURE_FIRST: Workspace = {
+   id: FIXTURE_IDS.WORKSPACE,
+-  name: "Ada Lovelace",
++  name: "Acme",
+   slug: "personal",
+   role: WORKSPACE_ROLE.OWNER,
+   github: { login: "ada", active: true },

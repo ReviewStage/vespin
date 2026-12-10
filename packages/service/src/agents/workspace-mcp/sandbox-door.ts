@@ -9,7 +9,7 @@ import {
 } from "../machine/agent-machine.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
-const SANDBOX_DOOR_MAX_BYTES = 8 * 1024 * 1024;
+export const SANDBOX_DOOR_MAX_BYTES = 8 * 1024 * 1024;
 
 export type SandboxDoorRunner<R = HttpClient.HttpClient> = <A, E>(
   effect: Effect.Effect<A, E, R>,
