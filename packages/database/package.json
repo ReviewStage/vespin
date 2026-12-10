@@ -80,6 +80,7 @@
     "./models/task-follower-store": "./src/models/task-follower-store.js",
     "./models/task-number-store": "./src/models/task-number-store.js",
     "./models/task-store": "./src/models/task-store.js",
+    "./models/task-stalls": "./src/models/task-stalls.js",
     "./models/provider-key-seal": "./src/models/provider-key-seal.js",
     "./models/provider-key-store": "./src/models/provider-key-store.js",
     "./models/github-pull-request-moves": "./src/models/github-pull-request-moves.js",
