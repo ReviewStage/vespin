@@ -8,7 +8,11 @@ import { useRef } from "react";
 import { PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { agentActor } from "./agent-model.js";
 import { PAGE_SANDBOX } from "./page-pane.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
@@ -39,6 +43,7 @@ function PagePreview({ place, page }: CardPage): React.JSX.Element {
 function useShowerActor(shownBy: PageShower | undefined, place: PagePlace): Actor | undefined {
   const known = useKnownNames();
   const listed = useTaskListRow(useTaskListCollections().agents, shownBy?.agentId);
+  useAgentPending(shownBy?.agentId);
 
   if (shownBy === undefined) return undefined;
   const { agentId } = shownBy;
