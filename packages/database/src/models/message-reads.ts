@@ -140,7 +140,11 @@ function refusedRow(
       }
     }
 
-    return yield* Effect.die(new Error("a page was refused whole and every row of it read alone"));
+    return yield* Effect.die(
+      new Error(
+        `Reading messages failed: the page of ${rows.length} rows from conversation ${rows[0]?.conversationId} was refused, but each row read on its own`,
+      ),
+    );
   });
 }
 

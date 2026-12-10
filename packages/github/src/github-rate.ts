@@ -51,7 +51,9 @@ export class HeldRequest extends Error {
   readonly held: { readonly identity: GitHubIdentityKind; readonly until: number };
 
   constructor(held: { readonly identity: GitHubIdentityKind; readonly until: number }) {
-    super("GitHub rate limit: held until GitHub's wait is over");
+    super(
+      `GitHub request failed: rate limited for the ${held.identity} identity until ${new Date(held.until).toISOString()}`,
+    );
     this.name = "HeldRequest";
     this.held = held;
   }
