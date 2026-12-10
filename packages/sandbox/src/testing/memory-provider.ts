@@ -882,12 +882,16 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   return { provider, commands: onInstance(commands) };
 }
 
-function memoryBoxOf(instance: ProviderInstance): MemoryBox {
+function memoryBoxOf(instance: Pick<ProviderInstance, "getInstance">): MemoryBox {
   const box: unknown = instance.getInstance();
 
   if (!(box instanceof MemoryBox)) throw new Error("not a memory sandbox");
 
   return box;
+}
+
+export function memoryInstanceName(instance: Pick<ProviderInstance, "getInstance">): string {
+  return memoryBoxOf(instance).name;
 }
 
 export const memoryFileBytes: SandboxFileBytes = {

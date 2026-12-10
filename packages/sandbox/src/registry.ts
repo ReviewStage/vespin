@@ -20,6 +20,7 @@ import {
   type SandboxCreateOptions,
   type SandboxFileBytes,
   type SandboxSessionReader,
+  type SandboxSnapshotExpiry,
   type SandboxStateReader,
   type SandboxVcpusReader,
   type SnapshotCreatedReader,
@@ -95,6 +96,7 @@ export interface SandboxProviderEntry {
   readonly swapRemovedForSnapshot?: boolean;
   readonly activity?: ProviderActivity;
   readonly callBound?: number;
+  readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
 }
 
 export interface SandboxRegistryService {
@@ -166,6 +168,7 @@ function openedOver(
     callBound: entry.callBound,
     portAuth: entry.declared.portAuth,
     routeHolds: entry.routeHolds,
+    snapshotExpiry: entry.snapshotExpiry,
   });
 }
 

@@ -5,7 +5,7 @@ import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandb
 import { sandboxRecordedInNamespace } from "@repo/database/models/sandbox-namespace-records";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_IDS, SandboxRegistry } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox, memorySnapshotExpiry } from "@repo/sandbox/testing";
 import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -40,11 +40,17 @@ const previewOver = (sandbox: ReturnType<typeof memorySandbox>) => {
 it.layer(getTestDB())("pruning a Preview's sandbox records", (it) => {
   it.effect("a snapshot's record stands until its provider's retention has passed", () =>
     Effect.gen(function* () {
-      const sandbox = memorySandbox({}, { ids: SANDBOX_IDS.OPAQUE, snapshotRetention: RETENTION });
+      const sandbox = memorySandbox(
+        {},
+        {
+          ids: SANDBOX_IDS.OPAQUE,
+          snapshotExpiry: memorySnapshotExpiry(RETENTION),
+        },
+      );
       const { preview, swept } = previewOver(sandbox);
       const scoped = yield* preview;
       const made = yield* scoped.create({ ...BLANK_CREATE, label: "kept" });
-      const snapshotId = yield* scoped.snapshot(made.name);
+      const { id: snapshotId } = yield* scoped.snapshot(made.name);
 
       yield* swept(29);
       const live = yield* recorded(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId);
@@ -61,7 +67,7 @@ it.layer(getTestDB())("pruning a Preview's sandbox records", (it) => {
       const { preview, swept } = previewOver(sandbox);
       const scoped = yield* preview;
       const made = yield* scoped.create({ ...BLANK_CREATE, label: "unbounded" });
-      const snapshotId = yield* scoped.snapshot(made.name);
+      const { id: snapshotId } = yield* scoped.snapshot(made.name);
 
       yield* swept(365);
       const unbounded = yield* recorded(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId);
@@ -94,13 +100,19 @@ it.layer(getTestDB())("pruning a Preview's sandbox records", (it) => {
 
   it.effect("recording a snapshot drops its provider's records past retention, with no sweep", () =>
     Effect.gen(function* () {
-      const sandbox = memorySandbox({}, { ids: SANDBOX_IDS.OPAQUE, snapshotRetention: RETENTION });
+      const sandbox = memorySandbox(
+        {},
+        {
+          ids: SANDBOX_IDS.OPAQUE,
+          snapshotExpiry: memorySnapshotExpiry(RETENTION),
+        },
+      );
       const scoped = yield* previewOver(sandbox).preview;
       const made = yield* scoped.create({ ...BLANK_CREATE, label: "recorded" });
-      const expired = yield* scoped.snapshot(made.name);
+      const { id: expired } = yield* scoped.snapshot(made.name);
       yield* TestClock.adjust(Duration.days(31));
       const later = yield* scoped.create({ ...BLANK_CREATE, label: "recorded-later" });
-      const taken = yield* scoped.snapshot(later.name);
+      const { id: taken } = yield* scoped.snapshot(later.name);
 
       const held = {
         expired: yield* recorded(SANDBOX_RECORD_KIND.SNAPSHOT, expired),

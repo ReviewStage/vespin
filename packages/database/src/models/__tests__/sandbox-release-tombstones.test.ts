@@ -40,7 +40,11 @@ const openSavedAgent = (namespace: string) =>
       home,
       Effect.succeed({ ...home, instanceId }),
     );
-    yield* recordSessionSnapshot(sessionId, instanceId, savedAs, RECORDED_AT);
+    yield* recordSessionSnapshot(sessionId, instanceId, {
+      id: savedAs,
+      at: RECORDED_AT,
+      expiresAt: undefined,
+    });
     yield* Database.use((db) =>
       db
         .update(agentTable)
@@ -157,7 +161,11 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
     Effect.gen(function* () {
       const saved = yield* openSavedAgent("");
       const savedAgain = `snap_saved_${randomUUID()}`;
-      yield* recordSessionSnapshot(saved.sessionId, saved.instanceId, savedAgain, RECORDED_AT);
+      yield* recordSessionSnapshot(saved.sessionId, saved.instanceId, {
+        id: savedAgain,
+        at: RECORDED_AT,
+        expiresAt: undefined,
+      });
       yield* forgetAgentStartSnapshot(saved.agentId, saved.startedFrom);
 
       const due = (yield* dueOf(""))

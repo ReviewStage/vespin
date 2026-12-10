@@ -336,6 +336,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           ...taking,
           instanceId: SANDBOX,
           snapshotId: "snap_fixture",
+          expiresAt: undefined,
           at,
         });
 

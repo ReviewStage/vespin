@@ -205,7 +205,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         keptOrUndone(
           sandbox.snapshot(target),
           SANDBOX_RECORD_KIND.SNAPSHOT,
-          (snapshotId) => snapshotId,
+          (snapshot) => snapshot.id,
           sandbox.deleteSnapshot,
         ),
       ),
@@ -225,7 +225,7 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         keptOrUndone(
           sandbox.snapshotStarted(target, source),
           SANDBOX_RECORD_KIND.SNAPSHOT,
-          (snapshotId) => snapshotId,
+          (snapshot) => snapshot.id,
           sandbox.deleteSnapshot,
         ),
       ),

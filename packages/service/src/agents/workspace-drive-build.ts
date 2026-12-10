@@ -572,7 +572,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const held = [...new Set([...builder.held, ...landed])];
 
     yield* copiesCleared(api, place);
-    const snapshotId = yield* api.snapshot(place);
+    const { id: snapshotId } = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 
     const home = yield* sandboxHome;

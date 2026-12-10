@@ -331,6 +331,11 @@ export interface CommandInput {
   readonly close: boolean;
 }
 
+export interface SandboxSnapshot {
+  readonly id: string;
+  readonly expiresAt: Date | undefined;
+}
+
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
 export interface SandboxCreate {

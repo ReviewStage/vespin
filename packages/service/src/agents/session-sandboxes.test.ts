@@ -89,7 +89,11 @@ const recordedOn = (agentId: string, instanceId: string) =>
 const savedOn = (agentId: string, instanceId: string, savedAs: string) =>
   Effect.gen(function* () {
     const sessionId = yield* recordedOn(agentId, instanceId);
-    yield* recordSessionSnapshot(sessionId, instanceId, savedAs, RECORDED_AT);
+    yield* recordSessionSnapshot(sessionId, instanceId, {
+      id: savedAs,
+      at: RECORDED_AT,
+      expiresAt: undefined,
+    });
 
     return sessionId;
   });
@@ -331,7 +335,7 @@ it.effect(
       });
 
       sandboxes.stand({ name: DELETED_WORKSPACE_BOX });
-      const savedAs = yield* sandboxes.service.snapshot(DELETED_WORKSPACE_BOX);
+      const { id: savedAs } = yield* sandboxes.service.snapshot(DELETED_WORKSPACE_BOX);
 
       const failure = yield* Effect.flip(
         SessionSandboxes.use((each) =>

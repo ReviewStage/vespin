@@ -19,6 +19,7 @@ import type {
   SandboxIds,
   SandboxPortAuth,
   SandboxRoute,
+  SandboxSnapshot,
   SandboxTarget,
   SandboxUnsupported,
   SnapshotProgress,
@@ -79,12 +80,12 @@ export interface SandboxService {
     path: string,
     maxBytes: number,
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
+  readonly snapshot: (target: SandboxTarget) => Effect.Effect<SandboxSnapshot, SandboxError>;
   readonly snapshotSource: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
   readonly snapshotStarted: (
     target: SandboxTarget,
     source: string,
-  ) => Effect.Effect<string, SandboxError>;
+  ) => Effect.Effect<SandboxSnapshot, SandboxError>;
   readonly snapshotProgress: (
     name: string,
     taking: SnapshotTaking,

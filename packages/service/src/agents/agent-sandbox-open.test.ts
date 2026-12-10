@@ -36,6 +36,7 @@ import {
   MEMORY_PROVIDER,
   type MemorySandbox,
   memorySandbox,
+  memorySnapshotExpiry,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -50,6 +51,7 @@ import {
   openAgentSandbox,
   putAwayDeleteRetried,
   putAwaySandbox,
+  putAwaySnapshotOf,
   recordedSandbox,
   recordedSandboxName,
   recordedSandboxRunning,
@@ -168,7 +170,7 @@ const takenUnrecorded = (sandboxes: MemorySandbox, sessionId: string, name: stri
     const at = new Date(yield* Clock.currentTimeMillis);
     assert.equal(yield* markSessionSnapshotTaking(taking, name, at), true);
 
-    const snapshotId = yield* sandboxes.service.snapshotStarted(
+    const { id: snapshotId } = yield* sandboxes.service.snapshotStarted(
       { name, running: standing.running },
       taking.source,
     );
@@ -951,6 +953,38 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.equal(sandboxes.state.sandboxes.has(name), false);
         assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "is not forked from within a day of its provider's expiry",
+      expiresIn: 12,
+      forked: false,
+    },
+    {
+      name: "is forked from while its provider's expiry is days away",
+      expiresIn: 48,
+      forked: true,
+    },
+  ])("$name", ({ expiresIn, forked }) =>
+    Effect.gen(function* () {
+      const { sessionId, name } = yield* openRecordedSandbox;
+      const expiresAt = new Date(Duration.toMillis(Duration.hours(expiresIn)));
+
+      const sandboxes = memorySandbox(
+        {},
+        { snapshotExpiry: memorySnapshotExpiry(Duration.days(30), expiresAt) },
+      );
+
+      sandboxes.stand({ name });
+      yield* putAway(sandboxes, sessionId, name);
+
+      const saved = yield* putAwaySnapshotOf(sessionId).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+      );
+
+      assert.equal(saved !== undefined, forked);
+    }),
   );
 
   it.effect(

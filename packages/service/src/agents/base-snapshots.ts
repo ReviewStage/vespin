@@ -276,7 +276,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
 
     if (ran.exitCode !== 0) return yield* unprovisioned(ran);
 
-    return yield* api.snapshot(running);
+    return (yield* api.snapshot(running)).id;
   }).pipe(Effect.scoped);
 
 const builtSnapshot = (
