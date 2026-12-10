@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { RUNNER_END, RUNNER_EVENT, type RunnerEvent } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
   createAgent,
   readAgentRouting,
@@ -18,7 +19,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
@@ -28,7 +29,7 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
@@ -51,6 +52,7 @@ import {
   RUNNER_EVENTS_PATH,
   type RunnerEventsOptions,
   runnerEventsApp,
+  sandboxUseRecorded,
 } from "./runner-events-app.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -68,10 +70,11 @@ const standingWith = (
     | Layer.Layer<AfterResponse>
     | Layer.Layer<SettledTurnListener | StartedTurnListener>
     | Layer.Layer<never> = Layer.empty,
+  sandbox: MemorySandbox = memorySandbox(),
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
-      memorySandbox().layer,
+      sandbox.layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -304,6 +307,65 @@ function drawn(part: StoredUIMessage["parts"][number]): readonly WireValue[] {
 }
 
 it.layer(SUITE)("the runner events route", (it) => {
+  it.effect(
+    "a turn on a box that takes activity leases holds the turn's lease and lets it go at its end",
+    () =>
+      Effect.gen(function* () {
+        const leases: (readonly [string, string, string, number?])[] = [];
+
+        const box = memorySandbox(
+          {},
+          {
+            activity: {
+              hold: async (instanceId, leaseId, ttlSeconds) =>
+                void leases.push(["hold", instanceId, leaseId, ttlSeconds]),
+              release: async (instanceId, leaseId) => {
+                leases.push(["release", instanceId, leaseId]);
+
+                return true;
+              },
+            },
+          },
+        );
+
+        const post = yield* standingWith({ alive: sandboxUseRecorded }, Layer.empty, box);
+        const agent = yield* agentWithBearer;
+        const sessionId = `wrun_${randomUUID()}`;
+        const db = yield* Database;
+
+        yield* db
+          .update(conversations)
+          .set({ runtimeSessionId: sessionId })
+          .where(eq(conversations.id, agent.target.conversationId));
+
+        yield* adoptedSessionSandbox(
+          {
+            sessionId,
+            agentId: agent.agentId,
+            recordedAt: new Date(yield* Clock.currentTimeMillis),
+          },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: "box-leased" },
+        );
+
+        const events = workflowTurn(agent.lineId);
+        yield* post(agent.bearer, events.slice(0, 11));
+        const held = [...leases];
+        yield* post(agent.bearer, events.slice(11));
+
+        const [turn] = yield* db
+          .select({ id: turns.id })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        assert.ok(turn !== undefined);
+        assert.deepEqual(held, [["hold", "box-leased", turn.id, 900]]);
+        assert.deepEqual(leases, [
+          ["hold", "box-leased", turn.id, 900],
+          ["release", "box-leased", turn.id],
+        ]);
+      }),
+  );
+
   it.effect(
     "P00's workflow turn lands as one turn: the line it took, each call settled, the words, and its cost",
     () =>

@@ -148,6 +148,7 @@ const listedById = (api: SandboxLookup, name: string) => {
 
 export interface RecordedSandbox {
   readonly name: string;
+  readonly provider: string;
   readonly agentId: string;
   readonly savedAs: string | undefined;
   readonly savedAt: Date | undefined;
@@ -162,6 +163,7 @@ const recordedWhere = (
       Option.isSome(stored) && held(stored.value)
         ? {
             name: stored.value.instanceId,
+            provider: stored.value.provider,
             agentId: stored.value.agentId,
             savedAs: stored.value.snapshotId ?? undefined,
             savedAt: stored.value.snapshotAt ?? undefined,

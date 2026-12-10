@@ -7,6 +7,7 @@ import type {
   ListedSandbox,
   OpenedSandbox,
   PutAway,
+  SandboxActivity,
   SandboxCapabilities,
   SandboxCreate,
   SandboxError,
@@ -27,6 +28,7 @@ export interface SandboxService {
   readonly lifetime: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
+  readonly activity?: SandboxActivity | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
