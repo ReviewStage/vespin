@@ -77,6 +77,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
   loadingWords,
@@ -946,6 +947,7 @@ function ThreadDetail({
   const chipPullRequests = useChipPullRequests(task?.id);
 
   const threadAsk = threadAsking(item, answer, askDoors);
+  const composes = setupItemAsked(item) === undefined;
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk
@@ -989,7 +991,7 @@ function ThreadDetail({
             pathInHead: true,
             acts: APP_SIDEBAR ? [] : acts,
             menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
-            foot: (
+            foot: composes ? (
               <ThreadComposer
                 item={item}
                 answer={answer}
@@ -999,7 +1001,7 @@ function ThreadDetail({
                 askInThread={asking !== undefined}
                 inColumn
               />
-            ),
+            ) : undefined,
           })}
     />
   );
@@ -1041,14 +1043,16 @@ function ThreadDetail({
       })}
       <GlassDock
         bar={
-          <ThreadComposer
-            item={item}
-            answer={answer}
-            agentName={agentName}
-            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-            doors={askDoors}
-            askInThread={asking !== undefined}
-          />
+          composes ? (
+            <ThreadComposer
+              item={item}
+              answer={answer}
+              agentName={agentName}
+              place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+              doors={askDoors}
+              askInThread={asking !== undefined}
+            />
+          ) : null
         }
       >
         <Screen>{page}</Screen>

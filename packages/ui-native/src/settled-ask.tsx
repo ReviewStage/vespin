@@ -235,7 +235,7 @@ export function SettledAskCard({
     );
   }
 
-  if (ask.fields === undefined) return null;
+  if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
 }

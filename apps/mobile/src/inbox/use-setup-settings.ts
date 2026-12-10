@@ -46,7 +46,9 @@ export function useSetupSettings(
       return () =>
         openInSafari(
           linkOf(
-            { kind: LINK_DESTINATION.SETTINGS, page: link.page, sub: link.sub },
+            link.sub === undefined
+              ? { kind: LINK_DESTINATION.SETTINGS, page: link.page }
+              : { kind: LINK_DESTINATION.SETTINGS, page: link.page, sub: link.sub },
             linkWorkspaceStep(chosen.id, workspaces ?? NO_WORKSPACES),
           ),
         );

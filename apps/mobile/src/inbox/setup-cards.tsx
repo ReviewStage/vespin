@@ -1,0 +1,241 @@
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, SETUP_CARD } from "@repo/features/inbox-wire";
+import {
+  INTEGRATION_NAME,
+  INTEGRATION_STATUS,
+  type IntegrationProvider,
+  integrationAccountLabel,
+} from "@repo/features/integration-wire";
+import {
+  SETUP_ACT,
+  SETUP_ACT_WORDS,
+  SETUP_STANDING,
+  type SetupCardView,
+  setupAskCard,
+  setupItemAsked,
+  setupResultCard,
+} from "@repo/features/setup-card-model";
+import type { SetupResult } from "@repo/features/tool-call-model";
+import { ACT_KIND } from "@repo/host/acts";
+import { isPreferenceSettingKey, settingValueLabel } from "@repo/settings/setting-tiers";
+import {
+  GLYPH,
+  INTEGRATION_MARK_ASSET,
+  SetupCard,
+  type SetupCardAct,
+  type SetupCardMark,
+} from "@repo/ui-native";
+import { actionRefused } from "@repo/wire";
+import { useRouter } from "expo-router";
+import type { ReactNode } from "react";
+import { useHostActs } from "../host/host-provider.js";
+import {
+  type IntegrationStatuses,
+  useIntegrationStatuses,
+} from "../integrations/use-integration-statuses.js";
+import { connectWrite } from "../integrations/use-integrations-page.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
+import { useWrite } from "../use-write.js";
+import type { InboxThreadHeld } from "./use-inbox.js";
+import { useInboxThread } from "./use-inbox.js";
+import { useSetupSettings } from "./use-setup-settings.js";
+import { type ThreadAnswer, useThreadAnswer } from "./use-thread-answer.js";
+
+const SETUP_WORDS = { valueLabel: settingValueLabel };
+
+const MUTED: ReadonlySet<SetupCardView["standing"]> = new Set([
+  SETUP_STANDING.DECLINED,
+  SETUP_STANDING.CLOSED,
+]);
+
+const ACCOUNT_PART = " · ";
+
+function accountOf(
+  statuses: IntegrationStatuses,
+  provider: IntegrationProvider | undefined,
+): string | undefined {
+  if (provider === undefined) return undefined;
+
+  const connected = statuses
+    .accountsOf(provider)
+    .findLast((account) => account.status === INTEGRATION_STATUS.CONNECTED);
+
+  return connected === undefined ? undefined : integrationAccountLabel(connected);
+}
+
+function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
+  if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
+
+  return { glyph: mac ? GLYPH.MAC : GLYPH.SETTINGS };
+}
+
+function useSetupDoors(provider: IntegrationProvider | undefined) {
+  const acts = useHostActs();
+  const write = useWrite();
+  const router = useRouter();
+  const statuses = useIntegrationStatuses(provider !== undefined);
+
+  const settingsOf = useSetupSettings(
+    (key) => statuses.statusOf(key) === INTEGRATION_STATUS.CONNECTED,
+  );
+
+  const connect = (connecting: IntegrationProvider) =>
+    void connectWrite(
+      { acts, write, statuses },
+      {
+        provider: connecting,
+        connection: connecting,
+        name: INTEGRATION_NAME[connecting],
+        anew: false,
+      },
+    );
+
+  const undo = (result: SetupResult) => {
+    const { key } = result;
+
+    if (result.kind !== "done" || !isPreferenceSettingKey(key)) return undefined;
+
+    return () =>
+      void write(() => acts[ACT_KIND.SETTING_UPDATE]({ field: key, value: result.change.from }), {
+        refused: actionRefused,
+      });
+  };
+
+  return {
+    account: accountOf(statuses, provider),
+    settingsOf,
+    connect,
+    undo,
+    openMachines: () => router.push(SETTINGS_ROUTE.MACHINES),
+  };
+}
+
+function DrawnSetupCard({
+  view,
+  mac,
+  onAct,
+  onSettings,
+  onDismiss,
+}: {
+  readonly view: SetupCardView;
+  readonly mac: boolean;
+  readonly onAct: (() => void) | undefined;
+  readonly onSettings: (() => void) | undefined;
+  readonly onDismiss: (() => void) | undefined;
+}) {
+  const act: SetupCardAct | undefined =
+    view.act === undefined || onAct === undefined
+      ? undefined
+      : { label: SETUP_ACT_WORDS[view.act], quiet: view.quiet, onPress: onAct };
+
+  return (
+    <SetupCard
+      mark={markOf(view, mac)}
+      title={
+        view.account === undefined ? view.title : `${view.title}${ACCOUNT_PART}${view.account}`
+      }
+      lines={view.detail === undefined ? [] : [{ text: view.detail }]}
+      settled={MUTED.has(view.standing)}
+      act={act}
+      onSettings={view.act === SETUP_ACT.OPEN_SETTINGS ? undefined : onSettings}
+      onDismiss={view.dismissable ? onDismiss : undefined}
+    />
+  );
+}
+
+export function SetupAskCard({
+  item,
+  answer,
+}: {
+  readonly item: InboxItem;
+  readonly answer: ThreadAnswer | undefined;
+}): ReactNode {
+  const asked = setupItemAsked(item);
+  const provider = asked === undefined ? undefined : setupAskCard(asked.ask, asked.reply).provider;
+  const doors = useSetupDoors(provider);
+
+  if (asked === undefined) return null;
+
+  const view = setupAskCard(asked.ask, asked.reply, { ...SETUP_WORDS, account: doors.account });
+  const settings = doors.settingsOf(view.key);
+  const connecting = view.provider;
+
+  const reply = (press: typeof INBOX_REPLY.APPROVED | typeof INBOX_REPLY.DECLINED) =>
+    answer === undefined
+      ? undefined
+      : () => void answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, press });
+
+  const onAct = (() => {
+    switch (view.act) {
+      case SETUP_ACT.CONNECT:
+        return connecting === undefined ? undefined : () => doors.connect(connecting);
+      case SETUP_ACT.DOWNLOAD:
+        return doors.openMachines;
+      case SETUP_ACT.CHANGE:
+        return reply(INBOX_REPLY.APPROVED);
+      case SETUP_ACT.OPEN_SETTINGS:
+        return settings;
+      case SETUP_ACT.UNDO:
+      case undefined:
+        return undefined;
+    }
+  })();
+
+  return (
+    <DrawnSetupCard
+      view={view}
+      mac={asked.ask.card === SETUP_CARD.MAC}
+      onAct={onAct}
+      onSettings={settings}
+      onDismiss={reply(INBOX_REPLY.DECLINED)}
+    />
+  );
+}
+
+function AnsweredSetupCard({
+  listed,
+  readerId,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+}) {
+  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
+
+  return <SetupAskCard item={listed.item} answer={answer} />;
+}
+
+export function SetupItemCard({
+  itemId,
+  item,
+}: {
+  readonly itemId: string;
+  readonly item: InboxItem;
+}) {
+  const { listed, readerId } = useInboxThread(itemId);
+
+  return listed === undefined ? (
+    <SetupAskCard item={item} answer={undefined} />
+  ) : (
+    <AnsweredSetupCard listed={listed} readerId={readerId} />
+  );
+}
+
+function SetupResultCard({ result }: { readonly result: SetupResult }) {
+  const doors = useSetupDoors(undefined);
+  const view = setupResultCard(result, SETUP_WORDS);
+
+  return (
+    <DrawnSetupCard
+      view={view}
+      mac={false}
+      onAct={doors.undo(result)}
+      onSettings={doors.settingsOf(view.key)}
+      onDismiss={undefined}
+    />
+  );
+}
+
+export function drawSetupResult(result: SetupResult): ReactNode {
+  return <SetupResultCard result={result} />;
+}

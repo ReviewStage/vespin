@@ -1,5 +1,6 @@
 import { HStack, Image } from "@expo/ui/swift-ui";
 import { accessibilityHidden, accessibilityIdentifier } from "@expo/ui/swift-ui/modifiers";
+import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
 import { useScaledSize } from "./accessibility.js";
 import { GlyphPress } from "./ask-card.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -13,8 +14,8 @@ import { MARK_SIZE, SPACE } from "./tokens/space.js";
 const SETUP_CARD_ID = "setup-card";
 
 const SETUP_PRESS = {
-  SETTINGS: { label: "Open in Settings", testId: "setup-settings" },
-  DISMISS: { label: "Not now", testId: "setup-dismiss" },
+  SETTINGS: { label: SETUP_CARD_WORDS.SETTINGS, testId: "setup-settings" },
+  DISMISS: { label: SETUP_CARD_WORDS.NOT_NOW, testId: "setup-dismiss" },
 } as const;
 
 export type SetupCardMark =

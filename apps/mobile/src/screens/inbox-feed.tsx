@@ -29,7 +29,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
+import { INBOX_ASK, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
@@ -71,6 +71,7 @@ import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { SetupAskCard } from "../inbox/setup-cards.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
@@ -97,17 +98,7 @@ const INBOX_FEED_ID = "inbox-feed";
 
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
-function FeedDecideFoot({
-  decide,
-  asking,
-  readerId,
-  onOpenThread,
-}: {
-  readonly decide: InboxDecideAsk;
-  readonly asking: FeedAsking;
-  readonly readerId: string | undefined;
-  readonly onOpenThread: () => void;
-}) {
+function useFeedAnswer(asking: FeedAsking, readerId: string | undefined) {
   const { item, holder } = asking;
 
   const listed = useMemo(() => {
@@ -120,7 +111,33 @@ function FeedDecideFoot({
     };
   }, [item, holder]);
 
-  const answer = useThreadAnswer(listed, readerId);
+  return { item: listed.item, answer: useThreadAnswer(listed, readerId) };
+}
+
+function FeedSetupFoot({
+  asking,
+  readerId,
+}: {
+  readonly asking: FeedAsking;
+  readonly readerId: string | undefined;
+}) {
+  const { item, answer } = useFeedAnswer(asking, readerId);
+
+  return <SetupAskCard item={item} answer={answer} />;
+}
+
+function FeedDecideFoot({
+  decide,
+  asking,
+  readerId,
+  onOpenThread,
+}: {
+  readonly decide: InboxDecideAsk;
+  readonly asking: FeedAsking;
+  readonly readerId: string | undefined;
+  readonly onOpenThread: () => void;
+}) {
+  const { answer } = useFeedAnswer(asking, readerId);
   const { draft } = useThreadDraft(answer);
   const recommended = recommendedLabels(decide);
   const picked = decide.options.find(({ label }) => draft.choices.includes(label))?.label;
@@ -171,6 +188,9 @@ function FeedAskSlot({
   readonly onOpenThread: () => void;
 }) {
   const { decide } = inboxActivity(asking.item, readerId);
+
+  if (ask.type === INBOX_ASK.SETUP)
+    return <FeedSetupFoot key={asking.item.id} asking={asking} readerId={readerId} />;
 
   return decide === undefined ? (
     <FeedAskFoot
