@@ -15,7 +15,7 @@ function slackBotJson({ txid: _txid, ...slackBot }: WorkspaceSlackBot) {
 }
 
 function slackBotLines(slackBot: WorkspaceSlackBot): string[] {
-  if (!slackBot.configured) return ["This service holds no Slack bot."];
+  if (!slackBot.configured) return ["This service has no Slack bot set up."];
 
   if (slackBot.team === undefined) {
     return [
@@ -81,9 +81,9 @@ function channelIdOf(slackBot: WorkspaceSlackBot, named: string) {
       exit: CLI_EXIT.USAGE,
       message:
         channels.length === 0
-          ? `${named} is no channel the Slack bot lists; only an owner or admin is shown the team's channels.`
+          ? `${named} is not a channel the Slack bot can see; only an owner or admin is shown the team's channels.`
           : [
-              `${named} is none of the team's channels:`,
+              `${named} is not one of the team's channels:`,
               ...channels.map((channel) => `  ${channel.id}  #${channel.name}`),
             ].join("\n"),
     });
@@ -209,7 +209,7 @@ const disconnectCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required where stdin is no terminal"),
+      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
     ),
   },
   ({ yes }) =>

@@ -24,7 +24,7 @@ const variableName = (name: string) =>
     : Effect.fail(
         new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message: `${name} is no variable name: a letter or underscore, then letters, digits, and underscores.`,
+          message: `${name} is not a valid variable name: use a letter or underscore, then letters, digits, and underscores.`,
         }),
       );
 
@@ -111,7 +111,7 @@ const deleteCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required where stdin is no terminal"),
+      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
     ),
   },
   ({ name, yes }) =>
