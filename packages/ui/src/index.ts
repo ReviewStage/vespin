@@ -246,6 +246,8 @@ export * from "./components/mac-app-card/mac-app-card.js";
 
 export * from "./components/mac-download-link/mac-download-link.js";
 
+export * from "./components/machine-card/machine-card.js";
+
 export * from "./components/mark-strip/mark-strip.js";
 
 export type { WordsMark } from "./components/marked-words/marked-words.js";

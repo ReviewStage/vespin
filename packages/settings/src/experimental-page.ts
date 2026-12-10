@@ -30,6 +30,11 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
+  [EXPERIMENT.QUIET_TASK_NUDGES]: {
+    on: (workspace: string) =>
+      `Asks the Manager or agent of an In progress task in ${workspace} to move it on once it has been quiet for 30 minutes, and tells the Chief of Staff if it is still quiet 4 hours later.`,
+    off: (workspace: string) => `Stops nudging quiet tasks in ${workspace}.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

@@ -189,7 +189,7 @@ const NEXT_RUNS_SHOWN = 3;
 const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
-  NONE: "No MCP servers are connected. Connect one in Settings › Integrations.",
+  NONE: "No MCP servers are connected. Connect one in Settings › Connected accounts.",
 } as const;
 
 function switchedOffName(connection: string): string {

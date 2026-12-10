@@ -94,7 +94,7 @@ function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
     case SETTINGS_VIEW.AGENTS:
       return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
-    case SETTINGS_VIEW.INTEGRATIONS:
+    case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
     case SETTINGS_VIEW.HOSTS:
       return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
@@ -275,7 +275,7 @@ export function DesktopSettings({
   const page = useRef<HTMLElement>(null);
   const roving = useRovingKeys<HTMLDivElement>();
 
-  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.INTEGRATIONS) {
+  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) {
     setIntegrationsQuery("");
   }
 
@@ -352,7 +352,7 @@ export function DesktopSettings({
 
     const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
 
-    if (entry.page === SETTINGS_VIEW.INTEGRATIONS && provider) {
+    if (entry.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider) {
       setIntegrationsQuery(integrationNamed(provider, query) ? query : "");
     }
 
@@ -388,7 +388,7 @@ export function DesktopSettings({
   const onList = split.single ? step.onList : undefined;
 
   const pageSearched =
-    settings.view === SETTINGS_VIEW.INTEGRATIONS &&
+    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS &&
     settings.account.status === ACCOUNT_STATUS.SIGNED_IN &&
     !hidden.item;
 

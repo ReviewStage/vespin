@@ -41,7 +41,6 @@ catalog:
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/geist": 5.3.1
   "@fontsource-variable/geist-mono": 5.3.1
-  "@sentry/esbuild-plugin": 5.4.1
   "@sentry/node": 11.9.0
   "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5
@@ -58,7 +57,7 @@ catalog:
   "@types/react-dom": 19.2.4
   "@types/ws": 8.18.2
   "@vercel/functions": 3.11.3
-  "@vitejs/plugin-react": 5.1.2
+  "@vitejs/plugin-react": 6.3.1
   better-auth: 1.7.30
   bottleneck: 2.19.5
   diff: 9.0.0
@@ -79,7 +78,7 @@ catalog:
   react-native-webview: 14.0.1
   recharts: 3.11.1
   tailwindcss: 4.3.5
-  vite: 7.3.8
+  vite: 8.4.2
   zod: 4.6.7
 
 catalogs:

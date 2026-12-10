@@ -24,6 +24,7 @@ import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
+  GEMINI_SILENT_DETAIL,
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UPDATE,
   type GeminiConfig,
@@ -651,6 +652,72 @@ it.effect.each([
         spawned,
       ],
     );
+  }),
+);
+
+const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
+
+const WAITING = {
+  sessionUpdate: "agent_message_chunk",
+  content: { type: "text", text: "Started `sleep 1500`; waiting for it to finish." },
+};
+
+it.effect.each([
+  {
+    name: "keeps a turn under way past Gemini's silence limit while a command agy moved to the background still runs, though the model wrote after it",
+    updates: [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: RUN_COMMAND.toolCallId,
+        kind: RUN_COMMAND.kind,
+        title: "sleep 1500",
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "in_progress",
+      },
+      WAITING,
+    ],
+    end: undefined,
+  },
+  {
+    name: "fails a turn agy holds open silently past Gemini's silence limit once its last command has answered",
+    updates: [
+      { sessionUpdate: "tool_call", ...BACKGROUNDED },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "completed",
+        content: [
+          { type: "content", content: { type: "text", text: "Command exited with code 0." } },
+        ],
+      },
+      WAITING,
+    ],
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_SILENT_DETAIL },
+  },
+])("$name", ({ updates, end }) =>
+  Effect.gen(function* () {
+    const service = fakeService(GEMINI_UPDATE.AGENT_MESSAGE_CHUNK);
+    const { write, run } = yield* launch([{ prompts: [{ updates, hang: true }] }], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Run the job and wait for it.", LINE.FIRST));
+    yield* service.seen;
+
+    for (let minute = 0; minute <= 13 && run.pollUnsafe() === undefined; minute += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 minute");
+    }
+
+    const endedSilent = run.pollUnsafe() !== undefined;
+
+    if (!endedSilent) yield* write({ type: INPUT_LINE.STOP });
+    yield* Fiber.join(run);
+    const last = messagesOf(service.applied).at(-1);
+
+    assert.deepEqual(endedSilent ? last : undefined, end);
   }),
 );
 

@@ -13,7 +13,6 @@ import {
 import { fencedWithin } from "../agents/fenced-text.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import type { SlackBot, SlackThreadMessage } from "./slack-bot.js";
-import { SLACK_MANNERS } from "./slack-message-tool.js";
 import {
   reachChannel,
   reachSlack,
@@ -98,7 +97,7 @@ export const READ_SLACK_TOOL = {
   description:
     "Read a Slack channel's latest messages, or one thread's with `thread`, as the Slack bot, " +
     "in a channel it is in. Read before you speak in a channel, to know whether you add " +
-    `anything. ${SLACK_MANNERS} Slack bounds these reads hard, so read few, and only when you ` +
+    "anything. Slack bounds these reads hard, so read few, and only when you " +
     "need them. Answers `accepted` with each message's `ts`, `author`, whether the `bot` wrote " +
     "it, whether it is `outside` words, and its `text`, oldest first; or `rejected` and why.",
   inputSchema: READ_SLACK_INPUT,

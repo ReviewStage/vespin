@@ -6,7 +6,7 @@ readonly PLAYWRIGHT_VERSION=1.64.1
 readonly CLAUDE_AGENT_SDK_VERSION=0.3.337
 readonly CLAUDE_CODE_VERSION=2.1.337
 readonly CODEX_VERSION=0.174.0
-readonly CURSOR_SDK_VERSION=1.5.5
+readonly CURSOR_SDK_VERSION=1.5.6
 readonly GH_STACK_VERSION=v0.2.1
 readonly -A GH_STACK_SHA256=(
   [amd64]=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
@@ -19,6 +19,7 @@ readonly REQUIRED_PACKAGES=(
   curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
   poppler-utils libheif-examples libheif-plugin-libde265
   docker.io docker-cli docker-compose docker-buildx libgtk-3-0t64
+  xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
 )
 
 readonly DEFAULT_USER=ubuntu

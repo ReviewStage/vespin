@@ -38,6 +38,7 @@ export function PullRequestChip({
       <Chip
         look={numbered ? CHIP_LOOK.PILL : CHIP_LOOK.TOOLBAR}
         size={CHIP_SIZE.COMPACT}
+        iconOnly={!numbered}
         data-pull-request-state={pullRequestMarkState(pullRequest)}
         href={pullRequest.url}
         onClick={linkPressOf(open, pullRequest.url)}

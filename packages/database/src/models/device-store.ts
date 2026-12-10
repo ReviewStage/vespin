@@ -20,6 +20,7 @@ import {
   type MachineCommandMode,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandModeSchema,
 } from "@repo/features/machine-command-wire";
 import {
@@ -788,6 +789,8 @@ const findWorkspaceMachines = SqlSchema.findAll({
     online: Schema.Boolean,
     commandMode: Schema.NullOr(machineCommandModeSchema),
     computerUse: Schema.NullOr(Schema.Boolean),
+    cpuPercent: Schema.NullOr(Schema.Number),
+    memoryPercent: Schema.NullOr(Schema.Number),
   }),
   execute: ({ readerId, workspaceId, memberId, listenedSince }) =>
     Database.use((db) =>
@@ -800,11 +803,20 @@ const findWorkspaceMachines = SqlSchema.findAll({
           online: machineOnline(listenedSince),
           commandMode: device.commandMode,
           computerUse: device.computerUse,
+          cpuPercent: machineCommandDeviceListener.cpuPercent,
+          memoryPercent: machineCommandDeviceListener.memoryPercent,
         })
         .from(device)
         .innerJoin(
           member,
           and(eq(member.userId, device.userId), eq(member.organizationId, workspaceId)),
+        )
+        .leftJoin(
+          machineCommandDeviceListener,
+          and(
+            eq(machineCommandDeviceListener.deviceId, device.id),
+            gte(machineCommandDeviceListener.seenAt, listenedSince),
+          ),
         )
         .where(
           and(
@@ -1173,6 +1185,7 @@ export interface WorkspaceMachine {
   readonly online: boolean;
   readonly commandMode?: MachineCommandMode;
   readonly computerUse?: boolean;
+  readonly usage?: MachineUsage;
 }
 
 export function workspaceMachinesOf(
@@ -1189,10 +1202,13 @@ export function workspaceMachinesOf(
       listenedSince,
     }),
     (rows) =>
-      rows.map(({ commandMode, computerUse, ...machine }) => ({
+      rows.map(({ commandMode, computerUse, cpuPercent, memoryPercent, ...machine }) => ({
         ...machine,
         ...(commandMode === null ? undefined : { commandMode }),
         ...(computerUse === null ? undefined : { computerUse }),
+        ...(cpuPercent === null || memoryPercent === null
+          ? undefined
+          : { usage: { cpu: cpuPercent, memory: memoryPercent } }),
       })),
   );
 }

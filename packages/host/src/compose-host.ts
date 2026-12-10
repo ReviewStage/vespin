@@ -260,6 +260,7 @@ function machineCommandsDevice(
   return {
     ...ids,
     machine: host.machine,
+    usage: host.usage,
     settings: Effect.map(stored, (values) => ({
       commandMode: values.macCommands ?? APP_SETTING_SCHEMA.macCommands.default,
       alwaysAllowedApps: computerUseAppsOf(values.computerUseApps),

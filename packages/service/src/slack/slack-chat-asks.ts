@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -9,28 +10,254 @@ import {
   INBOX_ASK_STATUS,
   INBOX_REPLY,
   INBOX_STATUS,
+  type InboxAnswers,
+  type InboxAskStatus,
   type InboxField,
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  inboxWaitsOn,
   knownAsk,
   threadAnswered,
 } from "@repo/features/inbox-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { agentInboxItemOfKey, inboxItemWaitsOn } from "../inbox/inbox-store.js";
 import type { SlackBlock } from "./slack-bot.js";
-import { slackMarkdownBlock } from "./slack-markdown.js";
-import { askControls, settledLine } from "./thread-dms.js";
+import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
 
-const UNNAMED_ANSWERER = "A former member";
+const UNNAMED_ANSWERER = "a former member";
 
-const REPLY_TO_ANSWER = "Reply in this thread to answer.";
+const PICKED_MARK = "✓";
 
-const CHAT_ASK_DO_REPLIES = [INBOX_REPLY.DONE] as const;
+const OPTION_GAP = "\u2003";
+
+const STEP_MARK = { TICKED: "☑", UNTICKED: "☐" } as const;
+
+const ASK_HINT = {
+  DO: {
+    after: "tick what you did, then Send",
+    alone: "Tick what you did, then Send.",
+  },
+  BUTTONS: {
+    after: "tap an option or reply in this thread",
+    alone: "Tap an option or reply in this thread.",
+  },
+  PICKS: {
+    after: "tick your picks, then Submit, or reply in this thread",
+    alone: "Tick your picks, then Submit, or reply in this thread.",
+  },
+  SEND: {
+    after: "press Send or reply in this thread",
+    alone: "Press Send or reply in this thread.",
+  },
+  REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
+} as const;
+
+type AskHint = (typeof ASK_HINT)[keyof typeof ASK_HINT];
+
+const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
+
+const SLACK_CHECKBOXES_PER_GROUP = 10;
+
+const MARKDOWN_SYNTAX = /[*_`~[\]<>]|https?:\/\//;
+
+type TickOption = {
+  readonly text: { readonly type: "plain_text"; readonly text: string };
+  readonly value: string;
+};
+
+const RECOMMENDED_NOTE = " · Recommended";
+
+const SUBMIT_LABEL = "Submit";
+
+export const SLACK_PICKS_ACTION = "picks";
+
+const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE, INBOX_REPLY.ANSWERED] as const;
+
+type SlackDoReply = (typeof SLACK_DO_REPLIES)[number];
+
+const DO_BUTTON = { SEND: "Send", NOT_DONE: "Couldn't do it" } as const;
+
+const SETTLED_LINE = {
+  [INBOX_ASK_STATUS.ANSWERED]: `Answered in ${PRODUCT_NAME}`,
+  [INBOX_ASK_STATUS.WITHDRAWN]: "Withdrawn",
+  [INBOX_ASK_STATUS.REPLACED]: "Replaced by a newer ask",
+} as const;
+
+export const SlackChoiceSchema = Schema.fromJsonString(
+  Schema.Struct({
+    item: Schema.String,
+    ask: Schema.String,
+    choice: Schema.optionalKey(Schema.String),
+    reply: Schema.optionalKey(Schema.Literals(SLACK_DO_REPLIES)),
+  }),
+);
+
+export type SlackChoice = typeof SlackChoiceSchema.Type;
+
+interface AskControls {
+  readonly blocks: readonly SlackBlock[];
+  readonly buttons: readonly SlackBlock[];
+  readonly hint: AskHint;
+}
+
+const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
+
+function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
+  const groups = Array.from(
+    { length: Math.ceil(options.length / SLACK_CHECKBOXES_PER_GROUP) },
+    (_, at) =>
+      options.slice(at * SLACK_CHECKBOXES_PER_GROUP, (at + 1) * SLACK_CHECKBOXES_PER_GROUP),
+  );
+
+  return groups.map((group) => ({
+    type: "actions",
+    elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options: group }],
+  }));
+}
+
+function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
+  const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
+    type: "button",
+    text: { type: "plain_text", text },
+    action_id: randomUUID(),
+    value: Schema.encodeSync(SlackChoiceSchema)({ item: itemId, ask: askId, reply }),
+    ...(primary ? { style: "primary" } : undefined),
+  });
+
+  const options = steps.map(
+    (step, at): TickOption => ({
+      text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
+      value: String(at),
+    }),
+  );
+
+  return {
+    blocks: tickBlocks(options),
+    buttons: [
+      button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
+      button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
+    ],
+    hint: steps.length === 0 ? ASK_HINT.SEND : ASK_HINT.DO,
+  };
+}
+
+function askControls(
+  itemId: string,
+  message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
+): AskControls {
+  if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
+    return NO_CONTROLS;
+  }
+
+  const ask = knownAsk(message.ask);
+
+  if (ask?.type === INBOX_ASK.DO) return doControls(itemId, message.id, ask.steps);
+
+  if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
+
+  const recommended = new Set([
+    ...(ask.recommended === undefined ? [] : [ask.recommended]),
+    ...(ask.recommendations ?? []),
+  ]);
+
+  const value = (choice?: string) =>
+    Schema.encodeSync(SlackChoiceSchema)({
+      item: itemId,
+      ask: message.id,
+      ...(choice === undefined ? undefined : { choice }),
+    });
+
+  if (ask.multiple !== true) {
+    const buttons = ask.options.map(({ label }) => {
+      const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
+      const text = `${slackClipped(label, SLACK_TEXT_BOUND.BUTTON - note.length)}${note}`;
+
+      return {
+        type: "button",
+        text: { type: "plain_text", text },
+        action_id: randomUUID(),
+        value: value(label),
+        ...(note === "" ? undefined : { style: "primary" }),
+      };
+    });
+
+    return { blocks: [], buttons, hint: ASK_HINT.BUTTONS };
+  }
+
+  const options = ask.options.map(({ label }, index): TickOption => {
+    const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
+    const text = `${slackClipped(label, SLACK_TEXT_BOUND.OPTION - note.length)}${note}`;
+
+    return { text: { type: "plain_text", text }, value: String(index) };
+  });
+
+  return {
+    blocks: tickBlocks(options),
+    buttons: [
+      {
+        type: "button",
+        text: { type: "plain_text", text: SUBMIT_LABEL },
+        action_id: randomUUID(),
+        value: value(),
+        style: "primary",
+      },
+    ],
+    hint: ASK_HINT.PICKS,
+  };
+}
+
+const findItemPlace = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
+  execute: (itemId) =>
+    Database.use((db) =>
+      db
+        .select({ agentId: inboxItem.agentId, organizationId: inboxItem.organizationId })
+        .from(inboxItem)
+        .where(eq(inboxItem.id, itemId)),
+    ),
+});
+
+export function itemWorkspace(
+  itemId: string,
+): Effect.Effect<
+  Option.Option<{ readonly agentId: string; readonly organizationId: string }>,
+  StoreFailure,
+  DatabaseServices
+> {
+  return findItemPlace(itemId);
+}
+
+const findAskDmThread = SqlSchema.findOneOption({
+  Request: Schema.Struct({ channel: Schema.String, threadTs: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ channel, threadTs }) =>
+    Database.use((db) =>
+      db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .where(
+          and(
+            sql`${inboxMessage.slackDm} ->> 'channel' = ${channel}`,
+            sql`coalesce(${inboxMessage.slackDm} ->> 'thread', ${inboxMessage.slackDm} ->> 'ts') = ${threadTs}`,
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+export function isAskDmThread(
+  channel: string,
+  threadTs: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findAskDmThread({ channel, threadTs }), Option.isSome);
+}
 
 const findOpenChatAskInThread = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -70,8 +297,27 @@ const findOpenChatAskInThread = SqlSchema.findOneOption({
     ),
 });
 
-function contextBlock(line: string): SlackBlock {
-  return { type: "context", elements: [{ type: "plain_text", text: line }] };
+function settledLine(status: InboxAskStatus | undefined): string {
+  return status === undefined || status === INBOX_ASK_STATUS.OPEN
+    ? `No longer open in ${PRODUCT_NAME}`
+    : SETTLED_LINE[status];
+}
+
+function contextBlock(line: string, link: string | undefined): SlackBlock {
+  const words = { type: "plain_text", text: link === undefined ? line : `${line} ·` };
+  const opener = { type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` };
+
+  return { type: "context", elements: link === undefined ? [words] : [words, opener] };
+}
+
+function fitsATick(step: string): boolean {
+  return step.length <= SLACK_TEXT_BOUND.OPTION && !MARKDOWN_SYNTAX.test(step);
+}
+
+function waitingLine(item: InboxItem, hint: AskHint): string {
+  const name = inboxWaitsOn(item)?.name;
+
+  return name === undefined ? hint.alone : `Waiting on ${name} · ${hint.after}`;
 }
 
 function fieldLine(field: InboxField): string {
@@ -98,14 +344,50 @@ function askMessageOf(item: InboxItem): InboxMessage | undefined {
   return (item.thread ?? []).findLast((message) => message.ask !== undefined);
 }
 
-function answeredLine(item: InboxItem, asked: InboxMessage): string {
-  const thread = item.thread ?? [];
-  const answer = thread.findLast((message) => message.answers?.ask === asked.id);
-  const name = item.answeredBy?.name ?? UNNAMED_ANSWERER;
+function answerOf(item: InboxItem, asked: InboxMessage): InboxAnswers | undefined {
+  return (item.thread ?? []).findLast((message) => message.answers?.ask === asked.id)?.answers;
+}
 
-  if (answer?.answers === undefined) return `${name}: ${settledLine(INBOX_ASK_STATUS.ANSWERED)}`;
+function answeredLine(item: InboxItem, answers: InboxAnswers | undefined, drawn: boolean): string {
+  const by = `Answered by ${item.answeredBy?.name ?? UNNAMED_ANSWERER}`;
 
-  return `${name}: ${answerWords(threadAnswered(thread, answer.answers))}`;
+  if (answers === undefined) return by;
+
+  return drawn && answers.reply !== INBOX_REPLY.NOT_DONE
+    ? by
+    : `${by}: ${answerWords(threadAnswered(item.thread ?? [], answers))}`;
+}
+
+function pickedLines(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+  const drawn = pickedMarks(ask, answers);
+
+  return drawn === undefined || drawn.length > DETAIL_CHARS ? undefined : drawn;
+}
+
+function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+  const known = knownAsk(ask);
+
+  if (answers === undefined) return undefined;
+
+  if (known?.type === INBOX_ASK.DECIDE && answers.reply === INBOX_REPLY.CHOSE) {
+    const chosen = new Set(answers.choices ?? []);
+
+    if (chosen.size === 0) return undefined;
+
+    return known.options
+      .map(({ label }) => (chosen.has(label) ? `${PICKED_MARK} **${label}**` : `~~${label}~~`))
+      .join(OPTION_GAP);
+  }
+
+  if (known?.type !== INBOX_ASK.DO || known.steps.length === 0) return undefined;
+
+  if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length === 0)
+    return undefined;
+  const ticked = new Set(answers.steps ?? []);
+
+  return known.steps
+    .map((step, at) => `${ticked.has(at) ? STEP_MARK.TICKED : STEP_MARK.UNTICKED} ${step}`)
+    .join("\n");
 }
 
 export function slackAnswerer(
@@ -147,7 +429,7 @@ export function chatAskSettled(
   );
 }
 
-export function chatAskBlocks(item: InboxItem): readonly SlackBlock[] {
+export function chatAskBlocks(item: InboxItem, link: string | undefined): readonly SlackBlock[] {
   const asked = askMessageOf(item);
 
   if (asked?.ask === undefined) return [];
@@ -156,21 +438,33 @@ export function chatAskBlocks(item: InboxItem): readonly SlackBlock[] {
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
   if (status === INBOX_ASK_STATUS.ANSWERED) {
-    return [...details, contextBlock(answeredLine(item, asked))];
+    const answers = answerOf(item, asked);
+    const picked = pickedLines(asked.ask, answers);
+    const keptDetails = knownAsk(asked.ask)?.type === INBOX_ASK.DECIDE ? details : [];
+
+    const shown =
+      picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS), ...keptDetails];
+
+    return [...shown, contextBlock(answeredLine(item, answers, picked !== undefined), link)];
   }
 
-  if (status !== INBOX_ASK_STATUS.OPEN) return [...details, contextBlock(settledLine(status))];
-  const controls = askControls(item.id, asked, CHAT_ASK_DO_REPLIES);
+  if (status !== INBOX_ASK_STATUS.OPEN) {
+    return [...details, contextBlock(settledLine(status), link)];
+  }
+
+  const controls = askControls(item.id, asked);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const takesButtons = knownAsk(asked.ask)?.type !== INBOX_ASK.ANSWER && actions.length > 0;
+  const known = knownAsk(asked.ask);
+
+  const ticks = known?.type === INBOX_ASK.DO && known.steps.every(fitsATick);
 
   return [
-    ...details,
+    ...(ticks ? [] : details),
     ...controls.blocks,
     ...actions,
-    ...(takesButtons ? [] : [contextBlock(REPLY_TO_ANSWER)]),
+    contextBlock(waitingLine(item, controls.hint), link),
   ];
 }

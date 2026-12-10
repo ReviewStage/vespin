@@ -1,11 +1,27 @@
 // @vitest-environment jsdom
 
-import { act, cloneElement, createElement, createRef, Fragment, useRef, useState } from "react";
+import {
+  act,
+  cloneElement,
+  createElement,
+  createRef,
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IconButton } from "../button/button.js";
+import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
-import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "../virtual-rows/virtual-rows.js";
+import {
+  useVirtualRuns,
+  VIRTUAL_ROWS_ANCHOR,
+  VirtualRows,
+  type VirtualRowsHandle,
+  type VirtualRuns,
+} from "../virtual-rows/virtual-rows.js";
 import {
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
@@ -892,12 +908,12 @@ test("a row's chevron says nothing to a reader, so the row still reads as its wo
 });
 
 function standInResizeObserver(): () => void {
-  const watching = new Set<() => void>();
+  const watching = new Set<(entries: readonly ResizeObserverEntry[]) => void>();
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      readonly #callback: () => void;
-      constructor(callback: () => void) {
+      readonly #callback: (entries: readonly ResizeObserverEntry[]) => void;
+      constructor(callback: (entries: readonly ResizeObserverEntry[]) => void) {
         this.#callback = callback;
       }
       observe(): void {
@@ -911,7 +927,7 @@ function standInResizeObserver(): () => void {
   );
 
   return () => {
-    for (const callback of [...watching]) callback();
+    for (const callback of [...watching]) callback([]);
   };
 }
 
@@ -962,6 +978,34 @@ test("an app hears whether a row's title is cut short, whenever its box resizes"
   width = 320;
   act(() => resized());
   expect(heard).toEqual([false, true]);
+});
+
+test("a title whose own one-line fades its words is not also cut short by the row, so it fades once", () => {
+  const heard: boolean[] = [];
+  const resized = standInResizeObserver();
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("ui-one-line") ? 400 : 203;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+  const name = "Find why the rounding test flakes on the nightly run";
+
+  const container = draw(
+    createElement(List, {
+      label: "Agents",
+      children: createElement(ListRow, {
+        title: createElement(OneLine, { words: name, children: name }),
+        onPress: () => undefined,
+        onTitleClipped: (clipped: boolean) => heard.push(clipped),
+      }),
+    }),
+  );
+
+  act(() => resized());
+  expect(container.querySelector(".ui-one-line")?.getAttribute("data-overflow")).toBe("true");
+  expect(heard).toEqual([false]);
 });
 
 test("a regular row's description says it is cut short once its words run past its box", () => {
@@ -1097,4 +1141,198 @@ test("a row taken away with the pointer on its press is heard as the pointer lea
   act(() => root.render(list(["grace"])));
   expect(heard).toEqual([true, false]);
   act(() => root.unmount());
+});
+
+interface TwoRuns {
+  readonly container: HTMLElement;
+  readonly drawn: (name: string) => (string | null)[];
+  readonly view: { top: number; height: number; belowAt?: number };
+  readonly redraw: () => void;
+  readonly scroller: React.RefObject<HTMLDivElement | null>;
+}
+
+function drawTwoRuns(
+  above: readonly string[],
+  below: readonly string[],
+  view: { top: number; height: number; belowAt?: number },
+  runs?: React.RefObject<VirtualRuns | null>,
+  belowEnds?: boolean[],
+): TwoRuns {
+  const scroller = createRef<HTMLDivElement>();
+  vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === scroller.current ? view.top : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === scroller.current ? view.height : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === scroller.current ? (above.length + below.length) * 40 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("run-below") ? (view.belowAt ?? above.length * 40) : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return DOMRect.fromRect({ width: 400, height: this === scroller.current ? view.height : 0 });
+  });
+
+  const run = (
+    keys: readonly string[],
+    className: string,
+    handle: React.RefObject<VirtualRowsHandle | null>,
+    ends?: boolean[],
+  ) =>
+    createElement(VirtualRows, {
+      scroller,
+      keys,
+      className,
+      handle,
+      onAtEnd: ends === undefined ? undefined : (at: boolean) => ends.push(at),
+      estimate: 40,
+      anchor: VIRTUAL_ROWS_ANCHOR.START,
+      listItems: true,
+      children: (index: number, place) =>
+        createElement(ListRow, { title: keys[index] ?? "", onPress: ignore, place }),
+    });
+
+  const redrawn = { current: (): void => undefined };
+
+  function Runs(): React.JSX.Element {
+    const held = useVirtualRuns();
+    const first = useRef<VirtualRowsHandle>(null);
+    const second = useRef<VirtualRowsHandle>(null);
+    const [, setDrawn] = useState(0);
+    redrawn.current = () => setDrawn((count) => count + 1);
+
+    if (runs !== undefined) runs.current = held;
+    useEffect(() => {
+      const left = [held.hold(first), held.hold(second)];
+
+      return () => {
+        for (const leave of left) leave();
+      };
+    }, [held]);
+
+    return createElement(
+      "div",
+      { ref: scroller },
+      run(above, "run-above", first),
+      run(below, "run-below", second, belowEnds),
+    );
+  }
+
+  const container = draw(createElement(Runs));
+
+  const drawn = (name: string) =>
+    [...container.querySelectorAll(`.${name} li`)].map((row) => row.textContent);
+
+  return { container, drawn, view, scroller, redraw: () => redrawn.current() };
+}
+
+const nameRows = (name: string, count: number) =>
+  Array.from({ length: count }, (_, at) => `${name} ${at}`);
+
+test("a run left above the view in its first frame draws its rows once a later scroll brings its last row in, before the frame paints", () => {
+  const { drawn, view, scroller } = drawTwoRuns(nameRows("above", 20), nameRows("below", 20), {
+    top: 900,
+    height: 400,
+  });
+
+  expect(drawn("run-above")).toEqual([]);
+
+  for (const top of [850, 780]) {
+    view.top = top;
+    act(() => scroller.current?.dispatchEvent(new Event("scroll")));
+  }
+
+  expect(drawn("run-above")).toContain("above 19");
+});
+
+test("a run left below the view in its first frame draws every row the view grows over, with no scroll", () => {
+  const resized = standInResizeObserver();
+
+  const { drawn, view } = drawTwoRuns(nameRows("above", 20), nameRows("below", 20), {
+    top: 0,
+    height: 400,
+  });
+
+  expect(drawn("run-below")).toEqual([]);
+
+  view.height = 1000;
+  let inFrame: (string | null)[] = [];
+  act(() => {
+    resized();
+    inFrame = drawn("run-below");
+  });
+
+  expect(inFrame).toEqual(nameRows("below", 5));
+});
+
+test("a run left below the view in its first frame draws its row in the next frame once a redraw above moves it into view, before the frame paints", () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let asked = 0;
+
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    asked += 1;
+    frames.set(asked, frame);
+
+    return asked;
+  });
+  vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => frames.delete(id));
+
+  const { drawn, view, redraw } = drawTwoRuns(nameRows("above", 20), ["below 0"], {
+    top: 0,
+    height: 400,
+  });
+
+  expect(drawn("run-below")).toEqual([]);
+
+  view.belowAt = 200;
+  act(() => redraw());
+  act(() => {
+    const due = [...frames.values()];
+    frames.clear();
+
+    for (const frame of due) frame(0);
+  });
+
+  expect(drawn("run-below")).toEqual(["below 0"]);
+});
+
+test("a run left below the view in its first frame says it is at its end once the view grows over its end, with no scroll", () => {
+  const resized = standInResizeObserver();
+  const ends: boolean[] = [];
+
+  const { drawn, view } = drawTwoRuns(
+    nameRows("above", 20),
+    nameRows("below", 5),
+    { top: 0, height: 400 },
+    undefined,
+    ends,
+  );
+
+  expect(drawn("run-below")).toEqual([]);
+
+  view.height = 1100;
+  act(() => resized());
+
+  expect(ends.at(-1)).toBe(true);
+});
+
+test("a list's keys hold every run in order, a run left undrawn in its first frame among them", () => {
+  const runs = createRef<VirtualRuns>();
+  const above = nameRows("above", 20);
+  const below = nameRows("below", 20);
+  drawTwoRuns(above, below, { top: 900, height: 400 }, runs);
+
+  expect(runs.current?.keys()).toEqual([...above, ...below]);
 });

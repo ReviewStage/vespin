@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "Vespin",
-  "description": "Vespin runs Claude Code and Codex agents in parallel in the cloud, each on its own branch, and gives you one inbox to answer them all.",
+  "description": "One workspace for your team and its coding agents: Claude Code, Codex, Cursor, and Gemini agents work in the cloud, you answer them from one inbox, and you merge their pull requests.",
   "colors": {
     "primary": "#ff9900",
     "light": "#ff9900",
@@ -67,7 +67,7 @@
       },
       {
         "group": "Concepts",
-        "pages": ["tasks", "managers", "inbox", "memory", "pull-requests", "permissions"]
+        "pages": ["managers", "tasks", "inbox", "memory", "pull-requests", "permissions"]
       },
       {
         "group": "Guides",

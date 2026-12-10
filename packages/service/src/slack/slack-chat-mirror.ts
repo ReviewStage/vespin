@@ -2,17 +2,18 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
   recordSlackChatMessage,
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
@@ -26,7 +27,12 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
-import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
+import {
+  slackClipped,
+  slackEditedBlock,
+  slackMarkdownBlock,
+  slackOpenInBlock,
+} from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import type { SlackSender } from "./slack-sender.js";
 
@@ -49,14 +55,35 @@ export type ChatReplyAuthor =
   | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
   | { readonly manager: true; readonly messageId: string };
 
-const findChatAskPlace = SqlSchema.findOneOption({
+const findMirroredChatAsk = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({ userId: Schema.String, agentId: Schema.String, key: Schema.String }),
+  Result: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    key: Schema.String,
+    text: Schema.String,
+  }),
   execute: (itemId) =>
     Database.use((db) =>
       db
-        .select({ userId: inboxItem.userId, agentId: inboxItem.agentId, key: inboxItem.key })
+        .select({
+          userId: inboxItem.userId,
+          agentId: inboxItem.agentId,
+          key: inboxItem.key,
+          text: inboxMessage.text,
+        })
         .from(inboxItem)
+        .innerJoin(
+          slackChatMessage,
+          and(
+            eq(slackChatMessage.agentId, inboxItem.agentId),
+            eq(slackChatMessage.chatId, inboxItem.key),
+          ),
+        )
+        .innerJoin(
+          inboxMessage,
+          and(eq(inboxMessage.agentId, inboxItem.agentId), eq(inboxMessage.chatId, inboxItem.key)),
+        )
         .where(eq(inboxItem.id, itemId)),
     ),
 });
@@ -134,11 +161,11 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function managerOpener(manager: Agent) {
+function managerLink(manager: Agent) {
   return agentLink(manager.userId, manager.organizationId, manager.id).pipe(
-    Effect.map((link) => [slackOpenInBlock(link)]),
+    Effect.map((link): string | undefined => link),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => []),
+    Effect.orElseSucceed(() => undefined),
   );
 }
 
@@ -149,29 +176,37 @@ function chatReplyContent(
   text: string,
   author: ChatReplyAuthor,
   direct: boolean,
+  edited: boolean,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const opener = "manager" in author && !direct ? yield* managerOpener(manager) : [];
+    const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
     const mirrored = mirroredAttachments(author);
+    const mark = edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);
 
     const asked =
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: chatAskBlocks,
+            onSome: (item) => chatAskBlocks(item, link),
           })
         : [];
+
+    const opener = asked.length > 0 || link === undefined ? [] : [slackOpenInBlock(link)];
 
     const said = (unsent: readonly SlackUpload[]) => {
       const words = withSharedUnmarked(mentioned, mirrored, unsent);
 
       return {
         text: slackClipped(words, NOTIFICATION_CHARS),
-        blocks: [...(words === "" ? [] : [slackMarkdownBlock(words)]), ...asked, ...opener],
+        blocks: [
+          ...(words === "" ? [] : [slackMarkdownBlock(words), ...mark]),
+          ...asked,
+          ...opener,
+        ],
       };
     };
 
@@ -221,7 +256,17 @@ export function postChatReplyToSlack(
         : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
-    const content = yield* chatReplyContent(bot, organizationId, manager, text, author, false);
+
+    const content = yield* chatReplyContent(
+      bot,
+      organizationId,
+      manager,
+      text,
+      author,
+      false,
+      false,
+    );
+
     const posted = yield* bot.reply(channelId, threadTs, content);
 
     if (Option.isSome(posted) && "manager" in author) {
@@ -270,6 +315,7 @@ export function editChatReplyInSlack(
       text,
       author,
       direct,
+      true,
     );
 
     return yield* bot.value.update(channelId, ts, content);
@@ -284,15 +330,14 @@ export function redrawChatAskInSlack(itemId: string): Effect.Effect<void, never,
     const slack = yield* Effect.serviceOption(SlackBot);
 
     if (Option.isNone(slack) || !slack.value.configured) return;
-    const place = yield* findChatAskPlace(itemId);
+    const mirrored = yield* findMirroredChatAsk(itemId);
 
-    if (Option.isNone(place)) return;
-    const { userId, agentId, key } = place.value;
+    if (Option.isNone(mirrored)) return;
+    const { userId, agentId, key, text } = mirrored.value;
     const manager = yield* readAgent(userId, agentId);
-    const said = yield* readManagerChatMessage(userId, agentId, key);
 
-    if (Option.isNone(manager) || Option.isNone(said)) return;
-    yield* editChatReplyInSlack(manager.value, key, said.value.text).pipe(
+    if (Option.isNone(manager)) return;
+    yield* editChatReplyInSlack(manager.value, key, text).pipe(
       Effect.provideService(SlackBot, slack.value),
     );
   }).pipe(

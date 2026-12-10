@@ -1,4 +1,5 @@
 import { Schema as EffectSchema } from "effect";
+import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
 import { wireUuidSchema } from "./service-wire.js";
 import { LiveVoiceSchema } from "./voices.js";
@@ -23,6 +24,7 @@ export const standingCallSchema = EffectSchema.Struct({
   taskId: EffectSchema.NullOr(EffectSchema.String),
   agentName: cardText,
   provider: EffectSchema.optionalKey(modelProviderSchema),
+  face: EffectSchema.optionalKey(managerFaceSchema),
   taskName: EffectSchema.optionalKey(cardText),
   stage: EffectSchema.Literals(Object.values(VOICE_CALL_STAGE)),
   microphoneMuted: EffectSchema.Boolean,

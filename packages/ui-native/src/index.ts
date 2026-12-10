@@ -301,7 +301,7 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
-export { type LaterKnownSubject, LaterRow } from "./later-row.js";
+export { type LaterAgentLook, type LaterKnownSubject, LaterRow } from "./later-row.js";
 
 export {
   NO_WRITES,

@@ -60,6 +60,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { MACHINES_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
@@ -79,6 +80,7 @@ import {
   useAutomationsDoor,
   useBoardDoor,
   useInboxDoor,
+  useMachinesDoor,
   useSettingsDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
@@ -389,15 +391,38 @@ function SidebarAutomationsRow({
   );
 }
 
+function SidebarMachinesRow({
+  current,
+  disabled,
+  onOpen,
+}: {
+  current: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+}): React.JSX.Element {
+  return (
+    <NavItem
+      icon={<EntityGlyph kind={ENTITY_KIND.MACHINE} />}
+      current={current ? NAV_CURRENT.PAGE : undefined}
+      disabled={disabled}
+      onClick={onOpen}
+    >
+      {MACHINES_WORDS}
+    </NavItem>
+  );
+}
+
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
 const HeldAutomationsRow = memo(SidebarAutomationsRow);
+const HeldMachinesRow = memo(SidebarMachinesRow);
 const HeldSidebarFoot = memo(SidebarFoot);
 
 interface PlaceDoors {
   readonly board: BoardDoor;
   readonly admin: AdminDoor;
   readonly automations: AutomationsDoor;
+  readonly machines: BoardDoor;
   readonly inbox: InboxDoor;
   readonly settings: SettingsDoor;
 }
@@ -413,6 +438,7 @@ function SidebarDoors({
     board: useBoardDoor(tasks),
     admin: useAdminDoor(tasks),
     automations: useAutomationsDoor(tasks),
+    machines: useMachinesDoor(tasks),
     inbox: useInboxDoor(tasks),
     settings: useSettingsDoor(tasks),
   };
@@ -617,6 +643,7 @@ function SidebarColumn({
   const inAutomations = onTasks && automationsOpen;
   const inBoard = onTasks && !inAdmin && place === ROUTED_PLACE.BOARD;
   const inPerson = onTasks && !inAdmin && place === ROUTED_PLACE.PERSON;
+  const inMachines = onTasks && !inAdmin && place === ROUTED_PLACE.MACHINES;
 
   const { read: workspaceRuns } = useWorkspaceRuns(
     tasks.signedIn ? tasks.workspace?.id : undefined,
@@ -632,7 +659,7 @@ function SidebarColumn({
     sidebar.staged,
   );
 
-  const standingIn = inInbox || inAutomations || inBoard || inPerson || inAdmin;
+  const standingIn = inInbox || inAutomations || inBoard || inPerson || inMachines || inAdmin;
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
@@ -642,6 +669,7 @@ function SidebarColumn({
   const openInbox = () => doors.current?.inbox.open();
   const openBoard = () => doors.current?.board.open();
   const openAutomations = () => doors.current?.automations.open();
+  const openMachines = () => doors.current?.machines.open();
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
@@ -823,6 +851,7 @@ function SidebarColumn({
     onAutomations: chosen(openAutomations),
     onAutomationsInTab: inTab({ kind: LINK_DESTINATION.AUTOMATIONS }),
     onAutomationsPreload: preloadAutomations,
+    onMachines: chosen(openMachines),
     onSettings: chosen(() => onTabChange(PANEL_TAB.SETTINGS)),
     onSettingsPreload: preloadSettings,
     onSignOut,
@@ -855,6 +884,11 @@ function SidebarColumn({
           onOpen={placeDoors.onAutomations}
           onOpenInTab={placeDoors.onAutomationsInTab}
           onPreload={placed ? placeDoors.onAutomationsPreload : undefined}
+        />
+        <HeldMachinesRow
+          current={inMachines}
+          disabled={!tasks.signedIn}
+          onOpen={placeDoors.onMachines}
         />
       </SidebarPlaces>
       <SidebarRule />

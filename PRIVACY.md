@@ -281,6 +281,17 @@ machines, with your account, so New task starts there in each of your
 signed-in apps; only apps signed in to your account read it, and it is
 deleted with your account.
 
+A machine running Vespin's host may also send us, as it checks in, how much of
+its CPU and memory is in use, as two whole percentages of the whole machine,
+never which processes use them, their names, or any path. We keep only the
+latest reading, replaced at its next check-in (and cleared by one that carries
+none), and it is deleted with your account. The Machines page shows each
+machine of a workspace's members to that workspace's members, yours to your
+teammates and theirs to you: its name, its kind, whether it is online, its
+latest reading while it is, and the agents at work on it in that workspace
+that the reader can already see. It never shows an agent of another workspace
+or of your personal account.
+
 When such an agent starts, it runs on the Claude Code or Codex login already
 set up on that machine, never on a credential you saved in Vespin: we send that
 machine none of your Anthropic or OpenAI credentials, and its work counts
@@ -908,7 +919,7 @@ can also act directly in the app:
 - **Commands on your Mac:** set Settings › This Mac › "Let agents run commands
   on this Mac" to Never.
 - **Integrations:** switch one off for a single agent in its message box's MCP
-  menu, or disconnect it in Settings › Integrations. Revoke connected apps in
+  menu, or disconnect it in Settings › Connected accounts. Revoke connected apps in
   Settings › MCP › Agents with access.
 - **GitHub:** revoke the Vespin GitHub App in GitHub's settings under
   Applications.
