@@ -39,7 +39,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { laterRetryMutation } from "../live-reads.js";
 import { useLaterPicker } from "./inbox-remind.js";
 import { type LaterDoors, laterTimed, useLaterHeld, useLaterWrites } from "./message-later.js";
@@ -94,7 +94,11 @@ function useKnownLater() {
   const rows = heldValue(held) ?? NO_ROWS;
   const listed = useMemo(() => rows.filter(known), [rows]);
 
-  return { standing: held.standing, listed };
+  return {
+    standing: held.standing,
+    cause: held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined,
+    listed,
+  };
 }
 
 function LaterListSkeleton(): React.JSX.Element {
@@ -192,7 +196,7 @@ export function useLaterOverdue(): number {
 }
 
 export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element {
-  const { standing, listed } = useKnownLater();
+  const { standing, cause, listed } = useKnownLater();
   const now = useMinute();
   const writes = useLaterWrites();
   const { mutate: retry } = useMutation(laterRetryMutation());
@@ -220,7 +224,7 @@ export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element 
       <LaterListSkeleton />
     ) : standing === HELD_STANDING.NEVER_FAILED ? (
       <ErrorState
-        failure={unreadShown(FAILURE_SURFACE.LATER_READ)}
+        failure={readFailedShown(FAILURE_SURFACE.LATER_READ, cause)}
         onRetry={() => retry(undefined)}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
