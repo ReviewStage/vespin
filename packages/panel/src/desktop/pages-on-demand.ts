@@ -2,13 +2,16 @@ import { loadMarkdown } from "@repo/ui/markdown-load";
 import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
+import type { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
+import type { DesktopInboxProps } from "./desktop-inbox.js";
 import type { ManagerSettingsBodyProps } from "./manager-settings-dialog.js";
 
 export const PLACE_ON_DEMAND = {
   PAGE: "page",
   TAB: "tab",
   CHAT: "chat",
+  INBOX: "inbox",
 } as const;
 
 export type PlaceOnDemand = (typeof PLACE_ON_DEMAND)[keyof typeof PLACE_ON_DEMAND];
@@ -74,6 +77,12 @@ const agentTab = onDemand(() => import("../tasks/agent-tab.js"));
 
 const managerChat = onDemand(() => import("../tasks/manager-chat-tab.js"));
 
+const inboxFeed = onDemand(() => import("../tasks/inbox-feed.js"));
+
+const inboxPage = onDemand(() =>
+  Promise.all([import("./desktop-inbox.js"), inboxFeed.load()]).then(([page]) => page),
+);
+
 const managerSettings = onDemand(() =>
   Promise.all([import("./manager-settings-body.js"), loadMarkdown()]).then(([body]) => body),
 );
@@ -82,6 +91,7 @@ const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.PAGE]: agentPage.prefetch,
   [PLACE_ON_DEMAND.TAB]: agentTab.prefetch,
   [PLACE_ON_DEMAND.CHAT]: managerChat.prefetch,
+  [PLACE_ON_DEMAND.INBOX]: inboxPage.prefetch,
 };
 
 const pullRequestTabGate = gate();
@@ -90,6 +100,7 @@ const PREFETCH_ORDER: readonly PlaceOnDemand[] = [
   PLACE_ON_DEMAND.TAB,
   PLACE_ON_DEMAND.CHAT,
   PLACE_ON_DEMAND.PAGE,
+  PLACE_ON_DEMAND.INBOX,
 ];
 
 export const PULL_REQUEST_TAB: ComponentType<ComponentProps<typeof PullRequestTab>> = drawnOnDemand(
@@ -123,6 +134,18 @@ export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = dr
   (loaded) => loaded.ManagerSettingsBody,
 );
 
+export const DESKTOP_INBOX: ComponentType<DesktopInboxProps> = drawnOnDemand(
+  inboxPage,
+  (loaded) => loaded.DesktopInbox,
+);
+
+export const MANAGER_INBOX_FEED: ComponentType<ComponentProps<typeof ManagerInboxFeed>> =
+  drawnOnDemand(inboxFeed, (loaded) => loaded.ManagerInboxFeed);
+
+export const inboxPageLoaded = inboxPage.loaded;
+
+export const inboxFeedLoaded = inboxFeed.loaded;
+
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 
 export const agentPageLoaded = agentPage.loaded;
@@ -148,8 +171,8 @@ export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
   );
 }
 
-export function prefetchAgentPlaces(landing?: PlaceOnDemand): Promise<void> {
-  const first = landing === undefined ? Promise.resolve() : landPlaces([landing]);
+export function prefetchAgentPlaces(landing: readonly PlaceOnDemand[] = []): Promise<void> {
+  const first = landPlaces(landing);
 
   return PREFETCH_ORDER.reduce<Promise<void>>(
     (after, place) => after.then(() => landPlaces([place])),

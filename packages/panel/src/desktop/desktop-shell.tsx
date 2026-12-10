@@ -104,15 +104,20 @@ import {
   AutomationsToolbar,
 } from "./automation-list-frame.js";
 import { awayPlaceOf, backPlaceOf } from "./back-place.js";
-import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
+import { InboxPageLoading } from "./inbox-page-loading.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
-import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
+import {
+  AGENT_ROUTE_PAGE,
+  agentPageLoaded,
+  DESKTOP_INBOX,
+  inboxPageLoaded,
+} from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
@@ -1388,7 +1393,13 @@ export function ShellPlaces(): React.JSX.Element {
                 chipCards={chipCards}
                 mentionedAgents={mentionedAgents}
               >
-                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+                <LazyBoundary
+                  fallback={<InboxPageLoading room={room} phoneStart={phoneAccount} />}
+                  loaded={inboxPageLoaded}
+                  landedFailure={LANDED_FAILURE.PASSED_UP}
+                >
+                  <DESKTOP_INBOX tasks={tasks} room={room} phoneStart={phoneAccount} />
+                </LazyBoundary>
               </KeptPage>
             ) : null}
           </main>

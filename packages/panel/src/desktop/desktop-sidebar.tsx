@@ -104,6 +104,7 @@ import { useFailedRunsMark } from "./failed-runs.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
+import { landPlaces, PLACE_ON_DEMAND } from "./pages-on-demand.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
@@ -524,6 +525,14 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   }, [listStanding, collections]);
 }
 
+function useInboxLandsOnFirstUse(tasks: SidebarTasksControl): void {
+  const usable = tasks.listStanding !== HELD_STANDING.NEVER;
+  const inboxOn = useInboxOn();
+  useEffect(() => {
+    if (usable && inboxOn) void landPlaces([PLACE_ON_DEMAND.INBOX]);
+  }, [usable, inboxOn]);
+}
+
 const HeldChiefOfStaff = memo(ChiefOfStaffGroup);
 
 const HeldPinned = memo(PinnedSection);
@@ -552,6 +561,7 @@ function SidebarColumn({
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
+  useInboxLandsOnFirstUse(tasks);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const runs = useVirtualRuns();

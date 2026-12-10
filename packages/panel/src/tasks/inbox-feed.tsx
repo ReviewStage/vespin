@@ -100,18 +100,16 @@ import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import { loadingWords, readFailedWords } from "@repo/features/words";
+import { readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
-  ChannelMessage,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FeedCard,
   type FeedCardFold,
-  FeedCardSkeleton,
   type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
@@ -125,9 +123,6 @@ import {
   PlaceholderScope,
   QuietWords,
   SCROLL_ANCHOR,
-  SKELETON_KIND,
-  Skeleton,
-  SkeletonRegion,
   STATUS_TONE,
   StandingMark,
   TEXT_BUTTON_TONE,
@@ -235,6 +230,7 @@ import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { type InboxResolver, useInboxResolver } from "./inbox-close.js";
 import { useInboxFeedAsked } from "./inbox-feed-asked.js";
+import { FeedCards, InboxFeedFrame, InboxFeedSkeleton } from "./inbox-feed-cards.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
@@ -290,7 +286,6 @@ const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 
 const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
-  READING: loadingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
@@ -312,15 +307,6 @@ const NO_ASK_EVENTS: Pick<ChatThreadAsk<InboxItem>, "resolves" | "quiet"> = {
   resolves: [],
   quiet: [],
 };
-
-const FEED_SKELETON_CARDS = [
-  { place: "120px", messages: [["92%", "64%"], ["48%"]] },
-  { place: "96px", messages: [["72%"]] },
-  { place: "140px", messages: [["88%", "40%"], ["56%"]] },
-] as const;
-
-const SKELETON_NAME = "112px";
-const SKELETON_TIME = "40px";
 
 interface FeedActs {
   readonly marks: InboxReadMarks;
@@ -2208,10 +2194,6 @@ function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Elemen
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
 }
 
-function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
-}
-
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2337,33 +2319,6 @@ function InboxSections({
         )}
       </div>
     </CardFoldsContext.Provider>
-  );
-}
-
-function InboxFeedSkeleton(): React.JSX.Element {
-  return (
-    <SkeletonRegion label={FEED_WORDS.READING}>
-      <FeedCards>
-        {FEED_SKELETON_CARDS.map((card, at) => (
-          <FeedCardSkeleton key={at} place={card.place}>
-            {card.messages.map((lines, line) => (
-              <ChannelMessage
-                key={line}
-                avatar={
-                  <Skeleton kind={SKELETON_KIND.CIRCLE} width="var(--spacing-channel-avatar)" />
-                }
-                name={<Skeleton width={SKELETON_NAME} />}
-                at={<Skeleton width={SKELETON_TIME} />}
-              >
-                {lines.map((width) => (
-                  <Skeleton key={width} width={width} />
-                ))}
-              </ChannelMessage>
-            ))}
-          </FeedCardSkeleton>
-        ))}
-      </FeedCards>
-    </SkeletonRegion>
   );
 }
 
@@ -3223,97 +3178,96 @@ function OpenedFeed({
   );
 
   return (
-    <div className="inbox-feed flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-feed="">
-      {head}
-      <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        <NewItemsPill
-          toward={NEW_ITEMS_TOWARD.UP}
-          count={repliesTo(around.above) + newAbove.count}
-          more={moreIn(around.above)}
-          onShow={newAbove.onShow}
-        />
-        {below[0] === undefined ? null : (
+    <InboxFeedFrame
+      head={head}
+      frameRef={feedFrame}
+      streamRef={stream}
+      over={
+        <>
           <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.DOWN}
-            count={repliesTo(below)}
-            more={moreIn(below)}
-            subject={belowName}
-            onShow={() => showChanged(below[0])}
+            toward={NEW_ITEMS_TOWARD.UP}
+            count={repliesTo(around.above) + newAbove.count}
+            more={moreIn(around.above)}
+            onShow={newAbove.onShow}
           />
-        )}
-        <KeysSheet
-          open={triage.sheet}
-          groups={TRIAGE_KEYS}
-          closer={APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord}
-          onDismiss={triage.onHideSheet}
-        />
-        <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
-          <div
-            className={`mx-auto flex min-h-full w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset`}
+          {below[0] === undefined ? null : (
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.DOWN}
+              count={repliesTo(below)}
+              more={moreIn(below)}
+              subject={belowName}
+              onShow={() => showChanged(below[0])}
+            />
+          )}
+          <KeysSheet
+            open={triage.sheet}
+            groups={TRIAGE_KEYS}
+            closer={APP_SHORTCUTS[APP_COMMAND.INBOX_SHORTCUTS].chord}
+            onDismiss={triage.onHideSheet}
+          />
+        </>
+      }
+    >
+      {readFailed ? (
+        <ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+            onRetry={onRetry}
+            placement={ERROR_STATE_PLACEMENT.ROWS}
           >
-            {readFailed ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={onRetry}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {INBOX_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
-            ) : null}
-            {waiting && !readFailed ? (
-              <InboxFeedSkeleton />
-            ) : ordered.entries.length === 0 ? (
-              readFailed ? null : (
-                <>
-                  <InboxEmpty />
-                  {olderReach}
-                </>
-              )
-            ) : (
-              <FeedViewReadsProvider value={viewReads}>
-                <NewLinesContext.Provider value={laying.newLines}>
-                  <ShownRepliesContext.Provider value={laying.shownReplies}>
-                    <EarlierOpenContext.Provider value={earlierOpened}>
-                      <FeedFindAllContext.Provider value={findAll}>
-                        <CurrentCardContext.Provider value={triage.current}>
-                          <KeysAsideContext.Provider value={keysAside}>
-                            <FreshRepliesContext.Provider value={fresh}>
-                              <PlaceNamesContext.Provider value={placeNamed}>
-                                <InboxSections
-                                  drawn={drawn}
-                                  laidOut={laidOut}
-                                  folds={folds}
-                                  sections={{ open: sectionsOpen, onOpenChange: openSection }}
-                                  slot={slot}
-                                />
-                                {drawn.length === 0 ? olderReach : null}
-                              </PlaceNamesContext.Provider>
-                            </FreshRepliesContext.Provider>
-                          </KeysAsideContext.Provider>
-                        </CurrentCardContext.Provider>
-                      </FeedFindAllContext.Provider>
-                    </EarlierOpenContext.Provider>
-                  </ShownRepliesContext.Provider>
-                </NewLinesContext.Provider>
-              </FeedViewReadsProvider>
-            )}
-            {olderFailed && olderThreads !== undefined ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={olderThreads}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.OLDER_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </div>
+            {INBOX_NOT_READ}
+          </ErrorState>
+        </ReplayUnmask>
+      ) : null}
+      {waiting && !readFailed ? (
+        <InboxFeedSkeleton />
+      ) : ordered.entries.length === 0 ? (
+        readFailed ? null : (
+          <>
+            <InboxEmpty />
+            {olderReach}
+          </>
+        )
+      ) : (
+        <FeedViewReadsProvider value={viewReads}>
+          <NewLinesContext.Provider value={laying.newLines}>
+            <ShownRepliesContext.Provider value={laying.shownReplies}>
+              <EarlierOpenContext.Provider value={earlierOpened}>
+                <FeedFindAllContext.Provider value={findAll}>
+                  <CurrentCardContext.Provider value={triage.current}>
+                    <KeysAsideContext.Provider value={keysAside}>
+                      <FreshRepliesContext.Provider value={fresh}>
+                        <PlaceNamesContext.Provider value={placeNamed}>
+                          <InboxSections
+                            drawn={drawn}
+                            laidOut={laidOut}
+                            folds={folds}
+                            sections={{ open: sectionsOpen, onOpenChange: openSection }}
+                            slot={slot}
+                          />
+                          {drawn.length === 0 ? olderReach : null}
+                        </PlaceNamesContext.Provider>
+                      </FreshRepliesContext.Provider>
+                    </KeysAsideContext.Provider>
+                  </CurrentCardContext.Provider>
+                </FeedFindAllContext.Provider>
+              </EarlierOpenContext.Provider>
+            </ShownRepliesContext.Provider>
+          </NewLinesContext.Provider>
+        </FeedViewReadsProvider>
+      )}
+      {olderFailed && olderThreads !== undefined ? (
+        <ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+            onRetry={olderThreads}
+            placement={ERROR_STATE_PLACEMENT.ROWS}
+          >
+            {FEED_WORDS.OLDER_NOT_READ}
+          </ErrorState>
+        </ReplayUnmask>
+      ) : null}
+    </InboxFeedFrame>
   );
 }
 

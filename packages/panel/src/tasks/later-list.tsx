@@ -5,11 +5,10 @@ import {
   LATER_SECTIONS_OPEN_AT_FIRST,
   type LaterSection,
 } from "@repo/features/later-list-words";
-import type { LaterLiveRow } from "@repo/features/later-live";
-import { LATER_FILTER, laterList, laterMessagePlace } from "@repo/features/later-model";
+import { laterList, laterMessagePlace } from "@repo/features/later-model";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/features/later-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   EmptyState,
   FILL_ELEMENT,
@@ -36,17 +35,14 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLaterPicker } from "./inbox-remind.js";
-import { type LaterDoors, laterTimed, useLaterHeld, useLaterWrites } from "./message-later.js";
+import { useKnownLater } from "./later-overdue.js";
+import { type LaterDoors, laterTimed, useLaterWrites } from "./message-later.js";
 
 const LATER_SKELETON_ROWS = [
   { title: "36%", line: "82%" },
   { title: "30%", line: "68%" },
   { title: "40%", line: "88%" },
 ] as const;
-
-const KNOWN_KINDS: ReadonlySet<string> = new Set<LaterSubjectKind>(Object.values(LATER_SUBJECT));
-
-const NO_ROWS: readonly LaterLiveRow[] = [];
 
 export type LaterOpen = (row: LaterKnownRow) => void;
 
@@ -78,18 +74,6 @@ const LATER_OPEN = {
 } as const satisfies {
   readonly [Kind in LaterSubjectKind]: (subject: SubjectOf<Kind>, doors: LaterOpenDoors) => void;
 };
-
-function known(row: LaterLiveRow): row is LaterLiveRow & LaterKnownRow {
-  return KNOWN_KINDS.has(row.subject.kind);
-}
-
-function useKnownLater() {
-  const held = useLaterHeld();
-  const rows = heldValue(held) ?? NO_ROWS;
-  const listed = useMemo(() => rows.filter(known), [rows]);
-
-  return { standing: held.standing, listed };
-}
 
 function LaterListSkeleton(): React.JSX.Element {
   return (
@@ -173,16 +157,6 @@ function LaterSectionRows({
 
 export function laterOpener(doors: LaterOpenDoors): LaterOpen {
   return (row) => LATER_OPEN[row.subject.kind](row.subject, doors);
-}
-
-export function useLaterOverdue(): number {
-  const { listed } = useKnownLater();
-  const now = useMinute();
-
-  return useMemo(
-    () => laterList(listed, LATER_FILTER.OVERDUE, now).counts[LATER_FILTER.OVERDUE],
-    [listed, now],
-  );
 }
 
 export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element {

@@ -1,18 +1,6 @@
-import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import {
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
-  type ChoiceItem,
-  FILL_ELEMENT,
-  Fill,
-  TOOLBAR_CORNERS,
-  TOOLBAR_INSET,
-  Toolbar,
-} from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { FILL_ELEMENT, Fill } from "@repo/ui";
 import {
   STRIP_TAB_KIND,
   type StripTab,
@@ -34,68 +22,29 @@ import {
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
-import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
+import { LaterList, laterOpener } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import { type OpenedThread, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { PhoneHead } from "./phone-head.js";
+import {
+  INBOX_TITLE,
+  INBOX_VIEW,
+  INBOX_VIEW_WORDS,
+  InboxHead,
+  InboxPageFrame,
+  type InboxView,
+} from "./inbox-page-loading.js";
 import { SIDE_PANEL_HOLDER, SidePanel, useColumnFocus, useSidePanelDrawing } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
 
 const NO_UNREAD: readonly StripTab[] = [];
 
-const INBOX_VIEW = {
-  FEED: "feed",
-  LATER: "later",
-} as const;
-
-type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
-
-const INBOX_VIEW_WORDS = {
-  LABEL: "Inbox views",
-  [INBOX_VIEW.FEED]: "Inbox",
-  [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
-} as const;
-
-function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
-  return [
-    { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
-    {
-      value: INBOX_VIEW.LATER,
-      label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
-      icon: <GLYPH.TIME />,
-      ...(overdue === 0 ? undefined : { count: String(overdue) }),
-    },
-  ];
-}
-
-function InboxViews({
-  view,
-  onView,
-}: {
-  view: InboxView;
-  onView: (view: InboxView) => void;
-}): React.JSX.Element {
-  const overdue = useLaterOverdue();
-
-  return (
-    <ChoiceBar
-      label={INBOX_VIEW_WORDS.LABEL}
-      items={inboxViews(overdue)}
-      value={view}
-      look={CHOICE_BAR_LOOK.SEGMENTED}
-      size={CHOICE_BAR_SIZE.COMPACT}
-      onChange={onView}
-    />
-  );
-}
-
 const NO_OPEN_AGENTS: readonly string[] = [];
 
-interface DesktopInboxProps {
+export interface DesktopInboxProps {
   tasks: TasksControl;
   room?: ShellRoom;
   phoneStart?: React.ReactNode;
@@ -243,21 +192,7 @@ const DrawnInbox = memo(function DrawnInbox({
     else tasks.onShowAgent(target.task, target.agent);
   };
 
-  const viewChoice = <InboxViews view={view} onView={setView} />;
-  const title = INBOX_VIEW_WORDS[view];
-
-  const head = phone ? (
-    <PhoneHead
-      place="inbox"
-      start={phoneStart}
-      title={title}
-      titleReplayUnmasked
-      end={viewChoice}
-      corners={TOOLBAR_CORNERS.FIT}
-    />
-  ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} end={TOOLBAR_INSET.COLUMN} />
-  );
+  const head = <InboxHead room={room} phoneStart={phoneStart} view={view} onView={setView} />;
 
   const openLater = laterOpener({
     listed: (itemId) => shownGroups.some(({ items }) => items.some(({ id }) => id === itemId)),
@@ -273,12 +208,7 @@ const DrawnInbox = memo(function DrawnInbox({
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
-          <div
-            ref={placeArea}
-            className="desktop-task relative flex min-h-0 flex-1"
-            data-panel-open={String(sidePanel.open)}
-            data-page="inbox"
-          >
+          <InboxPageFrame frameRef={placeArea} panelOpen={sidePanel.open}>
             <PageFind
               page={FIND_PAGE.INBOX}
               active={tasks.shown && !sideFocused}
@@ -363,11 +293,9 @@ const DrawnInbox = memo(function DrawnInbox({
                 )}
               />
             ) : null}
-          </div>
+          </InboxPageFrame>
         </FeedThreadsProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );
 });
-
-const INBOX_TITLE = "Inbox";

@@ -13,7 +13,8 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { act } from "react";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { landPlaces, PLACE_ON_DEMAND } from "../desktop/pages-on-demand.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
@@ -121,6 +122,8 @@ function foldOf(card: HTMLElement): HTMLElement {
 
   return fold;
 }
+
+beforeAll(() => landPlaces([PLACE_ON_DEMAND.INBOX]));
 
 beforeEach(() => {
   window.localStorage.setItem("app.inboxShow", JSON.stringify("all"));

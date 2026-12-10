@@ -36,6 +36,8 @@ import {
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
 import {
+  inboxPageLoaded,
+  landPlaces,
   PLACE_ON_DEMAND,
   type PlaceOnDemand,
   prefetchAgentPlaces,
@@ -114,6 +116,14 @@ const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: 
 function markdownFirst(): Promise<void> | undefined {
   return markdownLoaded() ? undefined : loadMarkdown();
 }
+
+function inboxFirst(): Promise<void> | undefined {
+  return markdownLoaded() && inboxPageLoaded()
+    ? undefined
+    : Promise.all([loadMarkdown(), landPlaces([PLACE_ON_DEMAND.INBOX])]).then(() => undefined);
+}
+
+const MARKDOWN_LOADERS: ReadonlySet<unknown> = new Set([markdownFirst, inboxFirst]);
 
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -252,7 +262,7 @@ const inboxRoute = createRoute({
     });
   },
   component: InboxPlace,
-  loader: markdownFirst,
+  loader: inboxFirst,
 });
 
 const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/" });
@@ -619,25 +629,23 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
 
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
-const PLACES_DRAWN_ON_DEMAND: ReadonlyMap<AnyRoute, PlaceOnDemand> = new Map<
+const PLACES_DRAWN_ON_DEMAND: ReadonlyMap<AnyRoute, readonly PlaceOnDemand[]> = new Map<
   AnyRoute,
-  PlaceOnDemand
+  readonly PlaceOnDemand[]
 >([
-  [agentRoute, PLACE_ON_DEMAND.PAGE],
-  [taskIndexRoute, PLACE_ON_DEMAND.TAB],
-  [taskAgentRoute, PLACE_ON_DEMAND.TAB],
-  [inboxRoute, PLACE_ON_DEMAND.CHAT],
+  [agentRoute, [PLACE_ON_DEMAND.PAGE]],
+  [taskIndexRoute, [PLACE_ON_DEMAND.TAB]],
+  [taskAgentRoute, [PLACE_ON_DEMAND.TAB]],
+  [inboxRoute, [PLACE_ON_DEMAND.INBOX, PLACE_ON_DEMAND.CHAT]],
 ]);
 
 export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
   const [matchedRoutes] = router.getMatchedRoutes(pathname);
 
-  const landing = matchedRoutes
-    .map((route) => PLACES_DRAWN_ON_DEMAND.get(route))
-    .find((place) => place !== undefined);
+  const landing = matchedRoutes.flatMap((route) => PLACES_DRAWN_ON_DEMAND.get(route) ?? []);
 
-  if (landing !== undefined) void prefetchAgentPlaces(landing);
-  const drawsMarkdown = matchedRoutes.some((route) => route.options.loader === markdownFirst);
+  if (landing.length > 0) void prefetchAgentPlaces(landing);
+  const drawsMarkdown = matchedRoutes.some((route) => MARKDOWN_LOADERS.has(route.options.loader));
 
   return Promise.all([
     ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
