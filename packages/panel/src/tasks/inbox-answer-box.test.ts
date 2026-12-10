@@ -279,6 +279,25 @@ test("keys and a composition typed into an answer box while its editor still loa
   assert.equal(composerEditor(container).editor?.getText(), "Y日本");
 });
 
+test("a composition still open when an answer box's editor lands is taken whole once it ends", async () => {
+  const editor = await pendingEditor();
+  const { container } = await drawnBox(editor.around);
+  const field = standIn(container);
+
+  act(() => field.focus());
+  act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    field.append("日本");
+  });
+  await editor.land();
+  act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true }));
+  });
+
+  assert.equal(composerEditor(container).editor?.getText(), "日本");
+  assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
+});
+
 test("keys typed into an answer box a drag opens while its editor loads land in the editor with focus", async () => {
   const editor = await pendingEditor();
   const { container } = await drawnBox(editor.around);

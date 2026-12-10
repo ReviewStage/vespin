@@ -22,7 +22,13 @@ import {
   typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
-import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
+import {
+  type ComposerNote,
+  type ComposerRefusal,
+  NOTE_LINE_LOOK,
+  NoteLine,
+  type StandInTyping,
+} from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { absurd } from "effect";
@@ -835,7 +841,7 @@ export function AgentComposer({
 
 interface UnopenedDoors {
   readonly onFocusIn: () => void;
-  readonly onTyped: (words: string) => void;
+  readonly typing: StandInTyping;
   readonly onDragIn: () => void;
   readonly onFiles: (files: readonly File[]) => void;
   readonly onSend: () => void;
@@ -853,7 +859,7 @@ function UnopenedAgentBody({
   answer,
   shell,
   onFocusIn,
-  onTyped,
+  typing,
   onDragIn,
   onFiles,
   onSend,
@@ -889,7 +895,7 @@ function UnopenedAgentBody({
       placeholder={placeholderOf(closed, wording, owner, followsUp)}
       label={labelOf(wording)}
       onOpen={onFocusIn}
-      onTyped={onTyped}
+      typing={typing}
       send={{
         label: sendLabelOf(sendSays, wording),
         inWords: sendsInWords(answer, wording),
@@ -908,7 +914,7 @@ function UnopenedAgentBody({
 export function OpeningAgentComposer({
   opened,
   onFocusIn,
-  onTyped,
+  typing,
   onDragIn,
   onFiles,
   onSend,
@@ -951,7 +957,7 @@ export function OpeningAgentComposer({
           {...props}
           shell={shell}
           onFocusIn={onFocusIn}
-          onTyped={onTyped}
+          typing={typing}
           onDragIn={onDragIn}
           onFiles={onFiles}
           onSend={onSend}

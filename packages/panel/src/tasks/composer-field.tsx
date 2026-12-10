@@ -1,5 +1,12 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { ComposerStandIn, TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
+import {
+  ComposerStandIn,
+  type StandInTyping,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
+  useKeptShown,
+} from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
   createContext,
@@ -70,12 +77,12 @@ export function UnopenedComposerField({
   placeholder,
   label,
   onOpen,
-  onTyped,
+  typing,
 }: {
   placeholder: string;
   label: string;
   onOpen: () => void;
-  onTyped: (words: string) => void;
+  typing: StandInTyping;
 }): React.JSX.Element {
   return (
     <ComposerFieldRoom>
@@ -85,7 +92,7 @@ export function UnopenedComposerField({
         label={label}
         placeholder={placeholder}
         onOpen={onOpen}
-        onTyped={onTyped}
+        typing={typing}
       />
     </ComposerFieldRoom>
   );
