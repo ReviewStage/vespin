@@ -64,10 +64,13 @@ EOF
 # built, and the agent's own browser runs headful under Xvfb, where a sign-in sees an ordinary Chrome.
 # The browsers live inside the package, where every user reads them; the last line fails the image
 # where npm put them elsewhere. GTK 3 follows, the one library `--with-deps` leaves an Electron app
-# missing.
+# missing, and then the desktop an agent's `computer` tool drives under Xvfb: openbox, the window
+# manager, xdotool and wmctrl, which click, type, and move windows, xclip for the clipboard,
+# x11-utils, and a session bus for the apps that ask for one.
 RUN npm install --global --prefix /usr/local --no-audit --no-fund playwright@${PLAYWRIGHT_VERSION} \
  && PLAYWRIGHT_BROWSERS_PATH=0 playwright install --with-deps chromium \
  && apt-get install -y --no-install-recommends libgtk-3-0t64 \
+      xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11 \
  && chmod -R a+rX /usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers \
  && ls -d /usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers/chromium-* \
  && rm -rf /var/lib/apt/lists/* \
