@@ -1,6 +1,7 @@
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Redacted } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
+import { CREDENTIAL_BARRIER, SEAL_LIFTED, sealHonored } from "./credential-barrier.js";
 
 const GITHUB_ORIGIN = "https://github.com/";
 
@@ -53,6 +54,7 @@ export const GITHUB_SETUP_SCRIPT = [
   'mode="$1"',
   "shift",
   `login="$HOME/${GITHUB_HOME_FILE.GH_LOGIN}"`,
+  `${SEAL_LIFTED} || exit 1`,
   'for gone in "$@"; do rm -f -- "$HOME/$gone" || exit 1; done',
   `git config --global --unset-all '${HELPER_KEY}' 2>/dev/null`,
   `git config --global --unset-all '${HTTP_PATH_KEY}' 2>/dev/null`,
@@ -187,7 +189,9 @@ function helperScript(url: string): string {
     '[ "$1" = get ] || exit 0',
     `answer="$(curl --fail --silent --max-time 30 --header @"$HOME/${GITHUB_HOME_FILE.BOX_TOKEN}" --data-binary @- '${url}')" || exit 0`,
     "printf '%s\\n' \"$answer\"",
-    `printf '%s\\n' "$answer" | sed -n 's/^password=//p' | gh auth login --hostname ${GITHUB_HOST} --git-protocol https --with-token > /dev/null 2>&1`,
+    sealHonored(
+      `printf '%s\\n' "$answer" | sed -n 's/^password=//p' | timeout ${CREDENTIAL_BARRIER.WRITER_SECONDS} gh auth login --hostname ${GITHUB_HOST} --git-protocol https --with-token > /dev/null 2>&1`,
+    ),
     "exit 0",
     "",
   ].join("\n");

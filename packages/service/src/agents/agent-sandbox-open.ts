@@ -74,7 +74,7 @@ import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { credentialsCleared } from "./sandbox-credentials.js";
+import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindAsCause } from "./sandbox-left-behind.js";
 import { agentPlacedSandbox, agentSandboxPlaced, onAgentSandbox } from "./sandbox-placement.js";
@@ -991,9 +991,17 @@ const takenRecordedAndDeleted = (
         taken.id,
       );
 
-      if (!saved.claimed) return yield* restore(unclaimedReleased(api, taken.id));
+      if (!saved.claimed) {
+        yield* restore(unclaimedReleased(api, taken.id));
 
-      if (!saved.kept) return yield* deletedSnapshotOrLogged(api, taken.id);
+        return false;
+      }
+
+      if (!saved.kept) {
+        yield* deletedSnapshotOrLogged(api, taken.id);
+
+        return false;
+      }
 
       const displacedReleased = Effect.andThen(
         restore(replacedReleased(api, saved, taken.id)),
@@ -1002,6 +1010,8 @@ const takenRecordedAndDeleted = (
 
       yield* restore(api.delete(taking.sandboxName)).pipe(Effect.ensuring(displacedReleased));
       yield* deletedRecorded(taking.sandboxName);
+
+      return true;
     }),
   );
 
@@ -1012,10 +1022,12 @@ const takenSettled = (api: SandboxService, taking: PutAwayTaking, taken: Sandbox
         "a put-away kept its sandbox up: a chat beat landed during its snapshot",
       );
 
-      return yield* takenRecordedBeside(api, taking, taken);
+      yield* takenRecordedBeside(api, taking, taken);
+
+      return false;
     }
 
-    yield* takenRecordedAndDeleted(api, taking, taken);
+    return yield* takenRecordedAndDeleted(api, taking, taken);
   });
 
 const takingForgotten = (api: SandboxService, taking: PutAwayTaking, snapshotId?: string) =>
@@ -1036,7 +1048,7 @@ const progressSettled = <E, R>(
   api: SandboxService,
   taking: PutAwayTaking,
   progress: SnapshotProgress,
-  taken: (snapshotId: string) => Effect.Effect<void, E, R>,
+  taken: (snapshotId: string) => Effect.Effect<unknown, E, R>,
 ) => {
   switch (progress.status) {
     case SNAPSHOT_PROGRESS.TAKING:
@@ -1129,6 +1141,9 @@ const savedAndDeleted = (
           api,
           taking,
           taken === startedAs?.id ? startedAs : { id: taken, expiresAt: undefined },
+        ).pipe(
+          Effect.onError(() => credentialsUnsealed(api, place)),
+          Effect.flatMap((deleted) => (deleted ? Effect.void : credentialsUnsealed(api, place))),
         ),
       );
 
