@@ -4,13 +4,8 @@ import {
   AVATAR_SIZE,
   Avatar,
   BUTTON_SIZE,
-  CHAT_RUN,
-  CHAT_SIDE,
   ChannelMessage,
-  ChatAside,
-  ChatBubble,
   CopyIcon,
-  chatRunOf,
   HeldMessageAction,
   IconButton,
   INLINE_REF_LOOK,
@@ -38,8 +33,6 @@ import {
   SUBJECT_FIT,
   SubjectLine,
   TEXT_BUTTON_TONE,
-  TEXT_TONE,
-  TEXT_VARIANT,
   Text,
   TextButton,
   ThreadReplies,
@@ -188,54 +181,6 @@ function Messages(): React.JSX.Element {
             <Text>Looks good, merging.</Text>
             <MessageLine at={SENT_AT} actions={COPY} />
           </MessageFrame>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="chat-bubbles"
-        title="A chat's bubbles: the reader's at the right, the other side's at the left under its name and beside its face, what stands with a message outside its bubble at the bubble's inset, one sender's run close, its corners tightened, one time under its last"
-      >
-        <div className="catalog-frame">
-          <div className="flex flex-col gap-ui-4">
-            <MessageFrame revealActionsOnTap className="ml-auto flex flex-col items-end">
-              <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE} beside={COPY}>
-                <Text>Is the invite flow out?</Text>
-              </ChatBubble>
-              <MessageLine at={SENT_AT} />
-            </MessageFrame>
-            {RUN.map((words, index) => (
-              <MessageFrame
-                key={words}
-                revealActionsOnTap
-                className="mr-auto flex flex-col items-start"
-              >
-                {index === 0 ? (
-                  <MessageHead inset={MESSAGE_LINE_INSET.AVATAR} sender="Iris" />
-                ) : null}
-                {index === 0 ? (
-                  <ChatAside inset={MESSAGE_LINE_INSET.AVATAR}>
-                    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                      Read the invitations task, then checked its pull request.
-                    </Text>
-                  </ChatAside>
-                ) : null}
-                <ChatBubble
-                  side={CHAT_SIDE.RECEIVED}
-                  run={chatRunOf(index === 0, index === RUN.length - 1)}
-                  avatar={MANAGER_AVATAR}
-                  beside={COPY}
-                >
-                  <Text>{words}</Text>
-                </ChatBubble>
-                {index === RUN.length - 1 ? (
-                  <MessageLine
-                    align={MESSAGE_LINE_ALIGN.START}
-                    inset={MESSAGE_LINE_INSET.AVATAR}
-                    at={SENT_AT}
-                  />
-                ) : null}
-              </MessageFrame>
-            ))}
-          </div>
         </div>
       </CatalogSection>
       <CatalogSection

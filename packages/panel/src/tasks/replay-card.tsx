@@ -35,17 +35,12 @@ import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
   Button,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   DISCLOSURE_BODY,
   Disclosure,
   DisclosureBody,
   DisclosureSummary,
   GlyphSlot,
   Inline,
-  MESSAGE_LINE_ALIGN,
-  MessageHead,
   MessageLine,
   OneLine,
   TEXT_ELEMENT,
@@ -53,7 +48,13 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE } from "@repo/wire";
@@ -61,12 +62,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronsUpIcon, SplitIcon, TextQuoteIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
-import { Message, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
+import { Message } from "../ai-elements/message.js";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
-import { useMemberDirectory } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { TranscriptAgentOn } from "../reset-credit.js";
 import { lineSender, providerOf } from "./agent-model.js";
 import {
@@ -82,6 +83,7 @@ import { RewindProvider } from "./rewind-action.js";
 import { SentMessage } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { TranscriptTool, TranscriptWords } from "./transcript-blocks.js";
+import { TranscriptLine, useOwnLineWriter } from "./transcript-line.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -166,59 +168,53 @@ function useSource(agentId: string, place: ReplayPlace): AgentSummary | undefine
   return listed ?? (read?.id === agentId ? read : undefined);
 }
 
-function useLineSender(
+function useLineWriter(
   view: Extract<StepView, { kind: typeof STEP_VIEW.LINE }>,
-  readerId: string | undefined,
-): ReactNode {
+  place: ReplayPlace,
+): { readonly writer: Actor; readonly received: boolean } {
   const { members, former } = useMemberDirectory();
-
-  if (view.own) return undefined;
+  const { sentBy } = view;
+  const userId = sentBy?.userId;
+  const ref =
+    userId === undefined ? (view.own ? place.startedBy : undefined) : { userId, name: view.sender };
+  const person = usePerson(ref);
 
   const actor =
-    view.sentBy === undefined ? undefined : lineSender(view.sentBy, readerId, members, former);
+    view.own || sentBy === undefined
+      ? undefined
+      : lineSender(sentBy, place.readerId, members, former);
 
-  if (actor !== undefined) return <ActorRef actor={actor} />;
+  if (actor !== undefined) return { writer: actor, received: true };
 
-  if (readerId !== undefined && view.sentBy?.userId === readerId) return undefined;
+  const received = !view.own && (place.readerId === undefined || userId !== place.readerId);
 
-  return (
-    <Text
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.INHERIT}
-      truncate
-      className="message-sender-words"
-    >
-      {view.sender}
-    </Text>
-  );
+  if (ref !== undefined) return { writer: person, received };
+
+  return {
+    writer: { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: view.sender },
+    received,
+  };
 }
 
 function LineStep({
   view,
-  readerId,
+  place,
 }: {
   view: Extract<StepView, { kind: typeof STEP_VIEW.LINE }>;
-  readerId: string | undefined;
+  place: ReplayPlace;
 }): React.JSX.Element {
-  const sender = useLineSender(view, readerId);
-  const received = sender !== undefined;
+  const { writer, received } = useLineWriter(view, place);
 
   return (
-    <Message
-      from={received ? MESSAGE_ROLE.ASSISTANT : MESSAGE_ROLE.USER}
-      className={received ? RECEIVED_MESSAGE_CLASS : undefined}
-      data-replay-step={REPLAY_STEP_KIND.LINE}
+    <TranscriptLine
+      writer={writer}
+      received={received}
+      at={view.at}
+      replayStep={REPLAY_STEP_KIND.LINE}
+      actions={<CopyMessageAction words={view.words} />}
     >
-      {received ? <MessageHead sender={sender} /> : null}
-      <ChatBubble side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
-        <TranscriptWords text={view.words} />
-      </ChatBubble>
-      <MessageLine
-        align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-        at={view.at}
-        actions={<CopyMessageAction words={view.words} />}
-      />
-    </Message>
+      <TranscriptWords text={view.words} />
+    </TranscriptLine>
   );
 }
 
@@ -280,29 +276,21 @@ function BriefStep({
   at: number | undefined;
 }): React.JSX.Element {
   const words = messageWords(message);
-  const received = sender !== undefined;
+  const own = useOwnLineWriter(message.sentBy);
 
   return (
     <SentMessage files={messageFileChips(message)} words={words}>
       {(body) => (
-        <Message
-          from={received ? MESSAGE_ROLE.ASSISTANT : MESSAGE_ROLE.USER}
-          className={received ? RECEIVED_MESSAGE_CLASS : undefined}
-          data-replay-step={REPLAY_STEP_KIND.LINE}
+        <TranscriptLine
+          writer={sender ?? own}
+          received={sender !== undefined}
+          at={at}
+          replayStep={REPLAY_STEP_KIND.LINE}
+          actions={<CopyMessageAction words={words} copyable={words !== ""} />}
         >
-          {received ? <MessageHead sender={<ActorRef actor={sender} />} /> : null}
           {body.files}
-          {words === "" ? null : (
-            <ChatBubble side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
-              {body.words}
-            </ChatBubble>
-          )}
-          <MessageLine
-            align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-            at={at}
-            actions={<CopyMessageAction words={words} copyable={words !== ""} />}
-          />
-        </Message>
+          {words === "" ? null : body.words}
+        </TranscriptLine>
       )}
     </SentMessage>
   );
@@ -321,7 +309,7 @@ function StepRow({
 
   switch (view.kind) {
     case STEP_VIEW.LINE:
-      return <LineStep view={view} readerId={place.readerId} />;
+      return <LineStep view={view} place={place} />;
     case STEP_VIEW.SAID:
       return (
         <div data-replay-step={step.kind}>

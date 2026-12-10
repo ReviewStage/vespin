@@ -52,7 +52,6 @@
     "./memory-live": "./src/memory-live.js",
     "./pending-review": "./src/pending-review.js",
     "./picture-fit": "./src/picture-fit.js",
-    "./chat-place": "./src/chat-place.js",
     "./status-tone": "./src/status-tone.js",
     "./queue-edit-model": "./src/queue-edit-model.js",
     "./replay-card-model": "./src/replay-card-model.js",

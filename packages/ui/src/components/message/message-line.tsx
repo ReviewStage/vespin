@@ -12,7 +12,6 @@ export type MessageLineAlign = (typeof MESSAGE_LINE_ALIGN)[keyof typeof MESSAGE_
 
 export const MESSAGE_LINE_INSET = {
   BUBBLE: "bubble",
-  AVATAR: "avatar",
   FLUSH: "flush",
 } as const;
 
@@ -20,7 +19,6 @@ export type MessageLineInset = (typeof MESSAGE_LINE_INSET)[keyof typeof MESSAGE_
 
 export const OPENING_INSET = {
   [MESSAGE_LINE_INSET.BUBBLE]: "px-ui-4",
-  [MESSAGE_LINE_INSET.AVATAR]: "ps-chat-avatar-bubble pe-ui-4",
   [MESSAGE_LINE_INSET.FLUSH]: "pe-ui-4",
 } as const satisfies Record<MessageLineInset, string>;
 

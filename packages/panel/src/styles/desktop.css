@@ -644,20 +644,6 @@ body,
   --reading-room: 0px;
 }
 
-.agent-page[data-chat] .transcript-message:has(> .ui-chat-bubble-row) {
-  max-width: 100%;
-}
-
-.agent-page[data-chat] .ui-chat-bubble-hold {
-  max-width: var(--spacing-chat-bubble);
-}
-
-@container find-scope (width < 480px) {
-  .agent-page[data-chat] .ui-chat-bubble-hold {
-    max-width: var(--spacing-chat-bubble-narrow);
-  }
-}
-
 .agent-origin > :has([data-origin-description], [data-replay-card]) {
   width: 100%;
 }

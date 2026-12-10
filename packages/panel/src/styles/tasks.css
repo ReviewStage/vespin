@@ -202,7 +202,7 @@
 }
 
 @layer components {
-  :where(:is(.message-content, .ui-chat-bubble) > :not(:last-child)) {
+  :where(.message-content > :not(:last-child)) {
     margin-block: 0 var(--ui-control-gap);
   }
 }
@@ -1254,11 +1254,6 @@ summary button[data-tool-agent-ref]:focus-visible {
 .manager-turn-line {
   flex: 1;
   min-width: 0;
-}
-
-.is-user[data-undelivered] > :not(.message-beside, .ui-message-line, .ui-chat-bubble-row),
-.is-user[data-undelivered] > .ui-chat-bubble-row > .ui-chat-bubble-hold > .ui-chat-bubble {
-  opacity: 0.6;
 }
 
 .agent-queue-lead {

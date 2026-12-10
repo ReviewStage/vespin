@@ -158,9 +158,6 @@ import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
   CarryOnLine,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
   CompactedLine,
   ConnectionLostNotice,
@@ -172,7 +169,6 @@ import {
   LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
-  MessageHead,
   MessageLine,
   MovedLine,
   NewSessionLine,
@@ -182,14 +178,11 @@ import {
   SUBJECT_FIT,
   SubjectLine,
   TaskStatusMark,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
   useKeptAnnounce,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -233,12 +226,7 @@ import {
   namedAutomationActor,
 } from "../actor-ref.js";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
-import {
-  Message,
-  MessageBeside,
-  MessageContent,
-  RECEIVED_MESSAGE_CLASS,
-} from "../ai-elements/message.js";
+import { Message, MessageContent, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
 import { appPlatform } from "../app-platform.js";
 import { AutomationsWanted, useAutomation } from "../automation-directory.js";
@@ -391,6 +379,7 @@ import {
   type TranscriptToolProps,
   TranscriptWords,
 } from "./transcript-blocks.js";
+import { TranscriptLine, useOwnLineWriter } from "./transcript-line.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
 import { turnLinesOf } from "./turn-lines.js";
@@ -516,35 +505,27 @@ function AgentMessageRow({ message }: { message: AgentTranscriptMessage }): Reac
   const words = agentMessageWords(text) ?? text;
   const sender = lineSender(message.sentBy, undefined, undefined);
 
+  const writer: Actor = sender ?? {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name: message.sentBy?.name ?? "",
+  };
+
   return (
-    <Message
-      from={MESSAGE_ROLE.ASSISTANT}
-      className={RECEIVED_MESSAGE_CLASS}
-      data-agent-message=""
-      data-message-id={message.id}
+    <TranscriptLine
+      writer={writer}
+      name={
+        sender?.kind === ACTOR_KIND.AGENT && sender.agentId !== undefined ? (
+          <SendingAgent actor={sender} agentId={sender.agentId} />
+        ) : undefined
+      }
+      received
+      at={message.sentAt}
+      messageId={message.id}
+      actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
     >
-      <MessageHead
-        sender={
-          sender?.kind === ACTOR_KIND.AGENT && sender.agentId !== undefined ? (
-            <SendingAgent actor={sender} agentId={sender.agentId} />
-          ) : (
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} truncate>
-              {message.sentBy?.name}
-            </Text>
-          )
-        }
-      />
-      {words === "" ? null : (
-        <ChatBubble side={CHAT_SIDE.RECEIVED} run={CHAT_RUN.ALONE}>
-          <TranscriptWords text={words} />
-        </ChatBubble>
-      )}
-      <MessageLine
-        align={MESSAGE_LINE_ALIGN.START}
-        at={message.sentAt}
-        actions={<CopyMessageAction words={words} copyable={words !== ""} messageId={message.id} />}
-      />
-    </Message>
+      {words === "" ? null : <TranscriptWords text={words} />}
+    </TranscriptLine>
   );
 }
 
@@ -1660,6 +1641,7 @@ function AgentMessage({
   const marked = useLineMarked(message.id);
   const status = useLineStatus(message.id);
   const editor = useMessageEdit(message.id);
+  const ownWriter = useOwnLineWriter(message.sentBy);
   const editing = useDisclosure(editor !== undefined);
   const lastEditor = useRef(editor);
 
@@ -1779,34 +1761,30 @@ function AgentMessage({
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
         {(body) => (
-          <Message
-            from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
-            className={received ? RECEIVED_MESSAGE_CLASS : undefined}
-            data-message-id={message.id}
-            data-undelivered={marked ? "" : undefined}
+          <TranscriptLine
+            writer={sender ?? ownWriter}
+            name={received ? named : undefined}
+            received={received}
+            at={sentAt}
+            messageId={message.id}
+            undelivered={marked}
+            faded={marked}
+            actions={copy}
+            under={
+              <>
+                {mark}
+                <MessageLine align={MESSAGE_LINE_ALIGN.START} status={status} />
+              </>
+            }
           >
-            {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
+            {subject}
             {body.files}
-            {body.words !== null ? (
-              <ChatBubble
-                side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
-                run={CHAT_RUN.ALONE}
-                beside={mark}
-              >
-                <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
-                  {body.words}
-                </SentToAgent>
-              </ChatBubble>
-            ) : mark === null ? null : (
-              <MessageBeside mark={mark}>{null}</MessageBeside>
+            {body.words === null ? null : (
+              <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+                {body.words}
+              </SentToAgent>
             )}
-            <MessageLine
-              align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-              status={status}
-              at={sentAt}
-              actions={copy}
-            />
-          </Message>
+          </TranscriptLine>
         )}
       </SentMessage>
     );
