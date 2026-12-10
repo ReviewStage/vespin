@@ -189,17 +189,24 @@ function headingOf(label: string | undefined, header: string | undefined): strin
   return pieces.length === 0 ? undefined : pieces.join("\n");
 }
 
-const chatHeaderOfLine = (agent: Agent, line: LostLine) =>
-  agent.kind !== AGENT_KIND.MANAGER || line.senderUserId === null
+function chatReaderOf(agent: Agent, line: LostLine): string | null {
+  return line.sender === MESSAGE_SENDER.SLACK ? agent.userId : line.senderUserId;
+}
+
+const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
+  const reader = chatReaderOf(agent, line);
+
+  return agent.kind !== AGENT_KIND.MANAGER || reader === null
     ? Effect.succeed(undefined)
     : Effect.map(
-        readManagerChatMessageOfLine(line.senderUserId, agent.id, line.id),
+        readManagerChatMessageOfLine(reader, agent.id, line.id),
         Option.match({
           onNone: () => undefined,
           onSome: (message) =>
             chatHeader(message.authorName, { id: message.id, threadRoot: message.threadRoot }),
         }),
       );
+};
 
 interface ChatAuthor {
   readonly userId: string | null;

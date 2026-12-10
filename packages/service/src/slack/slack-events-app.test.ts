@@ -28,6 +28,7 @@ import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
   CONVERSATION_RUNTIME,
+  MESSAGE_SENDER,
   SLACK_MANAGER_APP_STATE,
   SLACK_THREAD_ORIGIN,
 } from "@repo/database/storage-vocabulary";
@@ -37,7 +38,7 @@ import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/in
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL, TURN_STATUS, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import {
   Clock,
@@ -761,11 +762,11 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.deepEqual(lines, [
           {
-            sender: "slack",
+            sender: MESSAGE_SENDER.SLACK,
             senderUserId: null,
             senderName: "Hunter",
             metadata: {
-              channel: "slack",
+              channel: MESSAGE_CHANNEL.SLACK,
               words: "book the dinner for Friday",
               url: "https://team.slack.com/archives/C0001/p17000000061",
               outside_words: true,

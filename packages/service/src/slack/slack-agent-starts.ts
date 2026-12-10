@@ -670,6 +670,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   source: Agent,
   permalink: Option.Option<string>,
   attachments: readonly AgentAttachment[],
+  teammate?: SlackTeammate,
 ) {
   const thread = threadOf(addressed);
 
@@ -696,7 +697,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
       from: { agentId: source.id },
       summaryModel,
       cause: yield* slackCause(addressed, organizationId, userId),
-      carried: slackLine(addressed, permalink, outside),
+      carried: slackLine(addressed, permalink, outside, teammate),
       serverWords: addressed.text,
     }),
   );
@@ -795,6 +796,7 @@ const sendToAgent = Effect.fnUntraced(function* (
       agent.value,
       permalink,
       attachments,
+      teammate,
     );
 
     return;

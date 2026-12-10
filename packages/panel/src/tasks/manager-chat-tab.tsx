@@ -444,7 +444,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
       : { userId: message.authorUserId, name: message.authorName },
   );
 
-  const sender = person ?? slackTeammateActor(message);
+  const sender = slackTeammateActor(message) ?? person;
   const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
