@@ -1,0 +1,30 @@
+{
+  "1x": {
+    "kept_rows_s": 1,
+    "screens_s": 0.4,
+    "app_ready_s": 1,
+    "tap_paint_p90_ms": 600,
+    "tap_lag_p95_ms": 16,
+    "key_lag_p95_ms": 50,
+    "menu_shown_median_ms": 150,
+    "longest_main_task_ms": 328,
+    "longest_js_hold_ms": 477,
+    "js_busy_max_percent": 17,
+    "js_busy_mean_percent": 13,
+    "longest_record_us": 38
+  },
+  "3x": {
+    "kept_rows_s": 1.3,
+    "screens_s": 0.4,
+    "app_ready_s": 1.3,
+    "tap_paint_p90_ms": 600,
+    "tap_lag_p95_ms": 16,
+    "key_lag_p95_ms": 150,
+    "menu_shown_median_ms": 150,
+    "longest_main_task_ms": 333,
+    "longest_js_hold_ms": 2048,
+    "js_busy_max_percent": 22,
+    "js_busy_mean_percent": 14,
+    "longest_record_us": 44
+  }
+}
