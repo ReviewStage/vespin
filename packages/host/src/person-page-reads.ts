@@ -164,7 +164,10 @@ export function personSet(personId: string): PersonSet {
     );
 
     const theirs = [...agents.values()]
-      .filter((agent) => agent.starterId === personId && agent.archivedAt === null)
+      .filter(
+        (agent) =>
+          (agent.worksFor ?? [agent.starterId]).includes(personId) && agent.archivedAt === null,
+      )
       .toSorted((a, b) =>
         newestFirst({ id: a.id, at: a.createdAt }, { id: b.id, at: b.createdAt }),
       );

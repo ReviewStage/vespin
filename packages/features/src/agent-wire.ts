@@ -915,6 +915,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   permissionMode: EffectSchema.optionalKey(agentPermissionModeReadSchema),
   pendingApprovals: EffectSchema.optionalKey(EffectSchema.Array(agentPendingApprovalSchema)),
   startedBy: EffectSchema.optionalKey(memberRefSchema),
+  worksFor: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   startedByAgentId: EffectSchema.optionalKey(wireUuidSchema),
   automationId: EffectSchema.optionalKey(wireUuidSchema),
   automationName: EffectSchema.optionalKey(EffectSchema.String),
