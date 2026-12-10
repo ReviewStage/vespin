@@ -29,7 +29,6 @@ import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -397,26 +396,33 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     let later: LaterHeld | undefined;
     let laterUpcoming: ReadonlyMap<string, number> = new Map();
 
-    function postLaterDue(row: LaterLiveRow): void {
-      const place = laterPlace(row.subject);
+    function postLaterDue(row: LaterLiveRow): Effect.Effect<void> {
+      return Effect.gen(function* () {
+        const place = laterPlace(row.subject);
 
-      if (place === undefined || row.subject.kind !== LATER_SUBJECT.MESSAGE) return;
-      doors.post({
-        subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
-        title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
-        body: markdownPlainText(row.subject.preview),
-        onClick: () => dependencies.open(place),
+        if (place === undefined || row.subject.kind !== LATER_SUBJECT.MESSAGE) return;
+
+        const { markdownPlainText } = yield* Effect.promise(
+          () => import("@repo/features/markdown-plain-text"),
+        );
+
+        doors.post({
+          subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
+          title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
+          body: markdownPlainText(row.subject.preview),
+          onClick: () => dependencies.open(place),
+        });
       });
     }
 
-    function noticeLaterDue(now: number): void {
+    function laterCameDue(now: number): readonly LaterLiveRow[] {
       const held = later;
       const was = laterUpcoming;
 
       if (held === undefined) {
         laterUpcoming = new Map();
 
-        return;
+        return [];
       }
 
       const upcoming = held.rows.flatMap((row) =>
@@ -428,19 +434,17 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       if (!held.fresh) {
         laterUpcoming = new Map([...was, ...upcoming]);
 
-        return;
+        return [];
       }
 
       laterUpcoming = new Map(upcoming);
 
-      if (focused || !dependencies.notify()) return;
+      if (focused || !dependencies.notify()) return [];
 
-      for (const row of held.rows) {
-        const cameDue =
-          was.get(row.id) === row.remindAt && laterFilterOf(row, now) === LATER_FILTER.OVERDUE;
-
-        if (cameDue) postLaterDue(row);
-      }
+      return held.rows.filter(
+        (row) =>
+          was.get(row.id) === row.remindAt && laterFilterOf(row, now) === LATER_FILTER.OVERDUE,
+      );
     }
 
     function waitingBadgeAt(answer: InboxAnswered, now: number): FeedBadgeAt {
@@ -474,7 +478,9 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     const badgeAsDue: Effect.Effect<void> = Effect.gen(function* () {
       for (;;) {
         const now = yield* Clock.currentTimeMillis;
-        noticeLaterDue(now);
+        yield* Effect.uninterruptible(
+          Effect.suspend(() => Effect.forEach(laterCameDue(now), postLaterDue, { discard: true })),
+        );
         const { badge, changesAt: badgeChangesAt } = badgeAt(now);
         doors.badge(badge);
 

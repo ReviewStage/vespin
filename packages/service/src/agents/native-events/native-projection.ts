@@ -36,6 +36,7 @@ import {
   type NativeContextUsage,
   type NativeEnding,
   type NativeMoment,
+  type NativeUsageWindow,
   PLAN_STATUS,
   type PlanStatus,
 } from "./native-moments.js";
@@ -114,6 +115,7 @@ const NativeProjectionSchema = Schema.Struct({
   session: Schema.optionalKey(Schema.String),
   rateLimit: Schema.optionalKey(Schema.String),
   rateLimitResetsAt: Schema.optionalKey(Schema.Number),
+  quotaResetsAt: Schema.optionalKey(Schema.Number),
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -208,6 +210,7 @@ export const NATIVE_WRITE = {
   COMPACTED: "compacted",
   PLAN_STATUS: "plan_status",
   PLAN_USAGE: "plan_usage",
+  PLAN_USAGE_READ: "plan_usage_read",
   CONTEXT: "context",
   FAILED: "failed",
   RETRY: "retry",
@@ -262,6 +265,10 @@ export type NativeWrite =
       readonly model?: string;
       readonly resetsAt?: number;
       readonly turnOpenedAt?: number;
+    }
+  | {
+      readonly kind: typeof NATIVE_WRITE.PLAN_USAGE_READ;
+      readonly windows: readonly NativeUsageWindow[];
     };
 
 export interface NativeProjectionContext {
@@ -608,7 +615,7 @@ class Fold {
 
   #ended(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>): void {
     const ended = this.#endedTurn(moment);
-    const { warm: _warm, rateLimit, rateLimitResetsAt, ...cold } = this.state;
+    const { warm: _warm, rateLimit, rateLimitResetsAt, quotaResetsAt, ...cold } = this.state;
     this.state = moment.warm === true ? { ...cold, warm: true } : cold;
 
     if (ended === undefined) return;
@@ -616,7 +623,11 @@ class Fold {
 
     if (this.#replayed(turn, ended.openedForEnd, moment.ending)) return;
 
-    if (this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt)) return;
+    if (
+      this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
+    ) {
+      return;
+    }
 
     if (turn.limited === true && moment.ending !== NATIVE_ENDING.STOPPED) {
       turn = this.#limitNotice(turn, null);
@@ -962,6 +973,16 @@ class Fold {
         return;
       }
 
+      case NATIVE_MOMENT.PLAN_USAGE_READ:
+        this.writes.push({ kind: NATIVE_WRITE.PLAN_USAGE_READ, windows: moment.windows });
+
+        return;
+      case NATIVE_MOMENT.QUOTA_RESET:
+        if (moment.resetsAt > this.#context.now) {
+          this.state = { ...this.state, quotaResetsAt: moment.resetsAt };
+        }
+
+        return;
       case NATIVE_MOMENT.PLAN: {
         const keyResetsAt =
           moment.keyResets === undefined
@@ -970,7 +991,7 @@ class Fold {
 
         const resetsAt =
           moment.status === PLAN_STATUS.LIMIT_REACHED
-            ? (this.state.rateLimitResetsAt ?? keyResetsAt)
+            ? (this.state.rateLimitResetsAt ?? this.state.quotaResetsAt ?? keyResetsAt)
             : undefined;
 
         const turnOpenedAt = this.state.turn?.openedAt;

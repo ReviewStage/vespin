@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_ACCESS,
@@ -16,7 +16,9 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
+import { recordOrigin } from "@repo/database/models/origins";
 import { isWorkspaceMember, personalWorkspaceOf } from "@repo/database/models/workspace-store";
+import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_STATUS, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { handedOnRuns } from "@repo/features/automation-live";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
@@ -578,11 +580,22 @@ export interface AutomationRanNow {
   readonly txid: string | undefined;
 }
 
+export const memberAskedRun = (userId: string) => (runId: string) =>
+  recordOrigin({
+    source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId },
+    requesterUserId: userId,
+  }).pipe(
+    Effect.asVoid,
+    Effect.catchTag("OriginSourceGone", () => Effect.void),
+  );
+
 export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   automation: Automation,
   key: string,
   sessionsFor: SessionsForAccount,
+  linkCaller: (runId: string) => Effect.Effect<void, StoreFailure, DatabaseServices> = () =>
+    Effect.void,
 ): Effect.fn.Return<
   AutomationRanNow,
   HostedRefusal,
@@ -598,7 +611,15 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 
-  if (Option.isSome(recorded)) yield* executeAutomationRun(sessionsFor, recorded.value);
+  if (Option.isSome(recorded)) {
+    yield* linkCaller(recorded.value.id).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`a run's caller was not linked to it: ${failure._tag}`),
+      ),
+    );
+    yield* executeAutomationRun(sessionsFor, recorded.value);
+  }
+
   const run = yield* hostedStoreOrUnavailable(automationRunByKey(userId, automation.id, key));
 
   if (Option.isNone(run)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

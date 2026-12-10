@@ -131,13 +131,14 @@ function chatReplyContent(
   manager: Agent,
   text: string,
   author: ChatReplyAuthor,
+  direct: boolean,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const asks = "manager" in author && author.asks;
-    const plain = text.replaceAll(SLACK_CONTROL, "$1");
+    const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const opener = "manager" in author ? yield* managerOpener(manager) : [];
+    const opener = "manager" in author && !direct ? yield* managerOpener(manager) : [];
     const mirrored = mirroredAttachments(author);
     const uploads = uploadsOf(mirrored);
 
@@ -197,7 +198,7 @@ export function postChatReplyToSlack(
         : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
-    const content = yield* chatReplyContent(bot, organizationId, manager, text, author);
+    const content = yield* chatReplyContent(bot, organizationId, manager, text, author, false);
     const posted = yield* bot.reply(channelId, threadTs, content);
 
     if (Option.isSome(posted) && "manager" in author) {
@@ -208,6 +209,7 @@ export function postChatReplyToSlack(
         channelId: posted.value.channel,
         ts: posted.value.ts,
         managerApp: bot.managerApp,
+        direct: false,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
     }
 
@@ -227,16 +229,21 @@ export function editChatReplyInSlack(
     const post = yield* slackPostOfChatMessage(manager.id, messageId);
 
     if (Option.isNone(post)) return false;
-    const { organizationId, channelId, ts, managerApp } = post.value;
+    const { organizationId, channelId, ts, managerApp, direct } = post.value;
     const bot = yield* posterOf(manager, organizationId, managerApp);
 
     if (Option.isNone(bot) || !bot.value.connected) return false;
 
-    const content = yield* chatReplyContent(bot.value, organizationId, manager, text, {
-      manager: true,
-      asks: false,
-      messageId,
-    });
+    const author = { manager: true, asks: false, messageId } as const;
+
+    const content = yield* chatReplyContent(
+      bot.value,
+      organizationId,
+      manager,
+      text,
+      author,
+      direct,
+    );
 
     return yield* bot.value.update(channelId, ts, content);
   }).pipe(

@@ -450,6 +450,7 @@ const findForeignLine = SqlSchema.findOneOption({
                 eq(LINE_CHANNEL, MESSAGE_CHANNEL.SLACK),
                 eq(LINE_OUTSIDE_WORDS, "true"),
               ),
+              eq(messages.sender, MESSAGE_SENDER.SLACK),
               and(
                 eq(messages.sender, MESSAGE_SENDER.GITHUB),
                 or(

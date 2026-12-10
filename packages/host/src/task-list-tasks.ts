@@ -28,6 +28,7 @@ import type { PlanTallies } from "./task-list-tallies.js";
 export interface ApartPlans {
   readonly drawn: (keys: readonly string[], rowOf: (key: string) => PlanRow | undefined) => void;
   readonly rows: () => readonly PlanRow[];
+  readonly row: (key: string) => PlanRow | undefined;
 }
 
 export interface TaskListSources {
@@ -47,6 +48,7 @@ interface ArchivedSummaries {
 
 export interface TaskListTasks {
   readonly plans: () => readonly TaskSummary[];
+  readonly apartSummarized: (keys: readonly string[]) => void;
   readonly taskAgents: () => readonly ListedAgent[];
   readonly taskAgentPins: () => readonly TaskAgentPin[];
 }
@@ -79,6 +81,7 @@ export function apartPlans(): ApartPlans {
       }
     },
     rows: held.entries,
+    row: held.get,
   };
 }
 
@@ -218,8 +221,17 @@ export function taskListTasks(
       return summarized.list;
     };
 
+    const apartSummarized = (keys: readonly string[]) => {
+      for (const key of keys) {
+        const row = apart.row(key);
+
+        if (row !== undefined) apartSummaryOf(row);
+      }
+    };
+
     return {
       plans: summariesNow,
+      apartSummarized,
       taskAgents: yield* listedOf(listed, (row) => row.listed),
       taskAgentPins: yield* listedOf(pins, (row) => row.pin),
     };

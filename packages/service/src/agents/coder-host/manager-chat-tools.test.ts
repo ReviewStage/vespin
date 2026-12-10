@@ -6,6 +6,7 @@ import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
+  managerChatIdsOf,
   readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
@@ -18,7 +19,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentRead } from "@repo/database/schemas/agent-read";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   openAccount,
@@ -26,12 +27,14 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
+import { VOICE_SPEAKER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
+import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { runEditChat } from "./manager-chat-tools.js";
@@ -100,19 +103,31 @@ const recordedSlack = (calls: SlackCall[]): SlackWebApi => {
 
     const posts = calls.filter((call) => call.method === "chat.postMessage").length;
 
-    return Effect.succeed(
-      method === "chat.postMessage"
-        ? { ok: true, channel: args.channel, ts: `1700000000.00020${posts}` }
-        : { ok: true },
-    );
+    switch (method) {
+      case "chat.postMessage":
+        return Effect.succeed({ ok: true, channel: args.channel, ts: `1700000000.00020${posts}` });
+      case "auth.test":
+        return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
+      case "conversations.list":
+        return Effect.succeed({
+          ok: true,
+          channels: [{ id: SLACK_THREAD.channelId, name: "release", is_member: true }],
+        });
+      default:
+        return Effect.succeed({ ok: true });
+    }
   };
 };
 
-const edited = (manager: Agent, messageId: string, slack = slackBotOver(undefined)) =>
-  runEditChat(
-    callOf(manager),
-    unparsedWire({ message_id: messageId, text: "Done, PR merged" }),
-  ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+const edited = (
+  manager: Agent,
+  messageId: string,
+  slack = slackBotOver(undefined),
+  text = "Done, PR merged",
+) =>
+  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text })).pipe(
+    Effect.provide(Layer.succeed(SlackBot, slack)),
+  );
 
 it.layer(getTestDB())("chat_edit", (it) => {
   it.effect("a Manager edits its own message without marking its chat unread", () =>
@@ -169,34 +184,52 @@ it.layer(getTestDB())("chat_edit", (it) => {
     }),
   );
 
-  it.effect("a Manager cannot edit its message that has an ask on it or replies", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const { owner, workspaceId, manager } = yield* openChat;
-      yield* written(manager, "a1a1a1a1", undefined);
-      yield* written(manager, "b2b2b2b2", undefined);
-      yield* written(manager, "c3c3c3c3", { person: owner }, "b2b2b2b2");
-      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
-      yield* db.update(inboxItem).set({ key: "a1a1a1a1" }).where(eq(inboxItem.id, itemId));
+  it.effect(
+    "a Manager cannot edit its message that has an ask on it, has replies, or was spoken on a call",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, workspaceId, manager } = yield* openChat;
+        yield* written(manager, "a1a1a1a1", undefined);
+        yield* written(manager, "b2b2b2b2", undefined);
+        yield* written(manager, "c3c3c3c3", { person: owner }, "b2b2b2b2");
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+        yield* db.update(inboxItem).set({ key: "a1a1a1a1" }).where(eq(inboxItem.id, itemId));
+        const lineKey = randomUUID();
+        const [spokenId = lineKey] = managerChatIdsOf(lineKey);
 
-      const asked = yield* edited(manager, "a1a1a1a1");
-      const replied = yield* edited(manager, "b2b2b2b2");
+        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* write.recordVoiceLine(
+          { userId: owner, conversationId: manager.conversationId },
+          {
+            key: lineKey,
+            callId: randomUUID(),
+            speaker: VOICE_SPEAKER.VOICE,
+            text: "On it",
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          },
+        );
 
-      const words = yield* Effect.forEach(["a1a1a1a1", "b2b2b2b2"], (id) =>
-        Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
-          Option.map(message, (each) => each.text),
-        ),
-      );
+        const asked = yield* edited(manager, "a1a1a1a1");
+        const replied = yield* edited(manager, "b2b2b2b2");
+        const spoken = yield* edited(manager, spokenId);
 
-      assert.deepEqual(
-        { asked: asked.status, replied: replied.status, words },
-        {
-          asked: ACTION_RESULT_STATUS.REJECTED,
-          replied: ACTION_RESULT_STATUS.REJECTED,
-          words: [Option.some("On it"), Option.some("On it")],
-        },
-      );
-    }),
+        const words = yield* Effect.forEach(["a1a1a1a1", "b2b2b2b2", spokenId], (id) =>
+          Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
+            Option.map(message, (each) => each.text),
+          ),
+        );
+
+        assert.deepEqual(
+          { asked: asked.status, replied: replied.status, spoken: spoken.status, words },
+          {
+            asked: ACTION_RESULT_STATUS.REJECTED,
+            replied: ACTION_RESULT_STATUS.REJECTED,
+            spoken: ACTION_RESULT_STATUS.REJECTED,
+            words: [Option.some("On it"), Option.some("On it"), Option.some("On it")],
+          },
+        );
+      }),
   );
 
   it.effect(
@@ -260,6 +293,50 @@ it.layer(getTestDB())("chat_edit", (it) => {
             accepted: ACTION_RESULT_STATUS.ACCEPTED,
             refused: ACTION_RESULT_STATUS.REJECTED,
             updates: [["C0001", "1700000000.000201", "Done, PR merged"]],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "an edit of a Manager's top-level send_slack_message post updates that Slack message, keeping its Slack mentions",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, manager } = yield* openChat;
+        const calls: SlackCall[] = [];
+        const slack = slackBotOver(recordedSlack(calls));
+        const clientKey = randomUUID();
+        const [chatId = clientKey] = managerChatIdsOf(clientKey);
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const sent = yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
+          unparsedWire({ text: "On it", channel: SLACK_THREAD.channelId }),
+          () => Promise.reject(new Error("the sandbox was opened")),
+        ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+
+        const posted = calls.length;
+        const answer = yield* edited(manager, chatId, slack, "Done <@U0002>, PR merged");
+
+        assert.deepEqual(
+          {
+            sent: sent.status,
+            edited: answer.status,
+            updates: calls
+              .slice(posted)
+              .flatMap(({ method, args }) =>
+                method === "chat.update" ? [[args.channel, args.ts, args.text]] : [],
+              ),
+          },
+          {
+            sent: ACTION_RESULT_STATUS.ACCEPTED,
+            edited: ACTION_RESULT_STATUS.ACCEPTED,
+            updates: [[SLACK_THREAD.channelId, "1700000000.000201", "Done <@U0002>, PR merged"]],
           },
         );
       }),

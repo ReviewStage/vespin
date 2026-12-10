@@ -1,6 +1,8 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
+import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -17,7 +19,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
@@ -38,8 +40,10 @@ import {
   PLACE_ON_DEMAND,
   type PlaceOnDemand,
   prefetchAgentPlaces,
+  prefetchDescriptionComments,
 } from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
+import { DocumentPlaces } from "./places/scroll-kept.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
@@ -110,6 +114,10 @@ const LAZY_ROUTE = {
 
 const rootRoute = createRootRouteWithContext<PanelRouterContext>()({ component: App });
 
+function markdownFirst(): Promise<void> | undefined {
+  return markdownLoaded() ? undefined : loadMarkdown();
+}
+
 const placesRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "places",
@@ -156,6 +164,7 @@ const taskRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "task/$taskId",
   component: StatePlace,
+  loader: markdownFirst,
 });
 
 const taskIndexRoute = createRoute({
@@ -201,6 +210,7 @@ const agentRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "agent/$agentId",
   component: AgentPlace,
+  loader: markdownFirst,
 });
 
 const agentIndexRoute = createRoute({ getParentRoute: () => agentRoute, path: "/" });
@@ -245,6 +255,7 @@ const inboxRoute = createRoute({
     });
   },
   component: InboxPlace,
+  loader: markdownFirst,
 });
 
 const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/" });
@@ -271,6 +282,7 @@ const automationPagesRoute = createRoute({
     throw redirect({ href: pathUnder(location.pathname, listed), replace: true });
   },
   pendingComponent: AutomationsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/automations-route.lazy.js").then((loaded) => loaded.automationsLazyRoute),
@@ -329,6 +341,7 @@ const personRoute = createRoute({
     });
   },
   pendingComponent: PersonRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/person-route.lazy.js").then((loaded) => loaded.personLazyRoute));
 
@@ -360,6 +373,7 @@ const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$workspace/settings",
   pendingComponent: SettingsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/settings-route.lazy.js").then((loaded) => loaded.settingsLazyRoute),
@@ -405,6 +419,7 @@ const versionHistoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "version-history",
   pendingComponent: VersionHistoryRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/version-history-route.lazy.js").then(
@@ -438,6 +453,7 @@ const appSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/app/settings" satisfies `${typeof PANEL_PATH}/settings`,
   pendingComponent: SettingsRouteLoading,
+  loader: markdownFirst,
   ...LAZY_ROUTE,
 }).lazy(() =>
   import("./desktop/settings-route.lazy.js").then((loaded) => loaded.appSettingsLazyRoute),
@@ -588,7 +604,6 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
-    scrollRestoration: true,
   });
 
   commitNewRoutesAtOnce(router);
@@ -625,7 +640,14 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
 
   if (landing !== undefined) void prefetchAgentPlaces(landing);
 
-  return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
+  if (matchedRoutes.includes(taskRoute)) void prefetchDescriptionComments().catch(() => undefined);
+
+  const drawsMarkdown = matchedRoutes.some((route) => route.options.loader === markdownFirst);
+
+  return Promise.all([
+    ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
+    ...(drawsMarkdown ? [loadMarkdown()] : []),
+  ]).then(
     () => undefined,
     () => undefined,
   );
@@ -674,7 +696,17 @@ export function PanelRouterProvider({
     void router.invalidate();
   }, [router, access]);
 
-  return <RouterProvider router={router} context={{ access }} />;
+  const [documentPlaces] = useState(() => new DocumentPlaces(router.history));
+  useEffect(
+    () => documentPlaces.follow((heard) => router.subscribe("onRendered", heard)),
+    [documentPlaces, router],
+  );
+
+  return (
+    <ScrollPlacesContext value={documentPlaces}>
+      <RouterProvider router={router} context={{ access }} />
+    </ScrollPlacesContext>
+  );
 }
 
 declare module "@tanstack/react-router" {

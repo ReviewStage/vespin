@@ -2,11 +2,8 @@ import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { revisionSummary, VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { descriptionSections } from "@repo/features/description-sections";
-import {
-  type ChangedSection,
-  changedSections,
-  VERSION_CHANGE,
-} from "@repo/features/description-version-diff";
+import { VERSION_CHANGE } from "@repo/features/description-version-change";
+import { type ChangedSection, changedSections } from "@repo/features/description-version-diff";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -25,6 +22,7 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
   List,
@@ -50,6 +48,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
@@ -664,6 +663,9 @@ function DesktopVersionHistoryBody({
   const rows = useRef(new Map<number, HTMLElement>()).current;
   const sectionRows = useRef(new Map<number, HTMLElement>()).current;
   const log = useRef<HTMLDivElement>(null);
+  const sectionsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(log, KEPT_SCROLL.VERSION_LOG, subject.task?.taskId);
+  usePlaceKept(sectionsScroll, KEPT_SCROLL.VERSION_SECTIONS, subject.task?.taskId);
   const run = useRef<VirtualRowsHandle>(null);
   const keys = useMemo(() => revisions.map((line) => String(line.seq)), [revisions]);
 
@@ -934,7 +936,7 @@ function DesktopVersionHistoryBody({
             aria-label={LIST_LABEL.SECTIONS}
             inert={opened === undefined}
           >
-            <ScrollArea>
+            <ScrollArea ref={sectionsScroll}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys and the focus are the rows' own, which the box only hears bubble. */}
               <div
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach"

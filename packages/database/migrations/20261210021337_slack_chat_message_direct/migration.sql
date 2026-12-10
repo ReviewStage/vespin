@@ -1,0 +1,1 @@
+ALTER TABLE "slack_chat_message" ADD COLUMN "direct" boolean DEFAULT false NOT NULL;

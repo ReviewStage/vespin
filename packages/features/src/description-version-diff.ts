@@ -2,6 +2,7 @@ import { diffArrays } from "diff";
 import type { Nodes } from "mdast";
 import { type WordChange, wordChanges } from "./description-diff.js";
 import { type DescriptionSection, descriptionSections } from "./description-sections.js";
+import { VERSION_CHANGE, type VersionChange } from "./description-version-change.js";
 import { markdownTree } from "./markdown-tree.js";
 import type { Description } from "./task-wire.js";
 
@@ -17,15 +18,6 @@ interface VersionMark {
 }
 
 type SectionWords = Pick<DescriptionSection, "heading" | "text">;
-
-export const VERSION_CHANGE = {
-  SAME: "same",
-  ADDED: "added",
-  REMOVED: "removed",
-  CHANGED: "changed",
-} as const;
-
-type VersionChange = (typeof VERSION_CHANGE)[keyof typeof VERSION_CHANGE];
 
 export interface VersionUnit {
   readonly key: string;

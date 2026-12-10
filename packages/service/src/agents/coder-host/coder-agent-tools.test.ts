@@ -1291,7 +1291,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
   );
 });
 
-test("a Chief of Staff acting on its own relays its member as the requester, so the task a teammate's Manager makes from it names that member", async () => {
+test("a Chief of Staff acting on its own relays its initiative, so the task a teammate's Manager makes from it names no requester", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const served = agents.teammates.userId;
   const owner = agents.caller.userId;
@@ -1347,8 +1347,63 @@ test("a Chief of Staff acting on its own relays its member as the requester, so 
   );
 
   assert.deepEqual(
-    linked.map((each) => each.requesterUserId),
-    [served],
+    linked.map((each) => [each.source.kind, each.requesterUserId]),
+    [[ORIGIN_KIND.INITIATIVE, null]],
+  );
+});
+
+test("a Manager running an automation on a member's message hands the run's agent that member as its requester", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const asker = agents.teammates.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const turnId = await database.run(openRunningTurn(manager, []));
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  await database.run(
+    takeChatLine({ ...manager, id: managerId }, { member: asker, chatId: "b2b2b2b2", turnId }),
+  );
+
+  const created = await call(
+    AGENT_TOOL.CREATE_AUTOMATION,
+    {
+      name: "Agent audit",
+      prompt: "Audit our agents' tool sets.",
+      trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+      repositories: [RELAY_FULL_NAME],
+      model: OPUS,
+      effort: "high",
+      scope: "personal",
+      archiveSuccessful: false,
+      slackDelivery: false,
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+    },
+    "make",
+  );
+
+  assert.ok(
+    isRecord(created.automation) && isWireString(created.automation.id),
+    JSON.stringify(created),
+  );
+
+  const ran = await call(AGENT_TOOL.RUN_AUTOMATION, { automationId: created.automation.id }, "run");
+  assert.ok(isRecord(ran.run) && isRecord(ran.run.agent), JSON.stringify(ran));
+
+  const linked = await database.run(
+    readSubjectOrigins(owner, { kind: ORIGIN_SUBJECT.AGENT, agentId: String(ran.run.agent.id) }),
+  );
+
+  assert.deepEqual(
+    linked.map((each) => [each.source.kind, each.requesterUserId]),
+    [
+      [ORIGIN_KIND.AUTOMATION_RUN, null],
+      [ORIGIN_KIND.MEMBER_MESSAGE, asker],
+    ],
   );
 });
 

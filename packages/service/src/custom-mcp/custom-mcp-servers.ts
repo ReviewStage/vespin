@@ -39,6 +39,7 @@ import {
   MCP_TOOLS_FAILURE,
   type McpCredential,
   type McpToolSchema,
+  type McpToolsFailure,
   type McpToolsFailureReason,
 } from "../integrations/mcp-tools.js";
 import {
@@ -47,7 +48,12 @@ import {
   openCredential,
   sealCredential,
 } from "./custom-mcp-credential.js";
-import { beginSignIn, completeSignIn } from "./custom-mcp-oauth.js";
+import {
+  beginSignIn,
+  completeSignIn,
+  type SignInRefusal,
+  safeOAuthErrorCode,
+} from "./custom-mcp-oauth.js";
 import { resolvesPublicly } from "./public-fetch.js";
 
 type CustomMcpHeaderAdd = Extract<CustomMcpAddRequest, { auth: typeof CUSTOM_MCP_AUTH.HEADER }>;
@@ -58,12 +64,8 @@ const SIGN_IN_WINDOW = Duration.minutes(15);
 
 const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
-const MAX_TOOLS_CHARS = 512 * 1024;
-
 export function keepableTools(tools: readonly McpToolSchema[]): boolean {
-  const written = JSON.stringify(tools);
-
-  return written.length <= MAX_TOOLS_CHARS && !written.includes("\\u0000");
+  return !JSON.stringify(tools).includes("\\u0000");
 }
 
 const LISTING_FAILURE: Readonly<Record<McpToolsFailureReason, CustomMcpAddFailure>> = {
@@ -362,6 +364,71 @@ export interface CustomMcpCallback {
   readonly error: string | null;
 }
 
+const CUSTOM_MCP_CALLBACK_STAGE = {
+  STATE_MISSING: "state-missing",
+  ACCOUNT_MISMATCH: "account-mismatch",
+  STATE_EXPIRED: "state-expired",
+  CALLBACK_ERROR: "callback-error",
+  CREDENTIAL_OPEN: "credential-open",
+  TOKEN_EXCHANGE: "token-exchange",
+  TOOLS_LIST: "tools-list",
+  TOOLS_UNKEEPABLE: "tools-unkeepable",
+  STORE_COMMIT: "store-commit",
+} as const;
+
+type CustomMcpCallbackStage =
+  (typeof CUSTOM_MCP_CALLBACK_STAGE)[keyof typeof CUSTOM_MCP_CALLBACK_STAGE];
+
+interface CallbackServer {
+  readonly serverId?: string | undefined;
+  readonly url?: string | undefined;
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  return url === undefined ? undefined : URL.parse(url)?.hostname;
+}
+
+const landedAt = (
+  status: IntegrationLandingStatus,
+  stage: CustomMcpCallbackStage,
+  server: CallbackServer,
+  detail: Readonly<Record<string, string | number | boolean>> = {},
+) =>
+  Effect.as(
+    Effect.logWarning("custom MCP sign-in callback did not connect", {
+      stage,
+      status,
+      serverId: server.serverId,
+      serverHost: hostOf(server.url),
+      ...detail,
+    }),
+    status,
+  );
+
+function refusalDetail(refusal: SignInRefusal) {
+  return {
+    failure: refusal.failure,
+    kind: refusal.kind,
+    ...(refusal.errorName === undefined ? undefined : { errorName: refusal.errorName }),
+    ...(refusal.oauthError === undefined ? undefined : { oauthError: refusal.oauthError }),
+    ...(refusal.httpStatus === undefined ? undefined : { httpStatus: refusal.httpStatus }),
+  };
+}
+
+function listingDetail(failure: McpToolsFailure) {
+  return {
+    reason: failure.reason,
+    ...(failure.code === undefined ? undefined : { code: failure.code }),
+    ...(failure.serverMessage === undefined ? undefined : { serverMessage: failure.serverMessage }),
+  };
+}
+
+function toolsDetail(tools: readonly McpToolSchema[]) {
+  const written = JSON.stringify(tools);
+
+  return { tools: tools.length, chars: written.length, nul: written.includes("\\u0000") };
+}
+
 const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
   ring: KeyRing,
   callback: CustomMcpCallback,
@@ -372,22 +439,46 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
   DatabaseServices | HttpClient.HttpClient
 > {
   const row = yield* hostedStoreOrUnavailable(readCustomMcpSignIn(state));
+  const STAGE = CUSTOM_MCP_CALLBACK_STAGE;
+  const STATUS = INTEGRATION_LANDING_STATUS;
 
-  if (row?.sealed === undefined) return INTEGRATION_LANDING_STATUS.EXPIRED;
+  if (row?.sealed === undefined) {
+    return yield* landedAt(STATUS.EXPIRED, STAGE.STATE_MISSING, {
+      serverId: row?.id,
+      url: row?.url,
+    });
+  }
 
-  if (callback.browserAccount !== row.userId) return INTEGRATION_LANDING_STATUS.NOT_PERMITTED;
+  const server = { serverId: row.id, url: row.url };
+
+  if (callback.browserAccount !== row.userId) {
+    return yield* landedAt(STATUS.NOT_PERMITTED, STAGE.ACCOUNT_MISMATCH, server, {
+      signedIn: callback.browserAccount !== undefined,
+    });
+  }
+
   const now = yield* DateTime.nowAsDate;
 
-  if (!signInStands(row.stateIssuedAt, now)) return INTEGRATION_LANDING_STATUS.EXPIRED;
+  if (!signInStands(row.stateIssuedAt, now)) {
+    return yield* landedAt(STATUS.EXPIRED, STAGE.STATE_EXPIRED, server);
+  }
 
   if (callback.error !== null || callback.code === null) {
-    return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+    const error = safeOAuthErrorCode(callback.error);
+
+    return yield* landedAt(STATUS.NOT_COMPLETED, STAGE.CALLBACK_ERROR, server, {
+      ...(error === undefined ? undefined : { error }),
+      errored: callback.error !== null,
+      coded: callback.code !== null,
+    });
   }
 
   const owner = { userId: row.userId, serverId: row.id };
   const opened = Option.getOrUndefined(openCredential(ring, owner, row.sealed));
 
-  if (opened?.kind !== CUSTOM_MCP_AUTH.OAUTH) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
+  if (opened?.kind !== CUSTOM_MCP_AUTH.OAUTH) {
+    return yield* landedAt(STATUS.UNAVAILABLE, STAGE.CREDENTIAL_OPEN, server);
+  }
 
   const completed = yield* completeSignIn(
     opened,
@@ -397,14 +488,35 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
     callback.issuer ?? undefined,
   );
 
-  if (Result.isFailure(completed)) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  if (Result.isFailure(completed)) {
+    return yield* landedAt(
+      STATUS.NOT_COMPLETED,
+      STAGE.TOKEN_EXCHANGE,
+      server,
+      refusalDetail(completed.failure),
+    );
+  }
 
   const listed = yield* Effect.result(
     listMcpToolSchemas(row.url, bearerCredential(completed.success.accessToken)),
   );
 
-  if (Result.isFailure(listed) || !keepableTools(listed.success)) {
-    return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  if (Result.isFailure(listed)) {
+    return yield* landedAt(
+      STATUS.NOT_COMPLETED,
+      STAGE.TOOLS_LIST,
+      server,
+      listingDetail(listed.failure),
+    );
+  }
+
+  if (!keepableTools(listed.success)) {
+    return yield* landedAt(
+      STATUS.NOT_COMPLETED,
+      STAGE.TOOLS_UNKEEPABLE,
+      server,
+      toolsDetail(listed.success),
+    );
   }
 
   const connected = yield* hostedStoreOrUnavailable(
@@ -414,9 +526,9 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
       tools: listed.success,
       at: now,
     }),
-  );
+  ).pipe(Effect.tapError(() => landedAt(STATUS.UNAVAILABLE, STAGE.STORE_COMMIT, server)));
 
-  return connected ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.EXPIRED;
+  return connected ? STATUS.CONNECTED : yield* landedAt(STATUS.EXPIRED, STAGE.STORE_COMMIT, server);
 });
 
 export const settleCustomMcpSignIn = Effect.fn("web/settleCustomMcpSignIn")(function* (
@@ -429,7 +541,14 @@ export const settleCustomMcpSignIn = Effect.fn("web/settleCustomMcpSignIn")(func
 > {
   const { state } = callback;
 
-  if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
+  if (state === null) {
+    return yield* landedAt(
+      INTEGRATION_LANDING_STATUS.EXPIRED,
+      CUSTOM_MCP_CALLBACK_STAGE.STATE_MISSING,
+      {},
+    );
+  }
+
   const landed = yield* settledLanding(ring, callback, state);
 
   if (landed !== INTEGRATION_LANDING_STATUS.CONNECTED) {

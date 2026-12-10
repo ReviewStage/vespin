@@ -151,12 +151,11 @@ import {
   WrenchIcon,
 } from "@repo/ui/icons";
 import {
-  MARKDOWN_HTML_STEP,
+  MARKDOWN_STEP,
   type MarkdownComponents,
   type MarkdownNodeProps,
   type MarkdownSteps,
   type MarkdownTaskTick,
-  TRANSCRIPT_REMARK_STEPS,
 } from "@repo/ui/markdown";
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
 import { UNREPORTED } from "@repo/ui/reported-failure";
@@ -175,7 +174,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import remarkBreaks from "remark-breaks";
 import { ActorGlyph, ActorLine, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -571,8 +569,8 @@ function markDocumentStep(): (tree: MarkdownNode) => void {
 
 function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolean): MarkdownSteps {
   return [
-    ...TRANSCRIPT_REMARK_STEPS,
-    ...(typed ? [remarkBreaks] : []),
+    MARKDOWN_STEP.TRANSCRIPT_REMARK,
+    ...(typed ? [MARKDOWN_STEP.LINE_BREAKS] : []),
     markTaskKeysStep,
     ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
@@ -799,11 +797,11 @@ export function GitHubPictureLink({ src, alt }: { src: string; alt: string }): R
 }
 
 const GITHUB_REHYPE_PLUGINS: MarkdownSteps = [
-  MARKDOWN_HTML_STEP.PARSE,
+  MARKDOWN_STEP.HTML_PARSE,
   githubRedress,
-  MARKDOWN_HTML_STEP.SANITIZE,
+  MARKDOWN_STEP.HTML_SANITIZE,
   inlinePictures,
-  MARKDOWN_HTML_STEP.HARDEN,
+  MARKDOWN_STEP.HTML_HARDEN,
 ];
 
 const GITHUB_REMARK_PLUGINS = [wholeRendering];

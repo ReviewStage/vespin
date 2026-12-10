@@ -151,6 +151,7 @@ export function useAutomationsPlaceOf<Answer>(
 
 export interface AutomationsOpen {
   readonly onOpen: AutomationsRoute["onOpen"];
+  readonly onPreload: (to: AutomationsPlace, workspace: string) => void;
   readonly standsAt: AutomationsRoute["standsAt"];
   readonly standingInNow: () => string | undefined;
 }
@@ -181,7 +182,16 @@ export function useAutomationsOpen(): AutomationsOpen {
     void navigate({ ...options, replace });
   };
 
-  return { onOpen, standsAt, standingInNow: () => standingAt(placeNow()).standingIn };
+  const onPreload = (to: AutomationsPlace, workspace: string) => {
+    void router.preloadRoute(navigationTo(to, workspace));
+  };
+
+  return {
+    onOpen,
+    onPreload,
+    standsAt,
+    standingInNow: () => standingAt(placeNow()).standingIn,
+  };
 }
 
 function setupOf(standing: AutomationsStanding) {

@@ -1099,28 +1099,51 @@ function chatThreadOf(message: { readonly threadRoot: SQL; readonly id: SQL }): 
   return sql`coalesce(${message.threadRoot}, ${message.id})`;
 }
 
+function chatThreadIds(agentId: string, messageId: string) {
+  return queryBuilder
+    .select({ id: CHAT_SIBLING.id })
+    .from(CHAT_SIBLING_TABLE)
+    .innerJoin(
+      CHAT_NAMED_TABLE,
+      and(
+        eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
+        sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
+      ),
+    )
+    .where(and(eq(CHAT_NAMED.agentId, agentId), eq(CHAT_NAMED.id, messageId)));
+}
+
+const findOpenAsksInThread = SqlSchema.findAll({
+  Request: Schema.Struct({ ...AgentKeySchema.fields, key: Schema.String }),
+  Result: Schema.Struct({ key: Schema.String, title: Schema.String, text: Schema.String }),
+  execute: ({ userId, agentId, key }) =>
+    Database.use((db) =>
+      db
+        .select({
+          key: inboxItem.key,
+          title: inboxItem.title,
+          text: sql<string>`coalesce(${inboxMessage.itemText}, ${inboxMessage.text})`,
+        })
+        .from(inboxItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            or(eq(inboxItem.key, key), inArray(inboxItem.key, chatThreadIds(agentId, key))),
+          ),
+        )
+        .orderBy(inboxItem.key),
+    ),
+});
+
 const closeThreadAsks = SqlSchema.findAll({
   Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
   execute: ({ userId, agentId, messageId, now }) =>
     Database.use((db) => {
-      const siblings = db
-        .select({ id: CHAT_SIBLING.id })
-        .from(CHAT_SIBLING_TABLE)
-        .innerJoin(
-          CHAT_NAMED_TABLE,
-          and(
-            eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
-            sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
-          ),
-        )
-        .where(
-          and(
-            eq(CHAT_NAMED.agentId, agentId),
-            eq(CHAT_NAMED.id, messageId),
-            ne(CHAT_SIBLING.id, messageId),
-          ),
-        );
+      const siblings = chatThreadIds(agentId, messageId);
 
       return db
         .update(inboxItem)
@@ -1138,6 +1161,7 @@ const closeThreadAsks = SqlSchema.findAll({
             eq(inboxItem.userId, userId),
             eq(inboxItem.agentId, agentId),
             inArray(inboxItem.key, siblings),
+            ne(inboxItem.key, messageId),
             ASKING,
             itemMovesTo(INBOX_STATUS.CLOSED),
           ),
@@ -3243,6 +3267,19 @@ export function agentInboxItemOfKey(
   );
 }
 
+export interface OpenAskInThread {
+  readonly key: string;
+  readonly title: string;
+  readonly text: string;
+}
+
+export function openAsksInThread(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  key: string,
+): InboxStoreEffect<readonly OpenAskInThread[]> {
+  return findOpenAsksInThread({ ...agent, key });
+}
+
 export function agentInboxItems(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   standing?: InboxStatus,
@@ -3810,6 +3847,7 @@ interface AnswerWrite {
   readonly askId: string;
   readonly answers: InboxAnswers;
   readonly now: Date;
+  readonly id?: string | undefined;
 }
 
 interface MemberMessageWrite {
@@ -3939,6 +3977,7 @@ export function answerInboxAsk(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
@@ -3960,6 +3999,18 @@ const findAskAlias = SqlSchema.findOneOption({
     ),
 });
 
+export function readOpenAsk(
+  userId: string,
+  itemId: string,
+): InboxStoreEffect<Option.Option<{ readonly id: string; readonly ask: InboxAsk }>> {
+  return Effect.map(
+    findOpenAsk({ userId, itemId }),
+    Option.flatMap(({ id, ask }) =>
+      Option.map(Option.fromUndefinedOr(knownAsk(ask)), (known) => ({ id, ask: known })),
+    ),
+  );
+}
+
 export function askOfAlias(ask: string): InboxStoreEffect<string> {
   if (!isUuid(ask)) return Effect.succeed(ask);
 
@@ -3977,6 +4028,7 @@ function answerAsk(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
   files: readonly MessageFile[],
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
@@ -4053,6 +4105,7 @@ function answerAsk(
           askId: asking.value.id,
           answers: sent.answers,
           now,
+          id: sent.id,
         });
         const item = yield* itemAsWritten(userId, itemId, userId);
 
@@ -4117,6 +4170,16 @@ const findKeyedMessage = SqlSchema.findOneOption({
         .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.clientKey, clientKey))),
     ),
 });
+
+export function readKeyedAnswers(
+  itemId: string,
+  clientKey: string,
+): InboxStoreEffect<Option.Option<InboxAnswers>> {
+  return Effect.map(
+    findKeyedMessage({ itemId, clientKey }),
+    Option.flatMap(({ answers }) => Option.fromNullishOr(answers)),
+  );
+}
 
 function sameList<T>(
   standing: readonly T[] | undefined,

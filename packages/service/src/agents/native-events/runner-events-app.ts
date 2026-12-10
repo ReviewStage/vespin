@@ -22,7 +22,11 @@ import {
   type NativeProjectionRow,
   withNativeProjection,
 } from "@repo/database/models/native-projection-store";
-import { setPlanStatus, setPlanUsage } from "@repo/database/models/provider-key-store";
+import {
+  setPlanStatus,
+  setPlanUsage,
+  setPlanUsageWindows,
+} from "@repo/database/models/provider-key-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
 import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
 import {
@@ -554,6 +558,15 @@ function landWrite(
         subscriptionId,
       );
     }
+
+    case NATIVE_WRITE.PLAN_USAGE_READ: {
+      const { subscriptionId } = applying;
+      const row = applying.payer === undefined ? undefined : PLAN_ROW[applying.payer];
+
+      if (row === undefined || subscriptionId === undefined) return Effect.void;
+
+      return setPlanUsageWindows(target.userId, subscriptionId, write.windows, new Date(now));
+    }
   }
 }
 
@@ -638,17 +651,20 @@ function limitResetOf(
   now: number,
 ): number | undefined {
   let named = state.rateLimitResetsAt;
+  let quota = state.quotaResetsAt;
   let documented: number | undefined;
 
   for (const moment of moments) {
     if (moment.kind === NATIVE_MOMENT.RATE_LIMIT && moment.refused) {
       named = moment.resetsAt ?? named;
+    } else if (moment.kind === NATIVE_MOMENT.QUOTA_RESET && moment.resetsAt > now) {
+      quota = moment.resetsAt;
     } else if (moment.kind === NATIVE_MOMENT.PLAN && moment.keyResets !== undefined) {
       documented = limitResetAt(moment.keyResets, now);
     }
   }
 
-  return named ?? documented;
+  return named ?? quota ?? documented;
 }
 
 function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined) {

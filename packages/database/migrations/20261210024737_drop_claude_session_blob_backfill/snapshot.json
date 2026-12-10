@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "2e996ce6-73eb-4b6f-a149-a970c4d28955",
-  "prevIds": ["cb442d96-7989-4686-a0bc-258f7b503ec9"],
+  "id": "a12cda1b-5e6c-4c1d-8b9d-ead9b0845aaa",
+  "prevIds": ["1ff9d6e3-a434-415a-b149-ab66797bcb68"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -67,12 +67,6 @@
     {
       "isRlsEnabled": false,
       "name": "agent_boot",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "agent_message_reaction",
       "entityType": "tables",
       "schema": "public"
     },
@@ -289,12 +283,6 @@
     {
       "isRlsEnabled": false,
       "name": "claude_session_blob",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "claude_session_blob_backfill",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2633,84 +2621,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_boot"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sender_agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "line_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "reactor_agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "kind",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "emoji",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "type": "uuid",
@@ -6991,71 +6901,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "claude_session_blob"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "1",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "0",
-      "generated": null,
-      "identity": null,
-      "name": "after",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "1",
-      "generated": null,
-      "identity": null,
-      "name": "pass",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 1,
-      "default": "'{}'",
-      "generated": null,
-      "identity": null,
-      "name": "passed",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "leased_until",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
     },
     {
       "type": "bigserial",
@@ -14469,6 +14314,19 @@
       "table": "slack_chat_message"
     },
     {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "direct",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -18908,27 +18766,6 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_boot"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "reactor_agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "agent_message_reaction_reactor",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "nameExplicit": true,
@@ -24169,32 +24006,6 @@
     },
     {
       "nameExplicit": false,
-      "columns": ["sender_agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "agent_message_reaction_sender_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["reactor_agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "agent_message_reaction_reactor_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "nameExplicit": false,
       "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversations",
@@ -27504,14 +27315,6 @@
       "table": "account_sound_choice"
     },
     {
-      "columns": ["sender_agent_id", "line_id", "reactor_agent_id", "kind"],
-      "nameExplicit": true,
-      "name": "agent_message_reaction_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
       "columns": ["agent_id", "user_id"],
       "nameExplicit": false,
       "name": "agent_follower_pkey",
@@ -28101,14 +27904,6 @@
       "name": "claude_session_blob_pkey",
       "schema": "public",
       "table": "claude_session_blob",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "claude_session_blob_backfill_pkey",
-      "schema": "public",
-      "table": "claude_session_blob_backfill",
       "entityType": "pks"
     },
     {
@@ -28863,13 +28658,6 @@
       "table": "account_sound_choice"
     },
     {
-      "value": "\"kind\" <> '' and \"emoji\" <> ''",
-      "name": "agent_message_reaction_kind",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
       "value": "(num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 1 or (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0)) and (\"inbox_message_id\" is null or \"inbox_item_id\" is not null)",
       "name": "attachment_one_owner",
       "entityType": "checks",
@@ -28924,13 +28712,6 @@
       "entityType": "checks",
       "schema": "public",
       "table": "claude_session_blob"
-    },
-    {
-      "value": "\"id\" = 1",
-      "name": "claude_session_blob_backfill_one",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
     },
     {
       "value": "(\"page_id\" is null) = (\"page_version\" is null) and (\"page_element\" is null or \"page_id\" is not null)",

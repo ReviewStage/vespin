@@ -558,6 +558,8 @@ export * from "./near-view.js";
 
 export * from "./picture-expand.js";
 
+export * from "./scroll-kept.js";
+
 export * from "./status-tone.js";
 
 export * from "./tokens/surface.js";
