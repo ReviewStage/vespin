@@ -24,7 +24,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing, keyRingMiddleware } from "../orpc/base.js";
 import { SlackBot } from "./slack-bot.js";
 import { SLACK_CONFIG_TOKEN_UNUSABLE, usableConfigToken } from "./slack-config-token.js";
 import { setManagerAppIcon } from "./slack-manager-app-icon.js";
@@ -302,6 +302,20 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
 
   return answerOf(stored.value);
 });
+
+export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
+  function* (userId: string, agent: Agent, origin: string) {
+    const ring = yield* hostedKeyRing;
+    const app = yield* slackManagerAppOfAgent(ring, agent.organizationId, agent.id);
+
+    if (Option.isNone(app)) return;
+
+    yield* syncManagerSlackApp(ring, userId, { agent, app: app.value }, origin);
+  },
+  Effect.catch((failure) =>
+    Effect.logWarning("A Manager's change could not be pushed to its Slack app", failure),
+  ),
+);
 
 export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) {
   const held = hosted.slackManagerApp
