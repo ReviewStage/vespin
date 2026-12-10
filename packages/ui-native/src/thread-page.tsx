@@ -1519,7 +1519,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   );
 
   const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
-  const position = useNativeState<string | null>(opening ?? null);
+  const position = useNativeState<string | null>(null);
 
   const shown = useDeferredValue(
     runs,
@@ -1539,7 +1539,6 @@ export function CatchUpCard(props: CatchUpCardProps) {
     if (opening === undefined) return;
 
     const frame = requestAnimationFrame(() => {
-      if (position.value === opening) return;
       position.value = opening;
     });
 
