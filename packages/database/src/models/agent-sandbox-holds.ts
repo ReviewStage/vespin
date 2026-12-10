@@ -14,9 +14,8 @@ import {
 const BEAT_EVERY = Duration.minutes(1);
 
 const AGENT_SANDBOX_HOLD = {
-  BEAT_EVERY,
+  WRITE_AFTER: Duration.subtract(BEAT_EVERY, Duration.seconds(15)),
   FRESH: Duration.times(BEAT_EVERY, 2),
-  CHAT_FRESH: Duration.times(BEAT_EVERY, 3),
 } as const;
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -148,26 +147,14 @@ export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
   AGENT_SANDBOX_BEAT_KIND.COPY,
 ];
 
-const freshFor = (kind: AgentSandboxBeatKind) =>
-  kind === AGENT_SANDBOX_BEAT_KIND.CHAT ? AGENT_SANDBOX_HOLD.CHAT_FRESH : AGENT_SANDBOX_HOLD.FRESH;
-
-function freshBeat(at: Date, kind: AgentSandboxBeatKind) {
-  const fresh = before(at, freshFor(kind)).toISOString();
-
-  return sql`(${agentSandboxBeatTable.kind} = ${kind} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
-}
-
 function heldAt(at: Date, beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT) {
-  const fresh = sql.join(
-    beats.map((kind) => freshBeat(at, kind)),
-    sql` or `,
-  );
+  const fresh = before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString();
 
   return or(
     sql`exists (select 1 from ${agentSandboxTerminalTable} where ${agentSandboxTerminalTable.sandboxName} = ${agentSandboxTable.sandboxName})`,
     beats.length === 0
       ? undefined
-      : sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and (${fresh}))`,
+      : sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...beats])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`,
   );
 }
 
@@ -211,7 +198,7 @@ export function recordAgentSandboxBeat(
       sandboxName,
       ...beat,
       at,
-      writtenBefore: before(at, AGENT_SANDBOX_HOLD.BEAT_EVERY),
+      writtenBefore: before(at, AGENT_SANDBOX_HOLD.WRITE_AFTER),
     }),
     (rows) => rows.length > 0,
   );
