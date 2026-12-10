@@ -1678,6 +1678,7 @@ function ThreadMessageLine({
 
   return (
     <ChatThreadMessage
+      agentId={thread.agentId}
       message={message}
       answer={answer}
       writer={writer}

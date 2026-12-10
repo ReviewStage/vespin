@@ -5319,6 +5319,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
+  [ACT_KIND.AGENTS_CHAT_VERSIONS]: ({ messageId }) => ({
+    versions:
+      messageId === MANAGER_ASKED.INVITES
+        ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
+        : [],
+  }),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

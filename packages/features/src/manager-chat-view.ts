@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { type WordChange, wordChanges } from "./description-diff.js";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
@@ -268,11 +269,52 @@ export function chatPinnedWords(message: {
     : CHAT_PIN_WORDS.PINNED_BY;
 }
 
+export const EDIT_HISTORY_READ = {
+  READING: "reading",
+  FAILED: "failed",
+  READ: "read",
+} as const;
+
+export interface EditVersion {
+  readonly text: string;
+  readonly writtenAt: number;
+}
+
+export type EditHistoryRead =
+  | { readonly state: typeof EDIT_HISTORY_READ.READING }
+  | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
+  | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
+
+export function editHistoryVersions(
+  current: EditVersion,
+  earlier: readonly EditVersion[],
+): readonly EditVersion[] {
+  return earlier.length === 0 ? [] : [current, ...earlier];
+}
+
+export function editVersionChanges(
+  versions: readonly EditVersion[],
+  at: number,
+): readonly WordChange[] | undefined {
+  const version = versions[at];
+  const before = versions[at + 1];
+
+  if (version === undefined || before === undefined) return undefined;
+
+  return wordChanges(before.text, version.text);
+}
+
 export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",
   SAVE: "Save",
   CANCEL: "Cancel",
   REFUSED: "Could not edit the message.",
+  HISTORY: "Edit history",
+  HISTORY_SHOW: "Edited. Show earlier versions",
+  HISTORY_FAILED: "Could not read the earlier versions.",
+  HISTORY_NONE: "No earlier versions were kept for this message.",
+  HISTORY_ORIGINAL: "Original",
+  HISTORY_CLOSE: "Close",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";
