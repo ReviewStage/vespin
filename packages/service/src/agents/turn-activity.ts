@@ -1,7 +1,9 @@
+import { RUNNING_TURN_STATUSES } from "@repo/database/models/agent-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { turnStatusOf } from "@repo/database/models/turn-state";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { SandboxRegistry } from "@repo/sandbox";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { type RecordedSandbox, recordedSandbox } from "./agent-sandbox-open.js";
 
@@ -11,6 +13,7 @@ const TURN_ACTIVITY_TTL = Duration.millis(TURN_DEADLINE.PROGRESS_MS);
 
 export interface TurnActivity {
   readonly sessionId: string;
+  readonly conversationId: string;
   readonly holding: string | undefined;
   readonly released: readonly string[];
 }
@@ -25,7 +28,7 @@ const leaseTtl = (ttl: Duration.Duration) =>
 
 const leaseLogged =
   (sessionId: string, turnId: string, missed: string) =>
-  <E extends { readonly _tag: string }>(lease: Effect.Effect<void, E>) =>
+  <E extends { readonly _tag: string }, R>(lease: Effect.Effect<void, E, R>) =>
     lease.pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`a turn's activity lease was not ${missed}: ${failure._tag}`).pipe(
@@ -45,7 +48,13 @@ export const turnActivityKept = (sandbox: RecordedSandbox, activity: TurnActivit
 
     if (leases === undefined) return;
     const ttl = yield* leaseTtl(TURN_ACTIVITY_TTL);
-    const { sessionId, holding } = activity;
+    const { sessionId, conversationId, holding } = activity;
+
+    const stillRunning = (turnId: string) =>
+      Effect.map(
+        turnStatusOf(conversationId, turnId),
+        Option.exists((status) => RUNNING_TURN_STATUSES.has(status)),
+      );
 
     const released = activity.released.map((turnId) =>
       leases.release(sandbox.name, turnId).pipe(leaseLogged(sessionId, turnId, "released")),
@@ -54,13 +63,39 @@ export const turnActivityKept = (sandbox: RecordedSandbox, activity: TurnActivit
     const held =
       holding === undefined
         ? []
-        : [leases.hold(sandbox.name, holding, ttl).pipe(leaseLogged(sessionId, holding, "held"))];
+        : [
+            Effect.flatMap(stillRunning(holding), (running) =>
+              running ? leases.hold(sandbox.name, holding, ttl) : Effect.void,
+            ).pipe(leaseLogged(sessionId, holding, "held")),
+          ];
 
     yield* afterResponse(
       "a turn's activity lease",
       Effect.all([...released, ...held], { discard: true }),
     );
   });
+
+export const turnActivitiesReleased = (
+  sessionId: string,
+  conversationId: string,
+  turnIds: readonly string[],
+) =>
+  Effect.gen(function* () {
+    if (turnIds.length === 0) return;
+    const recorded = yield* recordedSandbox(sessionId);
+
+    if (recorded === undefined) return;
+    yield* turnActivityKept(recorded, {
+      sessionId,
+      conversationId,
+      holding: undefined,
+      released: turnIds,
+    });
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a settled turn's activity lease was not released: ${failure._tag}`),
+    ),
+  );
 
 export const lapsedTurnActivitiesReleased = (
   target: { readonly userId: string; readonly conversationId: string },
@@ -71,10 +106,7 @@ export const lapsedTurnActivitiesReleased = (
     const sessionId = yield* recordedRuntimeSession(target);
 
     if (sessionId === undefined) return;
-    const recorded = yield* recordedSandbox(sessionId);
-
-    if (recorded === undefined) return;
-    yield* turnActivityKept(recorded, { sessionId, holding: undefined, released: turnIds });
+    yield* turnActivitiesReleased(sessionId, target.conversationId, turnIds);
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a lapsed turn's activity lease was not released: ${failure._tag}`),

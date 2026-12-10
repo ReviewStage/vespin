@@ -285,6 +285,7 @@ export function sandboxUseRecorded(
             recordedSandboxUse(recorded.name),
             turnActivityKept(recorded, {
               sessionId,
+              conversationId: alive.target.conversationId,
               holding: alive.holding,
               released: alive.released,
             }),
@@ -841,7 +842,8 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         now - state.keptAliveAt >= Duration.toMillis(SANDBOX_USE_EVERY));
 
     if (keepsAlive) state = { ...state, keptAliveAt: now };
-    const holding = ends.length === 0 ? state.turn?.id : undefined;
+
+    const holding = ends.length === 0 && state.turn?.retrying !== true ? state.turn?.id : undefined;
 
     const result = {
       applied: { applied: events.length, sequence: last ?? held.sequence } satisfies Applied,
