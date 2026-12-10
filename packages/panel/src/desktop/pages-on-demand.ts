@@ -1,3 +1,4 @@
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
@@ -58,7 +59,9 @@ const agentTab = onDemand(() => import("../tasks/agent-tab.js"));
 
 const managerChat = onDemand(() => import("../tasks/manager-chat-tab.js"));
 
-const managerSettings = onDemand(() => import("./manager-settings-body.js"));
+const managerSettings = onDemand(() =>
+  Promise.all([import("./manager-settings-body.js"), loadMarkdown()]).then(([body]) => body),
+);
 
 const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.PAGE]: agentPage.prefetch,
