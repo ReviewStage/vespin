@@ -478,7 +478,9 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     const badgeAsDue: Effect.Effect<void> = Effect.gen(function* () {
       for (;;) {
         const now = yield* Clock.currentTimeMillis;
-        yield* Effect.forEach(laterCameDue(now), postLaterDue, { discard: true });
+        yield* Effect.uninterruptible(
+          Effect.suspend(() => Effect.forEach(laterCameDue(now), postLaterDue, { discard: true })),
+        );
         const { badge, changesAt: badgeChangesAt } = badgeAt(now);
         doors.badge(badge);
 
