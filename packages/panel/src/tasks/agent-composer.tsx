@@ -22,13 +22,7 @@ import {
   typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
-import {
-  type ComposerNote,
-  type ComposerRefusal,
-  NOTE_LINE_LOOK,
-  NoteLine,
-  type StandInTyping,
-} from "@repo/ui";
+import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { absurd } from "effect";
@@ -102,13 +96,6 @@ export const BUTTON = {
   SAVE: "Save",
 } as const;
 
-interface TakingWaits {
-  readonly focus: boolean;
-  readonly words: string;
-}
-
-const NOTHING_WAITS: TakingWaits = { focus: false, words: "" };
-
 const NO_PLUS: readonly MenuEntry[] = [];
 
 const SEND_WAY = {
@@ -163,7 +150,6 @@ export interface ComposerTaking {
   readonly focus: () => void;
   readonly files: (files: readonly File[]) => void;
   readonly send: (focused: boolean) => void;
-  readonly type: (words: string) => void;
 }
 
 function placeholderOf(
@@ -574,22 +560,17 @@ export function AgentComposer({
   taken.current = files.attach;
   const sentFrom = useRef<(focused: boolean) => void>(() => undefined);
 
-  const waiting = useRef<TakingWaits>(NOTHING_WAITS);
+  const focusWaits = useRef(false);
 
   useLayoutEffect(() => {
     if (taking === undefined) return undefined;
     taking.current = {
       focus: () => {
-        if (editor.current === undefined) waiting.current = { ...waiting.current, focus: true };
-        else editor.current.focus();
+        focusWaits.current = editor.current === undefined;
+        editor.current?.focus();
       },
       files: (dropped) => taken.current(dropped),
       send: (focused) => sentFrom.current(focused),
-      type: (words) => {
-        if (editor.current === undefined) {
-          waiting.current = { ...waiting.current, words: waiting.current.words + words };
-        } else editor.current.insertText(words);
-      },
     };
 
     return () => {
@@ -598,15 +579,9 @@ export function AgentComposer({
   }, [taking, editor]);
 
   useLayoutEffect(() => {
-    const handle = editor.current;
-    const waits = waiting.current;
-
-    if (handle === undefined || waits === NOTHING_WAITS) return;
-    waiting.current = NOTHING_WAITS;
-
-    if (waits.focus) handle.focus();
-
-    if (waits.words !== "") handle.insertText(waits.words);
+    if (!focusWaits.current || editor.current === undefined) return;
+    focusWaits.current = false;
+    editor.current.focus();
   });
 
   useMentionBox(
@@ -841,7 +816,6 @@ export function AgentComposer({
 
 interface UnopenedDoors {
   readonly onFocusIn: () => void;
-  readonly typing: StandInTyping;
   readonly onDragIn: () => void;
   readonly onFiles: (files: readonly File[]) => void;
   readonly onSend: () => void;
@@ -859,7 +833,6 @@ function UnopenedAgentBody({
   answer,
   shell,
   onFocusIn,
-  typing,
   onDragIn,
   onFiles,
   onSend,
@@ -895,7 +868,6 @@ function UnopenedAgentBody({
       placeholder={placeholderOf(closed, wording, owner, followsUp)}
       label={labelOf(wording)}
       onOpen={onFocusIn}
-      typing={typing}
       send={{
         label: sendLabelOf(sendSays, wording),
         inWords: sendsInWords(answer, wording),
@@ -914,7 +886,6 @@ function UnopenedAgentBody({
 export function OpeningAgentComposer({
   opened,
   onFocusIn,
-  typing,
   onDragIn,
   onFiles,
   onSend,
@@ -957,7 +928,6 @@ export function OpeningAgentComposer({
           {...props}
           shell={shell}
           onFocusIn={onFocusIn}
-          typing={typing}
           onDragIn={onDragIn}
           onFiles={onFiles}
           onSend={onSend}

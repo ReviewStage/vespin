@@ -256,64 +256,12 @@ test("an answer box focused while its editor still loads takes focus into the ed
   assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 
-test("keys and a composition typed into an answer box while its editor still loads land in the editor", async () => {
+test("an answer box a drag opens while its focus waits on the editor takes focus once it lands", async () => {
   const editor = await pendingEditor();
   const { container } = await drawnBox(editor.around);
   const field = standIn(container);
 
   act(() => field.focus());
-  act(() => {
-    field.dispatchEvent(
-      new InputEvent("beforeinput", {
-        inputType: "insertText",
-        data: "Y",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    field.append("日本");
-    field.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true }));
-  });
-  await editor.land();
-
-  assert.equal(composerEditor(container).editor?.getText(), "Y日本");
-});
-
-test("a composition still open when an answer box's editor lands is taken whole once it ends", async () => {
-  const editor = await pendingEditor();
-  const { container } = await drawnBox(editor.around);
-  const field = standIn(container);
-
-  act(() => field.focus());
-  act(() => {
-    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-    field.append("日本");
-  });
-  await editor.land();
-  act(() => {
-    field.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true }));
-  });
-
-  assert.equal(composerEditor(container).editor?.getText(), "日本");
-  assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
-});
-
-test("keys typed into an answer box a drag opens while its editor loads land in the editor with focus", async () => {
-  const editor = await pendingEditor();
-  const { container } = await drawnBox(editor.around);
-  const field = standIn(container);
-
-  act(() => field.focus());
-  act(() => {
-    field.dispatchEvent(
-      new InputEvent("beforeinput", {
-        inputType: "insertText",
-        data: "Y",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  });
   const over = new Event("dragover", { bubbles: true, cancelable: true });
   Object.defineProperty(over, "dataTransfer", { value: { types: [], files: [] } });
   act(() => {
@@ -321,7 +269,6 @@ test("keys typed into an answer box a drag opens while its editor loads land in 
   });
   await editor.land();
 
-  assert.equal(composerEditor(container).editor?.getText(), "Y");
   assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
 });
 

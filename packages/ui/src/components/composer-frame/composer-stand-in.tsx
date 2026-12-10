@@ -1,17 +1,11 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback } from "react";
 
-const TYPED_INPUT = {
-  TEXT: "insertText",
-  BACK: "deleteContentBackward",
-} as const;
-
-export interface StandInTyping {
-  readonly onTyped: (text: string) => void;
-  readonly onComposing: (composing: boolean) => void;
+function refuseInput(event: InputEvent): void {
+  if (event.cancelable) event.preventDefault();
 }
 
-function withoutLast(text: string): string {
-  return Array.from(text).slice(0, -1).join("");
+function letGoOfComposed(event: CompositionEvent): void {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.replaceChildren();
 }
 
 export function ComposerStandIn({
@@ -19,53 +13,21 @@ export function ComposerStandIn({
   label,
   placeholder,
   onOpen,
-  typing,
 }: {
   className?: string | undefined;
   label: string;
   placeholder: string;
   onOpen: () => void;
-  typing?: StandInTyping | undefined;
 }): React.JSX.Element {
-  const told = useRef(typing);
-  useLayoutEffect(() => {
-    told.current = typing;
-  });
-
   const refusing = useCallback((node: HTMLDivElement | null) => {
     if (node === null) return undefined;
 
-    let text = "";
-
-    const tell = (next: string) => {
-      text = next;
-      told.current?.onTyped(text);
-    };
-
-    const refuseInput = (event: InputEvent) => {
-      if (event.inputType === TYPED_INPUT.TEXT && event.data !== null) tell(text + event.data);
-      else if (event.inputType === TYPED_INPUT.BACK && text !== "") tell(withoutLast(text));
-
-      if (event.cancelable) event.preventDefault();
-    };
-
-    const startComposing = () => told.current?.onComposing(true);
-
-    const takeComposed = (event: CompositionEvent) => {
-      if (event.data !== "") tell(text + event.data);
-
-      node.replaceChildren();
-      told.current?.onComposing(false);
-    };
-
     node.addEventListener("beforeinput", refuseInput);
-    node.addEventListener("compositionstart", startComposing);
-    node.addEventListener("compositionend", takeComposed);
+    node.addEventListener("compositionend", letGoOfComposed);
 
     return () => {
       node.removeEventListener("beforeinput", refuseInput);
-      node.removeEventListener("compositionstart", startComposing);
-      node.removeEventListener("compositionend", takeComposed);
+      node.removeEventListener("compositionend", letGoOfComposed);
     };
   }, []);
 

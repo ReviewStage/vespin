@@ -1261,20 +1261,6 @@ function quotedAt(editor: Editor, chipping: Chipping, words: string): Transactio
   return tr.setSelection(TextSelection.create(tr.doc, under + 1));
 }
 
-function typedIn(editor: Editor, state: ComposerState, words: string): void {
-  if (state.input !== COMPOSER_INPUT.EDITABLE) return;
-
-  const { view } = editor;
-  const { from, to } = view.state.selection;
-  const typing = () => view.state.tr.insertText(words, from, to);
-
-  const handled = view.someProp("handleTextInput", (handle) =>
-    handle(view, from, to, words, typing),
-  );
-
-  if (handled !== true) view.dispatch(typing().scrollIntoView());
-}
-
 function laidInQuote(
   editor: Editor,
   state: ComposerState,
@@ -1523,7 +1509,6 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       ),
     insertMention: (mention) => laidInMention(editor, state, props.maxLength, mention),
     insertQuote: (words) => laidInQuote(editor, state, props.maxLength, words),
-    insertText: (words) => typedIn(editor, state, words),
     chooseSkillAtMention: (name) =>
       choseChip(editor, state.mentionTrigger, editor.schema.node(SKILL_NODE, { name })),
     retypeMention: (words) => retypedWord(editor, state.mentionTrigger, words),

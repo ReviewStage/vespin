@@ -19,7 +19,6 @@ import {
   moreLabel,
   PlusIcon,
   riseAboveEnd,
-  type StandInTyping,
   useMenu,
 } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
@@ -539,26 +538,19 @@ export function UnopenedMessageBody({
   placeholder,
   label,
   onOpen,
-  typing,
   send,
   notes,
 }: {
   placeholder: string;
   label: string;
   onOpen: () => void;
-  typing: StandInTyping;
   send: ComposerSend;
   notes: readonly (ComposerNote | undefined)[];
 }): React.JSX.Element {
   return (
     <>
       <ComposerBody files={undefined}>
-        <UnopenedComposerField
-          placeholder={placeholder}
-          label={label}
-          onOpen={onOpen}
-          typing={typing}
-        />
+        <UnopenedComposerField placeholder={placeholder} label={label} onOpen={onOpen} />
       </ComposerBody>
       <ComposerFoot send={send} notes={notes} />
     </>

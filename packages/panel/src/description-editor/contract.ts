@@ -440,7 +440,6 @@ export interface ComposerEditorHandle extends EditorFormatting {
   readonly mark: () => ComposerMark;
   readonly chooseSkill: (name: string) => void;
   readonly insertQuote: (words: string) => boolean;
-  readonly insertText: (words: string) => void;
   readonly chooseMention: (mention: MentionNode) => void;
   readonly chooseSkillAtMention: (name: string) => void;
   readonly retypeMention: (words: string) => void;

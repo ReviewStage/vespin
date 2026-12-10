@@ -12,10 +12,10 @@ import {
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type ComposerNote, STATUS_TONE, type StandInTyping } from "@repo/ui";
+import { type ComposerNote, STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { Equal } from "effect";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useOnceEditorLoaded } from "../bundle-loader.js";
 import { useDraftWords } from "../composer-drafts.js";
@@ -220,26 +220,6 @@ function AnswerCard({
   const quoted = useRef(onQuoted);
   quoted.current = onQuoted;
   const onceLoaded = useOnceEditorLoaded();
-  const keyed = useRef("");
-  const composing = useRef(false);
-  const afterComposing = useRef<(() => void) | undefined>(undefined);
-
-  const typing = useMemo<StandInTyping>(
-    () => ({
-      onTyped: (text) => {
-        keyed.current = text;
-      },
-      onComposing: (now) => {
-        composing.current = now;
-
-        if (now) return;
-        const land = afterComposing.current;
-        afterComposing.current = undefined;
-        land?.();
-      },
-    }),
-    [],
-  );
 
   const openNow = useCallback(() => {
     if (taking.current === undefined) flushSync(() => setOpened(true));
@@ -259,23 +239,12 @@ function AnswerCard({
     const standing = document.activeElement;
     setFocusWaits(true);
 
-    const land = () => {
-      const words = keyed.current;
-      keyed.current = "";
-      setFocusWaits(false);
-      const stays = document.activeElement === standing || focusDropped(standing);
-
-      if (!stays && words === "") return;
-      openNow();
-
-      if (stays) taking.current?.focus();
-
-      if (words !== "") taking.current?.type(words);
-    };
-
     onceLoaded(() => {
-      if (composing.current) afterComposing.current = land;
-      else land();
+      setFocusWaits(false);
+
+      if (document.activeElement !== standing && !focusDropped(standing)) return;
+      openNow();
+      taking.current?.focus();
     });
   };
 
@@ -338,7 +307,6 @@ function AnswerCard({
         {...boxProps}
         opened={open}
         onFocusIn={focusIn}
-        typing={typing}
         onDragIn={() => setOpened(true)}
         onSend={sendUnopened}
         onFiles={(files) => {
