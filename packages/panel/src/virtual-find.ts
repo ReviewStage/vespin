@@ -13,6 +13,8 @@ import {
   watchText,
 } from "./find-matches.js";
 
+export type FindRowsHandle = Pick<VirtualRowsHandle, "bringIn" | "rowElement" | "drawnKeys">;
+
 export interface FindRow {
   readonly key: string;
   readonly words: string;
@@ -124,7 +126,7 @@ function matchesAt(row: string | Outside, outside: boolean, count: number): RowM
 export function useVirtualFind(input: {
   root: RefObject<HTMLElement | null>;
   rows: readonly FindRow[];
-  handle: RefObject<VirtualRowsHandle | null>;
+  handle: RefObject<FindRowsHandle | null>;
   findable: boolean;
   details?: boolean | undefined;
 }): void {
@@ -157,7 +159,10 @@ export function useVirtualFind(input: {
     };
 
     const readMatches = (grouped: Grouped): RowMatch[] => {
-      for (const [row, ranges] of grouped.rows) state.drawn.set(row, ranges.length);
+      for (const row of handle.current?.drawnKeys() ?? []) {
+        state.drawn.set(row, grouped.rows.get(row)?.length ?? 0);
+      }
+
       const matches = matchesAt(OUTSIDE.BEFORE, true, grouped.before.length);
       let left = 0;
 

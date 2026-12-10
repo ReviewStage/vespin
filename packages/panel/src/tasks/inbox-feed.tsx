@@ -124,7 +124,6 @@ import {
   GroupSectionBody,
   HarnessMark,
   IconButton,
-  joinRefs,
   KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
@@ -148,7 +147,6 @@ import {
   useNewAbove,
   usePlaceKept,
 } from "@repo/ui";
-import { afterPaint } from "@repo/ui/after-paint";
 import {
   Conversation,
   ConversationContent,
@@ -166,6 +164,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import {
   useVirtualRuns,
+  VIRTUAL_ROW_KEY_ATTRIBUTE,
   type VirtualRowMeasurements,
   VirtualRows,
   type VirtualRowsHandle,
@@ -180,7 +179,6 @@ import {
   memo,
   type ReactNode,
   type RefObject,
-  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -201,7 +199,7 @@ import {
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
-import { useFindOpen, useFindWait } from "../find-in-tab.js";
+import { useFindOpen } from "../find-in-tab.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -214,6 +212,7 @@ import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
+import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
 import { agentName, providerOf } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -2312,20 +2311,16 @@ const FeedSlot = memo(function FeedSlot({
   entry,
   whole,
   doors,
-  found,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
-  found: boolean;
 }): React.JSX.Element {
   const viewed = useViewedCard(entry.key);
-  const [place, { near }] = useNearView();
-  const placed = useMemo(() => (found ? joinRefs(place, viewed) : viewed), [found, place, viewed]);
 
   return (
-    <div ref={placed} data-place-key={entry.key}>
-      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={!found || near} />
+    <div ref={viewed} data-place-key={entry.key}>
+      <FeedEntryCard entry={entry} whole={whole} doors={doors} near />
     </div>
   );
 });
@@ -2349,7 +2344,6 @@ interface FeedRunPlace {
   readonly shiftedBy: RefObject<HTMLDivElement | null>;
   readonly runs: VirtualRuns;
   readonly measured: Map<FeedSection, VirtualRowMeasurements>;
-  readonly all: boolean;
 }
 
 function FeedRun({
@@ -2375,7 +2369,6 @@ function FeedRun({
       keys={keys}
       estimate={section === FEED_SECTION.HANDLED ? FEED_ROW_ESTIMATE_PX : FEED_CARD_ESTIMATE_PX}
       gap={FEED_CARD_GAP_PX}
-      overscan={place.all ? keys.length : undefined}
       holdsFocus
       className="inbox-feed-cards min-w-0"
       handle={run}
@@ -2433,12 +2426,10 @@ function InboxSections({
     onOpenChange: (open: boolean) => sections.onOpenChange(section, open),
   });
 
-  const finding = useFindOpen();
-
   const shownIn = (
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
-  ) => (finding || sections.open[section] ? entries : []);
+  ) => (sections.open[section] ? entries : []);
 
   const cardsIn = (
     section: FeedSection,
@@ -2937,6 +2928,74 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
+const ALL_SECTIONS_OPEN: FeedSectionsOpen = {
+  [FEED_SECTION.NEEDS_YOU]: true,
+  [FEED_SECTION.NEW]: true,
+  [FEED_SECTION.EARLIER]: true,
+  [FEED_SECTION.HANDLED]: true,
+};
+
+const NO_FIND_ROWS: readonly FindRow[] = [];
+
+function messageWords(messages: readonly { readonly text: string }[]): string[] {
+  return messages.map((message) => message.text);
+}
+
+function feedEntryWords(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  whole: ReadonlyMap<string, InboxItem>,
+  models: AgentsControl["models"],
+): readonly string[] {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD: {
+      const { tail, openAsks } = entry.item.digest;
+      const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
+
+      return [entry.item.title, ...messageWords(thread)];
+    }
+
+    case FEED_ENTRY.MANAGER_THREAD: {
+      const { root, replies, askedEarlier } = entry.thread;
+
+      return [
+        ...messageWords([...askedEarlier, root, ...replies]),
+        ...entry.asks.flatMap(({ item }) => [item.title, ...messageWords(item.digest.tail)]),
+      ];
+    }
+
+    case FEED_ENTRY.AGENT_FAILED:
+      return [agentName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
+    default:
+      return absurd<readonly string[]>(entry);
+  }
+}
+
+function feedFindRow(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  whole: ReadonlyMap<string, InboxItem>,
+  models: AgentsControl["models"],
+): FindRow {
+  return { key: entry.key, words: feedEntryWords(entry, whole, models).join("\n") };
+}
+
+function feedFindRows(
+  stream: RefObject<HTMLElement | null>,
+  bringIn: (key: string) => boolean,
+): FindRowsHandle {
+  const slots = () => [
+    ...(stream.current?.querySelectorAll<HTMLElement>(`[${VIRTUAL_ROW_KEY_ATTRIBUTE}]`) ?? []),
+  ];
+
+  const keyOf = (slot: HTMLElement) => slot.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE) ?? "";
+
+  return {
+    bringIn,
+    rowElement: (key) => slots().find((slot) => keyOf(slot) === key),
+    drawnKeys: () =>
+      slots().flatMap((slot) => (slot.firstElementChild === null ? [] : [keyOf(slot)])),
+  };
+}
+
 function openCards<Entry>(laidOut: FeedLaidOut<Entry>, open: FeedSectionsOpen): readonly Entry[] {
   return [
     ...(open[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
@@ -3204,18 +3263,43 @@ function OpenedFeed({
 
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
-  const [findAll, setFindAll] = useState(false);
-  useFindWait(finding && !findAll);
+  const laidOutNow = useRef(laidOut);
+  laidOutNow.current = laidOut;
+  const sectionsOpenNow = useRef(sectionsOpen);
+  sectionsOpenNow.current = sectionsOpen;
+  const bringing = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    if (!finding) {
-      startTransition(() => setFindAll(false));
+  const [findHandle] = useState(() => ({
+    current: feedFindRows(stream, (key) => {
+      const section = sectionHolding(laidOutNow.current, key);
 
-      return undefined;
-    }
+      if (section === undefined || sectionsOpenNow.current[section]) return runs.bringIn(key);
+      bringing.current = key;
+      openSection(section, true);
 
-    return afterPaint(() => startTransition(() => setFindAll(true)));
-  }, [finding]);
+      return true;
+    }),
+  }));
+
+  const findRows = useMemo(
+    () =>
+      finding
+        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) =>
+            feedFindRow(entry, whole, agents.models),
+          )
+        : NO_FIND_ROWS,
+    [finding, laidOut, whole, agents.models],
+  );
+
+  useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable: true });
+
+  useLayoutEffect(() => {
+    const key = bringing.current;
+
+    if (key === undefined) return;
+    bringing.current = undefined;
+    runs.bringIn(key);
+  }, [sectionsOpen, runs]);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -3406,7 +3490,7 @@ function OpenedFeed({
     ) : null;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
-    <FeedSlot entry={entry} whole={whole} doors={doors} found={findAll} />
+    <FeedSlot entry={entry} whole={whole} doors={doors} />
   );
 
   const runPlace: FeedRunPlace = {
@@ -3414,7 +3498,6 @@ function OpenedFeed({
     shiftedBy: sectionsBox,
     runs,
     measured: session.measured,
-    all: findAll,
   };
 
   return (
