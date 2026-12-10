@@ -66,6 +66,7 @@ import {
   type DescriptionEditorHandle,
   HISTORY_STEP,
 } from "../description-editor/contract.js";
+import { DESCRIPTION_COMMENT_LAYER } from "../desktop/pages-on-demand.js";
 import { unreadShown } from "../failure-report.js";
 import { useEditedLinksHost } from "../link-menu.js";
 import {
@@ -79,12 +80,7 @@ import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
-import {
-  CommentsToggle,
-  DescriptionCommentLayer,
-  useCommentFocus,
-  useEditorComment,
-} from "./description-comments.js";
+import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
 import {
   DescriptionDocumentEditor,
   DocumentBlock,
@@ -1426,7 +1422,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             />
           )}
           {comments === undefined || !commentsHere || drawnSections === undefined ? null : (
-            <DescriptionCommentLayer
+            <DESCRIPTION_COMMENT_LAYER
               body={body}
               scroller={scroller}
               shown={shown}

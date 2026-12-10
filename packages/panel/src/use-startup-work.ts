@@ -6,6 +6,7 @@ import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
 import {
   prefetchAgentPlaces,
+  prefetchDescriptionComments,
   prefetchManagerSettings,
   releasePullRequestTabPrefetch,
 } from "./desktop/pages-on-demand.js";
@@ -63,6 +64,7 @@ export function usePrefetchBundles(): void {
   const prefetchEditorBundle = usePrefetchEditorBundle();
   const prefetchMarkdownHtmlParser = usePrefetchMarkdownHtmlParser();
   useWhenIdle(() => {
+    void prefetchDescriptionComments().catch(() => undefined);
     void Promise.all([loadMarkdown().catch(() => undefined), prefetchAgentPlaces()])
       .then(prefetchManagerSettings)
       .catch(() => undefined)
