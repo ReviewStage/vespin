@@ -58,6 +58,8 @@ import {
   type AgentStartFrom,
   type AgentStartRequest,
   type AgentSummary,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
@@ -129,6 +131,7 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
+import { handedFilesOf } from "../uploaded-files.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -1219,6 +1222,13 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { note } = request;
   const choice = yield* requestedChoice(request);
+  const files = request.attachments ?? [];
+  const uploaded = files.filter(isUploadedAttachment);
+
+  const keptFiles: KeptFiles | undefined =
+    uploaded.length === 0
+      ? undefined
+      : (target) => Effect.orElseSucceed(handedFilesOf(userId, target, uploaded), () => []);
 
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     ...whereOf(where),
@@ -1226,7 +1236,9 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     idempotencyKey: request.idempotencyKey,
     choice,
     prompt: request.prompt,
-    attachments: request.attachments,
+    attachments:
+      request.attachments === undefined ? undefined : inlineAttachmentsOf(request.attachments),
+    keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
     note: note === "" ? undefined : note,

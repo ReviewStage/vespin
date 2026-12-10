@@ -14,6 +14,8 @@ import {
   agentQueueChangeSchema,
   agentVoiceLineAnswerSchema,
   agentVoiceLineRequestSchema,
+  attachmentUploadAnswerSchema,
+  attachmentUploadRequestSchema,
   MAXIMUM_ATTACHMENTS_BODY_BYTES,
   VOICE_LINE_BOUNDS,
 } from "../agent-wire.js";
@@ -86,6 +88,8 @@ const reactionProcedure = declaredProcedure.errors(
 
 const pinProcedure = declaredProcedure.errors(refuses(HOSTED_API_ERROR.NOT_FOUND));
 
+const ATTACHMENT_UPLOAD_BODY_BYTES = 1_024;
+
 const queryValue = EffectSchema.optionalKey(EffectSchema.String);
 
 const byId = { id: EffectSchema.String };
@@ -126,6 +130,11 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byId), agentMessageRequestSchema))
     .output(EffectSchema.flip(agentMessageAnswerSchema)),
+  attachmentUpload: declaredProcedure
+    .meta(bodyCap(ATTACHMENT_UPLOAD_BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: "/api/agents/attachment-uploads" }))
+    .input(attachmentUploadRequestSchema)
+    .output(EffectSchema.flip(attachmentUploadAnswerSchema)),
   chatSend: chatSendProcedure
     .meta(bodyCap(MESSAGE_BODY_BYTES))
     .meta(

@@ -48,6 +48,7 @@ import {
   agentPageAnswerSchema,
   agentThreadDoneAnswerSchema,
   agentThreadRemindAnswerSchema,
+  attachmentUploadAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -69,14 +70,17 @@ import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/works
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import {
   AGENT,
+  AGENT_ATTACHMENT_UPLOADS,
   AGENT_CHAT_MESSAGES,
   AGENT_INBOX,
   AGENT_MESSAGES,
@@ -105,6 +109,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { STORED_FILE_OPTION } from "./attached-files.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
@@ -114,6 +119,8 @@ const TRANSCRIPT_ANSWER = Schema.Struct({
 });
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+
+const FIXTURE_AUTH_SECRET = "fixture-auth-secret-of-thirty-two-characters";
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
@@ -216,6 +223,75 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
         assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
+      }),
+  );
+
+  it.effect(
+    "a member's video lands in storage once by a presigned PUT and reaches the agent as a stored file beside a picture sent inline as before",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const video = new Uint8Array(10_000_000);
+        video.set(mp4Bytes(4, 3));
+        const picture = Buffer.from(pngBytes(2, 2)).toString("base64");
+
+        const presigned = readAnswer(
+          attachmentUploadAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(AGENT_ATTACHMENT_UPLOADS, owner, {
+              method: "POST",
+              body: { mediaType: "video/mp4", byteCount: video.byteLength },
+            }),
+          ),
+        );
+
+        blobs.acceptUpload(presigned.url, "video/mp4", video);
+        const stored = new URL(presigned.url).pathname.slice(1);
+
+        const body = {
+          text: "Watch the recording.",
+          clientKey: randomUUID(),
+          attachments: [
+            {
+              name: "recording.mp4",
+              mediaType: "video/mp4",
+              upload: presigned.upload,
+              byteCount: video.byteLength,
+            },
+            { name: "screen.png", mediaType: "image/png", data: picture },
+          ],
+        };
+
+        const sent = yield* ask(messageAs(owner, agent.id, body));
+        const handed = agentSessions.sent.at(-1)?.message.message;
+        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
+        assert.ok(JSON.stringify(body).length < 2_000);
+        assert.deepEqual(
+          files.map((part) => [
+            part.filename,
+            part.data,
+            part.providerOptions?.[STORED_FILE_OPTION],
+          ]),
+          [
+            ["recording.mp4", "", { blobKey: stored, byteCount: video.byteLength }],
+            ["screen.png", `data:image/png;base64,${picture}`, undefined],
+          ],
+        );
+        assert.deepEqual(
+          [...blobs.objects.values()].filter(
+            (object) => object.bytes.byteLength === video.byteLength,
+          ).length,
+          1,
+        );
       }),
   );
 

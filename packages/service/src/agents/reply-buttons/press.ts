@@ -32,6 +32,7 @@ import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { type StartServices, startRequestedAgent } from "../coder-host/start.js";
 import { steerMemberWords } from "../coder-host/steer.js";
 import type { TypedTurn } from "../sessions/agent-sessions.js";
+import { handedFilesOrNone } from "../uploaded-files.js";
 import { experimentOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 
@@ -143,10 +144,13 @@ const runPressed = (
 
     if (action.kind === REPLY_BUTTON_ACTION.SEND) {
       const { agent } = yield* reachedAgentById(userId, action.agentId);
+      const target = { userId: agent.userId, conversationId: agent.conversationId };
+      const handed = yield* handedFilesOrNone(userId, target, sent.attachments);
+
       yield* steerMemberWords(writer, userId, agent, {
         text: words,
         clientKey: button.id,
-        ...files,
+        ...(handed === undefined ? undefined : { attachments: handed }),
         metadata: { channel: MESSAGE_CHANNEL.SUGGESTION, suggested_by: suggestedBy },
       });
 

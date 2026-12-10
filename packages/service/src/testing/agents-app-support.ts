@@ -118,6 +118,7 @@ import { hostedFetchAsClient } from "./hosted-client.js";
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
+export const AGENT_ATTACHMENT_UPLOADS = "/api/agents/attachment-uploads";
 
 export const AGENT_QUEUE = "/api/agents/queue";
 
@@ -572,6 +573,7 @@ export const standing = (
 
         if (
           pathname === WORKSPACE_AGENTS ||
+          pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||

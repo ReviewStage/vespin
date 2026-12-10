@@ -19,6 +19,7 @@ import {
   managerChatPinParamsSchema,
   managerChatReactParamsSchema,
 } from "@repo/features/agent-view";
+import { isUploadedAttachment } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
@@ -150,10 +151,10 @@ export const senderSchema = Schema.NullOr(
 export const isChosenId = Schema.is(wireUuidSchema);
 
 function attachmentsOf(sent: SentMessage): readonly ManagerChatAttachment[] {
-  return (sent.attachments ?? []).map(({ name, mediaType, data }) => ({
-    name,
-    mediaType,
-    url: `data:${mediaType};base64,${data}`,
+  return (sent.attachments ?? []).map((file) => ({
+    name: file.name,
+    mediaType: file.mediaType,
+    url: isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 }
 
