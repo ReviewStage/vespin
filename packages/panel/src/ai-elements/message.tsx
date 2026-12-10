@@ -43,21 +43,6 @@ export function MessageContent({ children, className, ...props }: MessageContent
   );
 }
 
-export function MessageBeside({
-  mark,
-  children,
-}: {
-  mark: ReactNode;
-  children: ReactNode;
-}): ReactNode {
-  return (
-    <div className="message-beside flex min-w-0 max-w-full items-center justify-end gap-tight-gap">
-      {children}
-      {mark}
-    </div>
-  );
-}
-
 export type MessageActionProps = {
   label: string;
   tooltip?: boolean | string;
