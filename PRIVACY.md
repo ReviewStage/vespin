@@ -155,11 +155,7 @@ for your account, encrypted, and we keep the connection's state and a display
 name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
-out, goes to the agent's model and into its transcript. When you disconnect
-a Gmail or Google Drive account, we delete what that account's tools answered
-from your agents' transcripts at once, and with it the saved sessions those
-agents would resume from, so each agent picks up from its transcript instead;
-the transcript keeps a note that each call was made. You can also connect
+out, goes to the agent's model and into its transcript. You can also connect
 your own MCP server. We store its address, keep its credentials encrypted, and
 handle its data like any other integration's. Where you connect more
 than one account at a service, a call your agent makes keeps the display name
