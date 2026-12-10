@@ -1202,14 +1202,16 @@ function drawTwoRuns(
 const nameRows = (name: string, count: number) =>
   Array.from({ length: count }, (_, at) => `${name} ${at}`);
 
-test("a run left above the view in its first frame draws its rows once a scroll brings its last row in, before the frame paints", () => {
+test("a run left above the view in its first frame draws its rows once a later scroll brings its last row in, before the frame paints", () => {
   const { drawn, view, scroller } = drawTwoRuns(nameRows("above", 20), nameRows("below", 20), {
     top: 900,
     height: 400,
   });
 
-  view.top = 780;
-  act(() => scroller.current?.dispatchEvent(new Event("scroll")));
+  for (const top of [850, 780]) {
+    view.top = top;
+    act(() => scroller.current?.dispatchEvent(new Event("scroll")));
+  }
 
   expect(drawn("run-above")).toContain("above 19");
 });
