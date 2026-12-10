@@ -5,7 +5,7 @@ import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
-import { countWords, REFRESH_FAILED_WORDS, readingWords, TERM } from "@repo/features/words";
+import { countWords, loadingWords, REFRESH_FAILED_WORDS, TERM } from "@repo/features/words";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
@@ -305,7 +305,7 @@ export function MachinesPage({
       label={MACHINES_WORDS}
       toolbar={<MachinesHead room={room} phoneStart={phoneStart} />}
       state={pageState(read)}
-      loadingLabel={readingWords(TERM.MACHINE.many)}
+      loadingLabel={loadingWords(TERM.MACHINE.many)}
       skeleton={<MachineCardGridSkeleton count={SKELETON_CARDS} />}
       error={
         <ErrorState
