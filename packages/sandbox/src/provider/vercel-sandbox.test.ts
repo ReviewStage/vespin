@@ -1,12 +1,21 @@
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
-import { APIError, Command, CommandFinished, Sandbox as VercelSandbox } from "@vercel/sandbox";
-import { Effect, Predicate } from "effect";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import {
+  APIError,
+  Command,
+  CommandFinished,
+  Sandbox as VercelSandbox,
+  Snapshot as VercelSnapshot,
+} from "@vercel/sandbox";
+import { Duration, Effect, Predicate } from "effect";
 import { afterEach, vi } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
 import { onInstance } from "../native-commands.js";
-import type { SandboxError } from "../vocabulary.js";
+import { sandboxRegistry } from "../registry.js";
+import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
 import { vercelRefusal } from "./refusals.js";
+import { cloudSandboxEntries } from "./sandbox-provider.js";
 import { vercelCommands } from "./vercel-commands.js";
 
 const NAME = "agent-sandbox-fixture";
@@ -31,8 +40,10 @@ function answered(status: number, code: string, message: string) {
   });
 }
 
+const SESSION_ID = "sbx_session_fixture";
+
 const SESSION = {
-  id: "sbx_session_fixture",
+  id: SESSION_ID,
   memory: 4096,
   vcpus: 2,
   region: "iad1",
@@ -44,27 +55,58 @@ const SESSION = {
   updatedAt: AT,
 } as const;
 
-function runningBox() {
+type VercelStatus = VercelSandbox["status"];
+
+function boxOf(status: VercelStatus, sessionId = SESSION_ID) {
   return new VercelSandbox({
     routes: [],
-    session: SESSION,
+    session: { ...SESSION, id: sessionId, status },
     sandbox: {
       name: NAME,
       persistent: false,
       createdAt: AT,
       updatedAt: AT,
-      currentSessionId: "sbx_session_fixture",
-      status: "running",
+      currentSessionId: sessionId,
+      status,
     },
   });
 }
 
-function vercelSandbox() {
-  return computeSandbox(
-    vercel({ token: "fixture-token", teamId: "team_fixture", projectId: "prj_fixture" }),
-    { name: "vercel", classify: vercelRefusal, vcpus: 2, commands: onInstance(vercelCommands) },
-  );
+function runningBox(sessionId = SESSION_ID) {
+  return boxOf("running", sessionId);
 }
+
+function snapshotOf(status: VercelSnapshot["status"]) {
+  return new VercelSnapshot({
+    snapshot: {
+      id: "snap_fixture",
+      sourceSessionId: SESSION_ID,
+      region: "iad1",
+      status,
+      sizeBytes: 0,
+      createdAt: AT,
+      updatedAt: AT,
+    },
+  });
+}
+
+const vercelSandbox = Effect.gen(function* () {
+  const entry = (yield* cloudSandboxEntries).find((each) => each.key === SANDBOX_PROVIDER.VERCEL);
+  assert.isDefined(entry);
+
+  const registry = sandboxRegistry(
+    [
+      {
+        ...entry,
+        open: () =>
+          vercel({ token: "fixture-token", teamId: "team_fixture", projectId: "prj_fixture" }),
+      },
+    ],
+    { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.minutes(45) },
+  );
+
+  return yield* Effect.orDie(registry.cloud(SANDBOX_PROVIDER.VERCEL));
+});
 
 function failed(failure: SandboxError) {
   return {
@@ -77,7 +119,7 @@ it.effect("a lookup Vercel fails is unavailable, never read as a sandbox gone", 
   Effect.gen(function* () {
     vi.spyOn(VercelSandbox, "get").mockRejectedValue(answered(500, "internal", "try later"));
 
-    const failure = yield* Effect.flip(vercelSandbox().get(NAME));
+    const failure = yield* Effect.flip((yield* vercelSandbox).get(NAME));
 
     assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: true });
   }),
@@ -89,7 +131,9 @@ it.effect("a command Vercel never ran fails, never answering an exit", () =>
     vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
     vi.spyOn(box, "runCommand").mockRejectedValue(answered(503, "unavailable", "busy"));
 
-    const failure = yield* Effect.flip(vercelSandbox().run(NAME, { command: "true", args: [] }));
+    const failure = yield* Effect.flip(
+      (yield* vercelSandbox).run(NAME, { command: "true", args: [] }),
+    );
 
     assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: true });
   }),
@@ -113,7 +157,7 @@ it.effect.each([
     vi.spyOn(box, "stop").mockImplementation(stop);
     vi.spyOn(box, "delete").mockRejectedValue(answered(500, "internal", "try later"));
 
-    const failure = yield* Effect.flip(vercelSandbox().delete(NAME));
+    const failure = yield* Effect.flip((yield* vercelSandbox).delete(NAME));
 
     assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: true });
   }),
@@ -142,7 +186,7 @@ it.effect.each([
   Effect.gen(function* () {
     vi.spyOn(VercelSandbox, "create").mockRejectedValue(refusal);
 
-    const failure = yield* Effect.flip(vercelSandbox().create(ask));
+    const failure = yield* Effect.flip((yield* vercelSandbox).create(ask));
 
     assert.deepEqual(failed(failure), answer);
   }),
@@ -185,7 +229,7 @@ it.effect("a create hands Vercel the ask's tags", () =>
     const create = vi.spyOn(VercelSandbox, "create").mockResolvedValue(created);
     const tags = { "vespin-session": "session-fixture", "vespin-agent": "agent-fixture" };
 
-    yield* vercelSandbox().create({ ...CREATE_ASK, tags });
+    yield* (yield* vercelSandbox).create({ ...CREATE_ASK, tags });
 
     assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
   }),
@@ -219,7 +263,7 @@ it.effect(
       vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
       const started = vi.spyOn(box, "runCommand").mockResolvedValue(startedOf("cmd_runner"));
 
-      yield* vercelSandbox().start(NAME, {
+      yield* (yield* vercelSandbox).start(NAME, {
         command: "node",
         args: ["runner.js"],
         env: { TOKEN: SECRET },
@@ -269,7 +313,7 @@ it.effect("input for a running command reaches its stdin, never a command's argv
       written.push("EOF");
     });
 
-    yield* vercelSandbox().commandInput(NAME, "cmd_login", {
+    yield* (yield* vercelSandbox).commandInput(NAME, "cmd_login", {
       bytes: new TextEncoder().encode(`${SECRET}\n`),
       close: true,
     });
@@ -278,5 +322,85 @@ it.effect("input for a running command reaches its stdin, never a command's argv
       { written, commandsRun: started.mock.calls.length },
       { written: [`${SECRET}\n`, "EOF"], commandsRun: 0 },
     );
+  }),
+);
+
+it.effect.each([
+  {
+    said: "a Vercel sandbox taking its snapshot reads as stopping, never running",
+    vercel: "snapshotting",
+    status: SANDBOX_STATUS.STOPPING,
+  },
+  {
+    said: "an aborted Vercel sandbox reads as failed, never an ordinary stop",
+    vercel: "aborted",
+    status: SANDBOX_STATUS.FAILED,
+  },
+] as const)("$said", ({ vercel: status, status: read }) =>
+  Effect.gen(function* () {
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(boxOf(status));
+
+    const standing = yield* (yield* vercelSandbox).get(NAME);
+
+    assert.equal(standing?.status, read);
+  }),
+);
+
+it.effect("a target from the session before a resume finds the sandbox gone", () =>
+  Effect.gen(function* () {
+    const resumed = runningBox("sbx_session_resumed");
+    vi.spyOn(VercelSandbox, "get").mockResolvedValueOnce(runningBox()).mockResolvedValue(resumed);
+    vi.spyOn(resumed, "runCommand").mockRejectedValue(answered(500, "internal", "try later"));
+    const sandbox = yield* vercelSandbox;
+
+    const before = yield* sandbox.get(NAME);
+    assert.isDefined(before?.running);
+
+    const failure = yield* Effect.flip(
+      sandbox.run({ name: NAME, running: before.running }, { command: "true", args: [] }),
+    );
+
+    assert.deepEqual(failed(failure), { tag: "SandboxGone", retryable: undefined });
+  }),
+);
+
+it.effect("a snapshot Vercel answers as failed fails, so its source is never released", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(answered(500, "internal", "try later"));
+    vi.spyOn(box, "snapshot").mockResolvedValue(snapshotOf("failed"));
+
+    const failure = yield* Effect.flip((yield* vercelSandbox).snapshot(NAME));
+
+    assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: undefined });
+  }),
+);
+
+it.effect("a command on a Vercel sandbox still starting reaches it, never refused as gone", () =>
+  Effect.gen(function* () {
+    const box = boxOf("pending");
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(answered(503, "unavailable", "busy"));
+
+    const failure = yield* Effect.flip(
+      (yield* vercelSandbox).run(NAME, { command: "true", args: [] }),
+    );
+
+    assert.deepEqual(failed(failure), { tag: "SandboxUnavailable", retryable: true });
+  }),
+);
+
+it.effect("reopening a Vercel sandbox mid-snapshot meets it ending, never deleting it", () =>
+  Effect.gen(function* () {
+    const box = boxOf("snapshotting");
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "delete").mockRejectedValue(answered(500, "internal", "try later"));
+
+    const failure = yield* Effect.flip(
+      (yield* vercelSandbox).getOrCreate({ ...CREATE_ASK, id: NAME }),
+    );
+
+    assert.deepEqual(failed(failure), { tag: "SandboxEnding", retryable: undefined });
   }),
 );

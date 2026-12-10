@@ -16,7 +16,13 @@ import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { sailCommands } from "./sail-commands.js";
-import { instaboxStateOf, sailStateOf } from "./states.js";
+import {
+  instaboxStateOf,
+  sailStateOf,
+  vercelSessionOf,
+  vercelSnapshotCreated,
+  vercelStateOf,
+} from "./states.js";
 import { vercelCommands } from "./vercel-commands.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
@@ -35,7 +41,9 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
   classify: vercelRefusal,
-  stateOf: undefined,
+  stateOf: vercelStateOf,
+  sessionOf: vercelSessionOf,
+  snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
   createOptions: { tags: true, restoreEnv: true, sizes: true },
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },

@@ -10,8 +10,10 @@ import {
   capabilitiesOf,
   computeSandbox,
   type SandboxCreateOptions,
+  type SandboxSessionReader,
   type SandboxStateReader,
   type SandboxVcpusReader,
+  type SnapshotCreatedReader,
 } from "./compute-sandbox.js";
 import type { NativeCommands } from "./native-commands.js";
 import type { RefusalClassifier } from "./refusal.js";
@@ -63,6 +65,8 @@ export interface SandboxProviderEntry {
   readonly classify: RefusalClassifier;
   readonly stateOf: SandboxStateReader | undefined;
   readonly vcpusOf: SandboxVcpusReader | undefined;
+  readonly sessionOf?: SandboxSessionReader;
+  readonly snapshotCreated?: SnapshotCreatedReader;
   readonly createOptions: SandboxCreateOptions;
   readonly declared: SandboxProviderDeclared;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
@@ -119,6 +123,8 @@ function openedOver(
     classify: entry.classify,
     stateOf: entry.stateOf,
     vcpusOf: entry.vcpusOf,
+    sessionOf: entry.sessionOf,
+    snapshotCreated: entry.snapshotCreated,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
     swapRemovedForSnapshot: entry.swapRemovedForSnapshot,

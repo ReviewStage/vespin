@@ -1327,7 +1327,7 @@ function machineOver(
             );
 
           return yield* api
-            .start(launch.name, {
+            .start(place, {
               user: AGENT_USER,
               command: "node",
               args: [RUNNER_SCRIPT],

@@ -5,6 +5,7 @@ export const SANDBOX_STATUS = {
   RUNNING: "running",
   STOPPING: "stopping",
   STOPPED: "stopped",
+  FAILED: "failed",
 } as const;
 
 export type SandboxStatus = (typeof SANDBOX_STATUS)[keyof typeof SANDBOX_STATUS];
@@ -12,6 +13,11 @@ export type SandboxStatus = (typeof SANDBOX_STATUS)[keyof typeof SANDBOX_STATUS]
 export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
   SANDBOX_STATUS.STARTING,
   SANDBOX_STATUS.RUNNING,
+]);
+
+export const ENDED_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
+  SANDBOX_STATUS.STOPPED,
+  SANDBOX_STATUS.FAILED,
 ]);
 
 export const SANDBOX_ROUTED_PORT = 9400;
