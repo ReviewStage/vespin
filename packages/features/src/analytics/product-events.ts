@@ -365,6 +365,7 @@ export const PRODUCT_EXPERIMENT = {
   MERGE_QUEUE: "merge-queue",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
+  QUIET_TASK_NUDGES: "quiet-task-nudges",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
