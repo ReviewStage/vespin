@@ -18,7 +18,7 @@ import {
 } from "../../testing/index.js";
 import { agentSandboxSiteOf, placedCloudAgentSandboxProvider } from "../agent-sandbox-placement.js";
 
-const MIGRATION = "20261208212647_agent_sandbox_provider";
+const MIGRATION = "20261210190800_agent_sandbox_provider";
 
 const OTHER_PROVIDER = "other-provider";
 

@@ -45,7 +45,7 @@ const FIXTURE_HOME = { provider: FIXTURE_PROVIDER, namespace: "" };
 
 const PREVIEW_HOME = { provider: FIXTURE_PROVIDER, namespace: "pv000000-" };
 
-const MIGRATION = "20261208194455_agent_session_sandbox";
+const MIGRATION = "20261210190200_agent_session_sandbox";
 
 const RECORDED_AT = new Date("2026-12-04T12:00:00Z");
 
