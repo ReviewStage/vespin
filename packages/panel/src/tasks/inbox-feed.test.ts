@@ -7,6 +7,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
@@ -405,5 +406,97 @@ test("the reader's own reply on a Manager's thread card offers Edit, which opens
       (editor) => editor.textContent === words,
     ),
     "the reply opens in an editor holding its words",
+  );
+});
+
+test("Edit on the reader's answer on a Manager's thread card opens the ask's picks, though only the thread's read holds the ask", async () => {
+  const thread = managerThread(5, "Which branch ships tonight?", APART);
+  const root = { ...thread.root, id: "c0ffee05", clientKey: "c0ffee05" };
+  const asked = "e5a1c2d3-0000-4000-8000-000000000001";
+  const answered = "e5a1c2d3-0000-4000-8000-000000000002";
+  const answers = { ask: asked, reply: INBOX_REPLY.CHOSE, choices: ["main"] };
+
+  const item: InboxItem = {
+    ...note("e5a1c2d3-0000-4000-8000-000000000005", "Tonight's branch", []),
+    agentId: MANAGER.id,
+    key: root.id,
+    status: INBOX_STATUS.ANSWERED,
+    thread: [
+      {
+        id: asked,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: root.text,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "main" }, { label: "release-candidate" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+        createdAt: 7_000,
+      },
+      {
+        id: answered,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: "Ship main tonight.",
+        answers,
+        createdAt: 7_500,
+      },
+    ],
+    postedAt: 7_000,
+    updatedAt: 7_500,
+  };
+
+  const reply = {
+    ...root,
+    id: "c0ffee06",
+    seq: 6,
+    clientKey: "c0ffee06",
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: "Ship main tonight.",
+    threadRoot: root.id,
+    inboxMessageId: answered,
+    answers,
+    createdAt: 7_500,
+  };
+
+  handInbox(
+    [SUBJECT],
+    [{ ...thread, rootId: root.id, root, latestSeq: 6, replyCount: 1, replies: [reply] }],
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await layAppState(() => ({
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
+    },
+  }));
+  await settleWindow();
+
+  const said = [...cardTitled(root.text).querySelectorAll<HTMLElement>("p")].find(
+    (each) => each.textContent === reply.text,
+  );
+
+  assert.ok(said, "the card draws the reader's answer");
+  act(() => {
+    said.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (each) => each.textContent === "Edit",
+  );
+
+  assert.ok(edit, "the answer's menu offers Edit");
+  act(() => edit.click());
+  await settleWindow();
+
+  assert.match(
+    cardTitled(root.text).textContent ?? "",
+    /release-candidate/u,
+    "the editor offers the ask's other pick",
   );
 });

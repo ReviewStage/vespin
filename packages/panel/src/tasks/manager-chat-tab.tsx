@@ -26,7 +26,6 @@ import {
   type ChatAskQuiet,
   type ChatAskResolve,
   type ChatThreadAsk,
-  chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
   chatLineSettled,
@@ -183,6 +182,7 @@ import {
   ManagerAsksProvider,
   useChatAsks,
   useMessageResolve,
+  withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
@@ -999,27 +999,6 @@ interface ManagerChatTabDoors {
   readonly onOpenTarget?: DelegationDoors["onOpenTarget"];
   readonly cards?: DelegationDoors["cards"];
   readonly threads?: AgentThreads | undefined;
-}
-
-function withThreadAsks(
-  asks: ManagerAsks | undefined,
-  thread: readonly InboxItem[] | undefined,
-  managerId: string,
-): ManagerAsks | undefined {
-  if (asks === undefined || thread === undefined || thread.length === 0) return asks;
-  const byMessage = new Map(asks.byMessage);
-
-  let moved = false;
-
-  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    const held = byMessage.get(message);
-
-    if (held !== undefined && held.revision >= item.revision) continue;
-    byMessage.set(message, item);
-    moved = true;
-  }
-
-  return moved ? { ...asks, byMessage } : asks;
 }
 
 function useManagerChatBox({
