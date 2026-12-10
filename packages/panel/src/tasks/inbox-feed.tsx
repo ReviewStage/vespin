@@ -100,6 +100,7 @@ import {
   splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
@@ -279,6 +280,7 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { SetupAskCard } from "./setup-card.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
@@ -1342,7 +1344,13 @@ function TaskThreadBody({
       />
     ) : null;
 
+  const setup = setupThreadCard(thread);
+
   const underOf = (message: InboxMessage) => {
+    if (item !== undefined && message.id === setup?.messageId) {
+      return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
+    }
+
     if (message.id === askedAt) return askUnder;
     const held = setAsideAsks.get(message.id);
 
@@ -1443,7 +1451,7 @@ function TaskThreadBody({
           {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
           {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
         </div>,
-        !boxed || inbox === undefined ? null : (
+        !boxed || inbox === undefined || setup !== undefined ? null : (
           <ItemReplyBox
             inbox={inbox}
             agents={agents}

@@ -212,6 +212,7 @@ import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 import type { MadeThing } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
+import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -357,10 +358,12 @@ function ManagerMessage({
   line,
   doors,
   work,
+  setups,
 }: {
   line: ManagerChatLine;
   doors: ChatDoors;
   work: ReactNode | null;
+  setups?: ReactNode;
 }): ReactNode {
   const { message, place } = line;
   const thread = threadOf(message, doors);
@@ -418,6 +421,7 @@ function ManagerMessage({
             under={
               <>
                 <ChatMessageAsk messageId={message.id} />
+                {setups}
                 <ChatReactions message={message} react={doors.react} agent={doors.manager} />
                 <MessageMadeChips made={madeUnder(message, doors)} />
                 {workDrawn ? (
@@ -1265,7 +1269,16 @@ function useManagerChatBox({
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
     line.message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? (
-      <ManagerMessage line={line} doors={drawn} work={workOf(line)} />
+      <ManagerMessage
+        line={line}
+        doors={drawn}
+        work={workOf(line)}
+        setups={
+          line.work === undefined ? null : (
+            <SetupResultCards parts={view.work.get(line.work) ?? []} />
+          )
+        }
+      />
     ) : (
       <PersonMessage line={line} doors={drawn} />
     );

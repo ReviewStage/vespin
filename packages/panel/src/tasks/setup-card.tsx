@@ -1,0 +1,250 @@
+import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import { readersItem } from "@repo/features/inbox-list-model";
+import { INBOX_REPLY, type InboxItem, type InboxReplyKind } from "@repo/features/inbox-wire";
+import {
+  INTEGRATION_STATUS,
+  type IntegrationProvider,
+  integrationProviderFromWire,
+} from "@repo/features/integration-wire";
+import {
+  SETUP_ACT,
+  SETUP_ACT_WORDS,
+  SETUP_CARD_WORDS,
+  SETUP_STANDING,
+  type SetupAsked,
+  type SetupCardView,
+  setupAskCard,
+  setupResultCard,
+} from "@repo/features/setup-card-model";
+import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
+import {
+  isPreferenceSettingKey,
+  settingPlaceOf,
+  settingValueLabel,
+} from "@repo/settings/setting-tiers";
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  MacDownloadLink,
+  ProviderMark,
+  SetupCard,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { useMutation } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import { type SettingWrite, settingMutation } from "../act-mutations.js";
+import { useIntegrationGrant } from "../integration-grant.js";
+import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
+import { useOpenSettings } from "../open-settings.js";
+import { landOnSettingsRow } from "../settings-search.js";
+import type { TaskInboxControl } from "./use-task-inbox.js";
+
+const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
+
+const SETTLED: ReadonlySet<string> = new Set([
+  SETUP_STANDING.CONNECTED,
+  SETUP_STANDING.APPLIED,
+  SETUP_STANDING.DONE,
+]);
+
+interface SetupDoors {
+  readonly onAct?: (() => void) | undefined;
+  readonly onDismiss?: (() => void) | undefined;
+  readonly busy: boolean;
+}
+
+function connectedAccount(
+  statuses: IntegrationStatuses,
+  provider: IntegrationProvider | undefined,
+): string | undefined {
+  if (provider === undefined) return undefined;
+
+  return statuses
+    .accountsOf(provider)
+    .find((account) => account.status === INTEGRATION_STATUS.CONNECTED)?.label;
+}
+
+function useGear(key: string): (() => void) | undefined {
+  const openSettings = useOpenSettings();
+  const place = settingPlaceOf(key);
+
+  if (place === undefined) return undefined;
+
+  return () => {
+    openSettings(place.link);
+    landOnSettingsRow(place.anchor);
+  };
+}
+
+function leadingOf(card: SetupCardView): ReactNode {
+  if (card.provider !== undefined) return <ProviderMark provider={card.provider} />;
+
+  if (card.standing === SETUP_STANDING.CANT) return <GLYPH.FAILED />;
+
+  if (card.act === SETUP_ACT.DOWNLOAD) return <GLYPH.DESKTOP />;
+
+  return SETTLED.has(card.standing) ? <GLYPH.DONE /> : <GLYPH.SETTINGS />;
+}
+
+function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
+  if (card.act === undefined) return null;
+
+  if (card.act === SETUP_ACT.DOWNLOAD) return <MacDownloadLink size={BUTTON_SIZE.COMPACT} />;
+
+  if (doors.onAct === undefined) return null;
+
+  return (
+    <Button
+      size={BUTTON_SIZE.COMPACT}
+      variant={card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE}
+      {...(doors.busy ? { busy: true, busyLabel: SETUP_ACT_WORDS[card.act] } : undefined)}
+      disabled={doors.busy}
+      onClick={doors.onAct}
+    >
+      {SETUP_ACT_WORDS[card.act]}
+    </Button>
+  );
+}
+
+function SetupCardDrawn({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
+  const onSettings = useGear(card.key);
+
+  return (
+    <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
+      <SetupCard
+        label={SETUP_CARD_WORDS.LABEL}
+        leading={leadingOf(card)}
+        title={
+          card.account === undefined ? (
+            card.title
+          ) : (
+            <>
+              {card.title} · <ReplayWords masked>{card.account}</ReplayWords>
+            </>
+          )
+        }
+        description={card.detail}
+        muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
+        actions={<ActButton card={card} doors={doors} />}
+        onSettings={onSettings}
+        onDismiss={card.dismissable ? doors.onDismiss : undefined}
+      />
+    </div>
+  );
+}
+
+type SetupConnect = { readonly connect: (() => void) | undefined; readonly busy: boolean };
+
+function useConnect(
+  statuses: IntegrationStatuses,
+  provider: IntegrationProvider | undefined,
+): SetupConnect {
+  const grant = useIntegrationGrant(statuses);
+  const [busy, setBusy] = useState(false);
+
+  if (provider === undefined) return { connect: undefined, busy: false };
+
+  return {
+    busy,
+    connect: () => {
+      setBusy(true);
+      void grant.begin(provider).finally(() => setBusy(false));
+    },
+  };
+}
+
+export function SetupAskCard({
+  item,
+  found,
+  inbox,
+  readerId,
+}: {
+  item: InboxItem;
+  found: SetupAsked | undefined;
+  inbox: TaskInboxControl | undefined;
+  readerId: string | undefined;
+}): ReactNode {
+  const statuses = useIntegrationStatuses();
+  const openSettings = useGear(found?.ask.key ?? "");
+  const [sent, setSent] = useState<InboxReplyKind | undefined>(undefined);
+
+  const card =
+    found === undefined
+      ? undefined
+      : setupAskCard(found.ask, found.reply, {
+          ...SETUP_WORDS,
+          account: connectedAccount(statuses, integrationProviderFromWire(found.ask.key)),
+        });
+
+  const connecting = useConnect(statuses, card?.provider);
+
+  if (card === undefined) return null;
+  const answers = inbox !== undefined && readersItem(item, readerId) && sent === undefined;
+
+  const answer = (reply: InboxReplyKind) => {
+    if (inbox === undefined) return;
+    setSent(reply);
+    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, undefined);
+  };
+
+  const actOf = (): (() => void) | undefined => {
+    switch (card.act) {
+      case SETUP_ACT.CONNECT:
+        return connecting.connect;
+      case SETUP_ACT.CHANGE:
+        return answers ? () => answer(INBOX_REPLY.APPROVED) : undefined;
+      case SETUP_ACT.OPEN_SETTINGS:
+        return openSettings;
+      case SETUP_ACT.DOWNLOAD:
+      case SETUP_ACT.UNDO:
+      case undefined:
+        return undefined;
+    }
+  };
+
+  return (
+    <SetupCardDrawn
+      card={card}
+      doors={{
+        onAct: actOf(),
+        onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
+        busy: connecting.busy || sent !== undefined,
+      }}
+    />
+  );
+}
+
+function SetupResultCard({ part }: { part: AgentPart }): ReactNode {
+  const result = part.kind === AGENT_PART.TOOL ? setupResultOf(part.output) : undefined;
+  const undo = useMutation(settingMutation());
+  const [undone, setUndone] = useState(false);
+
+  if (result === undefined) return null;
+  const card = setupResultCard(result, SETUP_WORDS);
+  const from = result.kind === SETUP_RESULT.DONE ? result.change.from : undefined;
+  const field = isPreferenceSettingKey(result.key) ? result.key : undefined;
+  const undoes = !undone && from !== undefined && field !== undefined;
+
+  return (
+    <SetupCardDrawn
+      card={undone ? { ...card, act: undefined } : card}
+      doors={{
+        onAct: undoes
+          ? () => {
+              setUndone(true);
+              // SAFETY: the settings tool's Done names a preference field and the value it held before, which the schema stored for that field.
+              undo.mutate({ field, value: from } as SettingWrite);
+            }
+          : undefined,
+        busy: undo.isPending,
+      }}
+    />
+  );
+}
+
+export function SetupResultCards({ parts }: { parts: readonly AgentPart[] }): ReactNode {
+  return parts.map((part, at) => <SetupResultCard key={at} part={part} />);
+}

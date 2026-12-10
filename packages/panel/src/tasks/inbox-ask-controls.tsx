@@ -781,6 +781,8 @@ function OpenControls({
           />
         </div>
       );
+    case INBOX_ASK.SETUP:
+      return null;
   }
 }
 
@@ -879,6 +881,8 @@ function LeftControls({
       return ask.fields === undefined ? null : (
         <FormFields form={{ fields: ask.fields }} draft={draft} disabled={false} readOnly />
       );
+    case INBOX_ASK.SETUP:
+      return null;
   }
 }
 

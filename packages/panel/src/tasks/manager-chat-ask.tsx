@@ -17,6 +17,7 @@ import {
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
 import { Equal } from "effect";
@@ -48,6 +49,7 @@ import {
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { SetupAskCard } from "./setup-card.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -111,7 +113,7 @@ function readerAskOf(
     const item = asks.byMessage.get(id);
     const ask = item === undefined ? undefined : chatAskOf(item, asks.readerId);
 
-    if (ask?.kind === CHAT_ASK.READER) return ask;
+    if (ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP) return ask;
   }
 
   return undefined;
@@ -180,8 +182,15 @@ function SettledChatAsk({ messageId }: { messageId: string }): React.JSX.Element
   );
 }
 
-export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode {
+  const chat = useContext(ManagerAsksContext);
+  const item = chat?.byMessage.get(messageId);
   const found = useChatAsk(messageId);
+  const setup = item === undefined ? undefined : setupItemAsked(item);
+
+  if (chat !== undefined && item !== undefined && setup !== undefined) {
+    return <SetupAskCard item={item} found={setup} inbox={chat.inbox} readerId={chat.readerId} />;
+  }
 
   if (found?.ask.kind !== CHAT_ASK.OTHER) return <SettledChatAsk messageId={messageId} />;
   const { asks, ask } = found;

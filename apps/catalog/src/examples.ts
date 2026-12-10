@@ -151,6 +151,7 @@ import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows"
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
 import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
+import { SETUP_CARDS_EXAMPLE } from "./examples/setup-cards";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
 import { SIDE_SPLITS_EXAMPLE } from "./examples/side-splits";
@@ -344,6 +345,7 @@ export const EXAMPLES: readonly Example[] = [
   STEPS_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
+  SETUP_CARDS_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,
