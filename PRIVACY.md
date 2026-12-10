@@ -87,10 +87,13 @@ under no one's name; it does not record which links you hovered.
 Through your workspace's GitHub App installation, we access repository
 contents, pull requests, code diffs, review comments, checks, and issues for
 repositories where the App is installed. A cloud agent works on a checkout of
-the repository in its own Vercel Sandbox: on a drive of its own where it was
-forked from its workspace's drive or from the drive of the agent it was
-continued from, and in the sandbox otherwise; an agent on your own machine
-keeps its work there. A workspace repository's default branch may also remain
+the repository in its own cloud sandbox, at the sandbox provider its workspace
+runs its cloud agents on: Vercel, Sail, or Instabox. In a Vercel Sandbox it
+works on a drive of its own where it was forked from its workspace's drive or
+from the drive of the agent it was continued from, and in the sandbox
+otherwise; in a Sail or Instabox sandbox it works in the sandbox, and that
+provider's snapshots of the sandbox hold it between turns. An agent on your
+own machine keeps its work there. A workspace repository's default branch may also remain
 on a drive of its own made before workspace drives, which nothing reads or
 writes any more. Each workspace keeps one drive holding the default branch
 of every repository it connects, which each new cloud agent forks, so an
@@ -789,7 +792,11 @@ data with:
   Notifications section says.
 - **Infrastructure providers:** Vercel (hosting, agent sandboxes, Vercel
   Connect, which holds integration tokens, and Vercel Blob, which keeps
-  attachment bytes), Neon (database), PostHog (usage
+  attachment bytes), Sail and Instabox (agent sandboxes, for a workspace
+  that runs its cloud agents on them: each such agent's checkout, the
+  workspace's repositories, the agent's session files, and the credentials,
+  environment variables, and tokens handed to its sandbox, as this section and
+  Section 6 say for a Vercel Sandbox), Neon (database), PostHog (usage
   data, screen recordings, feedback, and setup answers), Sentry (error and
   performance monitoring), Resend (email: for onboarding emails and product updates,
   Resend is told your email address, your first name, when you signed up, whether
@@ -823,7 +830,9 @@ new cloud agent forks. A copy of a workspace repository's default branch, with
 its dependencies installed, may also remain on a drive of its own made before
 workspace drives, which nothing reads or writes any more. A sandbox's own
 disk is discarded when it stops, so only its drive outlives it; a sandbox made
-before that changed keeps a snapshot of its disk instead.
+before that changed keeps a snapshot of its disk instead. Where a workspace
+runs its cloud agents on Sail or Instabox, those checkouts, repositories, and
+session files live in that provider's sandboxes and snapshots instead.
 We use encryption in transit (TLS) and encrypt saved credentials as described
 above. Transcripts, descriptions, and other content are not
 end-to-end encrypted.
@@ -846,13 +855,14 @@ finish in time, the delete goes ahead anyway, and the sandbox and drive may
 remain. Sandboxes and drives are deleted shortly after an agent is archived, or
 after 7 days of inactivity. Where an agent's
 sandbox provider keeps snapshots, a sandbox put away at the end of a turn is
-kept as a snapshot of its disk to open again from: on Vercel and Sail each
-such snapshot is taken with an expiry thirty days on, and the provider removes
-it then; on Instabox a snapshot never expires on Instabox's side, so it stays
-until we delete it, once the agent's next put-away replaces it and nothing
-opens from it any more, or with the agent's sandbox. The snapshots of a
+kept as a snapshot of its disk to open again from: on Vercel each such
+snapshot expires thirty days after it was last used, on Sail thirty days after
+it was taken, and the provider removes it then; on Instabox a snapshot never expires on Instabox's side, so it stays
+until we delete it: we ask Instabox to delete it once the agent's next
+put-away replaces it and nothing opens from it any more, or with the agent's
+sandbox, and where that delete fails, it may remain. The snapshots of a
 sandbox made before sandboxes stopped keeping them otherwise expire and are
-removed seven days after they were last used. The workspace's drive of every
+removed thirty days after they were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace
 is deleted. A repository's default-branch drive made before workspace drives
 is no longer read; deleting its workspace asks Vercel to delete it where one of
@@ -869,7 +879,7 @@ made before default-branch drives expires thirty days after its last use. When y
   Vercel to delete your agents' sandboxes and the drives holding their
   checkouts; where that fails or does not finish in time, your account is
   deleted anyway and a drive may remain. The snapshots of a sandbox made
-  before sandboxes stopped keeping them otherwise expire and are removed seven
+  before sandboxes stopped keeping them otherwise expire and are removed thirty
   days after they were last used.
 - **Workspaces you own and are the only member of** are deleted at once with
   their tasks, transcripts, and automations, as a deleted task is, and we ask
