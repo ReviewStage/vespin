@@ -83,20 +83,3 @@ export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
 export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
 
 export const SANDBOX_UNEXTENDED_LIFETIME = Duration.hours(5);
-
-function sameSandbox(one: ListedSandbox, other: ListedSandbox): boolean {
-  return one.createdAt === other.createdAt && one.running === other.running;
-}
-
-export const deletedIfStill = (read: ListedSandbox) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const now = yield* sandbox.get(read.name);
-
-    if (now === undefined) return true;
-
-    if (!sameSandbox(now, read)) return false;
-    yield* sandbox.delete(read.name);
-
-    return true;
-  });

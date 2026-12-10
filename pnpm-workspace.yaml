@@ -115,6 +115,7 @@ ignoredOptionalDependencies:
 
 patchedDependencies:
   "@better-auth/oauth-provider@1.7.30": patches/@better-auth__oauth-provider@1.7.30.patch
+  "@computesdk/vercel@1.7.67": patches/@computesdk__vercel@1.7.67.patch
   drizzle-orm@1.0.0-rc.4: patches/drizzle-orm@1.0.0-rc.4.patch
   "@sentry/browser@11.8.0": patches/@sentry__browser@11.8.0.patch
   "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch

@@ -89,9 +89,12 @@ function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxe
         provider,
         (api) =>
           Effect.gen(function* () {
-            if (instanceId !== undefined) yield* api.delete(instanceId);
+            const boxDeleted = yield* Effect.exit(
+              instanceId === undefined ? Effect.void : api.delete(instanceId),
+            );
 
             if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
+            yield* boxDeleted;
 
             return instanceId === undefined ? 0 : 1;
           }),
