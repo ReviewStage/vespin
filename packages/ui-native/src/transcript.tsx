@@ -673,7 +673,7 @@ function ChannelSaid({
                   width={width}
                   wordPictures={item.wordPictures}
                   wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                  after={item.edited === true ? editedAfter(item, sender.name, drawing) : undefined}
+                  after={editedAfter(item, sender.name, drawing)}
                 />
               </PictureOriginProvider>
             </MessageWords>
@@ -1669,15 +1669,22 @@ interface RowDrawing {
 export interface EditedMessage {
   readonly messageId: string;
   readonly by: string;
+  readonly text: string;
+  readonly editedAt: number;
 }
 
 function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
   const open = drawing.onOpenEditHistory;
+  const editedAt = item.kind === TRANSCRIPT_ITEM.SAID ? item.editedAt : undefined;
+
+  if (editedAt === undefined) return undefined;
+
+  const edited = { messageId: item.place.row, by, text: item.words, editedAt };
 
   return {
     words: CHAT_EDIT_WORDS.EDITED,
     heard: CHAT_EDIT_WORDS.HISTORY_SHOW,
-    onPress: open === undefined ? undefined : () => open({ messageId: item.place.row, by }),
+    onPress: open === undefined ? undefined : () => open(edited),
   };
 }
 

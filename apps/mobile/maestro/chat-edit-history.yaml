@@ -22,8 +22,14 @@ env:
     visible: "Edit history"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Get the invitations work ready to ship."
+    visible: "Original · Ada Lovelace.*Get the invitations work ready to ship\\..*"
     timeout: 10000
-- assertVisible: "Ada Lovelace"
 - waitForAnimationToEnd
 - takeScreenshot: chat-edit-history
+- tapOn: "Ada Lovelace.*this week, and tell me what's left\\..*"
+- extendedWaitUntil:
+    notVisible: "Original · Ada Lovelace.*"
+    timeout: 10000
+- assertVisible: ".*this week, and tell me what's left.*"
+- waitForAnimationToEnd
+- takeScreenshot: chat-edit-history-changes

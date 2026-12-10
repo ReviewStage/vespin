@@ -25,7 +25,7 @@ export function useChatEditHistory(agentId: string): ChatEditHistory {
   });
 
   const versions = useQuery({
-    queryKey: [CHAT_VERSIONS_QUERY, accountId, agentId, messageId],
+    queryKey: [CHAT_VERSIONS_QUERY, accountId, agentId, messageId, opened?.editedAt],
     queryFn: () => acts[ACT_KIND.AGENTS_CHAT_VERSIONS]({ agentId, messageId: messageId ?? "" }),
     enabled: messageId !== undefined,
     retry: false,
@@ -44,7 +44,11 @@ export function useChatEditHistory(agentId: string): ChatEditHistory {
     open: setOpened,
     sheet: (
       <EditHistorySheet
-        look={opened === undefined ? undefined : { by: opened.by, read }}
+        look={
+          opened === undefined
+            ? undefined
+            : { by: opened.by, current: { text: opened.text, writtenAt: opened.editedAt }, read }
+        }
         onDismiss={() => setOpened(undefined)}
       />
     ),
