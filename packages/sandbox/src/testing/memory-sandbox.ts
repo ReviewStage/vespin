@@ -9,7 +9,12 @@ import {
   type SandboxRegistryService,
 } from "../registry.js";
 import { Sandbox, type SandboxService } from "../sandbox.js";
-import { SANDBOX_IDS, SANDBOX_STATUS, SandboxUnavailable } from "../vocabulary.js";
+import {
+  SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
+  SANDBOX_STATUS,
+  SandboxUnavailable,
+} from "../vocabulary.js";
 import {
   type MemoryProvider,
   type MemorySandboxHooks,
@@ -59,7 +64,7 @@ export function memorySandboxEntry(
     snapshotCreated: memorySnapshotCreated,
     vcpusOf: undefined,
     createOptions: { tags: true, restoreEnv: true, sizes: true },
-    declared: { ports: [], billed: false },
+    declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
   };

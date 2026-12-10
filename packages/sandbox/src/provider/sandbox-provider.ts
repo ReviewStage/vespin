@@ -12,7 +12,7 @@ import { Config, Duration, Effect } from "effect";
 import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
-import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
@@ -70,7 +70,11 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
   createOptions: { tags: true, restoreEnv: true, sizes: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.NONE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -87,7 +91,11 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   stateOf: sailStateOf,
   vcpusOf: sailVcpusOf,
   createOptions: { tags: false, restoreEnv: false, sizes: true },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.SOURCE_ALLOWLIST,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -104,7 +112,11 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   stateOf: instaboxStateOf,
   vcpusOf: instaboxVcpusOf,
   createOptions: { tags: true, restoreEnv: false, sizes: false },
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
   swapRemovedForSnapshot: true,
