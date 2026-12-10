@@ -230,6 +230,7 @@ const forkStanding = (startedFrom: string | undefined) =>
                   totalSteps: 1,
                   snapshot: startedFrom,
                   snapshotNamespace: "",
+                  snapshotProvider: MEMORY_PROVIDER,
                 },
         })
         .where(eq(agentTable.id, agentId)),

@@ -243,7 +243,7 @@ const claimUnavailable = (failure: SessionClaimBusy | SessionClaimLost | StoreFa
         : INSTANCE_UNSETTLED,
   });
 
-const sandboxErrorOfClaimed = (
+export const sandboxErrorOfClaimed = (
   failure: SandboxError | SessionClaimBusy | SessionClaimLost | StoreFailure,
 ) => (isSandboxError(failure) ? failure : claimUnavailable(failure));
 
@@ -330,9 +330,14 @@ export const isRecordedSandbox = (
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
   Effect.map(recordedSandboxName(sessionId), (recorded) => recorded === sandbox.name);
 
+export interface PutAwaySnapshot {
+  readonly snapshotId: string;
+  readonly provider: string;
+}
+
 export const putAwaySnapshotOf = (
   sessionId: string,
-): Effect.Effect<string | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
+): Effect.Effect<PutAwaySnapshot | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
     const recorded = yield* recordedSandbox(sessionId);
 
@@ -346,9 +351,12 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const standing = yield* listedById(yield* sessionPlacedSandbox(sessionId), recorded.name);
+    const placed = yield* sessionPlacedSandbox(sessionId);
+    const standing = yield* listedById(placed, recorded.name);
 
-    return standing === undefined ? recorded.savedAs : undefined;
+    return standing === undefined
+      ? { snapshotId: recorded.savedAs, provider: placed.provider }
+      : undefined;
   });
 
 const isPutAway = (
@@ -632,17 +640,34 @@ const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
     ),
   );
 
+const startSnapshotSandbox = (api: SandboxService, provider: string | null) =>
+  provider === null
+    ? Effect.succeed(Option.none<SandboxService>())
+    : provider === api.provider
+      ? Effect.succeed(Option.some(api))
+      : Effect.flatMap(SandboxRegistry, (registry) => {
+          const known = registry.cloudProviders.find((each) => each === provider);
+
+          return known === undefined
+            ? Effect.succeed(Option.none<SandboxService>())
+            : Effect.map(registry.cloud(known), Option.some);
+        });
+
 export const startSnapshotReleased = (
   api: SandboxService,
   agentId: string,
-): Effect.Effect<void, never, DatabaseServices> =>
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> =>
   agentStartSnapshotOf(agentId, api.namespace).pipe(
     Effect.flatMap((started) =>
       Option.isNone(started)
         ? Effect.void
         : Effect.andThen(
-            forgetAgentStartSnapshot(agentId, started.value),
-            releasedSnapshot(api, started.value),
+            forgetAgentStartSnapshot(agentId, started.value.snapshotId),
+            Effect.flatMap(startSnapshotSandbox(api, started.value.provider), (held) =>
+              Option.isNone(held)
+                ? Effect.void
+                : releasedSnapshot(held.value, started.value.snapshotId),
+            ),
           ),
     ),
     Effect.catch((failure) =>
@@ -800,7 +825,7 @@ const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
-): Effect.Effect<void, SandboxError, DatabaseServices> =>
+): Effect.Effect<void, SandboxError, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
     const recorded = yield* recordedIn(homeOf(api), place.session);
 
@@ -810,34 +835,37 @@ export const putAwaySandbox = (
 
     if ((yield* api.putAway) === PUT_AWAY.PAUSE) return yield* pausedForLater(api, place);
 
-    yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        yield* restore(ownDriveMoved(api, place));
-        const savedAs = yield* restore(api.snapshot(place));
+    yield* withSessionClaim(
+      place.session,
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          yield* restore(ownDriveMoved(api, place));
+          const savedAs = yield* restore(api.snapshot(place));
 
-        if (yield* keptUpForChat(api, place)) {
-          yield* Effect.logInfo(
-            "a put-away kept its sandbox up: a chat beat landed during its snapshot",
+          if (yield* keptUpForChat(api, place)) {
+            yield* Effect.logInfo(
+              "a put-away kept its sandbox up: a chat beat landed during its snapshot",
+            );
+
+            return yield* deletedSnapshotOrLogged(api, savedAs);
+          }
+
+          const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
+            Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
           );
 
-          return yield* deletedSnapshotOrLogged(api, savedAs);
-        }
+          if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
+          const displaced = saved.replaced !== savedAs ? saved.replaced : undefined;
 
-        const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
-          Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
-        );
+          const displacedReleased = Effect.andThen(
+            displaced === undefined ? Effect.void : restore(releasedSnapshot(api, displaced)),
+            restore(startSnapshotReleased(api, recorded.agentId)),
+          );
 
-        if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
-        const displaced = saved.replaced !== savedAs ? saved.replaced : undefined;
-
-        const displacedReleased = Effect.andThen(
-          displaced === undefined ? Effect.void : restore(releasedSnapshot(api, displaced)),
-          restore(startSnapshotReleased(api, recorded.agentId)),
-        );
-
-        yield* restore(api.delete(place.name)).pipe(Effect.ensuring(displacedReleased));
-      }),
-    );
+          yield* restore(api.delete(place.name)).pipe(Effect.ensuring(displacedReleased));
+        }),
+      ),
+    ).pipe(Effect.mapError(sandboxErrorOfClaimed));
   }).pipe(Effect.withSpan("web/sandboxPutAway"));
 
 export const discardedSessionForgotten = (

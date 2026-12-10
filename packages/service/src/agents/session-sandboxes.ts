@@ -179,7 +179,12 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   seeds: readonly WorkspaceSeedLeft[],
 ) {
   const deleteSession = (session: SessionSandbox) =>
-    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
+    withSessionClaim(
+      session.sessionId,
+      SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)),
+      Duration.zero,
+    ).pipe(
+      Effect.catchTag("SessionClaimBusy", () => Effect.succeed(0)),
       Effect.provide(reach.sessionSandboxes),
       Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
       Effect.catch((failure) =>
@@ -415,6 +420,15 @@ const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombston
     yield* dropSandboxReleaseTombstone(tombstone.id);
   });
 
+const tombstoneEmptiedUnheld = (api: SandboxService, tombstone: SandboxReleaseTombstone) =>
+  tombstone.sessionId === null
+    ? Effect.as(tombstoneEmptied(api, tombstone), true)
+    : withSessionClaim(
+        tombstone.sessionId,
+        Effect.as(tombstoneEmptied(api, tombstone), true),
+        Duration.zero,
+      ).pipe(Effect.catchTag("SessionClaimBusy", () => Effect.succeed(false)));
+
 const tombstoneDeferred = (tombstone: SandboxReleaseTombstone, now: number, kind: string) =>
   Effect.andThen(
     Effect.logWarning(`a deleted agent's sandbox was not released and will come again: ${kind}`),
@@ -433,10 +447,7 @@ const tombstoneReleased = (
     registry,
     tombstone.provider,
     (api) =>
-      Effect.as(
-        tombstoneEmptied(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
-        true,
-      ),
+      tombstoneEmptiedUnheld(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
     false,
   ).pipe(
     Effect.catch((failure) =>
