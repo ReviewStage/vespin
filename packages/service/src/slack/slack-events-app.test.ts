@@ -1902,6 +1902,20 @@ it.layer(SUITE)("our Slack route", (it) => {
         assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
         assert.ok(rewritten.some((blocks) => blocks.includes("Answered by Hunter")));
 
+        const [asked] = yield* database
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, agentId));
+
+        const answered = Option.getOrThrow(yield* readInboxItem(owner, asked?.id ?? ""));
+
+        assert.deepEqual(
+          answered.item.thread?.flatMap((message) =>
+            message.answers === undefined ? [] : [message.slackAuthor],
+          ),
+          [{ name: "Hunter", picture: OUTSIDE_SLACK_USER.AVATAR }],
+        );
+
         yield* ask("call-do", {
           text: "Confirm the booking.",
           to: `[@Teammate](${encodeMention({ kind: MENTION_KIND.PERSON, userId: teammate }, { workspace: "acme", repository: null })})`,

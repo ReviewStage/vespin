@@ -170,13 +170,22 @@ const SLACK_THREAD_URL = sql<string | null>`(
   limit 1
 )`;
 
-const SLACK_AUTHOR_PICTURE = sql<string | null>`(
-  select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
-  where ${chatColumns.authorUserId} is null
-    and ${messages.metadata} ->> 'by' is not null
-    and ${messages.id} = ${chatColumns.lineId}
-    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
-)`;
+const SLACK_AUTHOR_PICTURE = sql<string | null>`case
+  when ${inboxMessage.slackAuthor} is not null then coalesce(${inboxMessage.slackAuthor} ->> 'picture', '')
+  else (
+    select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
+    where ${chatColumns.authorUserId} is null
+      and ${messages.metadata} ->> 'by' is not null
+      and ${messages.id} = ${chatColumns.lineId}
+      and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+  )
+end`;
+
+export const SHOWN_AUTHOR_USER_ID = sql<
+  string | null
+>`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
+
+export const SLACK_AUTHOR_NAME = sql<string | null>`${inboxMessage.slackAuthor} ->> 'name'`;
 
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
@@ -191,8 +200,8 @@ export function managerChatMessageColumns(userId: string) {
       seq: sql<number>`(${chatColumns.seq})::float8`,
       clientKey: chatColumns.clientKey,
       authorKind: chatColumns.authorKind,
-      authorUserId: chatColumns.authorUserId,
-      authorName: chatColumns.authorName,
+      authorUserId: SHOWN_AUTHOR_USER_ID,
+      authorName: sql<string>`coalesce(${SLACK_AUTHOR_NAME}, ${chatColumns.authorName})`,
       text: chatColumns.text,
       attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
       threadRoot: chatColumns.threadRoot,

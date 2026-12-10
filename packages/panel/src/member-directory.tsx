@@ -1,9 +1,19 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { InboxCloser } from "@repo/features/inbox-list-model";
+import type { InboxSlackAuthor } from "@repo/features/inbox-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { type Actor, accountActor, creatorActor, personActor } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  type Actor,
+  accountActor,
+  creatorActor,
+  personActor,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { useMutation } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "./live-reads.js";
@@ -98,12 +108,34 @@ export function useWorkspaceDirectory(
   return held ? around : own;
 }
 
+export function slackPersonActor(author: InboxSlackAuthor): Actor {
+  const pictureUrl = slackAvatarUrl(author.picture);
+
+  return {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name: author.name,
+    ...(pictureUrl === undefined ? undefined : { pictureUrl }),
+  };
+}
+
+export function chatSlackAuthor(
+  message: Pick<ManagerChatLiveMessage, "authorUserId" | "authorName" | "slackAuthorPicture">,
+): InboxSlackAuthor | undefined {
+  if (message.authorUserId !== null || message.slackAuthorPicture === undefined) return undefined;
+
+  return { name: message.authorName, picture: message.slackAuthorPicture };
+}
+
 export function usePerson(
   ref: { readonly userId: string; readonly name: string } | undefined,
+  slackAuthor?: InboxSlackAuthor | undefined,
 ): Actor {
   const { members, readerId, former } = useMemberDirectory();
 
-  return personActor(ref, members, readerId, former);
+  return slackAuthor === undefined
+    ? personActor(ref, members, readerId, former)
+    : slackPersonActor(slackAuthor);
 }
 
 export function useCreator(

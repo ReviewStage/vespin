@@ -25,6 +25,7 @@ import {
   type InboxItemRemindRequest,
   type InboxReadMarkRequest,
   type InboxReply,
+  type InboxSlackAuthor,
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersRefusal,
@@ -179,6 +180,7 @@ function agentHearing(userId: string, agentId: string) {
 export interface HeardFrom {
   readonly sender: LineSender;
   readonly lead: string;
+  readonly slackAuthor: InboxSlackAuthor;
 }
 
 const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -305,7 +307,14 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* agentHearing(userId, stored.value.item.agentId);
 
   const answered = yield* hostedStoreOrUnavailable(
-    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments, id }),
+    answerInboxAsk(userId, itemId, {
+      answers,
+      text,
+      clientKey,
+      files: attachments,
+      id,
+      slackAuthor: heardFrom?.slackAuthor,
+    }),
   );
 
   if (Option.isNone(answered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

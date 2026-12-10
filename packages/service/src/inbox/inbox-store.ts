@@ -92,11 +92,13 @@ import {
   type InboxItem,
   type InboxItemHome,
   type InboxMessage,
+  type InboxSlackAuthor,
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
   inboxFileOfRow,
   inboxReadAskSchema,
+  inboxSlackAuthorSchema,
   knownAsk,
   standingAsk,
   statusesMovingTo,
@@ -257,6 +259,7 @@ const MESSAGE = {
   answers: qualified(inboxMessage, inboxMessage.answers),
   addresseeId: qualified(inboxMessage, inboxMessage.addresseeId),
   clientKey: qualified(inboxMessage, inboxMessage.clientKey),
+  slackAuthor: qualified(inboxMessage, inboxMessage.slackAuthor),
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
@@ -317,7 +320,7 @@ function ownClientKey(readerId: string): SQL<string | null> {
 }
 
 function messagesOf(source: SQL, readerId: string): SQL<unknown> {
-  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
+  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
@@ -467,6 +470,7 @@ const MessageRowSchema = Schema.Struct({
   addresseeId: Schema.NullOr(Schema.String),
   addresseeName: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(Schema.NullOr(inboxSlackAuthorSchema)),
   createdAt: Schema.Number,
 });
 
@@ -483,6 +487,9 @@ function storedMessage(
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
+    ...(row.slackAuthor === undefined || row.slackAuthor === null
+      ? undefined
+      : { slackAuthor: row.slackAuthor }),
     text: row.text,
     ...(row.files.length === 0
       ? undefined
@@ -627,6 +634,7 @@ const MessageWriteSchema = Schema.Struct({
   answers: Schema.NullOr(inboxAnswersSchema),
   addresseeId: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(inboxSlackAuthorSchema),
   now: Schema.Date,
 });
 
@@ -1766,6 +1774,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         addresseeId: sql<LiveMessageRow["addresseeId"]>`${MESSAGE.addresseeId}`,
         addresseeName: ADDRESSEE_NAME,
         clientKey: ownClientKey(readerId),
+        slackAuthor: sql<LiveMessageRow["slackAuthor"]>`${MESSAGE.slackAuthor}`,
       },
       instants: { createdAt: sql<Date>`${MESSAGE.createdAt}` },
     },
@@ -3848,6 +3857,7 @@ interface AnswerWrite {
   readonly answers: InboxAnswers;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 interface MemberMessageWrite {
@@ -3859,6 +3869,7 @@ interface MemberMessageWrite {
   readonly answers: InboxAnswers | null;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
@@ -3881,6 +3892,7 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
       answers: write.answers,
       addresseeId: null,
       clientKey: write.clientKey,
+      ...(write.slackAuthor === undefined ? undefined : { slackAuthor: write.slackAuthor }),
       now,
     });
 
@@ -3978,6 +3990,7 @@ export function answerInboxAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
@@ -4029,6 +4042,7 @@ function answerAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   files: readonly MessageFile[],
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
@@ -4106,6 +4120,7 @@ function answerAsk(
           answers: sent.answers,
           now,
           id: sent.id,
+          slackAuthor: sent.slackAuthor,
         });
         const item = yield* itemAsWritten(userId, itemId, userId);
 
