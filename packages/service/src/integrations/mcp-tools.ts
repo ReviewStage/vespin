@@ -50,6 +50,8 @@ const ELICITATION_ACTION = {
 const MCP_HEADER = {
   SESSION: "mcp-session-id",
   PROTOCOL: "mcp-protocol-version",
+  METHOD: "mcp-method",
+  NAME: "mcp-name",
 } as const;
 
 const MCP_METHOD = {
@@ -353,6 +355,10 @@ function inMcpSession<A>(
             ...signedIn(credential),
             accept: "application/json, text/event-stream",
             ...(session !== undefined ? { [MCP_HEADER.SESSION]: session } : undefined),
+            ...(stateless ? { [MCP_HEADER.METHOD]: method } : undefined),
+            ...(stateless && params.name !== undefined
+              ? { [MCP_HEADER.NAME]: params.name }
+              : undefined),
             ...(opened
               ? {
                   [MCP_HEADER.PROTOCOL]: stateless ? STATELESS_PROTOCOL_VERSION : PROTOCOL_VERSION,

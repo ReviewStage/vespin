@@ -256,6 +256,7 @@ const SEND_STATE = "bound-to-these-arguments";
 const SENT = { content: [{ type: "text", text: "Sent." }] };
 
 const GoogleParamsSchema = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
   _meta: Schema.optionalKey(Schema.Unknown),
   requestState: Schema.optionalKey(Schema.String),
   inputResponses: Schema.optionalKey(Schema.Unknown),
@@ -328,6 +329,22 @@ function googleServer(calls: unknown[]) {
 
     if (url !== INTEGRATION[GMAIL].MCP_URL || request.method === "initialize") {
       return new Response("not found", { status: 404 });
+    }
+
+    const headers = new Headers(init.headers);
+
+    if (
+      headers.get("mcp-method") !== request.method ||
+      (request.method === "tools/call" && headers.get("mcp-name") !== params.name)
+    ) {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: request.id ?? null,
+          error: { code: -32020, message: "Header mismatch" },
+        },
+        { status: 400 },
+      );
     }
 
     const answer =
