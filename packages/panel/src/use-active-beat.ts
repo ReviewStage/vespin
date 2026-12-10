@@ -1,14 +1,12 @@
 import { PRESENCE } from "@repo/features/presence-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { Clock, Context } from "effect";
 import { useEffect } from "react";
 import { tellAct } from "./act.js";
-import { rendererServicesNow } from "./renderer-runtime.js";
 
 const ACTIVITY_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel", "focus"] as const;
 
 function clockNow(): number {
-  return Context.get(rendererServicesNow(), Clock.Clock).currentTimeMillisUnsafe();
+  return Date.now();
 }
 
 export function useActiveBeat(signedIn: boolean): void {
