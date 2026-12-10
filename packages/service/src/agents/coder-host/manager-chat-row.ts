@@ -74,14 +74,15 @@ export function writeManagerSaid(
       });
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
-        const { id, threadRoot } = outcome.message;
+        const { id, threadRoot, createdAt } = outcome.message;
 
-        if (outcome.repeated !== true) {
-          yield* stampAgentSaid(manager.id, now).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.ignore,
-          );
-        }
+        const saidAt =
+          outcome.repeated === true ? createdAt : new Date(yield* Clock.currentTimeMillis);
+
+        yield* stampAgentSaid(manager.id, saidAt).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        );
 
         return {
           kind: MANAGER_SAID.KEPT,
