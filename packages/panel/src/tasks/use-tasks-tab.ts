@@ -173,7 +173,7 @@ import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
-import { sayRestored } from "./version-view.js";
+import { sayRestored } from "./version-restored.js";
 
 export type InboxChoice = (
   | { readonly taskId: string; readonly itemAgentId?: string; readonly itemId: string }
