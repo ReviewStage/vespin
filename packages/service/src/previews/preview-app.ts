@@ -132,7 +132,7 @@ function pollingPage(title: string, description: string) {
     title,
     description,
     head: '<noscript><meta http-equiv="refresh" content="5"></noscript>',
-    end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:false}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
+    end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:r.status>=400&&r.status<500}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
   });
 }
 
@@ -346,11 +346,7 @@ function noPreview(request: Request, status: number = HOSTED_HTTP_STATUS.NOT_FOU
 }
 
 const drawnFor = (request: Request, cause: PreviewPageCause) =>
-  isPageLoad(request)
-    ? Effect.logInfo(`a preview drew its down page: ${cause}`, {
-        path: new URL(request.url).pathname,
-      })
-    : Effect.void;
+  isPageLoad(request) ? Effect.logInfo(`a preview drew its down page: ${cause}`) : Effect.void;
 
 const noPreviewFor = (request: Request, cause: PreviewPageCause, status?: number) =>
   Effect.as(drawnFor(request, cause), noPreview(request, status));
