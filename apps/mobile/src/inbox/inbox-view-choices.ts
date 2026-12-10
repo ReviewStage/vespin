@@ -5,15 +5,21 @@ import {
   type InboxWhose,
   MINE,
 } from "@repo/features/inbox-list-model";
+import {
+  ACTIVITY_SCOPE,
+  ACTIVITY_SCOPE_ORDER,
+  type ActivityScope,
+} from "@repo/features/ios-place-words";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import {
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { useHeldValue } from "@repo/ui-native";
+import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
-import { useMemo } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo } from "react";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import {
   type DeviceKept,
@@ -23,6 +29,10 @@ import {
 } from "../view-choices.js";
 
 const CHOICE_REFUSED = "Couldn't change what the Inbox shows.";
+
+const ACTIVITY_SCOPE_PARAM = "scope";
+
+const ACTIVITY_SCOPE_HELD = heldValue<ActivityScope>(ACTIVITY_SCOPE.NEEDS_YOU);
 
 const DEVICE_KEPT = {
   SCOPE: deviceKept("inboxScope", Schema.Literals(Object.values(INBOX_SHOW))),
@@ -109,4 +119,30 @@ export function useInboxRunFolds(): InboxRunFolds {
     change((was) => foldsPressed(was, [{ id: run, on: shut }]));
 
   return { folded, onFold };
+}
+
+export interface ActivityChoice {
+  readonly scope: ActivityScope;
+  readonly choose: (scope: ActivityScope) => void;
+}
+
+export function useActivityScope(): ActivityChoice {
+  const router = useRouter();
+
+  const { [ACTIVITY_SCOPE_PARAM]: asked } = useLocalSearchParams<{
+    [ACTIVITY_SCOPE_PARAM]?: string;
+  }>();
+
+  const named = ACTIVITY_SCOPE_ORDER.find((each) => each === asked);
+  const held = useHeldValue(ACTIVITY_SCOPE_HELD);
+
+  useEffect(() => {
+    if (asked === undefined) return;
+
+    if (named !== undefined) ACTIVITY_SCOPE_HELD.set(named);
+
+    router.setParams({ [ACTIVITY_SCOPE_PARAM]: undefined });
+  }, [asked, named, router]);
+
+  return useMemo(() => ({ scope: named ?? held, choose: ACTIVITY_SCOPE_HELD.set }), [named, held]);
 }

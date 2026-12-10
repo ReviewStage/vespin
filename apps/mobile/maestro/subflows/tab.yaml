@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SCOPE: ${SCOPE || 'All'}
 ---
 - runFlow:
     when:
@@ -127,3 +128,12 @@ env:
       - extendedWaitUntil:
           visible: "Runs.*"
           timeout: 30000
+- runFlow:
+    when:
+      true: ${TAB == 'Inbox' && SCOPE != 'Needs you'}
+    commands:
+      - extendedWaitUntil:
+          visible: "${SCOPE}"
+          timeout: 30000
+      - tapOn: "${SCOPE}"
+      - waitForAnimationToEnd

@@ -63,7 +63,6 @@ import {
   ACTIVITY_SCOPE,
   ACTIVITY_SCOPE_ORDER,
   ACTIVITY_SCOPE_WORDS,
-  type ActivityScope,
   IOS_PLACE_WORDS,
 } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
@@ -160,7 +159,13 @@ import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
+import {
+  type ActivityChoice,
+  useActivityScope,
+  useInboxPinnedFirst,
+  useInboxScope,
+  useInboxWhose,
+} from "../inbox/inbox-view-choices.js";
 import {
   carriedSize,
   messageFiles,
@@ -1107,11 +1112,6 @@ type InboxHeld = {
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
-type ActivityChoice = {
-  readonly scope: ActivityScope;
-  readonly choose: (scope: ActivityScope) => void;
-};
-
 function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
   return {
     label: ACTIVITY_SCOPE_WORDS.LABEL,
@@ -1459,8 +1459,7 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
   const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
-  const [scope, choose] = useState<ActivityScope>(ACTIVITY_SCOPE.ALL);
-  const choice = useMemo(() => ({ scope, choose }), [scope]);
+  const choice = useActivityScope();
 
   if (feedAlone) return <InboxFeedPage held={held} choice={choice} />;
 

@@ -10,18 +10,15 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
+      SCOPE: Needs you
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
-- takeScreenshot: activity-list
-- tapOn:
-    text: "Needs you.*"
-    index: 0
-- waitForAnimationToEnd
 - takeScreenshot: activity-needs-you
 - tapOn: "All"
 - waitForAnimationToEnd
+- takeScreenshot: activity-list
 - runFlow:
     file: subflows/open-item.yaml
     env:
