@@ -2,7 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const ONE_LINE_WHITE_SPACE = new Set(["nowrap", "pre"]);
 
+const NESTED_CUT = "[data-overflow]";
+
 function cutShort(element: HTMLElement): boolean {
+  if (element.querySelector(NESTED_CUT) !== null) return false;
+
   if (element.scrollWidth > element.clientWidth) return true;
 
   if (ONE_LINE_WHITE_SPACE.has(getComputedStyle(element).whiteSpace)) return false;
