@@ -19,7 +19,7 @@ export function useSteadyDoor<Args extends readonly unknown[], Answer>(
     const newest = latest.current;
 
     if (newest === undefined)
-      throw new Error("A steady door was called before any was handed over.");
+      throw new Error("Stable callback called before it was set.");
 
     return newest(...args);
   }, []);

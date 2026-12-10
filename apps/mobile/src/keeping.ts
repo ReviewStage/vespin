@@ -85,7 +85,7 @@ class RecordingUnread extends Error {
 function picturesBytes(source: string) {
   const held = heldPicture(source);
 
-  if (held === undefined) throw new Error("A picture with no bytes held was kept.");
+  if (held === undefined) throw new Error("Picture has no bytes in memory.");
 
   return held;
 }
@@ -94,7 +94,7 @@ async function fileOf(kept: Kept): Promise<string> {
   if (kept.kind !== KEPT_KIND.PICTURE) {
     if (Predicate.isString(kept.source)) return kept.source;
 
-    throw new Error("A recording held by its address has no file of its own.");
+    throw new Error("Recording has no local file.");
   }
 
   if (kept.source.startsWith(FILE_ADDRESS)) return kept.source;

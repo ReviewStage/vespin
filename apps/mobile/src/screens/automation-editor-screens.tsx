@@ -444,7 +444,7 @@ function copyForSender(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
     .catch((cause: unknown) => {
-      console.error("The webhook's words could not be copied.", cause);
+      console.error("Failed to copy to the clipboard.", cause);
       buzz(BUZZ.ERROR);
     });
 }
