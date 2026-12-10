@@ -118,7 +118,15 @@ const UPDATE_MOVES = {
     UPDATE_EVENT.DOWNLOADED,
     UPDATE_EVENT.FAILED,
   ],
-  [UPDATE_STATUS.READY]: [UPDATE_EVENT.INSTALL, UPDATE_EVENT.INSTALL_LAPSED, UPDATE_EVENT.FAILED],
+  [UPDATE_STATUS.READY]: [
+    UPDATE_EVENT.CHECK,
+    UPDATE_EVENT.CHECKING,
+    UPDATE_EVENT.AVAILABLE,
+    UPDATE_EVENT.DOWNLOADED,
+    UPDATE_EVENT.FAILED,
+    UPDATE_EVENT.INSTALL,
+    UPDATE_EVENT.INSTALL_LAPSED,
+  ],
   [UPDATE_STATUS.UPDATED]: [UPDATE_EVENT.CHECK, UPDATE_EVENT.CHECKING],
   [UPDATE_STATUS.ERROR]: [
     UPDATE_EVENT.CHECK,
@@ -145,6 +153,10 @@ function askedOf(state: UpdateState): boolean {
   );
 }
 
+function readyKept(state: Extract<UpdateState, { status: typeof UPDATE_STATUS.READY }>) {
+  return state.installing ? undefined : state;
+}
+
 function transition(state: UpdateState, event: UpdateEvent): UpdateState | undefined {
   const moves: readonly UpdateEventKind[] = UPDATE_MOVES[state.status];
 
@@ -153,6 +165,8 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
 
   switch (event.kind) {
     case UPDATE_EVENT.CHECK:
+      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: event.asked };
     case UPDATE_EVENT.JOIN:
       return (state.status === UPDATE_STATUS.CHECKING ||
@@ -161,8 +175,12 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         ? { ...state, asked: true }
         : undefined;
     case UPDATE_EVENT.CHECKING:
+      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: askedOf(state) };
     case UPDATE_EVENT.AVAILABLE:
+      if (state.status === UPDATE_STATUS.READY) return readyKept(state);
+
       return {
         status: UPDATE_STATUS.DOWNLOADING,
         ...standing,
@@ -176,6 +194,8 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         ? { ...state, progress: event.progress }
         : undefined;
     case UPDATE_EVENT.DOWNLOADED:
+      if (state.status === UPDATE_STATUS.READY && state.installing) return undefined;
+
       return {
         status: UPDATE_STATUS.READY,
         ...standing,
@@ -184,6 +204,7 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
       };
     case UPDATE_EVENT.FAILED: {
       if (isNetworkErrorMessage(event.message)) {
+        if (state.status === UPDATE_STATUS.READY) return state;
         const idle = { status: UPDATE_STATUS.IDLE, ...standing, upToDate: false };
 
         return askedOf(state) ? { ...idle, unreachable: true } : idle;
@@ -440,6 +461,8 @@ export class UpdateService {
     const next = transition(this.#state, event);
 
     if (next === undefined) return false;
+
+    if (next === this.#state) return true;
     this.#state = next;
 
     if (QUIET_EVENTS.has(event.kind)) return true;
