@@ -11,6 +11,7 @@ import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/writ
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   chatClosedMessage,
@@ -26,6 +27,7 @@ import {
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
+  inboxAnswersRefusal,
   inboxAnswersReply,
   inboxClosedMessage,
   inboxStartTitle,
@@ -81,6 +83,7 @@ import {
   readInboxItemHome,
   readInboxMessageHolder,
   readInboxThreadHolder,
+  readOpenAsk,
   remindInboxItem,
   retitleInboxThread,
   type StoredInboxItem,
@@ -278,16 +281,17 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
+    readonly id?: string | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers } = sent;
+  const { text, clientKey, attachments, answers, id } = sent;
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* agentHearing(userId, stored.value.item.agentId);
 
   const answered = yield* hostedStoreOrUnavailable(
-    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments }),
+    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments, id }),
   );
 
   if (Option.isNone(answered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -358,6 +362,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
+    readonly id?: string | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -616,6 +621,46 @@ function replyChatOf(
       });
 }
 
+const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  said: { readonly text: string; readonly attachments: readonly AgentAttachment[] },
+) {
+  const asking = yield* hostedStoreOrUnavailable(readOpenAsk(userId, itemId));
+
+  if (Option.isNone(asking)) return undefined;
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+
+  if (Option.isNone(stored) || !readersItem(stored.value.item, userId)) return undefined;
+  const answers: InboxAnswers = { ask: asking.value.id, reply: INBOX_REPLY.ANSWERED };
+  const refusal = inboxAnswersRefusal(asking.value.ask, answers, said.text, said.attachments);
+
+  return refusal === undefined ? answers : undefined;
+});
+
+const answeredInWords = (
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  itemId: string,
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+    readonly id?: string | undefined;
+  },
+) =>
+  Effect.flatMap(wordsAnswerOf(userId, itemId, said), (answers) =>
+    answers === undefined
+      ? Effect.succeed(Option.none())
+      : answeredByReply(writer, userId, itemId, { ...said, answers }).pipe(
+          Effect.map(Option.some),
+          Effect.catchIf(
+            (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
+            () => Effect.succeed(Option.none()),
+          ),
+        ),
+  );
+
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -627,6 +672,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
     readonly id?: string | undefined;
+    readonly answersNothing?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, revision, id } = asked;
@@ -649,6 +695,13 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       answers,
     });
   }
+
+  const inWords =
+    asked.answersNothing === true
+      ? Option.none()
+      : yield* answeredInWords(writer, userId, itemId, { text, clientKey, attachments, id });
+
+  if (Option.isSome(inWords)) return inWords.value;
 
   const posted = yield* hostedStoreOrUnavailable(
     postInboxMessage(userId, itemId, { text, clientKey, files: attachments, revision, id }),
