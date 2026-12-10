@@ -101,9 +101,9 @@ body,
   display: none;
 }
 
-:where(:root)[data-ui-room="narrow"] .desktop-shell .agent-composer-field,
-[data-ui-room="narrow"] .new-task .agent-composer-field {
-  --agent-composer-field-cap: calc(var(--ui-stage-height) * 0.3);
+:where(:root)[data-ui-room="narrow"] .desktop-shell .ui-composer-field,
+[data-ui-room="narrow"] .new-task .ui-composer-field {
+  --ui-composer-field-cap: calc(var(--ui-stage-height) * 0.3);
 }
 
 :where(:root)[data-ui-room="narrow"] .desktop-shell .comment-float {
@@ -637,11 +637,11 @@ body,
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
-.desktop-agent .agent-composer .agent-composer-input {
+.desktop-agent .agent-composer .ui-composer-input {
   min-height: calc(
     var(--ui-composer-least-lines) *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
+    var(--ui-composer-line) +
+    var(--ui-composer-field-block)
   );
 }
 
@@ -825,11 +825,11 @@ body,
   color: var(--integration-ink-sentry);
 }
 
-.inbox-field-composer .agent-composer-field {
-  --agent-composer-field-block: calc(2 * var(--ui-item-gap));
+.inbox-field-composer .ui-composer-field {
+  --ui-composer-field-block: calc(2 * var(--ui-item-gap));
 }
 
-.inbox-field-composer .agent-composer-input {
+.inbox-field-composer .ui-composer-input {
   padding: var(--ui-item-gap) var(--ui-control-inset);
 }
 
@@ -850,32 +850,28 @@ body,
 .automation-prompt-skeleton {
   height: calc(
     var(--automation-prompt-rows) *
-    var(--agent-composer-line) +
+    var(--ui-composer-line) +
     2 *
     var(--ui-space-6) +
     2px
   );
 }
 
-.automation-prompt .agent-composer-field {
-  --agent-composer-field-block: calc(2 * var(--ui-space-6));
-  --agent-composer-field-lines: calc(
-    24 *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
-  );
+.automation-prompt .ui-composer-field {
+  --ui-composer-field-block: calc(2 * var(--ui-space-6));
+  --ui-composer-field-lines: calc(24 * var(--ui-composer-line) + var(--ui-composer-field-block));
 }
 
-.automation-prompt .agent-composer-input {
+.automation-prompt .ui-composer-input {
   min-height: calc(
     var(--automation-prompt-rows) *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
+    var(--ui-composer-line) +
+    var(--ui-composer-field-block)
   );
   padding: var(--ui-space-6) var(--ui-control-inset);
 }
 
-.automation-prompt .agent-composer-placeholder {
+.automation-prompt .ui-composer-placeholder {
   padding: var(--ui-space-6) var(--ui-control-inset) 0;
 }
 
@@ -1181,19 +1177,19 @@ body,
   padding: 0;
 }
 
-.new-task-composer .agent-composer-input {
-  min-height: calc(5 * var(--agent-composer-line) + var(--agent-composer-field-block));
+.new-task-composer .ui-composer-input {
+  min-height: calc(5 * var(--ui-composer-line) + var(--ui-composer-field-block));
 }
 
-.new-task .new-task-composer .agent-composer-input {
+.new-task .new-task-composer .ui-composer-input {
   min-height: min(
-    calc(5 * var(--agent-composer-line) + var(--agent-composer-field-block)),
+    calc(5 * var(--ui-composer-line) + var(--ui-composer-field-block)),
     calc(var(--ui-stage-height) * 0.25)
   );
 }
 
-:where(:root)[data-ui-room="narrow"] .new-task-composer .agent-composer-input {
-  min-height: calc(2 * var(--agent-composer-line) + var(--agent-composer-field-block));
+:where(:root)[data-ui-room="narrow"] .new-task-composer .ui-composer-input {
+  min-height: calc(2 * var(--ui-composer-line) + var(--ui-composer-field-block));
 }
 
 .new-task-composer .message-box-actions {
@@ -1207,7 +1203,7 @@ body,
 }
 
 @container composer (width < 480px) {
-  .new-task-composer .agent-composer-placeholder {
+  .new-task-composer .ui-composer-placeholder {
     white-space: normal;
   }
 }

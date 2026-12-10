@@ -111,6 +111,7 @@ const STAND_IN: DescriptionEditorModule = {
     };
   },
   mountComposer: () => assert.fail("the description document mounts no message box"),
+  warmComposer: () => assert.fail("the description document warms no message box"),
   messageClipboard: () => assert.fail("the description document copies no message"),
 };
 

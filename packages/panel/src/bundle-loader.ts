@@ -6,6 +6,7 @@ import type { DiffViewModule } from "./diff-view/contract.js";
 import type { FileTreeModule } from "./file-tree/contract.js";
 import type { PdfModule } from "./pdf/contract.js";
 import type { TerminalModule } from "./terminal/contract.js";
+import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
 
 export type BundleImporter<A> = () => Promise<A>;
 
@@ -87,6 +88,20 @@ export function useSideBundles(): SideBundles {
   return useContext(SideBundlesContext);
 }
 
+export function useWarmComposerWhenIdle(): void {
+  const client = useQueryClient();
+  const { descriptionEditor } = useSideBundles();
+
+  const warm = useCallback(() => {
+    void client.fetchQuery(descriptionEditor).then(
+      (module) => module.warmComposer(),
+      () => undefined,
+    );
+  }, [client, descriptionEditor]);
+
+  useWhenIdle(warm, IDLE_TIMEOUT_MS.PREFETCH);
+}
+
 export function usePrefetchEditorBundle(): () => void {
   const client = useQueryClient();
   const { descriptionEditor } = useSideBundles();
@@ -94,4 +109,17 @@ export function usePrefetchEditorBundle(): () => void {
   return useCallback(() => {
     void client.prefetchQuery(descriptionEditor);
   }, [client, descriptionEditor]);
+}
+
+export function useOnceEditorLoaded(): (then: () => void) => void {
+  const client = useQueryClient();
+  const { descriptionEditor } = useSideBundles();
+
+  return useCallback(
+    (then: () => void) => {
+      if (client.getQueryData(descriptionEditor.queryKey) !== undefined) return then();
+      void client.fetchQuery(descriptionEditor).then(then, then);
+    },
+    [client, descriptionEditor],
+  );
 }

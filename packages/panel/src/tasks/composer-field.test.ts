@@ -130,7 +130,7 @@ function quoted(owner: string, words: string): void {
 }
 
 function undone(): void {
-  const field = document.querySelector(".agent-composer-input[contenteditable]");
+  const field = document.querySelector(".ui-composer-input[contenteditable]");
   assert.ok(field);
 
   act(() => {
@@ -139,7 +139,7 @@ function undone(): void {
 }
 
 function fieldText(): string {
-  return document.querySelector(".agent-composer-input[contenteditable]")?.textContent ?? "";
+  return document.querySelector(".ui-composer-input[contenteditable]")?.textContent ?? "";
 }
 
 test.each([
@@ -214,6 +214,6 @@ test("the field focuses on an agent opened from one whose field was disabled", (
   act(() => vi.advanceTimersToNextFrame());
 
   assert.ok(
-    document.activeElement === document.querySelector(".agent-composer-input[contenteditable]"),
+    document.activeElement === document.querySelector(".ui-composer-input[contenteditable]"),
   );
 });

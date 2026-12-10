@@ -5,6 +5,7 @@
 @import "./components/scroll-area/scroll-area.css";
 @import "./components/card-press/card-press.css";
 @import "./components/list-row/list-row.css";
+@import "./components/composer-frame/composer-field.css";
 @import "./components/row-menu/row-menu.css";
 @import "./components/task-row/task-row.css";
 @import "./components/reveal/reveal.css";

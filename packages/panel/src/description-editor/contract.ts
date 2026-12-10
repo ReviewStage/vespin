@@ -469,5 +469,6 @@ export type ComposerInput = (typeof COMPOSER_INPUT)[keyof typeof COMPOSER_INPUT]
 export interface DescriptionEditorModule {
   readonly mount: (host: HTMLElement, props: DescriptionEditorProps) => DescriptionEditorHandle;
   readonly mountComposer: (host: HTMLElement, props: ComposerEditorProps) => ComposerEditorHandle;
+  readonly warmComposer: () => void;
   readonly messageClipboard: (words: string, files: ReadonlyMap<string, CopiedFile>) => CopiedWords;
 }
