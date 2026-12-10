@@ -170,6 +170,7 @@ it.effect("a deployment with no OIDC context is a refused credential", () =>
       name: "vercel",
       classify: vercelRefusal,
       vcpus: 2,
+      commands: onInstance(vercelCommands),
     });
 
     const failure = yield* Effect.flip(unconfigured.create(CREATE_ASK));
