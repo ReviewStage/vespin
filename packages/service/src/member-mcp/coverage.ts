@@ -465,7 +465,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   workspaceSentry: { install: NEEDS_BROWSER },
   voice: { open: SCREEN_ONLY },
-  workspaceSlackBot: { connect: NEEDS_BROWSER, install: NEEDS_BROWSER },
+  workspaceSlackBot: { install: NEEDS_BROWSER },
   workspaceEnvironment: { save: NOT_YET_BUILT },
   workspaces: {
     machines: SCREEN_ONLY,

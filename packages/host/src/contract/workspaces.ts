@@ -149,13 +149,6 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_SLACK_BOT_CONNECT: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not connect the Slack bot to that workspace on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-  }),
   WORKSPACE_SLACK_BOT_INSTALL: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,

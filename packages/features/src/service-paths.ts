@@ -185,7 +185,6 @@ export const HOSTED_SERVICE_PATH = {
   BILLING_PORTAL: "/api/workspaces/billing/portal",
   WORKSPACE_SANDBOX_SIZE: "/api/workspaces/sandbox-size",
   WORKSPACE_SLACK_BOT: "/api/workspaces/slack-bot",
-  WORKSPACE_SLACK_BOT_CONNECT: "/api/workspaces/slack-bot/connect",
   WORKSPACE_SLACK_BOT_INSTALL: "/api/workspaces/slack-bot/install",
   SLACK_OAUTH_CALLBACK: "/api/slack/oauth/callback",
   WORKSPACE_SLACK_BOT_DISCONNECT: "/api/workspaces/slack-bot/disconnect",
