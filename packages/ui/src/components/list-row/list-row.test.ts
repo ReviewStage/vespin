@@ -1098,3 +1098,53 @@ test("a row taken away with the pointer on its press is heard as the pointer lea
   expect(heard).toEqual([true, false]);
   act(() => root.unmount());
 });
+
+test("a run left above the view in its first frame draws its rows once a scroll brings its last row in, before the frame paints", () => {
+  const above = Array.from({ length: 20 }, (_, at) => `above ${at}`);
+  const below = Array.from({ length: 20 }, (_, at) => `below ${at}`);
+  const scroller = createRef<HTMLDivElement>();
+  let top = 900;
+  vi.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === scroller.current ? top : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("run-below") ? 800 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return DOMRect.fromRect({ width: 400, height: this === scroller.current ? 400 : 0 });
+  });
+
+  const run = (keys: readonly string[], className: string) =>
+    createElement(VirtualRows, {
+      scroller,
+      keys,
+      className,
+      estimate: 40,
+      anchor: VIRTUAL_ROWS_ANCHOR.START,
+      listItems: true,
+      children: (index: number, place) =>
+        createElement(ListRow, { title: keys[index] ?? "", onPress: ignore, place }),
+    });
+
+  const container = draw(
+    createElement("div", { ref: scroller }, run(above, "run-above"), run(below, "run-below")),
+  );
+
+  const drawn = (name: string) =>
+    [...container.querySelectorAll<HTMLElement>(`.${name} li[data-row-key]`)].map(
+      (row) => row.dataset.rowKey,
+    );
+
+  expect(drawn("run-above")).toEqual([]);
+
+  top = 780;
+  act(() => scroller.current?.dispatchEvent(new Event("scroll")));
+
+  expect(drawn("run-above")).toContain("above 19");
+});

@@ -143,6 +143,32 @@ function endOffsetOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): number
   return Math.max(virtualizer.getTotalSize() - view.height, 0);
 }
 
+function seenNone(
+  virtualizer: Virtualizer<HTMLElement, HTMLElement> | null,
+  range: Range,
+): boolean {
+  const first = virtualizer?.measurementsCache[range.startIndex];
+  const last = virtualizer?.measurementsCache[range.endIndex];
+  const top = virtualizer?.scrollOffset;
+  const height = virtualizer?.scrollRect?.height;
+
+  if (first === undefined || last === undefined || top == null || height === undefined)
+    return false;
+
+  return last.end <= top || first.start >= top + height;
+}
+
+function seenAt(virtualizer: Virtualizer<HTMLElement, HTMLElement> | null, top: number): boolean {
+  const rows = virtualizer?.measurementsCache;
+  const height = virtualizer?.scrollRect?.height;
+  const first = rows?.[0];
+  const last = rows?.at(-1);
+
+  if (first === undefined || last === undefined || height === undefined) return true;
+
+  return last.end > top && first.start < top + height;
+}
+
 function sameKeys(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((key, at) => key === b[at]);
 }
@@ -357,14 +383,23 @@ export function VirtualRows({
   const fromEnd = anchor === VIRTUAL_ROWS_ANCHOR.END;
   drawsToEnd.current = fromEnd && overscan === undefined && !painted && !takenFromEnd.current;
   const focused = useRef<string | undefined>(undefined);
+  const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
+  const [scrolledEarly, setScrolledEarly] = useState(false);
+  const firstFrame = !fromEnd && overscan === undefined && !painted && !scrolledEarly;
+  const leftUnseen = useRef(false);
 
   const rangeExtractor = useCallback(
     (range: Range) => {
       if (unplaced) return [];
 
-      const drawn = defaultRangeExtractor(
-        drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
-      );
+      const unseen = firstFrame && seenNone(made.current, range);
+      leftUnseen.current ||= unseen;
+
+      const drawn = unseen
+        ? []
+        : defaultRangeExtractor(
+            drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
+          );
 
       const key = focused.current;
       const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
@@ -373,7 +408,7 @@ export function VirtualRows({
 
       return [...drawn, at].sort((a, b) => a - b);
     },
-    [unplaced],
+    [unplaced, firstFrame],
   );
 
   const measured = useCallback(
@@ -393,7 +428,6 @@ export function VirtualRows({
   );
 
   const [seed] = useState(() => [...measurements]);
-  const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
   const laidOut = useRef(steady);
   const held = useRef<HeldRow | undefined>(undefined);
 
@@ -432,6 +466,21 @@ export function VirtualRows({
   useLayoutEffect(() => {
     if (!fromEnd && scroller.current === null) virtualizer.scrollOffset = null;
   });
+
+  useEffect(() => {
+    const box = scroller.current;
+
+    if (!firstFrame || box === null) return undefined;
+
+    const moved = () => {
+      if (leftUnseen.current && seenAt(made.current, box.scrollTop))
+        flushSync(() => setScrolledEarly(true));
+    };
+
+    box.addEventListener("scroll", moved, { passive: true });
+
+    return () => box.removeEventListener("scroll", moved);
+  }, [firstFrame, scroller]);
 
   useLayoutEffect(() => {
     const row = held.current;
