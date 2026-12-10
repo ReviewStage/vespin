@@ -64,7 +64,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
-  swapOffForSnapshot: true,
+  swapRemovedForSnapshot: true,
 };
 
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([

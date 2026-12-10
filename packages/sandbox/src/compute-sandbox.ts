@@ -92,12 +92,14 @@ const STALE_SECRETS = {
   BOUND: Duration.seconds(10),
 } as const;
 
-const SWAP = {
-  ACTIVE: { command: "swapon", args: ["--show=NAME", "--noheadings"] },
-  OFF: "swapoff",
-  ON: "swapon",
+const SWAP_REMOVAL = {
+  STEPS: [
+    { command: "sudo", args: ["-n", "swapoff", "-a"] },
+    { command: "sudo", args: ["-n", "rm", "-f", "/data/swapfile"] },
+    { command: "sudo", args: ["-n", "touch", "/etc/instabox/no-swap"] },
+  ],
   BOUND: Duration.minutes(1),
-} as const;
+} as const satisfies { readonly STEPS: readonly CommandAsk[]; readonly BOUND: Duration.Duration };
 
 const UPLOAD = {
   BATCH_BYTES: 4 * 1024 * 1024,
@@ -344,7 +346,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
-  readonly swapOffForSnapshot?: boolean | undefined;
+  readonly swapRemovedForSnapshot?: boolean | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -494,33 +496,35 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
 
-  const swapRun = (instance: ProviderInstance, words: readonly string[]) =>
+  const swapRemovalStep = (instance: ProviderInstance, step: CommandAsk) =>
     called(SANDBOX_CALL.SNAPSHOT, () =>
-      instance.runCommand(words.map(shellWord).join(" "), {
-        timeout: Duration.toMillis(SWAP.BOUND),
+      instance.runCommand(plainCommandLine(step), {
+        timeout: Duration.toMillis(SWAP_REMOVAL.BOUND),
       }),
-    ).pipe(Effect.timeout(SWAP.BOUND));
-
-  const activeSwap = (instance: ProviderInstance) =>
-    swapRun(instance, [SWAP.ACTIVE.command, ...SWAP.ACTIVE.args]).pipe(
-      Effect.map(({ exitCode, stdout }) =>
-        exitCode === 0 ? stdout.split("\n").flatMap((line) => line.trim() || []) : [],
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: SWAP_REMOVAL.BOUND,
+        orElse: () =>
+          Effect.fail(unavailable(SANDBOX_CALL.SNAPSHOT, "removing swap outlasted its bound")),
+      }),
+      Effect.flatMap(({ exitCode }) =>
+        exitCode === 0
+          ? Effect.void
+          : Effect.fail(
+              unavailable(
+                SANDBOX_CALL.SNAPSHOT,
+                `removing swap failed: ${[step.command, ...step.args].join(" ")} exited ${exitCode}`,
+              ),
+            ),
       ),
-      Effect.orElseSucceed((): string[] => []),
     );
 
-  const swappedOffWhile = <A, E>(instance: ProviderInstance, taking: Effect.Effect<A, E>) =>
-    config.swapOffForSnapshot === true
-      ? Effect.flatMap(activeSwap(instance), (areas) =>
-          areas.length === 0
-            ? taking
-            : swapRun(instance, [SWAP.OFF, "--", ...areas]).pipe(
-                Effect.ignore,
-                Effect.andThen(taking),
-                Effect.ensuring(Effect.ignore(swapRun(instance, [SWAP.ON, "--", ...areas]))),
-              ),
-        )
-      : taking;
+  const swapRemoved = (instance: ProviderInstance) =>
+    config.swapRemovedForSnapshot === true
+      ? Effect.forEach(SWAP_REMOVAL.STEPS, (step) => swapRemovalStep(instance, step), {
+          discard: true,
+        })
+      : Effect.void;
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
@@ -821,32 +825,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           yield* staleSecretsSwept(instance);
 
-          return yield* swappedOffWhile(
-            instance,
-            Effect.gen(function* () {
-              const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-                snapshots.create(nameOf(target)),
-              );
+          yield* swapRemoved(instance);
 
-              const id = Option.getOrUndefined(takenOf(taken))?.id;
-
-              if (id === undefined) {
-                return yield* unavailable(
-                  SANDBOX_CALL.SNAPSHOT,
-                  "the snapshot came back with no id",
-                );
-              }
-
-              if (
-                snapshots.capabilities?.readiness === "eventual" &&
-                waitUntilReady !== undefined
-              ) {
-                yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
-              }
-
-              return id;
-            }),
+          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+            snapshots.create(nameOf(target)),
           );
+
+          const id = Option.getOrUndefined(takenOf(taken))?.id;
+
+          if (id === undefined) {
+            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
+          }
+
+          if (snapshots.capabilities?.readiness === "eventual" && waitUntilReady !== undefined) {
+            yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, id));
+          }
+
+          return id;
         }),
       ),
     deleteSnapshot: (snapshotId) =>

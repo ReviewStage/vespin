@@ -63,7 +63,7 @@ export interface SandboxProviderEntry {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
-  readonly swapOffForSnapshot?: boolean;
+  readonly swapRemovedForSnapshot?: boolean;
 }
 
 export interface SandboxRegistryService {
@@ -114,7 +114,7 @@ function openedOver(
     stateOf: entry.stateOf,
     createOptions: entry.createOptions,
     putAway: entry.putAway,
-    swapOffForSnapshot: entry.swapOffForSnapshot,
+    swapRemovedForSnapshot: entry.swapRemovedForSnapshot,
   });
 }
 

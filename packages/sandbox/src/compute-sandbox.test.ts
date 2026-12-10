@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Exit, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
@@ -314,30 +314,46 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
   }),
 );
 
+const SWAP_REMOVED = [
+  "swapoff -a",
+  "rm -f /data/swapfile",
+  "touch /etc/instabox/no-swap",
+  MEMORY_CALL.SNAPSHOT,
+];
+
 it.effect.each([
   {
-    said: "the swap that was on is off while a snapshot is taken, then on again",
-    active: "/swapfile\n/dev/vdb\n",
-    seen: ["swapoff -- /swapfile /dev/vdb", MEMORY_CALL.SNAPSHOT, "swapon -- /swapfile /dev/vdb"],
+    said: "swap is turned off and removed for good before a snapshot",
+    failing: undefined,
+    seen: SWAP_REMOVED,
   },
   {
-    said: "a box with no swap on gets none turned on by a snapshot",
-    active: "",
-    seen: [MEMORY_CALL.SNAPSHOT],
+    said: "a snapshot is refused when turning swap off fails",
+    failing: "swapoff -a",
+    seen: ["swapoff -a"],
   },
-])("$said", ({ active, seen: expected }) =>
+  {
+    said: "a snapshot is refused when the swapfile stays",
+    failing: "rm -f /data/swapfile",
+    seen: SWAP_REMOVED.slice(0, 2),
+  },
+  {
+    said: "a snapshot is refused when the no-swap marker cannot be written",
+    failing: "touch /etc/instabox/no-swap",
+    seen: SWAP_REMOVED.slice(0, 3),
+  },
+])("$said", ({ failing, seen: expected }) =>
   Effect.gen(function* () {
     const seen: string[] = [];
 
     const memory = memorySandbox(
       {
         run: ({ ask }) => {
-          if (ask.command !== "swapon" && ask.command !== "swapoff") return undefined;
+          if (ask.command !== "sudo") return undefined;
+          const step = ask.args.slice(1).join(" ");
+          seen.push(step);
 
-          if (ask.args[0] === "--show=NAME") return { exitCode: 0, stdout: active, stderr: "" };
-          seen.push([ask.command, ...ask.args].join(" "));
-
-          return { exitCode: 0, stdout: "", stderr: "" };
+          return { exitCode: step === failing ? 1 : 0, stdout: "", stderr: "" };
         },
         refuse: (call) => {
           if (call === MEMORY_CALL.SNAPSHOT) seen.push(call);
@@ -346,12 +362,14 @@ it.effect.each([
         },
         snapshotLeaves: SANDBOX_STATUS.RUNNING,
       },
-      { swapOffForSnapshot: true },
+      { swapRemovedForSnapshot: true },
     );
 
-    yield* memory.service.snapshot(yield* memory.service.create(CREATE_ASK));
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const taken = yield* Effect.exit(memory.service.snapshot(opened));
 
     assert.deepEqual(seen, expected);
+    assert.equal(Exit.isSuccess(taken), failing === undefined);
   }),
 );
 
