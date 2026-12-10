@@ -365,8 +365,19 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     arrival?.asOf === generation ? Deferred.await(arrival.shown) : Effect.void,
   );
 
+  let launchReadStood = false;
+
+  let launchConfirmsAsOf: number | undefined;
+
   const confirmAccount = (): Effect.Effect<void> =>
-    Effect.andThen(Effect.ignore(reread), arrivalSettled);
+    Effect.suspend(() => {
+      const launchConfirms = launchConfirmsAsOf === generation;
+      launchConfirmsAsOf = undefined;
+
+      return launchConfirms
+        ? arrivalSettled
+        : Effect.andThen(Effect.ignore(reread), arrivalSettled);
+    });
 
   const token: AccountToken = {
     readAccessToken: () => Effect.succeed(undefined),
@@ -453,15 +464,22 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
       Effect.ignore,
     );
 
-  const refreshOnce = (): Effect.Effect<void> =>
-    settled(
-      Effect.retry(reread, {
-        schedule: Schedule.exponential(LAUNCH_REREAD.FIRST),
-        times: LAUNCH_REREAD.TIMES,
-      }),
-    );
-
   const initialized = yield* Deferred.make<void>();
+
+  const refreshOnce = (): Effect.Effect<void> =>
+    Effect.andThen(
+      Deferred.await(initialized),
+      Effect.suspend(() =>
+        launchReadStood
+          ? Effect.void
+          : settled(
+              Effect.retry(reread, {
+                schedule: Schedule.exponential(LAUNCH_REREAD.FIRST),
+                times: LAUNCH_REREAD.TIMES,
+              }),
+            ),
+      ),
+    );
 
   const returns = door.revisits.pipe(
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
@@ -492,6 +510,8 @@ const openCookieSession = /* @__PURE__ */ Effect.fnUntraced(function* (
       if (asked === generation) {
         yield* settleArrival(initial);
         account = initial;
+        launchReadStood = Result.isSuccess(settled);
+        launchConfirmsAsOf = initial.status === ACCOUNT_STATUS.SIGNED_IN ? generation : undefined;
       } else {
         yield* arrivalSettled;
       }

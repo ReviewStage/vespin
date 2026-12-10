@@ -206,6 +206,21 @@ it.effect(
 );
 
 it.effect(
+  "a signed-in boot reads the session only through the boot script's ask, past the launch reread and the first confirmation",
+  () =>
+    Effect.gen(function* () {
+      const { sessionReads } = bootAskedWhile({ signedIn: true });
+      const { session } = yield* tabAccount;
+
+      yield* session.refreshOnce();
+      yield* session.confirmAccount?.() ?? Effect.void;
+
+      assert.equal(session.snapshot().status, ACCOUNT_STATUS.SIGNED_IN);
+      assert.equal(sessionReads(), 0);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "a session that expired after the boot script asked signs out once a hosted call is refused",
   () =>
     Effect.gen(function* () {
