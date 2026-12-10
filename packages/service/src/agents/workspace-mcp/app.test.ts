@@ -452,6 +452,29 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       }),
   );
 
+  it.effect("the sandbox's desktop refuses a point that rounds past the window's edge", () =>
+    Effect.gen(function* () {
+      const desktop = desktopFake();
+      const client = yield* cloudAgentWith(desktop.layer);
+
+      const refused = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: {
+            action: COMPUTER_ACTION.CLICK,
+            app: "hello",
+            target: { x: HELLO_BOUNDS.width - 0.25, y: 20 },
+          },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.deepEqual(desktop.clicks, []);
+    }),
+  );
+
   it.effect("the sandbox's desktop refuses an element number and points to x and y", () =>
     Effect.gen(function* () {
       const desktop = desktopFake();

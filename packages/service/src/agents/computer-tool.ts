@@ -683,15 +683,19 @@ function windowBox(scene: DesktopScene): Effect.Effect<DesktopBox, DesktopFailur
   );
 }
 
-function onScreen(box: DesktopBox, x: number, y: number): DesktopPoint {
-  return { x: box.x + x, y: box.y + y };
+function pixel(x: number, y: number): DesktopPoint {
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+function onScreen(box: DesktopBox, at: DesktopPoint): DesktopPoint {
+  return { x: box.x + at.x, y: box.y + at.y };
 }
 
 function inWindow(
   box: DesktopBox,
-  points: readonly (readonly [number, number])[],
+  points: readonly DesktopPoint[],
 ): Effect.Effect<void, DesktopPointOutside> {
-  const inside = points.every(([x, y]) => x >= 0 && y >= 0 && x < box.width && y < box.height);
+  const inside = points.every(({ x, y }) => x >= 0 && y >= 0 && x < box.width && y < box.height);
 
   return inside ? Effect.void : Effect.fail(new DesktopPointOutside({ box }));
 }
@@ -717,10 +721,14 @@ function desktopClick(
 
   if (x === undefined || y === undefined) return Effect.succeed(undefined);
   const button = action.mouse_button ?? COMPUTER_MOUSE_BUTTON.LEFT;
-  const at = onScreen(box, x, y);
+  const point = pixel(x, y);
+  const at = onScreen(box, point);
   const clicked = scene.desktop.click(scene.sessionId, at, button, action.click_count ?? 1);
 
-  return inWindow(box, [[x, y]]).pipe(Effect.andThen(clicked), Effect.as(cursorIn(box, x, y)));
+  return inWindow(box, [point]).pipe(
+    Effect.andThen(clicked),
+    Effect.as(cursorIn(box, point.x, point.y)),
+  );
 }
 
 function desktopScroll(
@@ -731,7 +739,7 @@ function desktopScroll(
   const middle = { x: box.width / 2, y: box.height / 2 };
   const ticks = Math.round((action.pages ?? 1) * DESKTOP_COMPUTER.SCROLL_TICKS_PER_PAGE);
   const direction = action.direction ?? COMPUTER_SCROLL_DIRECTION.DOWN;
-  const at = onScreen(box, middle.x, middle.y);
+  const at = onScreen(box, middle);
   const scrolled = scene.desktop.scroll(scene.sessionId, at, direction, ticks);
 
   return Effect.as(ticks === 0 ? Effect.void : scrolled, cursorIn(box, middle.x, middle.y));
@@ -743,12 +751,15 @@ function desktopDrag(
   action: Extract<MacComputerAction, { readonly op: typeof COMPUTER_ACTION.DRAG }>,
 ): Effect.Effect<ComputerCursor, DesktopFailure> {
   const { desktop, sessionId } = scene;
-  const from = onScreen(box, action.from_x, action.from_y);
-  const to = onScreen(box, action.to_x, action.to_y);
+  const start = pixel(action.from_x, action.from_y);
+  const end = pixel(action.to_x, action.to_y);
+  const from = onScreen(box, start);
+  const to = onScreen(box, end);
   const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
   const left = COMPUTER_MOUSE_BUTTON.LEFT;
 
-  const moved = Effect.gen(function* () {
+  const dragged = Effect.gen(function* () {
+    yield* desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.DOWN);
     yield* desktop.moveMouse(sessionId, middle);
     yield* desktop.moveMouse(sessionId, to);
     yield* desktop.mouseButton(sessionId, to, left, DESKTOP_BUTTON_EDGE.UP);
@@ -758,16 +769,10 @@ function desktopDrag(
     ),
   );
 
-  return Effect.gen(function* () {
-    yield* inWindow(box, [
-      [action.from_x, action.from_y],
-      [action.to_x, action.to_y],
-    ]);
-    yield* desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.DOWN);
-    yield* moved;
-
-    return cursorIn(box, action.to_x, action.to_y);
-  });
+  return inWindow(box, [start, end]).pipe(
+    Effect.andThen(dragged),
+    Effect.as(cursorIn(box, end.x, end.y)),
+  );
 }
 
 function pointerActed(
