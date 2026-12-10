@@ -15,6 +15,7 @@ import { Effect } from "effect";
 
 const PURGED_ON_DISCONNECT: ReadonlySet<IntegrationProvider> = new Set([
   INTEGRATION_PROVIDER.GMAIL,
+  INTEGRATION_PROVIDER.GOOGLE_CALENDAR,
   INTEGRATION_PROVIDER.GOOGLE_DRIVE,
 ]);
 
