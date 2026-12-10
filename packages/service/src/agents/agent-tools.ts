@@ -1000,7 +1000,8 @@ export const LIST_MODELS_TOOL = {
     "its contextWindows, the standard and the long with each one's size in tokens and what the " +
     "long one costs as a multiple of the standard price, or none where it runs on one window; " +
     "and its payers, the kinds of credential the member keeps that pay for it (subscription, " +
-    "api_key, both, or none where nothing does); " +
+    "api_key, both, or none where nothing does), which a start never picks between, since each " +
+    "turn of a cloud agent takes the first with room; " +
     "and the member's default, with the window it runs on, which the app's own Starts run on; " +
     `a ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on your own, never on it. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
