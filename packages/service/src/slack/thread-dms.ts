@@ -41,7 +41,7 @@ export const SLACK_PICKS_ACTION = "picks";
 
 const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE] as const;
 
-type SlackDoReply = (typeof SLACK_DO_REPLIES)[number];
+export type SlackDoReply = (typeof SLACK_DO_REPLIES)[number];
 
 const DO_BUTTON = {
   [INBOX_REPLY.DONE]: "Mark done",
@@ -80,7 +80,7 @@ export const SlackChoiceSchema = Schema.fromJsonString(
 
 export type SlackChoice = typeof SlackChoiceSchema.Type;
 
-interface AskControls {
+export interface AskControls {
   readonly blocks: readonly SlackBlock[];
   readonly buttons: readonly SlackBlock[];
 }
@@ -110,9 +110,10 @@ function wordsWithSteps(text: string, steps: readonly string[]): string {
   return [text.trim(), ...list].filter((part) => part !== "").join("\n\n");
 }
 
-function askControls(
+export function askControls(
   itemId: string,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
+  doReplies: readonly SlackDoReply[] = SLACK_DO_REPLIES,
 ): AskControls {
   if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
     return NO_CONTROLS;
@@ -121,7 +122,7 @@ function askControls(
   const ask = knownAsk(message.ask);
 
   if (ask?.type === INBOX_ASK.DO) {
-    const buttons = SLACK_DO_REPLIES.map((reply) => ({
+    const buttons = doReplies.map((reply) => ({
       type: "button",
       text: { type: "plain_text", text: DO_BUTTON[reply] },
       action_id: randomUUID(),
@@ -374,10 +375,14 @@ function threadLink(itemId: string, place: { readonly step: string }) {
 
 export function itemWorkspace(
   itemId: string,
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+): Effect.Effect<
+  Option.Option<{ readonly organizationId: string; readonly agentId: string }>,
+  StoreFailure,
+  DatabaseServices
+> {
   return Effect.map(
     findItemPlace(itemId),
-    Option.map((place) => place.organizationId),
+    Option.map(({ organizationId, agentId }) => ({ organizationId, agentId })),
   );
 }
 
@@ -432,9 +437,11 @@ export function rewriteThreadDm(
     if (Option.isNone(place)) return;
     const bot = yield* slack.value.forWorkspace(place.value.organizationId);
     const kept = yield* findMessageDm(message.id);
+
+    if (Option.isNone(kept)) return;
     const link = threadLink(itemId, place.value);
 
-    if (Option.isSome(kept) && kept.value.dm.thread === dm.ts) {
+    if (kept.value.dm.thread === dm.ts) {
       yield* redrawTitleDms(bot, itemId, { title: place.value.title, link }, [dm]);
 
       return;
@@ -444,7 +451,7 @@ export function rewriteThreadDm(
       title: place.value.title,
       text: wordsWithSteps(message.text, askSteps(message.ask)),
       link,
-      titled: Option.isSome(kept) && kept.value.dm.thread === undefined,
+      titled: kept.value.dm.thread === undefined,
     };
 
     yield* bot.update(dm.channel, dm.ts, threadDmContent(view, line));

@@ -96,6 +96,7 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
+import { openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
@@ -791,6 +792,19 @@ const sendToAgent = Effect.fnUntraced(function* (
     ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
     : undefined;
 
+  const root = chat?.threadRoot ?? null;
+
+  const answered =
+    root !== null &&
+    (yield* answerChatAskByReply(addressed, userId, agent.value.id, root, attachments));
+
+  if (answered) {
+    yield* touchSlackAgentThread(kept);
+    yield* bot.react(addressed.channel, addressed.ts, HEARD_EMOJI);
+
+    return;
+  }
+
   const sent = yield* Effect.result(
     steerAgent(
       yield* routedSessions(userId),
@@ -960,7 +974,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   });
 });
 
-const dmReplyAnswers = Effect.fnUntraced(function* (
+const replyAnswers = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   userId: string,
   itemId: string,
@@ -979,7 +993,19 @@ const dmReplyAnswers = Effect.fnUntraced(function* (
       ? inboxThreadSend(thread, draft, readersItem(item, userId))?.answers
       : replayed.answers;
 
-  if (answers === undefined) return undefined;
+  return answers === undefined ? undefined : { answers, thread };
+});
+
+const dmReplyAnswers = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  userId: string,
+  itemId: string,
+  attachments: readonly AgentAttachment[],
+) {
+  const replied = yield* replyAnswers(addressed, userId, itemId, attachments);
+
+  if (replied === undefined) return undefined;
+  const { answers, thread } = replied;
 
   const askDm = yield* hostedStoreOrUnavailable(
     askDmIn(answers.ask, { channel: addressed.channel, threadTs: threadOf(addressed) }),
@@ -1019,6 +1045,46 @@ const postDmReply = Effect.fnUntraced(function* (
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
       () => plain,
+    ),
+  );
+});
+
+const answerChatAskByReply = Effect.fnUntraced(function* (
+  addressed: SlackAddressed,
+  member: string,
+  agentId: string,
+  root: string,
+  attachments: readonly AgentAttachment[],
+) {
+  const itemId = yield* openChatAskInSlackThread(agentId, {
+    channelId: addressed.channel,
+    root,
+    before: addressed.ts,
+  });
+
+  if (Option.isNone(itemId)) return false;
+  const answerer = yield* slackAnswerer(itemId.value, Option.some(member));
+
+  if (Option.isNone(answerer)) return false;
+  const replied = yield* replyAnswers(addressed, answerer.value, itemId.value, attachments);
+
+  if (replied === undefined) return false;
+
+  return yield* messageAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    answerer.value,
+    itemId.value,
+    {
+      text: addressed.text,
+      clientKey: addressed.eventId,
+      attachments,
+      answers: replied.answers,
+    },
+  ).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
+      () => Effect.succeed(false),
     ),
   );
 });

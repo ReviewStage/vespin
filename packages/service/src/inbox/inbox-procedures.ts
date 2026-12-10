@@ -67,6 +67,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
+import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   acknowledgeInboxItem,
   answerInboxAsk,
@@ -127,11 +128,15 @@ function retiredRefusal(refusal: HostedRefusal): boolean {
 
 const NOD: InboxReply = { reply: INBOX_REPLY.ACKNOWLEDGED };
 
-function settledForAgent(agentId: string, itemId: string) {
+function threadSettled(itemId: string) {
   return Effect.andThen(
     afterResponse("a settled thread's push", pushThreadSettled(itemId)),
-    reconsiderRunArchive(agentId),
+    afterResponse("a settled ask's Slack post", redrawChatAskInSlack(itemId)),
   );
+}
+
+function settledForAgent(agentId: string, itemId: string) {
+  return Effect.andThen(threadSettled(itemId), reconsiderRunArchive(agentId));
 }
 
 function holdsAsk(item: InboxItem): boolean {
@@ -769,7 +774,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (revision !== undefined && item.status !== INBOX_STATUS.OPEN) {
-    yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
+    yield* threadSettled(item.id);
   }
 
   return txid === undefined ? { item } : { item, txid };

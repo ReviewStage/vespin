@@ -53,6 +53,7 @@ import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
+import { slackAnswerer } from "./slack-chat-asks.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
 import { slackReactionInbound } from "./slack-reactions.js";
 import {
@@ -288,22 +289,35 @@ function pressedDm(press: BlockActions): SlackMessage | undefined {
   return channel === undefined || ts === undefined ? undefined : { channel, ts };
 }
 
-const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockActions) {
+interface PressScope {
+  readonly agentId: string;
+  readonly teamId: string | undefined;
+}
+
+const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
+  press: BlockActions,
+  scope: PressScope | undefined,
+) {
   const pressed = pressedChoice(press);
 
   if (pressed === undefined) return;
   const { actionId } = pressed;
   const ask = yield* hostedStoreOrUnavailable(askOfAlias(pressed.choice.ask));
   const choice = { ...pressed.choice, ask };
-  const organizationId = yield* hostedStoreOrUnavailable(itemWorkspace(choice.item));
+  const place = yield* hostedStoreOrUnavailable(itemWorkspace(choice.item));
 
-  if (Option.isNone(organizationId)) return;
+  if (Option.isNone(place)) return;
   const teamId = press.team?.id ?? press.user.team_id;
 
   if (teamId === undefined) return;
 
-  const bot = yield* (yield* SlackBot).forWorkspace(organizationId.value);
-  const member = yield* hostedStoreOrUnavailable(bot.memberOf(teamId, press.user.id));
+  if (scope !== undefined && (scope.agentId !== place.value.agentId || scope.teamId !== teamId)) {
+    return;
+  }
+
+  const bot = yield* (yield* SlackBot).forWorkspace(place.value.organizationId);
+  const linked = yield* hostedStoreOrUnavailable(bot.memberOf(teamId, press.user.id));
+  const member = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, linked));
 
   if (Option.isNone(member)) return;
   const { answers, line } = yield* pressedAnswer(member.value, choice, press);
@@ -360,6 +374,7 @@ const InboundMessageSchema = Schema.Struct({
   payload: WireValueSchema,
   retried: Schema.Boolean,
   manager: Schema.optionalKey(Schema.String),
+  managerTeam: Schema.optionalKey(Schema.String),
 });
 
 type InboundMessage = typeof InboundMessageSchema.Type;
@@ -370,8 +385,12 @@ function requestKey(payload: WireValue): string | undefined {
   return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
 }
 
-function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: string) {
-  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
+function inboundOf(
+  payload: UnparsedWireValue,
+  retried: boolean,
+  manager?: string,
+  managerTeam?: string,
+) {
   const press = readDelivery(BlockActionsSchema, payload);
 
   if (Result.isSuccess(press)) {
@@ -379,9 +398,17 @@ function inboundOf(payload: UnparsedWireValue, retried: boolean, manager?: strin
       heard: Effect.logInfo("A Slack request was heard", {
         kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
       }),
-      work: pressedChoice(press.success) === undefined ? undefined : answerPress(press.success),
+      work:
+        pressedChoice(press.success) === undefined
+          ? undefined
+          : answerPress(
+              press.success,
+              manager === undefined ? undefined : { agentId: manager, teamId: managerTeam },
+            ),
     };
   }
+
+  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
 
   return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
 }
@@ -402,7 +429,9 @@ function settledRefusal(error: string): boolean {
 
 const actOnInbound = (message: InboundMessage) =>
   Effect.suspend(
-    () => inboundOf(message.payload, message.retried, message.manager).work ?? Effect.void,
+    () =>
+      inboundOf(message.payload, message.retried, message.manager, message.managerTeam).work ??
+      Effect.void,
   );
 
 type InboundServices = Effect.Services<ReturnType<typeof actOnInbound>>;
@@ -633,7 +662,20 @@ const managerEventsEndpoint = Effect.gen(function* () {
 
 const managerInteractivityEndpoint = Effect.gen(function* () {
   const { request, agentId, body } = yield* managerRequestBody;
-  yield* verifiedManagerApp(request, agentId, body);
+  const app = yield* verifiedManagerApp(request, agentId, body);
+  const payload = yield* requestPayload(request.headers["content-type"], body);
+
+  const message = {
+    payload: payload ?? null,
+    retried: false,
+    manager: app.agentId,
+    managerTeam: app.teamId,
+  };
+
+  const heard = inboundOf(message.payload, false, app.agentId, app.teamId);
+  yield* heard.heard;
+
+  if (heard.work !== undefined) yield* (yield* SlackInbound).hand(message);
 
   return hostedJsonResponse(200, {});
 });

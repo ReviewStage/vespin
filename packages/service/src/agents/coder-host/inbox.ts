@@ -82,6 +82,7 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
@@ -1173,7 +1174,11 @@ function postReady(
 
     yield* Effect.forEach(
       replaced,
-      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      (settled) =>
+        Effect.andThen(
+          afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+          afterResponse("a replaced ask's Slack post", redrawChatAskInSlack(settled.id)),
+        ),
       { discard: true },
     );
 
@@ -1270,6 +1275,7 @@ export function withdrawAsk(
 
     if (Option.isNone(withdrawn)) return yield* notWithdrawn(agent, key);
     yield* afterResponse("a withdrawn thread's push", pushThreadSettled(withdrawn.value.id));
+    yield* afterResponse("a withdrawn ask's Slack post", redrawChatAskInSlack(withdrawn.value.id));
 
     return yield* written(agent, withdrawn.value);
   }).pipe(
