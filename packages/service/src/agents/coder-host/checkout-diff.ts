@@ -97,7 +97,10 @@ export function checkoutDiffFiles(output: string): CheckoutDiffFiles {
   const whole = cut ? sections.slice(0, -1) : sections;
   const kept = whole.slice(0, CHANGES_BOUNDS.MAX_FILES).map((section) => fileOf(section, true));
   const room = cut && kept.length < CHANGES_BOUNDS.MAX_FILES ? sections.slice(-1) : [];
-  const partial = room.filter((section) => section.length > 1);
+
+  const partial = room
+    .filter((section) => section.length > 1)
+    .map((section) => section.slice(0, -1));
 
   return {
     files: [...kept, ...partial.map((section) => fileOf(section, false))],

@@ -176,3 +176,34 @@ test("a file whose patch runs past the diff's byte bound is still listed, its pa
     },
   );
 });
+
+test("a diff cut inside a file's path line names that file by its header, never by the cut-off path", () => {
+  const big = [
+    "diff --git a/data/big.json b/data/big.json",
+    "new file mode 100644",
+    "index 0000000..1234567",
+    "--- /dev/null",
+    "+++ b/data/big.json",
+    "@@ -0,0 +1,5000 @@",
+    "",
+  ].join("\n");
+
+  const next = [
+    "diff --git a/data/fixture.json b/data/fixture.json",
+    "new file mode 100644",
+    "index 0000000..7654321",
+    "--- /dev/null",
+    "+++ b/data/fi",
+  ].join("\n");
+
+  const padding = "+".padEnd(CHECKOUT_DIFF_BOUNDS.MAX_BYTES - big.length - next.length - 1, "x");
+  const read = checkoutDiffFiles(`${big}${padding}\n${next}`);
+
+  assert.deepEqual(
+    read.files.map(({ path, omitted }) => ({ path, omitted })),
+    [
+      { path: "data/big.json", omitted: PATCH_OMITTED.TOO_LARGE },
+      { path: "data/fixture.json", omitted: PATCH_OMITTED.TOO_LARGE },
+    ],
+  );
+});
