@@ -1,5 +1,6 @@
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
+import type { SetupStepsProps } from "../onboarding/setup-steps.js";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
 import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -74,6 +75,8 @@ const agentTab = onDemand(() => import("../tasks/agent-tab.js"));
 
 const managerChat = onDemand(() => import("../tasks/manager-chat-tab.js"));
 
+const setupSteps = onDemand(() => import("../onboarding/setup-steps.js"));
+
 const managerSettings = onDemand(() =>
   Promise.all([import("./manager-settings-body.js"), loadMarkdown()]).then(([body]) => body),
 );
@@ -122,6 +125,13 @@ export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = dr
   managerSettings,
   (loaded) => loaded.ManagerSettingsBody,
 );
+
+export const SETUP_STEPS: ComponentType<SetupStepsProps> = drawnOnDemand(
+  setupSteps,
+  (loaded) => loaded.SetupSteps,
+);
+
+export const setupStepsLoaded = setupSteps.loaded;
 
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 

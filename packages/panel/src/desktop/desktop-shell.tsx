@@ -69,7 +69,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
-import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { useSetupGate } from "../onboarding/setup-gate.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
@@ -112,7 +112,12 @@ import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
-import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
+import {
+  AGENT_ROUTE_PAGE,
+  agentPageLoaded,
+  SETUP_STEPS,
+  setupStepsLoaded,
+} from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
@@ -1134,14 +1139,20 @@ export function DesktopShell({
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
           {setup === SETUP_GATE.OWED ? (
-            <SetupSteps
-              tasks={tasks}
-              accountId={signedInId}
-              onFinish={() => {
-                setFinishedHere(signedInId);
-                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
-              }}
-            />
+            <LazyBoundary
+              fallback={null}
+              loaded={setupStepsLoaded}
+              landedFailure={LANDED_FAILURE.PASSED_UP}
+            >
+              <SETUP_STEPS
+                tasks={tasks}
+                accountId={signedInId}
+                onFinish={() => {
+                  setFinishedHere(signedInId);
+                  tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
+                }}
+              />
+            </LazyBoundary>
           ) : null}
         </div>
       </ScrollArea>
