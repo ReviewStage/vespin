@@ -182,6 +182,8 @@ const setCommand = Command.make(
   { provider: providerArgument, plan: planFlag },
   ({ provider, plan }) =>
     Effect.gen(function* () {
+      if (plan && planKindOf(provider) === undefined) return yield* noPlan(provider);
+
       if (plan && provider !== PROVIDER_KEY_PROVIDER.ANTHROPIC) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,

@@ -35,6 +35,11 @@ tester.run("providers-from-one-list", providersFromOneListRule, {
       errors: [{ messageId: "handListed" }],
     },
     {
+      code: "const drawn = [...shown, MODEL_PROVIDER.CURSOR, MODEL_PROVIDER.GOOGLE];",
+      filename: PANEL_FILE,
+      errors: [{ messageId: "handListed" }],
+    },
+    {
       code: "const keys = [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.GOOGLE];",
       filename: PANEL_FILE,
       errors: [{ messageId: "handListed" }],

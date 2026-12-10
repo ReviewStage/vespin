@@ -36,8 +36,7 @@ export const providersFromOneListRule = defineRule({
       },
       ArrayExpression(node) {
         const { elements } = node;
-
-        if (elements.length < LEAST_LISTED || !elements.every(namesProvider)) return;
+        if (elements.filter(namesProvider).length < LEAST_LISTED) return;
         context.report({ node, messageId: "handListed" });
       },
     };
