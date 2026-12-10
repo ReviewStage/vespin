@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -12,8 +13,9 @@ import {
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
-import type { DatabaseServices } from "@repo/database/core/query";
-import { getTestDB } from "@repo/database/testing";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
@@ -178,9 +180,23 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
       Context.add(context, SandboxRegistry, sandboxRegistryOver(api)),
     );
 
+    const userId = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+    const session = `wrun_${randomUUID()}`;
+
+    yield* Database.use((db) =>
+      db.insert(agentSessionSandboxTable).values({
+        sessionId: session,
+        agentId,
+        provider: api.provider,
+        instanceId: standing.name,
+        recordedAt: new Date(0),
+      }),
+    );
+
     const place = {
       machine: AGENT_MACHINE.VERCEL,
-      session: "session-home",
+      session,
       name: nameOf(standing.name),
       running: runningOf(standing.running),
     };

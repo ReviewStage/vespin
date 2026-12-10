@@ -169,9 +169,11 @@ const builderOpened = (
   services: ReturnType<typeof copyingSandbox>["services"],
 ) =>
   Effect.gen(function* () {
-    const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
-      Effect.provide(services),
-    );
+    const opened = yield* driveBuildOpened(
+      workspaceId,
+      MEMORY_PROVIDER,
+      DRIVE_BASE_MISSING.WAIT,
+    ).pipe(Effect.provide(services));
 
     assert.ok(opened !== null && !("waitingForBase" in opened));
 
@@ -193,7 +195,7 @@ const fourVcpuSeedSealed = Effect.gen(function* () {
   const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
   assert.ok(round !== null);
   const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
-  yield* driveBuildClosed(workspaceId, undefined, { builder, landed: polled.landed }).pipe(
+  yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, { builder, landed: polled.landed }).pipe(
     Effect.provide(services),
   );
 
@@ -321,7 +323,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         const opened = yield* sizeStoreUnreadable(
           Effect.exit(
-            driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
+            driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.WAIT).pipe(
               Effect.provide(services),
             ),
           ),
@@ -362,9 +364,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           { repository: MONOLITH, failure: "fatal: early EOF" },
         ]);
 
-        yield* driveBuildClosed(workspaceId, undefined, { builder, landed: second.landed }).pipe(
-          Effect.provide(services),
-        );
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+          builder,
+          landed: second.landed,
+        }).pipe(Effect.provide(services));
 
         const [snapshot] = sandbox.state.snapshots;
         assert.ok(snapshot !== undefined);
@@ -401,7 +404,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           Effect.provide(services),
         );
 
-        yield* driveBuildClosed(workspaceId, undefined, {
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
           builder: first,
           landed: firstPolled.landed,
         }).pipe(Effect.provide(services));
@@ -421,7 +424,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         );
 
         const nextPolled = yield* driveRoundPolled(next, nextRound).pipe(Effect.provide(services));
-        yield* driveBuildClosed(workspaceId, undefined, {
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
           builder: next,
           landed: nextPolled.landed,
         }).pipe(Effect.provide(services));
@@ -451,7 +454,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       const firstRound = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
       assert.ok(firstRound !== null);
       const firstPolled = yield* driveRoundPolled(first, firstRound).pipe(Effect.provide(services));
-      yield* driveBuildClosed(workspaceId, undefined, {
+      yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
         builder: first,
         landed: firstPolled.landed,
       }).pipe(Effect.provide(services));
@@ -576,7 +579,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 
-        yield* driveBuildClosed(workspaceId, undefined, { builder, landed: [] }).pipe(
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, { builder, landed: [] }).pipe(
           Effect.provide(services),
         );
 
@@ -603,7 +606,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 
-        const closed = yield* driveBuildClosed(workspaceId, undefined, {
+        const closed = yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
           builder,
           landed: [RELAY],
         }).pipe(Effect.provide(services), Effect.exit);
@@ -637,7 +640,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         const waiting = yield* driveBuildOpened(
           workspaceId,
-          undefined,
+          MEMORY_PROVIDER,
           DRIVE_BASE_MISSING.WAIT,
         ).pipe(Effect.provide(services));
 
@@ -645,7 +648,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         assert.equal(sandbox.state.sandboxes.size, 0);
 
         const failed = yield* Effect.flip(
-          driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.FAIL).pipe(
+          driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.FAIL).pipe(
             Effect.provide(services),
           ),
         );
@@ -665,9 +668,11 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       yield* builderOpened(workspaceId, services);
       yield* turnQueued(member, workspaceId, LIVE_PICKUP);
 
-      const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
-        Effect.provide(services),
-      );
+      const opened = yield* driveBuildOpened(
+        workspaceId,
+        MEMORY_PROVIDER,
+        DRIVE_BASE_MISSING.WAIT,
+      ).pipe(Effect.provide(services));
 
       assert.equal(opened, null);
       assert.equal(sandbox.state.made.length, 1);
@@ -717,9 +722,11 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         logger,
       );
 
-      const opened = yield* driveBuildOpened(workspaceId, undefined, DRIVE_BASE_MISSING.WAIT).pipe(
-        Effect.provide(services),
-      );
+      const opened = yield* driveBuildOpened(
+        workspaceId,
+        MEMORY_PROVIDER,
+        DRIVE_BASE_MISSING.WAIT,
+      ).pipe(Effect.provide(services));
 
       assert.equal(opened, null);
       assert.ok(

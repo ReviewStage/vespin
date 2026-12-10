@@ -23,6 +23,7 @@ const PLACEMENT = {
   UNREAD: "the agent's sandbox placement could not be read",
   UNKNOWN: "the agent is placed on a sandbox provider this deployment does not know",
   ON_DEVICE: "the agent runs on a device, which places no cloud sandbox",
+  UNOWNED: "the session records no sandbox and belongs to no agent, so it has no provider",
 } as const;
 
 function unavailable(detail: string, retryable: boolean): SandboxUnavailable {
@@ -131,7 +132,7 @@ export const sessionPlacedSandbox = (
 
       return yield* Option.isSome(agent)
         ? agentPlacedSandbox(agent.value)
-        : registry.cloud(registry.deploymentDefault);
+        : unavailable(PLACEMENT.UNOWNED, false);
     }
 
     if (recorded.value === null) return yield* unavailable(PLACEMENT.UNKNOWN, false);
@@ -149,13 +150,11 @@ export const onAgentSandbox = <A, E, R>(
 > => Effect.flatMap(agentPlacedSandbox(agentId), (api) => Effect.provideService(use, Sandbox, api));
 
 export const onProviderSandbox = <A, E, R>(
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   use: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SandboxUnavailable, Exclude<R, Sandbox> | SandboxRegistry> =>
   Effect.flatMap(SandboxRegistry, (registry) =>
-    Effect.flatMap(registry.cloud(provider ?? registry.deploymentDefault), (api) =>
-      Effect.provideService(use, Sandbox, api),
-    ),
+    Effect.flatMap(registry.cloud(provider), (api) => Effect.provideService(use, Sandbox, api)),
   );
 
 export const workspaceSandboxProvider = (

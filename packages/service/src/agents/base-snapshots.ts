@@ -100,7 +100,7 @@ type PublishOutcome = (typeof PUBLISH_OUTCOME)[keyof typeof PUBLISH_OUTCOME];
 const buildMessageSchema = Schema.Struct({
   provisionHash: Schema.String,
   vcpus: Schema.Number,
-  provider: Schema.optionalKey(Schema.String),
+  provider: Schema.String,
 });
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
@@ -351,7 +351,7 @@ const consumeBaseSnapshotBuild = (
 const consumeOnProvider = (message: BaseSnapshotMessage) =>
   Effect.gen(function* () {
     const registry = yield* SandboxRegistry;
-    const asked = message.provider ?? registry.deploymentDefault;
+    const asked = message.provider;
     const provider = registry.cloudProviders.find((each) => each === asked);
 
     if (provider === undefined) {

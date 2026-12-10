@@ -173,7 +173,7 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
   );
 
   it.effect(
-    "reaches a recorded session's sandbox, and an unrecorded session's, on its agent's provider rather than the deployment's default",
+    "reaches a recorded session's sandbox, and an unrecorded session's, on its agent's provider rather than the deployment's default, and refuses a session of no agent",
     () =>
       Effect.gen(function* () {
         const { agent } = yield* openPlacedWorkspace;
@@ -214,10 +214,15 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
           Effect.provideService(SandboxRegistry, registry),
         );
 
+        const unowned = yield* Effect.flip(sessionPlacedSandbox(`wrun_${randomUUID()}`)).pipe(
+          Effect.provideService(SandboxRegistry, registry),
+        );
+
         assert.deepEqual(
           reached.map((api) => api === host),
           [true, true],
         );
+        assert.deepEqual([unowned._tag, unowned.retryable], ["SandboxUnavailable", false]);
       }),
   );
 });
