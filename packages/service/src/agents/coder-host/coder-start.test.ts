@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
@@ -15,7 +16,7 @@ import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -116,6 +117,27 @@ const withGemini = Layer.mergeAll(
       name: GEMINI.name,
       provider: MODEL_PROVIDER.GOOGLE,
       efforts: ["low", "medium", "high"],
+    },
+  ]),
+);
+
+const ULTRAFAST = "openai/gpt-6.2-astra-ultrafast";
+
+const withUltrafast = Layer.mergeAll(
+  githubReaching(INSTALLATIONS).layer,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+    {
+      id: ULTRAFAST,
+      name: "GPT-6.2 Astra Ultrafast",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high"],
+      credentials: [PROVIDER_KEY_KIND.API_KEY],
     },
   ]),
 );
@@ -502,6 +524,45 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           choice: undefined,
           runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
         }).pipe(Effect.provide(withGemini));
+
+        assert.deepEqual(
+          [started.agent.model, started.agent.deviceId],
+          [AGENT_DEFAULT_CHOICE.model, studio],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac that names no model passes over a saved default that Mac's sign-in cannot run",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
+        yield* writeAccountPreferences(owner, { agent: { model: ULTRAFAST, effort: "medium" } });
+        const workspaceId = yield* openWorkspace(owner);
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const studio = randomUUID();
+
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          codexExecutable: "/opt/homebrew/bin/codex",
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        const { agentSessions } = fakeAgentSessions();
+
+        const started = yield* startAgent(agentSessions, owner, {
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(withUltrafast));
 
         assert.deepEqual(
           [started.agent.model, started.agent.deviceId],

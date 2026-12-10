@@ -60,7 +60,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
@@ -707,11 +707,16 @@ const macDefaultChoice = Effect.fnUntraced(function* (
   userId: string,
   deviceId: string,
   accountDefault: ModelChoice,
-): Effect.fn.Return<ModelChoice, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<ModelChoice, HostedRefusal, DatabaseServices | ModelCatalog> {
   const runs = yield* hostedStoreOrUnavailable(macProvidersOf(userId, deviceId));
   const provider = providerModelOf(accountDefault.model)?.provider;
 
-  if (provider !== undefined && runs.includes(provider)) return accountDefault;
+  if (provider !== undefined && runs.includes(provider)) {
+    const listed = yield* (yield* ModelCatalog).read;
+    const plan = HARNESS_SPEC[harnessOfProvider(provider)].plan;
+
+    if (signInRefusalOf(listed, accountDefault.model, plan) === undefined) return accountDefault;
+  }
 
   return connectedDefaultChoice((each) => runs.includes(each));
 });
