@@ -2,6 +2,7 @@ import { parsedUrl } from "./parsed-url.js";
 
 const GOOGLE_PICTURE_HOST = "googleusercontent.com";
 const GITHUB_PICTURE_HOST = "avatars.githubusercontent.com";
+const SLACK_PICTURE_HOST = "avatars.slack-edge.com";
 
 const GOOGLE_PICTURE_SIZE = /=s\d+(-c)?$/u;
 
@@ -30,6 +31,12 @@ export function pinnedPictureUrl(value: string | null | undefined): string | und
   const googleHosted = host === GOOGLE_PICTURE_HOST || host.endsWith(`.${GOOGLE_PICTURE_HOST}`);
 
   return googleHosted || host === GITHUB_PICTURE_HOST ? url.toString() : undefined;
+}
+
+export function slackAvatarUrl(value: string | undefined): string | undefined {
+  const url = httpsUrl(value);
+
+  return url?.hostname === SLACK_PICTURE_HOST ? url.toString() : undefined;
 }
 
 export function pictureOf(image: string | null): { readonly pictureUrl?: string } {

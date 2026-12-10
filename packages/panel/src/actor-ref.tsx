@@ -311,7 +311,10 @@ function Face({
         <PersonDisc id={actor.login} name={actor.login} pictureUrl={actor.avatarUrl} size={size} />
       );
     case ACTOR_KIND.SOMEONE:
-      if (actor.reason === SOMEONE_REASON.FORMER && actor.name !== undefined) {
+      if (
+        actor.name !== undefined &&
+        (actor.reason === SOMEONE_REASON.FORMER || actor.pictureUrl !== undefined)
+      ) {
         return (
           <PersonDisc
             id={actor.userId ?? actor.name}

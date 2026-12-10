@@ -305,6 +305,8 @@ function senderOf(sent: LineSent | undefined): NonNullable<ReplayStep["sender"]>
       return { kind: REPLAY_SENDER.AUTOMATION };
     case MESSAGE_SENDER.GITHUB:
       return { kind: REPLAY_SENDER.GITHUB };
+    case MESSAGE_SENDER.SLACK:
+      return { kind: REPLAY_SENDER.MEMBER };
     case MESSAGE_SENDER.AGENT:
       return { kind: REPLAY_SENDER.AGENT };
   }
@@ -322,6 +324,7 @@ export function senderName(sent: LineSent | undefined): string {
       return sent.name;
     case MESSAGE_SENDER.GITHUB:
       return sent.login;
+    case MESSAGE_SENDER.SLACK:
     case MESSAGE_SENDER.AGENT:
       return sent.name;
   }

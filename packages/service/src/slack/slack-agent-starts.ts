@@ -91,6 +91,7 @@ import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import {
   SlackBot,
   type SlackMessageContent,
+  type SlackTeammate,
   type SlackThreadMessage,
   type SlackUpload,
   type SlackWorkspaceBot,
@@ -145,6 +146,8 @@ const HEARD_EMOJI = "eyes";
 
 const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
+  UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
+  NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
   NOT_RECIPIENT: `This thread was sent to another ${PRODUCT_NAME} member, so I didn't post your reply.`,
 } as const;
 
@@ -578,6 +581,27 @@ function withThread(lines: readonly string[], earlier: readonly string[]): strin
   ].join("\n\n");
 }
 
+function boundedOf(value: string | undefined, chars: number): string | undefined {
+  const trimmed = value?.trim();
+
+  return trimmed === undefined || trimmed === "" || trimmed.length > chars ? undefined : trimmed;
+}
+
+function teammateLine(addressed: SlackAddressed, teammate: SlackTeammate) {
+  const by = boundedOf(teammate.name, SLACK_LINE_BOUNDS.NAME_CHARS);
+  const avatar = boundedOf(teammate.avatar, SLACK_LINE_BOUNDS.URL_CHARS);
+  const user = boundedOf(addressed.slackUserId, SLACK_LINE_BOUNDS.ID_CHARS);
+  const channel = boundedOf(addressed.channel, SLACK_LINE_BOUNDS.ID_CHARS);
+
+  return {
+    outside_words: true,
+    ...(by === undefined ? undefined : { by }),
+    ...(user === undefined ? undefined : { by_user: user }),
+    ...(avatar === undefined ? undefined : { by_avatar: avatar }),
+    ...(channel === undefined ? undefined : { slack_channel: channel }),
+  };
+}
+
 function startPrompt(
   addressed: SlackAddressed,
   earlier: readonly string[],
@@ -604,6 +628,7 @@ function slackLine(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   outside = false,
+  teammate?: SlackTeammate,
 ): SlackLineMetadata {
   const words = addressed.text.slice(0, SLACK_LINE_BOUNDS.WORDS_CHARS);
 
@@ -616,6 +641,7 @@ function slackLine(
     words,
     ...(url === undefined ? undefined : { url }),
     ...(outside ? { outside_words: true } : undefined),
+    ...(teammate === undefined ? undefined : teammateLine(addressed, teammate)),
   };
 }
 
@@ -639,10 +665,17 @@ function followUpPrompt(
   );
 }
 
+function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {
+  return teammate === undefined
+    ? "A member"
+    : `${teammate.name} (Slack user \`${addressed.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours,`;
+}
+
 function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
   chatRoot: string,
+  teammate: SlackTeammate | undefined,
   earlier: readonly string[],
 ): string {
   const where = Option.match(permalink, {
@@ -654,7 +687,7 @@ function managerFollowUpPrompt(
     [
       addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
       "---",
-      `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
+      `${slackWriterOf(addressed, teammate)} wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
     ],
     earlier,
   );
@@ -668,6 +701,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
   source: Agent,
   permalink: Option.Option<string>,
   attachments: readonly AgentAttachment[],
+  teammate?: SlackTeammate,
 ) {
   const thread = threadOf(addressed);
 
@@ -694,7 +728,7 @@ const continueFromSlack = Effect.fnUntraced(function* (
       from: { agentId: source.id },
       summaryModel,
       cause: yield* slackCause(addressed, organizationId, userId),
-      carried: slackLine(addressed, permalink, outside),
+      carried: slackLine(addressed, permalink, outside, teammate),
       serverWords: addressed.text,
     }),
   );
@@ -727,6 +761,7 @@ const sendToAgent = Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   earlier: readonly SlackThreadMessage[] = [],
+  teammate?: SlackTeammate,
 ) {
   const naming = yield* mentionNaming(bot, heard, organizationId, userId);
   const { addressed, earlierLines } = yield* namedAddressed(naming, heard, earlier);
@@ -750,7 +785,7 @@ const sendToAgent = Effect.fnUntraced(function* (
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
 
   if (manager) yield* touchSlackAgentThread(kept);
-  const line = slackLine(addressed, permalink);
+  const line = slackLine(addressed, permalink, false, teammate);
 
   const chat = manager
     ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
@@ -766,11 +801,20 @@ const sendToAgent = Effect.fnUntraced(function* (
         text:
           chat === undefined
             ? followUpPrompt(addressed, permalink, earlierLines)
-            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id, earlierLines),
+            : managerFollowUpPrompt(
+                addressed,
+                permalink,
+                chat.threadRoot ?? chat.id,
+                teammate,
+                earlierLines,
+              ),
         attachments,
         serverWords: addressed.text,
         clientKey: addressed.eventId,
-        sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        sender:
+          teammate === undefined
+            ? { kind: MESSAGE_SENDER.MEMBER, userId }
+            : { kind: MESSAGE_SENDER.SLACK, name: teammate.name },
         metadata: line,
         chat,
       },
@@ -786,6 +830,7 @@ const sendToAgent = Effect.fnUntraced(function* (
       agent.value,
       permalink,
       attachments,
+      teammate,
     );
 
     return;
@@ -1120,14 +1165,31 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
   const email = bot.userEmail(addressed.slackUserId);
   const member = yield* memberIn(bot, email, organizationId, addressed);
 
-  if (Option.isNone(member)) {
+  const read = Option.isSome(member)
+    ? Result.succeed(Option.none<SlackTeammate>())
+    : yield* Effect.result(bot.teammate(addressed.slackUserId, addressed.teamId));
+
+  if (Result.isFailure(read)) {
+    yield* Effect.logWarning("a Slack teammate could not be read", read.failure.message);
+
     if (!addressed.overheard) {
-      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
+      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.UNREAD_TEAMMATE));
     }
 
     return;
   }
 
+  const teammate = read.success;
+
+  if (Option.isNone(member) && Option.isNone(teammate)) {
+    if (!addressed.overheard) {
+      yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NOT_TEAMMATE));
+    }
+
+    return;
+  }
+
+  const userId = Option.getOrElse(member, () => manager.value.userId);
   const heard = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
 
   const earlier =
@@ -1140,11 +1202,19 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     channelId: addressed.channel,
     threadTs: thread,
     agentId: managerId,
-    userId: member.value,
+    userId,
     origin: SLACK_THREAD_ORIGIN.MANAGER_APP,
     startTs: addressed.ts,
   });
-  yield* sendToAgent(bot, addressed, organizationId, member.value, managerId, earlier);
+  yield* sendToAgent(
+    bot,
+    addressed,
+    organizationId,
+    userId,
+    managerId,
+    earlier,
+    Option.getOrUndefined(teammate),
+  );
 });
 
 export function slackManagerInbound(

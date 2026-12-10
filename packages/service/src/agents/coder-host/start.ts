@@ -633,6 +633,10 @@ function openingOf(
     };
   }
 
+  if (carried?.by !== undefined) {
+    return { sender: { kind: MESSAGE_SENDER.SLACK, name: carried.by }, metadata: carried };
+  }
+
   if (carried !== undefined) {
     return { sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId }, metadata: carried };
   }

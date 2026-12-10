@@ -3641,6 +3641,7 @@ export type LineSent =
       readonly automationId: string | undefined;
     }
   | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
+  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
   | {
       readonly kind: typeof MESSAGE_SENDER.AGENT;
       readonly name: string;
@@ -3721,6 +3722,10 @@ function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined 
       return row.senderName === null
         ? undefined
         : { kind: MESSAGE_SENDER.GITHUB, login: row.senderName };
+    case MESSAGE_SENDER.SLACK:
+      return row.senderName === null
+        ? undefined
+        : { kind: MESSAGE_SENDER.SLACK, name: row.senderName };
     case MESSAGE_SENDER.AGENT:
       return row.senderName === null
         ? undefined

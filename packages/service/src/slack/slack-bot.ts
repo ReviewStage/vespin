@@ -196,6 +196,10 @@ export interface SlackWorkspaceBot {
   ) => Effect.Effect<Option.Option<SlackThreadedMessage>>;
   readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   readonly userEmail: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  readonly teammate: (
+    slackUserId: string,
+    teamId: string,
+  ) => Effect.Effect<Option.Option<SlackTeammate>, SlackBotFailure>;
   readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   readonly join: (channel: string) => Effect.Effect<boolean>;
@@ -203,6 +207,11 @@ export interface SlackWorkspaceBot {
   readonly react: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly unreact: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
+}
+
+export interface SlackTeammate {
+  readonly name: string;
+  readonly avatar?: string;
 }
 
 export interface SlackAgentBot extends SlackWorkspaceBot {
@@ -254,15 +263,51 @@ const UserInfoSchema = Schema.Struct({
   user: Schema.Struct({
     name: Schema.optional(Schema.String),
     real_name: Schema.optional(Schema.String),
+    team_id: Schema.optional(Schema.String),
+    deleted: Schema.optional(Schema.Boolean),
+    is_bot: Schema.optional(Schema.Boolean),
+    is_app_user: Schema.optional(Schema.Boolean),
+    is_restricted: Schema.optional(Schema.Boolean),
+    is_ultra_restricted: Schema.optional(Schema.Boolean),
+    is_stranger: Schema.optional(Schema.Boolean),
     profile: Schema.optional(
       Schema.Struct({
         email: Schema.optional(Schema.String),
         display_name: Schema.optional(Schema.String),
         real_name: Schema.optional(Schema.String),
+        image_192: Schema.optional(Schema.String),
+        image_72: Schema.optional(Schema.String),
       }),
     ),
   }),
 });
+
+type SlackUserInfo = (typeof UserInfoSchema.Type)["user"];
+
+function fullMemberOf(user: SlackUserInfo, teamId: string): boolean {
+  return (
+    user.team_id === teamId &&
+    user.deleted !== true &&
+    user.is_bot !== true &&
+    user.is_app_user !== true &&
+    user.is_restricted !== true &&
+    user.is_ultra_restricted !== true &&
+    user.is_stranger !== true
+  );
+}
+
+function teammateOf(user: SlackUserInfo, teamId: string): Option.Option<SlackTeammate> {
+  if (!fullMemberOf(user, teamId)) return Option.none();
+
+  return Option.map(
+    firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
+    (name): SlackTeammate => {
+      const avatar = user.profile?.image_192 ?? user.profile?.image_72;
+
+      return avatar === undefined ? { name } : { name, avatar };
+    },
+  );
+}
 
 const ChannelsSchema = Schema.Struct({
   channels: Schema.Array(
@@ -717,6 +762,7 @@ function slackWorkspaceBotOver(
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      teammate: () => Effect.succeedNone,
       channelName: () => Effect.succeedNone,
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
@@ -860,6 +906,11 @@ function slackWorkspaceBotOver(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
         Effect.catch(swallowed<string>("read a member's email")),
+      ),
+    teammate: (slackUserId, teamId) =>
+      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
+        Effect.map((answer) => teammateOf(answer.user, teamId)),
       ),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
