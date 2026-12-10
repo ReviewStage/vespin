@@ -19,16 +19,17 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type {
-  ComposerChip,
-  ComposerEditorHandle,
-  ComposerEditorProps,
-  ComposerFileCopies,
-  ComposerInput,
-  ComposerTrigger,
-  DescriptionEditorModule,
-  MentionNode,
-  MentionNodeDoors,
+import {
+  COMPOSER_INPUT,
+  type ComposerChip,
+  type ComposerEditorHandle,
+  type ComposerEditorProps,
+  type ComposerFileCopies,
+  type ComposerInput,
+  type ComposerTrigger,
+  type DescriptionEditorModule,
+  type MentionNode,
+  type MentionNodeDoors,
 } from "../description-editor/contract.js";
 import { useEditedLinksHost } from "../link-menu.js";
 import { type KeystrokeSpanName, PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
@@ -557,7 +558,7 @@ export function ComposerField({
   useLayoutEffect(() => editor.current?.setAria(aria));
 
   return (
-    <ComposerFieldRoom ref={roomHost} disabled={aria["aria-disabled"] === "true"}>
+    <ComposerFieldRoom ref={roomHost} disabled={input === COMPOSER_INPUT.DISABLED}>
       {draft === "" ? <ComposerPlaceholder>{placeholder}</ComposerPlaceholder> : null}
       {module === undefined ? <ComposerInputLoading /> : <div ref={host} />}
       {chips.map((each) =>
