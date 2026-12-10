@@ -133,7 +133,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
 
   const retry = () =>
     void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Reading the workspace's connections again did not go.", cause),
+      console.error("Failed to refetch workspace connections.", cause),
     );
 
   const open = (service: OutsideService) =>

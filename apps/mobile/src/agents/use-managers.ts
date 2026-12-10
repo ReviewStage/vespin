@@ -51,7 +51,7 @@ const NO_MANAGERS: readonly ListedAgent[] = [];
 const NO_REPLIES: readonly ManagerChatLine[] = [];
 
 function lookRefused(cause: unknown): void {
-  console.error("The look at a Manager's chat did not go.", cause);
+  console.error("Failed to mark the Manager's chat as read.", cause);
 }
 
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
@@ -359,7 +359,7 @@ export function useCreateManager(
 
     const create = () =>
       acts[ACT_KIND.AGENTS_CREATE_MANAGER](request).catch((cause: unknown) => {
-        console.error("The Manager's Create did not go.", cause);
+        console.error("Failed to create the Manager.", cause);
 
         return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
       });
