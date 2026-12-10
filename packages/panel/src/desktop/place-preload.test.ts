@@ -29,10 +29,12 @@ test("a door offered only after the window went idle still preloads at idle", ()
   const idle: (() => void)[] = [];
   vi.stubGlobal("requestIdleCallback", (run: () => void) => idle.push(run));
   vi.stubGlobal("cancelIdleCallback", () => undefined);
+
   const runIdle = () =>
     act(() => {
       for (const run of idle.splice(0)) run();
     });
+
   const preloads: string[] = [];
   root = createRoot(document.createElement("div"));
 
