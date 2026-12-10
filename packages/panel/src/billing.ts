@@ -19,6 +19,8 @@ import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
 
 const MICRO_USD_PER_USD = 1_000_000;
 
+const BILLING_READ_FRESH_MS = 30_000;
+
 export function dollarsOf(microUsd: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     microUsd / MICRO_USD_PER_USD,
@@ -74,6 +76,7 @@ export function billingTokensQuery(workspaceId: string, range: DayRange, manages
   return queryOptions({
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, range.from, range.to, manages],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, rangeAsked(workspaceId, range)),
+    staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
@@ -102,6 +105,7 @@ export function billingActivityQuery(
         ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
         member === undefined ? asked : { ...asked, userId: member },
       ),
+    staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,

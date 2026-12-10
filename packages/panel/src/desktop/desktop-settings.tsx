@@ -55,6 +55,7 @@ import {
 import { pageResetControl } from "../settings/reset.js";
 import { SettingsPanel, type SettingsPanelProps } from "../settings/settings-panel.js";
 import { experimentsShown, settingsRowsInput, shownWorkspace } from "../settings/settings-rows.js";
+import { useUsagePreload } from "../settings/usage-page.js";
 import { useSettingsWrites } from "../settings/writes.js";
 import {
   bestSettingsStop,
@@ -115,10 +116,12 @@ function SettingsPageRow({
   view,
   current,
   onOpen,
+  onPreload,
 }: {
   view: SettingsView;
   current: boolean;
   onOpen: () => void;
+  onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const page = settingsPageOf(view);
   const menu = useMenu(true);
@@ -131,6 +134,7 @@ function SettingsPageRow({
         icon={page.icon}
         current={current ? NAV_CURRENT.PAGE : undefined}
         roving
+        onPointerEnter={onPreload}
         onClick={onOpen}
         onOpenInTab={openInTab}
         contextMenu={links.length === 0 ? undefined : menu.contextMenu()}
@@ -291,6 +295,7 @@ export function DesktopSettings({
   const title = sub !== undefined ? INTEGRATION_NAME[sub] : named ? listed.name : shown.title;
   const writes = useSettingsWrites();
   const billing = useBillingShown(listed);
+  const preloadUsage = useUsagePreload(listed);
   const rows = settingsRowsInput({ ...settings, billing });
 
   const experiments = experimentsShown(
@@ -445,6 +450,7 @@ export function DesktopSettings({
                                 view={view}
                                 current={view === settings.view}
                                 onOpen={() => open(view)}
+                                onPreload={view === SETTINGS_VIEW.USAGE ? preloadUsage : undefined}
                               />
                             ))}
                           </Stack>

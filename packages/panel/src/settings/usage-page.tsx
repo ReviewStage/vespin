@@ -9,9 +9,9 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { billingTokensQuery } from "../billing.js";
+import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -132,6 +132,19 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
       />
     </>
   );
+}
+
+export function useUsagePreload(workspace: Workspace | undefined): (() => void) | undefined {
+  const client = useQueryClient();
+
+  if (workspace === undefined) return undefined;
+  const manages = managesWorkspace(workspace);
+
+  return () => {
+    const range = defaultUsageRange(usageToday());
+    void client.prefetchQuery(billingTokensQuery(workspace.id, range, manages));
+    void client.prefetchQuery(billingActivityQuery(workspace.id, undefined, manages));
+  };
 }
 
 export function UsagePage({ workspace }: { workspace: Workspace }): React.JSX.Element {
