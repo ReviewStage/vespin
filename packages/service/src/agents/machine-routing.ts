@@ -217,7 +217,7 @@ function whyNot(
   if (kind === MACHINE_COMMAND_KIND.COMPUTER && machine.computerUse === false) {
     return {
       code: MACHINE_UNREACHED.APPS_OFF,
-      words: `Not run: ${machine.name} doesn't let agents use its apps (Let agents use its apps is off for it in Settings › Machines). ${MACHINE_REFUSAL_NEXT.SETTING}`,
+      words: `Not run: ${machine.name} doesn't let agents use its apps (Let agents use its apps is off for it in Settings › Your machines). ${MACHINE_REFUSAL_NEXT.SETTING}`,
     };
   }
 
