@@ -39,12 +39,12 @@ export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
 export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
 
 export interface FeedFootStanding {
-  readonly onScreen: boolean;
+  readonly seen: boolean;
   readonly elsewhere: boolean;
 }
 
 export function feedFootOf(standing: FeedFootStanding): FeedFoot {
-  return standing.onScreen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
+  return standing.seen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
 }
 
 interface KeyedRow {

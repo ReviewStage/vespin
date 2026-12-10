@@ -120,14 +120,14 @@ function FeedAskSummary({
 }
 
 function FeedFootSlot({
-  onScreen,
+  seen,
   asking,
   readerId,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
-  readonly onScreen: boolean;
+  readonly seen: boolean;
   readonly asking: FeedAsking | undefined;
   readonly readerId: string | undefined;
   readonly elsewhere?: boolean | undefined;
@@ -144,7 +144,7 @@ function FeedFootSlot({
       <FeedAskSummary ask={ask} onOpenThread={onOpenThread} />
     );
 
-  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press, asked) : press;
+  return feedFootOf({ seen, elsewhere }) === FEED_FOOT.BOX ? box(press, asked) : press;
 }
 
 function ItemCardBox({
@@ -352,9 +352,9 @@ function TaskThreadCard({
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}
-      foot={(onScreen) => (
+      foot={(seen) => (
         <FeedFootSlot
-          onScreen={onScreen}
+          seen={seen}
           asking={entry}
           readerId={readerId}
           elsewhere={elsewhere}
@@ -525,9 +525,9 @@ function ManagerThreadCard({
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}
-      foot={(onScreen) => (
+      foot={(seen) => (
         <FeedFootSlot
-          onScreen={onScreen}
+          seen={seen}
           asking={asking}
           readerId={readerId}
           elsewhere={elsewhere}

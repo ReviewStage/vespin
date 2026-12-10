@@ -685,7 +685,7 @@ export function FeedCard({
   readonly reminder?: MessageReminded | undefined;
   readonly latest: FeedLatest | undefined;
   readonly onOpenThread: () => void;
-  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
+  readonly foot?: ((seen: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
   const viewed = useInViewModifiers(onInView);
@@ -775,21 +775,20 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   );
 }
 
-function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
-  const [onScreen, show] = useState(false);
+function CardFoot({ foot }: { readonly foot: (seen: boolean) => ReactNode }) {
+  const [seen, see] = useState(false);
 
   const modifiers = useMemo(
     () => [
       frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      onAppear(() => show(true)),
-      onDisappear(() => show(false)),
+      onAppear(() => see(true)),
     ],
     [],
   );
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2} modifiers={modifiers}>
-      {foot(onScreen)}
+      {foot(seen)}
     </VStack>
   );
 }
