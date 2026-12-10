@@ -6,7 +6,7 @@ appId: dev.vespin.ios
       fixture: inbox-asks
       agent: d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192
 - extendedWaitUntil:
-    visible: "Agents in this workspace start in Ask before edits.*"
+    visible: "Agents you start ask for approval before each step.*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
