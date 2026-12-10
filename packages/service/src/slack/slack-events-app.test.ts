@@ -1044,7 +1044,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "Send on a to-do answers with the steps ticked across its groups of ten in Slack, and with none ticked answers nothing",
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1088,8 +1088,19 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* pressed([]);
         const afterNone = yield* answered;
         yield* pressed([0, 11]);
+        yield* pressed([1]);
+
+        const notes = calls.flatMap((call) =>
+          call.method === "chat.postEphemeral" && call.args.user === slackUserId
+            ? [call.args.text]
+            : [],
+        );
 
         assert.deepEqual(afterNone, []);
+        assert.deepEqual(notes, [
+          "Tick the steps you did, then press Send.",
+          "This ask is no longer open, so your tap didn't answer it.",
+        ]);
         assert.deepEqual(
           (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
           [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
@@ -1463,7 +1474,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a Manager's ask mirrored to a Slack thread carries its options as buttons; a press from no member answers nothing, one from the member it waits on answers it and rewrites the post to the pick, and a plain reply in the thread answers the next ask in Vespin's chat",
+    "a Manager's ask mirrored to a Slack thread carries its options as buttons; a press from no member answers nothing and tells only them why, one from the member it waits on answers it and rewrites the post to the pick, and a plain reply in the thread answers the next ask in Vespin's chat",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls, "1700000007.000100")));
@@ -1586,6 +1597,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           );
 
         assert.deepEqual(afterStranger, [INBOX_ASK_STATUS.OPEN]);
+        assert.ok(
+          calls.some(
+            (call) =>
+              call.method === "chat.postEphemeral" &&
+              call.args.user === "U-nobody@app.test" &&
+              (call.args.text ?? "").startsWith("This ask waits on "),
+          ),
+        );
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
         assert.deepEqual(
           rewritten.map(([channel, ts, blocks]) => {

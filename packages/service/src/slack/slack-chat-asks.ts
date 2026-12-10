@@ -24,7 +24,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { agentInboxItemOfKey, inboxItemWaitsOn } from "../inbox/inbox-store.js";
+import { agentInboxItemOfKey, inboxItemWaitsOn, readInboxItem } from "../inbox/inbox-store.js";
 import type { SlackBlock } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
@@ -397,6 +397,32 @@ export function slackAnswerer(
   return Effect.map(inboxItemWaitsOn(itemId), (waitsOn) =>
     Option.filter(waitsOn, (member) => Option.contains(linked, member)),
   );
+}
+
+export interface ChatAskStanding {
+  readonly open: boolean;
+  readonly waitsOn: string | undefined;
+}
+
+export function chatAskStanding(
+  itemId: string,
+  askId: string,
+): Effect.Effect<Option.Option<ChatAskStanding>, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const waitsOn = yield* inboxItemWaitsOn(itemId);
+
+    if (Option.isNone(waitsOn)) return Option.none();
+    const stored = yield* readInboxItem(waitsOn.value, itemId);
+
+    return Option.map(stored, ({ item }) => {
+      const asked = (item.thread ?? []).find((message) => message.id === askId);
+
+      return {
+        open: asked?.ask?.status === INBOX_ASK_STATUS.OPEN,
+        waitsOn: inboxWaitsOn(item)?.name,
+      };
+    });
+  });
 }
 
 export function openChatAskInSlackThread(
