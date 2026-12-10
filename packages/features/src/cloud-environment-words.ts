@@ -18,7 +18,6 @@ export const CLOUD_ENVIRONMENT_HEAD = {
 export const SANDBOX_SIZE_WORDS = {
   CAPTION: "Running cloud agents switch to a new size the next time they start.",
   SIZE: "Size",
-  DEFAULT: "Default",
   LOCKED: "Only an owner or admin can change this",
   READ_FAILED: "The sandbox size could not be read.",
 } as const;
