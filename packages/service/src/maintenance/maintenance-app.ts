@@ -1,12 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
-import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
-import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/reconcile.js";
+import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
@@ -61,8 +60,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
     pruneSyncLog: (now) => pruneSyncLog(new Date(now)),
-    reconcileAgents: (now, late) =>
-      Effect.provideService(reconcileAgents(now, late), HttpClient.HttpClient, http),
     republishTurns: republishQueuedTurns,
     keepSandboxesUp: keepRunningSandboxesUp,
     resumeWaitedTurns,
@@ -76,7 +73,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
         Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
       ),
-    pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),

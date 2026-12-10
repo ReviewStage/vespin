@@ -765,10 +765,18 @@ export function inboxThreadLetGo<
     .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
 }
 
+export const inboxSlackAuthorSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  picture: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxSlackAuthor = typeof inboxSlackAuthorSchema.Type;
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
   member: EffectSchema.optionalKey(memberRefSchema),
+  slackAuthor: EffectSchema.optionalKey(inboxSlackAuthorSchema),
   text: EffectSchema.String,
   files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),
   ask: optionalReadingUnknown(inboxReadAskSchema),

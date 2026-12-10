@@ -157,6 +157,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
   inboxThreadTab,
+  STRIP_TAB_KIND,
   TAB_WORDS,
   type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
@@ -198,6 +199,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -1677,6 +1679,7 @@ function ThreadMessageLine({
           message.authorUserId === null
             ? undefined
             : { userId: message.authorUserId, name: message.authorName },
+        slackAuthor: chatSlackAuthor(message),
       };
 
   return (
@@ -3713,6 +3716,20 @@ function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): str
   }
 }
 
+function entryHoldsThread(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  tab: ThreadStripTab,
+): boolean {
+  switch (entry.kind) {
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.thread.agentId === tab.manager && entry.thread.rootId === tab.thread;
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.agentId === tab.manager && chatAskMessage(entry.item) === tab.thread;
+    case FEED_ENTRY.AGENT_FAILED:
+      return false;
+  }
+}
+
 function paneHoldsFocus(mark: HTMLElement | null): boolean {
   const pane = mark?.closest(THREAD_PANE);
   const focused = document.activeElement;
@@ -3766,15 +3783,79 @@ export function ThreadStanding({
   root: string;
   keys: boolean;
 }): React.JSX.Element | null {
+  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+
+  return (
+    <GroupsStanding
+      tasks={tasks}
+      agents={agents}
+      groups={groups}
+      managerId={managerId}
+      workspaceId={workspaceId}
+      holds={(entry) => entryRoot(entry) === root}
+      keys={keys}
+    />
+  );
+}
+
+export function FeedThreadStanding({
+  tasks,
+  agents,
+  groups,
+  workspaceId,
+  tab,
+  keys,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  workspaceId: string | undefined;
+  tab: ThreadStripTab | InboxThreadStripTab;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const holds = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
+    tab.kind === STRIP_TAB_KIND.THREAD
+      ? entryHoldsThread(entry, tab)
+      : entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === tab.inboxThread;
+
+  return workspaceId === undefined ? null : (
+    <GroupsStanding
+      tasks={tasks}
+      agents={agents}
+      groups={groups}
+      managerId={undefined}
+      workspaceId={workspaceId}
+      holds={holds}
+      keys={keys}
+    />
+  );
+}
+
+function GroupsStanding({
+  tasks,
+  agents,
+  groups,
+  managerId,
+  workspaceId,
+  holds,
+  keys,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  managerId: string | undefined;
+  workspaceId: string;
+  holds: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => boolean;
+  keys: boolean;
+}): React.JSX.Element | null {
   const readerId = tasks.me;
   const now = useMinute();
   const marks = useInboxReadMarks({ workspaceId, readerId });
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const { threads } = useFeedThreads(readerId, workspaceId);
-  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
-  const entry = useMemo(
+  const entries = useMemo(
     () =>
       inboxFeedEntries({
         groups,
@@ -3783,9 +3864,11 @@ export function ThreadStanding({
         readerId,
         now,
         managerId,
-      }).find((each) => entryRoot(each) === root),
-    [threads, groups, readerId, now, managerId, root],
+      }),
+    [threads, groups, readerId, now, managerId],
   );
+
+  const entry = entries.find(holds);
 
   const doors: CardDoors = useMemo(
     () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),

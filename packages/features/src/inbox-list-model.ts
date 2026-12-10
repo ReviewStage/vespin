@@ -1,4 +1,5 @@
 import { Predicate } from "effect";
+import { slackAvatarUrl } from "./account-picture.js";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
 import {
@@ -39,6 +40,7 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  type InboxSlackAuthor,
   inboxWaitsOn,
   optionFileIds,
   optionsCarryMedia,
@@ -283,6 +285,7 @@ interface ItemLine {
   readonly heard: string;
   readonly byAgent: boolean;
   readonly member: InboxMember | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
   readonly pieces: readonly InboxLinePiece[];
 }
 
@@ -335,6 +338,7 @@ function itemLine(item: InboxRow): ItemLine {
           heard: last === undefined ? "" : lastWords(digest, last, heardWords),
           byAgent: last === undefined || last.author === INBOX_MESSAGE_AUTHOR.AGENT,
           member: last?.member,
+          slackAuthor: last?.slackAuthor,
         };
 
   itemLines.set(item, line);
@@ -358,7 +362,11 @@ type InboxDid = (typeof INBOX_DID)[keyof typeof INBOX_DID];
 
 type InboxActor =
   | { readonly agent: true }
-  | { readonly agent: false; readonly member: InboxMember | undefined };
+  | {
+      readonly agent: false;
+      readonly member: InboxMember | undefined;
+      readonly slackAuthor?: InboxSlackAuthor | undefined;
+    };
 
 const ACTIVITY_PRESSES_MOST = 4;
 
@@ -420,7 +428,9 @@ export function inboxActivity(item: InboxRow, readerId: string | undefined): Inb
 
   return {
     kind: line.kind,
-    by: line.byAgent ? { agent: true } : { agent: false, member: line.member },
+    by: line.byAgent
+      ? { agent: true }
+      : { agent: false, member: line.member, slackAuthor: line.slackAuthor },
     did: line.kind === INBOX_LINE.SETTLED ? INBOX_DID.ANSWERED : INBOX_DID.WROTE,
     needsYou: false,
     aside: undefined,
@@ -444,7 +454,7 @@ export function inboxPreviewPieces(
     Predicate.isString(piece) ? linksNamed(piece, links) : piece,
   );
 
-  return line.byAgent ? pieces : [`${nameOf(line.member)}: `, ...pieces];
+  return line.byAgent ? pieces : [`${lineWriterName(line, nameOf)}: `, ...pieces];
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
@@ -514,6 +524,13 @@ function chipMarked(text: string, files: readonly InboxMessageFile[]): string {
   return marked + words.slice(at);
 }
 
+function lineWriterName(
+  line: ItemLine,
+  nameOf: (member: InboxMember | undefined) => string,
+): string {
+  return line.slackAuthor?.name ?? nameOf(line.member);
+}
+
 function previewOf(
   line: ItemLine,
   nameOf: (member: InboxMember | undefined) => string,
@@ -524,7 +541,7 @@ function previewOf(
     return ticked === undefined || ticked.length === 0 ? line.words : askLine(line.ask, ticked);
   }
 
-  return line.byAgent ? words : `${nameOf(line.member)}: ${words}`;
+  return line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`;
 }
 
 function heardWords(text: string): string {
@@ -1374,6 +1391,7 @@ export interface InboxThreadMessage {
     readonly name: string;
     readonly agent: boolean;
     readonly userId?: string | undefined;
+    readonly slackPicture?: string | undefined;
   };
   readonly at: number;
   readonly words: string;
@@ -1418,6 +1436,32 @@ const MEMBER_PICTURES = {
   isPicture: (file: InboxMessageFile) => mediaKindOf(file) === INBOX_MEDIA.PICTURE,
   renamed: (file: InboxMessageFile, name: string) => ({ ...file, name }),
 };
+
+function threadWriter(
+  message: InboxMessage,
+  agent: boolean,
+  agentName: string,
+  readerId: string | undefined,
+): InboxThreadMessage["writer"] {
+  if (agent) return { name: agentName, agent };
+  const { slackAuthor } = message;
+
+  if (slackAuthor === undefined) {
+    return {
+      name: inboxMemberName(message.member, readerId),
+      agent,
+      userId: message.member?.userId,
+    };
+  }
+
+  const slackPicture = slackAvatarUrl(slackAuthor.picture);
+
+  return {
+    name: slackAuthor.name,
+    agent,
+    ...(slackPicture === undefined ? undefined : { slackPicture }),
+  };
+}
 
 export function inboxThreadMessages(
   item: InboxItem,
@@ -1493,11 +1537,7 @@ export function inboxThreadMessages(
 
     return {
       id: message.id,
-      writer: {
-        name: agent ? agentName : inboxMemberName(message.member, readerId),
-        agent,
-        userId: agent ? undefined : message.member?.userId,
-      },
+      writer: threadWriter(message, agent, agentName, readerId),
       at: message.createdAt,
       words: markersAsNames(text, named),
       typed: !agent,
