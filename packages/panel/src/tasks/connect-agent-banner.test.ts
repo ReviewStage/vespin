@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a member with no credential is offered every provider to connect", () => {
+test("a member with no credential is offered one Connect agent button, not a button per provider", () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -50,10 +50,5 @@ test("a member with no credential is offered every provider to connect", () => {
 
   const offered = [...host.querySelectorAll("button")].map((button) => button.textContent).sort();
 
-  assert.deepEqual(offered, [
-    "Connect Claude",
-    "Connect Codex",
-    "Connect Cursor",
-    "Connect Gemini",
-  ]);
+  assert.deepEqual(offered, ["Connect agent"]);
 });
