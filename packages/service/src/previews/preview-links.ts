@@ -101,7 +101,10 @@ export function previewOrigin(sandbox: PageSandbox, name: PreviewName): string {
   return `${protocol}//${previewLabel(name)}.${host}`;
 }
 
-export function previewNameOfHost(sandbox: PageSandbox, host: string): PreviewName | undefined {
+export function previewNameOfHost(
+  sandbox: Pick<PageSandbox, "origin">,
+  host: string,
+): PreviewName | undefined {
   const suffix = `.${new URL(sandbox.origin).host}`;
   const bare = host.replace(/\.$/u, "").toLowerCase();
 
