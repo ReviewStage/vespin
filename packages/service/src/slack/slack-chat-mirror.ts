@@ -42,11 +42,13 @@ const SLACK_NAME_CHARS = 80;
 
 const SLACK_CONTROL = /<([!@#][^<>]*)>/gu;
 
-const PICTURE_EXTENSION: ReadonlyMap<string, string> = new Map([
+const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
   [AGENT_ATTACHMENT_TYPE.PNG, "png"],
   [AGENT_ATTACHMENT_TYPE.JPEG, "jpg"],
   [AGENT_ATTACHMENT_TYPE.WEBP, "webp"],
   [AGENT_ATTACHMENT_TYPE.GIF, "gif"],
+  [AGENT_ATTACHMENT_TYPE.PDF, "pdf"],
+  [AGENT_ATTACHMENT_TYPE.TEXT, "txt"],
 ]);
 
 const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
@@ -100,16 +102,16 @@ function memberSender(name: string): SlackSender {
 }
 
 function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
-  const extension = PICTURE_EXTENSION.get(attachment.mediaType);
-
-  if (extension === undefined) return undefined;
   const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
 
   if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
 
-  const name = HAS_EXTENSION.test(attachment.name)
-    ? attachment.name
-    : `${attachment.name}.${extension}`;
+  const extension = ATTACHMENT_EXTENSION.get(attachment.mediaType);
+
+  const name =
+    extension === undefined || HAS_EXTENSION.test(attachment.name)
+      ? attachment.name
+      : `${attachment.name}.${extension}`;
 
   return { name, title: attachment.name, bytes };
 }
