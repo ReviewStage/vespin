@@ -157,6 +157,7 @@ import {
   type SaidPicture,
   SHOWN_MEDIA,
   type ShownMedia,
+  type SlackMark,
   standsUnderWriter,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
@@ -553,8 +554,16 @@ function ShownRun({
   ));
 }
 
-function slackMarkOf(url: string | undefined, drawing: RowDrawing) {
-  return <SlackThreadMark onOpen={url === undefined ? undefined : () => drawing.onOpenLink(url)} />;
+function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
+  if (slack === undefined) return undefined;
+
+  const { address } = slack;
+
+  return (
+    <SlackThreadMark
+      onOpen={address === undefined ? undefined : () => drawing.onOpenLink(address)}
+    />
+  );
 }
 
 function ChannelSaid({
@@ -600,7 +609,7 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
-      mark={item.slackMirrored === true ? slackMarkOf(item.slackThreadUrl, drawing) : undefined}
+      mark={slackMarkOf(item.slack, drawing)}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >

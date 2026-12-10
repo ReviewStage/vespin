@@ -274,6 +274,24 @@ describe("a Manager's chat parted by day", () => {
   });
 });
 
+describe("the Slack chip on a Manager's chat message", () => {
+  it("links a message posted to Slack to its own Slack copy, and marks one written in Slack", () => {
+    const posted = "https://slack.com/archives/C0001/p1764000000000200";
+
+    const rows = rowsOf([
+      { ...said(3), slackWritten: true },
+      { ...said(2), slackMessageUrl: posted },
+      said(1),
+    ]);
+
+    expect(rows.map((row) => (row.kind === TRANSCRIPT_ITEM.SAID ? row.slack : null))).toEqual([
+      undefined,
+      { address: posted },
+      { address: undefined },
+    ]);
+  });
+});
+
 describe("a member's picture in a Manager's chat", () => {
   it("reserves its box from the size it was kept at", () => {
     const message: ManagerChatLiveMessage = {
