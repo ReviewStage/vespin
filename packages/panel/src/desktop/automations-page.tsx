@@ -59,8 +59,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  GAP,
-  Inline,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
@@ -608,6 +606,7 @@ function ListPage({
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
         label="Automations"
+        subject={workspace?.id}
         toolbar={
           <AutomationsHead
             tasks={tasks}
@@ -694,16 +693,16 @@ function AutomationsTabs({
   ] as const;
 
   return (
-    <Inline gap={GAP.SECTION}>
+    <>
       <ChoiceBar<AutomationsTabKind>
         label={AUTOMATIONS_TABS_HEARD.TABS}
         items={tabs}
         value={tab}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
+        look={CHOICE_BAR_LOOK.UNDERLINE}
         onChange={(kind) => door.open({ kind })}
       />
       {children}
-    </Inline>
+    </>
   );
 }
 
@@ -756,6 +755,7 @@ function RunsPage({
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
         newAbove={newAbove}
+        subject={workspace?.id}
         label={AUTOMATIONS}
         toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
         filters={

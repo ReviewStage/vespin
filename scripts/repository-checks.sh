@@ -420,7 +420,7 @@ node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)/g;
   const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");

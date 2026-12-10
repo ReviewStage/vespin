@@ -2,6 +2,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  spellsText,
 } from "@repo/features/agent-wire";
 import { PRODUCT_ATTACHMENT_KIND } from "@repo/features/analytics";
 import { base64Of } from "@repo/features/attached-files";
@@ -21,18 +22,6 @@ import { reportShownFailure } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
 import { isPictureFile } from "./picture-files.js";
 import { type FileDrop, useFileDrop } from "./use-file-drop.js";
-
-function spellsText(bytes: Uint8Array): boolean {
-  if (bytes.includes(0)) return false;
-
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const FILE_GONE_ERRORS: ReadonlySet<string> = new Set(["NotFoundError", "NotReadableError"]);
 

@@ -13,6 +13,8 @@ import {
   type LaterRow as LaterRowValue,
   type LaterSubjectKind,
 } from "@repo/features/later-wire";
+import type { ManagerFace } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { dueText } from "@repo/features/time-format";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -45,12 +47,19 @@ export type LaterRowProps = RowActs & {
   readonly savedAt: number;
   readonly remindAt: number | null;
   readonly pictureOf?: ((userId: string) => string | undefined) | undefined;
+  readonly agentOf?: ((agentId: string) => LaterAgentLook | undefined) | undefined;
 };
+
+export interface LaterAgentLook {
+  readonly harness: ModelProvider | undefined;
+  readonly face: ManagerFace | undefined;
+}
 
 type SubjectBody<Kind extends LaterSubjectKind> = (props: {
   readonly subject: SubjectOf<Kind>;
   readonly end: ReactElement;
   readonly pictureOf: LaterRowProps["pictureOf"];
+  readonly agentOf: LaterRowProps["agentOf"];
 }) => ReactElement;
 
 type SubjectRead<Kind extends LaterSubjectKind> = {
@@ -62,12 +71,14 @@ function MessageBody({
   subject,
   end,
   pictureOf,
+  agentOf,
 }: Parameters<SubjectBody<typeof LATER_SUBJECT.MESSAGE>>[0]) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
   const writer = subject.authorName ?? subject.title ?? "";
   const place = subject.title === null || subject.title === writer ? undefined : subject.title;
+  const agent = subject.agentId === null ? undefined : agentOf?.(subject.agentId);
 
   const heading = (
     <Text
@@ -88,7 +99,7 @@ function MessageBody({
     <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
       <HStack modifiers={[frame({ width: faceSize, height: faceSize }), accessibilityHidden()]}>
         {subject.authorUserId === null ? (
-          <AgentTile size={faceSize} />
+          <AgentTile harness={agent?.harness} face={agent?.face} size={faceSize} />
         ) : (
           <Avatar
             name={writer}
@@ -187,7 +198,7 @@ function laterHeard(props: LaterRowProps, now: number): RowHeard {
 }
 
 export function LaterRow(props: LaterRowProps) {
-  const { id, subject, remindAt, savedAt, pictureOf } = props;
+  const { id, subject, remindAt, savedAt, pictureOf, agentOf } = props;
   const now = useMinute();
   const { Body } = LATER_SUBJECT_READ[subject.kind];
 
@@ -198,7 +209,7 @@ export function LaterRow(props: LaterRowProps) {
       {...props}
       id={id}
       testId={ROW_TEST_ID.LATER}
-      row={<Body subject={subject} end={end} pictureOf={pictureOf} />}
+      row={<Body subject={subject} end={end} pictureOf={pictureOf} agentOf={agentOf} />}
       heard={props.heard ?? laterHeard(props, now)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}

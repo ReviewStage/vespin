@@ -254,7 +254,7 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
     });
 
     if (ended === HOST_DAEMON_END.REMOVED) {
-      reportToStderr(`${PRODUCT_NAME} host: every agent it ran is stopped.`);
+      reportToStderr(`${PRODUCT_NAME} host: stopped all of its agents.`);
 
       return releases === undefined ? undefined : ended;
     }
@@ -299,7 +299,7 @@ const restartAsked = (service: HostService | undefined) =>
             ? Effect.void
             : Effect.sync(() =>
                 reportToStderr(
-                  `${PRODUCT_NAME} host: systemd did not take the ask to restart ${service}, so it starts on the new release within a minute.`,
+                  `${PRODUCT_NAME} host: could not restart ${service} through systemd. It will start on the new release within a minute.`,
                 ),
               ),
         ),
@@ -353,7 +353,7 @@ const uninstallApart = (service: HostService | undefined) => {
 const removeItself = (service: HostService | undefined) =>
   Effect.gen(function* () {
     reportToStderr(
-      `${PRODUCT_NAME} host: removed in Settings › Machines, so it removes itself from this account: its service, its state and its releases. Its agents' folders and this log stay.`,
+      `${PRODUCT_NAME} host: this machine was removed in Settings › Machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
     );
 
     if (!(yield* uninstallApart(service))) {
@@ -367,7 +367,7 @@ const run = (runtime: HostRuntime, bundled: boolean) =>
   Effect.gen(function* () {
     if ((yield* hostLockTaken(runtime.stateRoot)) === HOST_LOCK.HELD) {
       reportToStderr(
-        `${PRODUCT_NAME} host: another ${HOST_COMMAND} already runs on ${runtime.stateRoot}, so this one exits.`,
+        `${PRODUCT_NAME} host: another ${HOST_COMMAND} is already running on ${runtime.stateRoot}. Exiting.`,
       );
 
       return 0;

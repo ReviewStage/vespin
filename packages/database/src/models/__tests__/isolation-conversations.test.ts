@@ -64,6 +64,7 @@ import {
   listMessagesPast,
   messageCursorNow,
   readMessageById,
+  turnSendersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
@@ -384,6 +385,36 @@ it.layer(getTestDB())(
 
         return { userId, conversationId: Option.getOrThrow(started).agent.conversationId };
       });
+
+      it.effect("an account reads who wrote on its own turn, and never on another's", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAgent;
+          const other = yield* openAgent;
+          const turnId = randomUUID();
+
+          yield* (yield* Database).insert(messages).values({
+            userId: owner.userId,
+            conversationId: owner.conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [],
+            placedAt: new Date(0),
+            sender: MESSAGE_SENDER.SLACK,
+            senderName: "Hunter",
+            awaitsTurnId: turnId,
+          });
+
+          assert.deepEqual(
+            [...(yield* turnSendersOf(other.userId, owner.conversationId, turnId))],
+            [],
+          );
+          assert.deepEqual(
+            [...(yield* turnSendersOf(owner.userId, owner.conversationId, turnId))],
+            [MESSAGE_SENDER.SLACK],
+          );
+        }),
+      );
 
       it.effect("an account reads and writes its own agent's transcript, and never another's", () =>
         Effect.gen(function* () {

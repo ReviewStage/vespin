@@ -106,7 +106,7 @@ function BillingPage({
             readFailed
             retry={() =>
               void acts[ACT_KIND.WORKSPACE_BILLING_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Reading billing again did not go.", cause),
+                (cause: unknown) => console.error("Failed to refetch billing.", cause),
               )
             }
           />

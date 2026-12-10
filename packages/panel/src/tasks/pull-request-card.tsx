@@ -34,9 +34,8 @@ import {
   Time,
   useMinute,
 } from "@repo/ui";
-import { useEffect } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef, PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
-import { prefetchPullRequestTab } from "../desktop/pages-on-demand.js";
+import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { pullRequestNumberLabel, pullRequestStateLabel } from "./agent-model.js";
 import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
@@ -266,10 +265,7 @@ export function PullRequestCard({
   agent?: PullRequestAgent | undefined;
   reviewers?: readonly PullRequestReviewer[] | undefined;
 }): React.JSX.Element {
-  const owned = agent !== undefined;
-  useEffect(() => {
-    if (owned) prefetchPullRequestTab();
-  }, [owned]);
+  usePullRequestTabAsked(agent !== undefined);
   const standing = usePlaceStanding(place, pullRequest.url);
   const read = standing?.pullRequest;
   const lines = given.lines ?? read?.lines;

@@ -311,6 +311,7 @@ export type LineSender =
       readonly name: string;
     }
   | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
+  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
   | {
       readonly kind: typeof MESSAGE_SENDER.AGENT;
       readonly agentId: string;
@@ -322,6 +323,7 @@ export function senderNameOf(sender: LineSender | undefined): string | null {
   switch (sender?.kind) {
     case MESSAGE_SENDER.AUTOMATION:
     case MESSAGE_SENDER.AGENT:
+    case MESSAGE_SENDER.SLACK:
       return sender.name;
     case MESSAGE_SENDER.GITHUB:
       return sender.login;
@@ -344,6 +346,7 @@ interface AwaitingLineWrite {
 interface AwaitingChatMessage {
   readonly agentId: string;
   readonly userId: string;
+  readonly authorUserId: string | null;
   readonly authorName: string;
   readonly id: string;
   readonly inReplyTo: string | null;
@@ -1962,7 +1965,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     id: chat.id,
     clientKey: line.clientKey,
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: chat.userId,
+    authorUserId: chat.authorUserId,
     authorName: chat.authorName,
     text: chat.text ?? line.text,
     attachments,

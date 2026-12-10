@@ -188,15 +188,15 @@ function valuesOf(values: readonly string[] | undefined): readonly string[] {
 export function integrationFiltersMatch(
   filters: IntegrationTriggerFilters | undefined,
   attributes: TriggerAttributes,
+  applied: readonly IntegrationTriggerFilter[],
 ): boolean {
   if (filters === undefined) return true;
 
-  return Object.entries(filters).every(([field, named]) => {
-    const wanted = valuesOf(named);
+  return applied.every((field) => {
+    const wanted = valuesOf(filters[field]);
 
     if (wanted.length === 0) return true;
-    // SAFETY: the filters' keys are the catalog's filter fields, which the schema holds them to.
-    const carried = valuesOf(attributes[field as IntegrationTriggerFilter]);
+    const carried = valuesOf(attributes[field]);
 
     return carried.some((value) => wanted.includes(value));
   });

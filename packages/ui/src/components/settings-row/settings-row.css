@@ -217,7 +217,7 @@
     .ui-settings-row[data-pressed-whole="true"]
       > .ui-card-press:not(:disabled):hover
       > .ui-card-press-reach {
-      background-color: var(--ui-color-fill-hover);
+      --ui-card-press-fill: var(--ui-color-fill-hover);
     }
   }
 

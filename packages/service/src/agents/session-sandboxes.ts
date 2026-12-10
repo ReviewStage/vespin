@@ -1,5 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  type AgentSandboxRelease,
+  type AgentSandboxReleaseBounds,
   agentSandboxRelease,
   markAgentSandboxReleasing,
   recordAgentSandboxesUnused,
@@ -163,8 +165,26 @@ function unusedSince(now: number): Date {
   return new Date(now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR));
 }
 
-function sandboxReleaseDue(usedAt: Date, now: number, turnOpen: boolean): boolean {
-  return !turnOpen && usedAt.getTime() <= unusedSince(now).getTime();
+function releaseBounds(now: number): AgentSandboxReleaseBounds {
+  return {
+    usedBy: unusedSince(now),
+    archivedBy: new Date(now - Duration.toMillis(SANDBOX_RELEASE.ARCHIVED_FOR)),
+  };
+}
+
+function sandboxReleaseDue(
+  row: Pick<AgentSandboxRelease, "usedAt" | "archivedAt">,
+  now: number,
+  turnOpen: boolean,
+): boolean {
+  const { usedBy, archivedBy } = releaseBounds(now);
+
+  const archivedLongEnough =
+    row.archivedAt !== null && row.archivedAt.getTime() <= archivedBy.getTime();
+
+  const releasableBy = archivedLongEnough ? archivedBy : usedBy;
+
+  return !turnOpen && row.usedAt.getTime() <= releasableBy.getTime();
 }
 
 export const releasedAtNextSweep = (
@@ -189,7 +209,7 @@ const releasedHolding = (sandboxName: string) =>
 
     const turnOpen = yield* hasOpenTurn(row.value.conversationId);
 
-    if (!sandboxReleaseDue(row.value.usedAt, yield* Clock.currentTimeMillis, turnOpen)) {
+    if (!sandboxReleaseDue(row.value, yield* Clock.currentTimeMillis, turnOpen)) {
       yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.LIVE);
 
       return SANDBOX_RELEASE_OUTCOME.USED_SINCE;
@@ -242,8 +262,8 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     now: number,
   ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | Sandbox> {
     const releases = yield* SandboxReleases;
-    const usedBy = unusedSince(now);
-    const rows = yield* releasableAgentSandboxes(usedBy, SANDBOX_RELEASE.SWEEP_LIMIT);
+    const bounds = releaseBounds(now);
+    const rows = yield* releasableAgentSandboxes(bounds, SANDBOX_RELEASE.SWEEP_LIMIT);
 
     const sent = yield* Effect.forEach(
       rows,
@@ -251,7 +271,7 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
         Effect.gen(function* () {
           if (
             state === AGENT_SANDBOX_STATE.LIVE &&
-            !(yield* markAgentSandboxReleasing(sandboxName, usedBy))
+            !(yield* markAgentSandboxReleasing(sandboxName, bounds))
           ) {
             return false;
           }

@@ -79,7 +79,7 @@ export default function MemoryEditScreen() {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the memories again did not go.", cause);
+  console.error("Failed to refetch memories.", cause);
 }
 
 function MemoryEditor({

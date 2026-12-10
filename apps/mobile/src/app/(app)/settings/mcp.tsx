@@ -181,7 +181,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
 
   const retryRead = () =>
     void acts[ACT_KIND.MCP_CLIENTS_RETRY]().catch((cause: unknown) =>
-      console.error("Reading the connected apps again did not go.", cause),
+      console.error("Failed to refetch connected apps.", cause),
     );
 
   const mcpSection =

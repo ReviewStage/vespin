@@ -194,7 +194,7 @@ function EditSkill({
             label: TRY_AGAIN_WORDS,
             onPress: () =>
               void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Reading the skills again did not go.", cause),
+                (cause: unknown) => console.error("Failed to refetch skills.", cause),
               ),
           }}
         />

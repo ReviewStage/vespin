@@ -71,6 +71,7 @@ import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
+import { CommentFocusScope } from "../tasks/comment-focus.js";
 import {
   DescriptionBody,
   type DescriptionRoom,
@@ -78,7 +79,6 @@ import {
   type SectionLinks,
   type TitleRename,
 } from "../tasks/description-body.js";
-import { CommentFocusScope } from "../tasks/description-comments.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
 import {
   DescriptionOutlineButton,
@@ -965,12 +965,12 @@ function DescriptionDocument({
         waiting={waitingOf}
         shown={tasks.shown}
         onOpenAgent={(agentId) => openAgentTab(agentTab(agentId))}
+        onOpenArchived={openAgent}
         onOpenPullRequest={openPullRequestDoor}
         newAgent={newAgentStarts(mainTabs, agents)[0]}
         phone={
           room === SHELL_ROOM.NARROW
             ? {
-                onOpenArchived: openAgent,
                 onOpenInbox: () => {
                   if (openedId !== undefined) tasks.onShowInbox({ taskId: openedId });
                 },

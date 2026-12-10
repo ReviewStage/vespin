@@ -47,9 +47,10 @@ export function useHeldTasks(
   listed: readonly TaskSummary[],
   view: HeldTasksView,
   group: (tasks: readonly TaskSummary[]) => readonly TasksGroup[],
+  groupInputs: readonly unknown[],
 ): readonly TasksGroup[] {
   const live = new Map(listed.map((task) => [task.id, task] as const));
-  const waited = useRef<ReadonlySet<string>>(NO_TASKS);
+  const waited = useRef<ReadonlySet<string>>(tasks.pendingTasks ?? NO_TASKS);
 
   const moving = (task: TaskSummary) =>
     tasks.pendingTasks?.has(task.id) === true || waited.current.has(task.id);
@@ -62,6 +63,7 @@ export function useHeldTasks(
     tasks.shown,
     {
       sameOrder: sameTasksOrder,
+      inputs: [listed, tasks.pendingTasks, waited.current, ...groupInputs],
       draw: (places) =>
         group(placed(places)).map((each) => ({
           ...each,

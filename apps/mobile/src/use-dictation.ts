@@ -51,12 +51,12 @@ function dropClip(uri: string | null): void {
   try {
     new File(uri).delete();
   } catch (cause) {
-    logged("A dictated clip could not be deleted")(cause);
+    logged("Failed to delete the dictation clip")(cause);
   }
 }
 
 function releaseMicrophone(): void {
-  setAudioModeAsync({ allowsRecording: false }).catch(logged("The microphone was not let go"));
+  setAudioModeAsync({ allowsRecording: false }).catch(logged("Failed to release the microphone"));
 }
 
 export interface Dictation {
@@ -93,7 +93,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
         recorder
           .stop()
           .then(() => dropClip(recorder.uri))
-          .catch(logged("A recording was not stopped"));
+          .catch(logged("Failed to stop the recording"));
         releaseMicrophone();
       }
     },
@@ -131,7 +131,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     try {
       await recorder.stop();
     } catch (cause) {
-      logged("A recording was not stopped")(cause);
+      logged("Failed to stop the recording")(cause);
       releaseMicrophone();
       dropClip(recorder.uri);
       fail(DICTATION_NOTE.FAILED);
@@ -143,7 +143,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     const uri = recorder.uri;
 
     try {
-      if (uri === null) throw new Error("The recorder kept no file.");
+      if (uri === null) throw new Error("Recording produced no file.");
 
       const audio = await new File(uri).base64();
 
@@ -181,7 +181,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       setStartedAt(undefined);
       buzz(BUZZ.SUCCESS);
     } catch (cause) {
-      logged("A dictated clip was not transcribed")(cause);
+      logged("Failed to transcribe the dictation clip")(cause);
       fail(DICTATION_NOTE.FAILED);
     } finally {
       dropClip(uri);
@@ -221,7 +221,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
 
       recorder.record();
     } catch (cause) {
-      logged("The microphone could not be opened")(cause);
+      logged("Failed to open the microphone")(cause);
       releaseMicrophone();
       fail(DICTATION_NOTE.MICROPHONE_FAILED);
 
@@ -245,7 +245,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     recorder
       .stop()
       .then(() => dropClip(recorder.uri))
-      .catch(logged("A recording was not stopped"))
+      .catch(logged("Failed to stop the recording"))
       .finally(releaseMicrophone);
   };
 

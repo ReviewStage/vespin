@@ -37,6 +37,16 @@ export const BOOT_FAILURE = {
 
 export type BootFailure = (typeof BOOT_FAILURE)[keyof typeof BOOT_FAILURE];
 
+export const BOOT_STEP = {
+  SANDBOX: "sandbox",
+  REPOSITORY: "repository",
+  AGENT: "agent",
+} as const;
+
+export type BootStep = (typeof BOOT_STEP)[keyof typeof BOOT_STEP];
+
+export const BOOT_STEPS: readonly BootStep[] = Object.values(BOOT_STEP);
+
 export const BOOT_HOLD = {
   NONE: "none",
   DIVERT: "divert",
@@ -71,6 +81,7 @@ export const agentBootSchema = EffectSchema.Struct({
   phase: literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING),
   since: countedNumber,
   failure: optionalReadingUnknown(EffectSchema.Literals(Object.values(BOOT_FAILURE))),
+  step: optionalReadingUnknown(EffectSchema.Literals(BOOT_STEPS)),
 });
 
 export type AgentBoot = typeof agentBootSchema.Type;

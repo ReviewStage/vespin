@@ -20,6 +20,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { markersAsNames } from "@repo/features/file-marker";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { formatBytes } from "@repo/features/number-format";
@@ -195,7 +196,7 @@ export function useTaskComments(
 }
 
 function commentsRetryLost(cause: unknown): void {
-  console.error("Reading the comments again did not go.", cause);
+  console.error("Failed to refetch comments.", cause);
 }
 
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
@@ -216,13 +217,21 @@ export function threadOpen(thread: DescriptionCommentThread): boolean {
 export interface CommentAgent {
   readonly name: string;
   readonly harness: ModelProvider | undefined;
+  readonly face: ManagerFace | undefined;
 }
 
 export function commentAgents(lines: readonly TaskAgentLine[]): ReadonlyMap<string, CommentAgent> {
   return new Map(
     lines.map(
       ({ agent }) =>
-        [agent.id, { name: agentName(agent), harness: providerOf(agent.model) }] as const,
+        [
+          agent.id,
+          {
+            name: agentName(agent),
+            harness: providerOf(agent.model),
+            face: agent.face ?? undefined,
+          },
+        ] as const,
     ),
   );
 }
@@ -242,6 +251,7 @@ export function commentWriter(
       agent: true,
       id: writer.agentId,
       harness: known?.harness,
+      manager: known?.face === undefined ? undefined : { face: known.face, working: false },
     };
   }
 

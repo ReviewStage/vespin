@@ -1,4 +1,10 @@
-import { type AgentBoot, BOOT_PHASE, type BootFailure } from "@repo/features/agent-boot";
+import {
+  type AgentBoot,
+  BOOT_PHASE,
+  BOOT_STEP,
+  type BootFailure,
+  type BootStep,
+} from "@repo/features/agent-boot";
 import {
   BOOT_WORDS,
   bootFailedWords,
@@ -23,7 +29,11 @@ export const BOOT_LINE = {
 } as const;
 
 export type BootLine =
-  | { readonly kind: typeof BOOT_LINE.STARTING; readonly since: number }
+  | {
+      readonly kind: typeof BOOT_LINE.STARTING;
+      readonly since: number;
+      readonly step: BootStep | undefined;
+    }
   | { readonly kind: typeof BOOT_LINE.HANDING_OFF }
   | { readonly kind: typeof BOOT_LINE.READY; readonly byReader: boolean }
   | { readonly kind: typeof BOOT_LINE.FAILED; readonly failure: BootFailure | undefined };
@@ -40,7 +50,7 @@ export function bootLineOf(
 
   switch (boot.phase) {
     case BOOT_PHASE.STARTING:
-      return { kind: BOOT_LINE.STARTING, since: boot.since };
+      return { kind: BOOT_LINE.STARTING, since: boot.since, step: boot.step };
     case BOOT_PHASE.HANDING_OFF:
       return held === undefined
         ? { kind: BOOT_LINE.HANDING_OFF }
@@ -66,8 +76,9 @@ type StartingSaid = Omit<ComponentProps<typeof WorkingLine>, "startedAt">;
 function startingSaid(
   machine: AgentMachineKind,
   host: { readonly name: string; readonly deviceId?: string | undefined } | undefined,
+  step: BootStep | undefined,
 ): StartingSaid {
-  const words = bootStartingWords(machine, host?.name);
+  const words = bootStartingWords(machine, host?.name, step);
 
   if (machine === AGENT_MACHINE.VERCEL || host?.deviceId === undefined) return { words };
 
@@ -93,9 +104,11 @@ export function AgentBootLine({
 
   switch (line.kind) {
     case BOOT_LINE.STARTING:
-      return <WorkingLine startedAt={line.since} {...startingSaid(machine, host)} />;
+      return <WorkingLine startedAt={line.since} {...startingSaid(machine, host, line.step)} />;
     case BOOT_LINE.HANDING_OFF:
-      return <WorkingLine startedAt={undefined} {...startingSaid(machine, host)} />;
+      return (
+        <WorkingLine startedAt={undefined} {...startingSaid(machine, host, BOOT_STEP.AGENT)} />
+      );
     case BOOT_LINE.READY:
       return <ReadyLine byReader={line.byReader} />;
     case BOOT_LINE.FAILED:

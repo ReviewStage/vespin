@@ -439,7 +439,7 @@ export function AccountScreen({
   }): React.JSX.Element {
   const { reads, gate, impersonate } = useAdminDoors();
   const query = accountReadQuery(id, windowDays);
-  const read = useQuery({ ...adminUserQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminUserQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.USERS, onBack };
@@ -468,13 +468,13 @@ export function AccountScreen({
       ),
     missing: () =>
       frame(
-        <AdminPage title={ACCOUNT_TITLE} back={back} note={note} controls={controls}>
+        <AdminPage title={ACCOUNT_TITLE} back={back} subject={id} note={note} controls={controls}>
           <NotFound replayUnmasked thing={NOT_FOUND_THING.ACCOUNT} />
         </AdminPage>,
       ),
     failed: (error) =>
       frame(
-        <AdminPage title={ACCOUNT_TITLE} back={back} note={note} controls={controls}>
+        <AdminPage title={ACCOUNT_TITLE} back={back} subject={id} note={note} controls={controls}>
           {error}
         </AdminPage>,
       ),
@@ -483,6 +483,7 @@ export function AccountScreen({
         <AdminPage
           title={accountLabel(detail.account)}
           back={back}
+          subject={id}
           note={note}
           controls={
             impersonate !== undefined && offersImpersonate(detail) ? (

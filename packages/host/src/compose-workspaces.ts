@@ -45,6 +45,7 @@ import {
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
+  type TasksWorkspacePullRequestFooterSetParams,
   type TasksWorkspaceRenameParams,
   type TasksWorkspaceSentryAnswer,
   type TasksWorkspaceSlackBotAnswer,
@@ -143,7 +144,6 @@ import {
 import {
   heldWorkspaceIntegrations,
   sentryDisconnect,
-  slackBotAnswered,
   slackBotChannel,
   slackBotDisconnect,
   slackBotRepository,
@@ -199,13 +199,13 @@ export interface WorkspacesClient {
     | "rename"
     | "setSlug"
     | "setExperiment"
+    | "setPullRequestFooter"
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
     | "sentryInstall"
     | "sentryDisconnect"
     | "slackBot"
-    | "slackBotConnect"
     | "slackBotInstall"
     | "slackBotDisconnect"
     | "slackBotNotifications"
@@ -1037,6 +1037,7 @@ function workspaceRowActs(
   | "WORKSPACE_RENAME"
   | "WORKSPACE_SLUG_SET"
   | "WORKSPACE_EXPERIMENT_SET"
+  | "WORKSPACE_PULL_REQUEST_FOOTER_SET"
   | "WORKSPACE_PHOTO_SET"
   | "WORKSPACE_TRANSFER"
   | "WORKSPACE_LEAVE"
@@ -1107,6 +1108,19 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
+  const workspaceFooterSet = workspaceWrite<
+    TasksWorkspacePullRequestFooterSetParams & AskedOver,
+    TasksWorkspaceAnswer
+  >({
+    workspaceId: ({ workspaceId }) => workspaceId,
+    change:
+      ({ on }) =>
+      (row) => ({ ...row, pullRequestFooter: on }),
+    send: ({ workspaceId, on }) =>
+      workspaceWritten(reach, client.workspaces.setPullRequestFooter(workspaceId, on)),
+    unsent: WORKSPACE_UNANSWERED,
+  });
+
   return {
     WORKSPACE_CREATE: ({ name }) =>
       Effect.gen(function* () {
@@ -1129,6 +1143,11 @@ function workspaceRowActs(
     }),
     WORKSPACE_EXPERIMENT_SET: declaredWrite(dependencies.pool, workspaceExperimentSet, {
       read: (set: TasksWorkspaceExperimentSetParams) =>
+        Effect.succeed({ ...set, rows: list.rows() }),
+      answered: workspaceAnswered("workspace"),
+    }),
+    WORKSPACE_PULL_REQUEST_FOOTER_SET: declaredWrite(dependencies.pool, workspaceFooterSet, {
+      read: (set: TasksWorkspacePullRequestFooterSetParams) =>
         Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
@@ -1274,16 +1293,16 @@ function workspacePeopleActs(
   };
 }
 
-function workspaceConnectionActs(
-  { dependencies, served, gate }: WorkspacesReach,
-  { integrated }: WorkspaceParts,
-): Pick<
+function workspaceConnectionActs({
+  dependencies,
+  served,
+  gate,
+}: WorkspacesReach): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SENTRY_DISCONNECT"
-  | "WORKSPACE_SLACK_BOT_CONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
 > {
@@ -1328,16 +1347,6 @@ function workspaceConnectionActs(
       ),
       { answered: workspaceAnswered("sentry") },
     ),
-    WORKSPACE_SLACK_BOT_CONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const connected = yield* served(client.workspaces.slackBotConnect(workspaceId));
-
-        if (connected.ok)
-          yield* integrated.integrations.confirmed(workspaceId, connected.answer.txid);
-
-        return yield* workspaceAnswered("slackBot")(slackBotAnswered(slackBotOf(connected)));
-      }),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1950,7 +1959,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     acts: {
       ...workspaceRowActs(reach, parts),
       ...workspacePeopleActs(reach, parts),
-      ...workspaceConnectionActs(reach, parts),
+      ...workspaceConnectionActs(reach),
       ...workspaceSettingActs(reach, parts),
       ...workspaceEnvironmentActs(reach, parts),
       ...workspaceSandboxActs(reach, parts),

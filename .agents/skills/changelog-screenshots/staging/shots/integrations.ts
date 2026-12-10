@@ -54,6 +54,6 @@ export function integrationsShot(): ShotSpec {
       },
       github: "acme · 3 repositories",
     },
-    layout: { settingsView: SETTINGS_VIEW.INTEGRATIONS },
+    layout: { settingsView: SETTINGS_VIEW.CONNECTED_ACCOUNTS },
   };
 }

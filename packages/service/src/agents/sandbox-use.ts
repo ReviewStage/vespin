@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { agentBootStepped } from "@repo/database/models/agent-boot-store";
 import {
   type AgentSandboxBeat,
   keepAgentSandboxTerminals,
@@ -17,6 +18,7 @@ import {
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
 import { runningTurnDeadline } from "@repo/database/models/turn-state";
+import type { BootStep } from "@repo/features/agent-boot";
 import { SANDBOX_LEASE_TTL, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
@@ -115,6 +117,22 @@ export const recordedSandboxBooting = (
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       recordAgentSandboxBooting(agentId, sandboxName, new Date(now)),
+    ),
+  );
+
+const BOOT_STEP_WRITE_LIMIT = Duration.seconds(2);
+
+export const recordedBootStep = (
+  agentId: string,
+  step: BootStep,
+): Effect.Effect<void, never, DatabaseServices> =>
+  agentBootStepped(agentId, step).pipe(
+    Effect.timeoutOrElse({
+      duration: BOOT_STEP_WRITE_LIMIT,
+      orElse: () => Effect.logWarning("an agent's boot step was not recorded in time"),
+    }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's boot step was not recorded: ${failure._tag}`),
     ),
   );
 

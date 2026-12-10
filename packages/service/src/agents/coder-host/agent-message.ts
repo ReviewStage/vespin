@@ -5,6 +5,7 @@ import {
   AGENT_BOUNDS,
   AGENT_MESSAGE_LEAD,
   AGENT_STATUS,
+  type AgentAttachment,
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
@@ -35,6 +36,11 @@ import {
 } from "../agent-tools.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import {
+  forwardedImageRefusalWords,
+  forwardedImages,
+  forwardedImagesInput,
+} from "./forwarded-images.js";
 import { carriedChatIds, causeCarriedBy } from "./from-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
@@ -66,6 +72,9 @@ export const MESSAGE_AGENT_REFUSAL = {
     "or the one a message from the agent closed with.",
   EMPTY: "Not sent: the text is empty; say what to tell the agent.",
   MESSAGE_KEY: "Not sent: message_agent takes no message; pass what to tell the agent as text.",
+  IMAGES:
+    `Not sent: images is a list of at most ${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures ` +
+    "in your own conversation.",
   TOO_LONG: (length: number) =>
     `Not sent: the text is ${length} characters, over the ${MAX_MESSAGE_WORDS_CHARS} one message ` +
     "may spell; cut it to fit, or send it in parts.",
@@ -123,9 +132,18 @@ const MESSAGE_AGENT_INPUT = Schema.Struct({
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_MESSAGE_WORDS_CHARS)),
     "What to tell the agent, as a message it reads in its own conversation, short and complete.",
   ),
+  images: Schema.optionalKey(forwardedImagesInput("with this message, which it sees as images")),
 });
 
 const readAgentId = Schema.decodeUnknownResult(wireUuidSchema);
+
+const readImages = Schema.decodeUnknownResult(MESSAGE_AGENT_INPUT.fields.images);
+
+interface MessageAsked {
+  readonly agentId: AgentIdAsked;
+  readonly text: string;
+  readonly images: readonly string[];
+}
 
 function askedAgentId(value: UnparsedWireValue): Option.Option<AgentIdAsked> {
   const whole = readAgentId(value);
@@ -145,9 +163,7 @@ function namedAgent(agent: Agent): string {
   return `${agent.id} (${agentName(agent)})`;
 }
 
-function readMessage(
-  input: UnparsedWireValue,
-): Result.Result<{ readonly agentId: AgentIdAsked; readonly text: string }, string> {
+function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, string> {
   if (!isRecord(input)) return Result.fail(MESSAGE_AGENT_REFUSAL.UNREADABLE);
 
   if (input.message !== undefined) return Result.fail(MESSAGE_AGENT_REFUSAL.MESSAGE_KEY);
@@ -165,7 +181,11 @@ function readMessage(
     return Result.fail(MESSAGE_AGENT_REFUSAL.TOO_LONG(text.length));
   }
 
-  return Result.succeed({ agentId: agentId.value, text });
+  const images = input.images === undefined ? Result.succeed([]) : readImages(input.images);
+
+  if (Result.isFailure(images)) return Result.fail(MESSAGE_AGENT_REFUSAL.IMAGES);
+
+  return Result.succeed({ agentId: agentId.value, text, images: images.success });
 }
 
 export const MESSAGE_AGENT_TOOL = {
@@ -175,7 +195,10 @@ export const MESSAGE_AGENT_TOOL = {
     "conversation under your name, opening with your mention link and closing with how to answer you, and " +
     "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
-    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. The call answers once its session took it, without waiting for a reply.`,
+    `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
+    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered; ` +
+    `pass a member's picture this way rather than calling ${AGENT_TOOL.SHOW_MEDIA}, which posts it into their chat. ` +
+    "The call answers once its session took it, without waiting for a reply.",
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
@@ -210,6 +233,7 @@ const steerAgentMessage = (
   target: Agent,
   workspaceId: string,
   text: string,
+  attachments: readonly AgentAttachment[],
 ) =>
   Effect.gen(function* () {
     const userId = callerUserId(call.caller);
@@ -230,6 +254,7 @@ const steerAgentMessage = (
       {
         text: messageLine(sender, mention, text, carriedChatIds(cause)),
         clientKey: call.clientKey,
+        attachments,
         sender: agentLineSender(sender),
         metadata: {
           channel: MESSAGE_CHANNEL.AGENT_MESSAGE,
@@ -301,7 +326,7 @@ export function runMessageAgent(
   const asked = readMessage(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
-  const { agentId, text } = asked.success;
+  const { agentId, text, images } = asked.success;
   const { caller } = call;
   const sender = callerAgent(caller);
 
@@ -336,7 +361,23 @@ export function runMessageAgent(
 
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
 
-      const sent = yield* steerAgentMessage(call, sender, target, workspace.value, text);
+      const attachments = yield* forwardedImages(
+        { userId, conversationId: sender.conversationId },
+        images,
+      );
+
+      if (Result.isFailure(attachments)) {
+        return agentToolRejected(`Not sent: ${forwardedImageRefusalWords(attachments.failure)}`);
+      }
+
+      const sent = yield* steerAgentMessage(
+        call,
+        sender,
+        target,
+        workspace.value,
+        text,
+        attachments.success,
+      );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
 

@@ -1,4 +1,6 @@
+import { Schema } from "effect";
 import { parseSync } from "oxc-parser";
+import { readPluginFile } from "./repository-path.ts";
 
 const STYLE_RULE = {
   COLOR: "literal-color",
@@ -18,6 +20,7 @@ const STYLE_RULE = {
   EDGE_CLIP: "edge-clip",
   EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
+  DRAG_REGION: "drag-region",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
@@ -103,6 +106,11 @@ export const STYLE_RULES: Readonly<
     refuses:
       "a fold that moves: a transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), since every fold opens and closes at once, its chevron turned with no turn between",
     backlog: true,
+  },
+  [STYLE_RULE.DRAG_REGION]: {
+    refuses:
+      "`-webkit-app-region: drag` on anything but a window's title strip that `tools/oxlint/vespin/title-strips.json` names with its reason: Electron counts a drag region in DOM order whatever stands over it, a hidden page's among them, and swallows every press under it with no event and no error, so only the title strip drags and the controls in it are `no-drag`",
+    backlog: false,
   },
 };
 
@@ -969,6 +977,61 @@ function moduleStrings(file: string, text: string): readonly { text: string; lin
   return strings;
 }
 
+const TitleStripsSchema = Schema.Record(
+  Schema.NonEmptyString,
+  Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString),
+);
+
+export const TITLE_STRIPS = Schema.decodeUnknownSync(Schema.fromJsonString(TitleStripsSchema))(
+  readPluginFile("title-strips.json"),
+);
+
+const DRAG_PROPERTY = /^(?:-webkit-)?app-region$/u;
+
+const DRAG_VALUE = /^\s*drag(?![\w-])/iu;
+
+const DRAG_UTILITY = /^\[(?:-webkit-)?app-region:drag\]$/iu;
+
+export interface DragRegion {
+  readonly strip: string;
+  readonly line: number;
+}
+
+function draggingClasses(classes: string): readonly string[] | undefined {
+  if (!isClassList(classes)) return undefined;
+  const tokens = classes.split(/\s+/u).filter((token) => token.length > 0);
+  return tokens.some((token) => DRAG_UTILITY.test(utilityOf(token))) ? tokens : undefined;
+}
+
+function blockDragRegions(block: CssBlock): readonly DragRegion[] {
+  const strip = resolvedSelector(block).replace(/\s+/gu, " ");
+  const declared = block.declarations
+    .filter(
+      (declaration) =>
+        DRAG_PROPERTY.test(declaration.property) && DRAG_VALUE.test(declaration.value),
+    )
+    .map((declaration) => ({ strip, line: declaration.line }));
+  const applied = block.applies
+    .filter((apply) => draggingClasses(apply.classes) !== undefined)
+    .map((apply) => ({ strip, line: apply.line }));
+  return [...declared, ...applied];
+}
+
+function classDragRegion(
+  file: string,
+  string: { readonly text: string; readonly line: number },
+): DragRegion | undefined {
+  const tokens = draggingClasses(string.text);
+  if (tokens === undefined) return undefined;
+  const strips = TITLE_STRIPS[file] ?? {};
+  const strip = tokens.find((token) => strips[token] !== undefined) ?? tokens[0] ?? "";
+  return { strip, line: string.line };
+}
+
+function isTitleStrip(file: string, region: DragRegion): boolean {
+  return TITLE_STRIPS[file]?.[region.strip] !== undefined;
+}
+
 const DISABLE_COMMENT = /\b(?:style-guard|stylelint)-(?:disable|ignore)\b/u;
 
 export function styleSuppressionLines(text: string): readonly number[] {
@@ -977,17 +1040,20 @@ export function styleSuppressionLines(text: string): readonly number[] {
     .map((comment) => comment.line);
 }
 
-export function styleViolations(
-  file: string,
-  text: string,
-  names: ThemeNames,
-): readonly StyleViolation[] {
-  if (!isWatched(file)) return [];
+export interface StyleReport {
+  readonly violations: readonly StyleViolation[];
+  readonly drags: readonly DragRegion[];
+}
+
+export function styleReport(file: string, text: string, names: ThemeNames): StyleReport {
+  if (!isWatched(file)) return { violations: [], drags: [] };
   const violations: StyleViolation[] = [];
+  const drags: DragRegion[] = [];
   if (CSS_SOURCE.test(file)) {
     const { blocks } = scanCss(text);
     const capped = capsCrumbs(blocks);
     for (const block of blocks) {
+      drags.push(...blockDragRegions(block));
       if (block.declarations.length > 0 && hasOverAnySubject(block)) {
         violations.push({
           rule: STYLE_RULE.HAS_OVER_ANY,
@@ -1033,11 +1099,20 @@ export function styleViolations(
   } else {
     for (const string of moduleStrings(file, text)) {
       violations.push(...classViolations(string.text, string.line, names));
+      const region = classDragRegion(file, string);
+      if (region !== undefined) drags.push(region);
     }
   }
-  return violations.filter(
-    (violation) =>
-      RULE_SCOPES[violation.rule]?.test(file) !== false &&
-      !RULE_EXEMPT_FOLDERS[violation.rule]?.some((folder) => file.startsWith(folder)),
-  );
+  for (const region of drags) {
+    if (isTitleStrip(file, region)) continue;
+    violations.push({ rule: STYLE_RULE.DRAG_REGION, line: region.line, excerpt: region.strip });
+  }
+  return {
+    violations: violations.filter(
+      (violation) =>
+        RULE_SCOPES[violation.rule]?.test(file) !== false &&
+        !RULE_EXEMPT_FOLDERS[violation.rule]?.some((folder) => file.startsWith(folder)),
+    ),
+    drags,
+  };
 }

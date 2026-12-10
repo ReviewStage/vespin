@@ -50,6 +50,7 @@ function useListedFacts(taskId: string | null | undefined, agentId: string | und
     () => ({
       agentName: agent === undefined ? UNNAMED_AGENT : agentName(agent),
       provider: agent === undefined ? undefined : providerOf(agent.model),
+      face: agent?.face,
       taskName: task?.name,
       status: agent?.status,
     }),
@@ -84,6 +85,7 @@ export function StandingCallProvider({
     if (call === undefined) return null;
     const agent = working ? { agent: action === undefined ? {} : { action: bounded(action) } } : {};
     const provider = facts.provider === undefined ? {} : { provider: facts.provider };
+    const face = facts.face === undefined ? {} : { face: facts.face };
     const taskName = facts.taskName === undefined ? {} : { taskName: bounded(facts.taskName) };
 
     return {
@@ -91,13 +93,14 @@ export function StandingCallProvider({
       taskId: call.taskId,
       agentName: bounded(facts.agentName),
       ...provider,
+      ...face,
       ...taskName,
       stage: call.stage,
       microphoneMuted: call.microphoneMuted,
       speakerMuted: call.speakerMuted,
       ...agent,
     };
-  }, [call, facts.agentName, facts.provider, facts.taskName, working, action]);
+  }, [call, facts.agentName, facts.provider, facts.face, facts.taskName, working, action]);
 
   useEffect(() => appPlatform().voiceCall?.(standing), [standing]);
 

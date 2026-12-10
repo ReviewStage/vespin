@@ -24,7 +24,6 @@ import type { GitHubApp } from "../github/github-app.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
-  type IntegrationAdmission,
   type IntegrationGrantRef,
   integrationGrant,
   integrationUnavailable,
@@ -70,10 +69,6 @@ function refused(error: string, extra: Partial<ConnectionRefusal> = {}): Connect
   return { status: ACTION_RESULT_STATUS.REJECTED, error, ...extra };
 }
 
-function admissionOf(admitted: AdmittedConversation): IntegrationAdmission {
-  return Effect.succeed(Result.succeed(admitted));
-}
-
 function turnMentionsOf(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, DatabaseServices> {
@@ -105,7 +100,7 @@ function handedServers(
 ): Effect.Effect<Handed, never, ConnectionDoorServices> {
   return Effect.map(
     Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
-      turnServers(admissionOf(admitted), CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
+      turnServers(admitted, CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
     ),
     (standing) => (standing.on ? standing : NONE_HANDED),
   );
@@ -161,7 +156,7 @@ function connectionGrant(
   ConnectionDoorServices
 > {
   return Effect.map(
-    integrationGrant(accountOf(connection), admissionOf(admitted)),
+    integrationGrant(accountOf(connection), admitted),
     Result.mapError((sentence) => refusedFor(connection, sentence)),
   );
 }

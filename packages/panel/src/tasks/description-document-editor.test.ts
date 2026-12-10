@@ -13,6 +13,7 @@ import {
   DescriptionCommentsProvider,
 } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING, type DiagramModule } from "@repo/ui/diagram-contract";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { Effect } from "effect";
 import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -124,6 +125,7 @@ const DIAGRAM_STAND_IN: DiagramModule = {
 let bundles: SideBundles;
 
 beforeAll(async () => {
+  await loadMarkdown();
   bundles = await Effect.runPromise(
     landedBundles({
       descriptionEditor: () => Promise.resolve(STAND_IN),

@@ -61,10 +61,11 @@ import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   agentTaskIds,
-  useAgentsStartedBy,
+  useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
+import { usePullRequestTabAsked } from "./pages-on-demand.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
 
@@ -282,6 +283,7 @@ function ManagerPullRequests({
   pullRequests: readonly ManagerPullRequest[];
 }): React.JSX.Element | null {
   const { shown, foot } = useCapped(pullRequests, PULL_REQUEST_ROWS);
+  usePullRequestTabAsked(pullRequests.length > 0);
 
   if (pullRequests.length === 0) return null;
 
@@ -374,7 +376,7 @@ export function ManagerOverview({
 }): React.JSX.Element {
   const now = useMinute();
   const unread = useUnreadTasks({ staged });
-  const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { agentId: manager.id });
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: manager.id });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
@@ -405,6 +407,7 @@ export function ManagerOverview({
     <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
       <DetailPage
         frame={PAGE_FRAME.TOOLBAR}
+        subject={manager.id}
         label={OVERVIEW}
         width={PAGE_WIDTH.FULL}
         inset={DETAIL_PAGE_INSET.TOOLBAR}

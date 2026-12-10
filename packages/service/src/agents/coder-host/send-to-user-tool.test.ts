@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { storeWriter } from "@repo/database/models/writer";
+import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -13,13 +15,22 @@ import {
   CONVERSATION_MEDIA_TYPE,
   CONVERSATION_PICTURE_BOUNDS,
 } from "@repo/features/conversation-picture-wire";
-import { pngBytes } from "@repo/wire/testing";
+import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import type { WireBoundaryInput } from "@repo/wire";
+import { m4aBytes, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
+import {
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
-import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { CODER } from "./bounds.js";
@@ -48,6 +59,38 @@ const sandboxWithScreenshot: InboxSandboxDoor = () =>
         }),
       );
     },
+  });
+
+const selfUploadingSandbox =
+  (store: MemoryBlobStore, bytes = pngBytes(4, 3)): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxWithScreenshot()),
+    selfUpload: {
+      probe: (_path, headBytes) =>
+        Promise.resolve({ size: bytes.byteLength, head: bytes.subarray(0, headBytes) }),
+      upload: (_path, upload) =>
+        Promise.resolve(
+          store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", bytes),
+        ),
+      uploadPhoneCopy: () => Promise.resolve(false),
+    },
+  });
+
+const copyRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const store = yield* BlobStore;
+
+    return yield* Effect.provideService(effect, BlobStore, {
+      ...store,
+      copy: (from, to) =>
+        Effect.fail(
+          new BlobStoreFailure({
+            operation: BLOB_STORE_OPERATION.COPY,
+            reason: BLOB_STORE_FAILURE.REQUEST,
+            pathnames: [from, to],
+          }),
+        ),
+    });
   });
 
 const openManager = Effect.gen(function* () {
@@ -153,6 +196,113 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         );
 
         assert.ok(kept.every(Boolean), "every picture the transcript kept is still kept");
+      }),
+  );
+
+  it.effect(
+    "a picture the sandbox uploaded is kept in the chat as the one object it uploaded",
+    () =>
+      Effect.gen(function* () {
+        const store = memoryBlobStore();
+        const manager = yield* openManager;
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          selfUploadingSandbox(store),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        assert.equal(store.objects.size, 1);
+      }),
+  );
+
+  it.effect(
+    "a sound clip whose retyping copy fails is refused for a retry, writes no chat line, and leaves its upload to be purged",
+    () =>
+      Effect.gen(function* () {
+        const store = memoryBlobStore();
+        const manager = yield* openManager;
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          selfUploadingSandbox(store, m4aBytes()),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK), copyRefused, Effect.provide(store.layer));
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(posted));
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.deepEqual(chat, []);
+        const uploaded = store.presigned.map((each) => each.pathname);
+
+        const tombstones = yield* Effect.flatMap(Database, (db) =>
+          db.select({ key: attachmentBlobTombstone.key }).from(attachmentBlobTombstone),
+        );
+
+        assert.ok(uploaded.length > 0);
+        assert.ok(
+          uploaded.every((key) => tombstones.some((each) => each.key === key)),
+          "every key the sandbox uploaded to is tombstoned",
+        );
+      }),
+  );
+});
+
+const asked = (manager: Agent, fields: Record<string, WireBoundaryInput>) =>
+  runSendToUser(callOf(manager, randomUUID()), unparsedWire(fields), sandboxWithScreenshot).pipe(
+    Effect.provideService(SlackBot, NO_SLACK),
+  );
+
+const QUEUE_ASK = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Postgres outbox" }, { label: "Redis" }],
+} as const;
+
+const REGION_ASK = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "us-east" }, { label: "eu-west" }],
+} as const;
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
+  it.effect(
+    "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+
+        const first = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          ask: QUEUE_ASK,
+        });
+
+        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
+        const queueKey = String(first.message_id);
+
+        const beside = yield* asked(manager, {
+          text: "Which region hosts it?",
+          thread_ts: queueKey,
+          ask: REGION_ASK,
+        });
+
+        assert.equal(beside.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(beside));
+        assert.match(String(beside.reason), /Which queue sends the invitation emails\?/u);
+        assert.match(String(beside.reason), new RegExp(queueKey, "u"));
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.equal(chat.length, 1, "the refused ask wrote no chat line");
+        const standing = yield* agentInboxItemOfKey(poster, queueKey);
+        assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
+
+        const folded = yield* asked(manager, {
+          text: "Which queue sends the invitation emails, and which region hosts it?",
+          thread_ts: queueKey,
+          ask: { type: INBOX_ASK.ANSWER },
+          replaces: queueKey,
+        });
+
+        assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
+        const replaced = yield* agentInboxItemOfKey(poster, queueKey);
+        assert.equal(Option.getOrThrow(replaced).status, INBOX_STATUS.CLOSED);
       }),
   );
 });

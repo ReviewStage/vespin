@@ -76,6 +76,7 @@ import type {
   MentionNode,
   MentionNodeDoors,
 } from "../description-editor/contract.js";
+import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { branchNote, entityCard } from "../entities/entity-card.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { type AgentTiles, entityMark } from "../entities/entity-mark.js";
@@ -89,6 +90,7 @@ import {
 } from "./date-picker.js";
 import { useInboxItemTitle } from "./inbox-item-chip.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
+import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
 import { useNamesOf, useWordTargets } from "./use-known-names.js";
 import { useLinkStanding, useNumberedTaskId, useWordsWorkspaceId } from "./use-link-standing.js";
@@ -157,6 +159,7 @@ const WHOLE_KINDS: ReadonlySet<Mention["kind"]> = new Set([
   MENTION_KIND.MAC_APP,
   MENTION_KIND.COMPUTER,
   MENTION_KIND.MACHINE,
+  MENTION_KIND.SLACK_USER,
 ]);
 
 const GONE_WORDS = "No longer in the description";
@@ -198,6 +201,7 @@ function pressOf(
     case MENTION_KIND.MAC_APP:
     case MENTION_KIND.COMPUTER:
     case MENTION_KIND.MACHINE:
+    case MENTION_KIND.SLACK_USER:
       return undefined;
     case MENTION_KIND.TASK:
       return () => doors.onOpenTask(mention);
@@ -467,6 +471,8 @@ function MentionChip({
       : chipName(mention, written, bare, known, standing, heading, doors.place.repository));
 
   const pull = mention.kind === MENTION_KIND.LINK ? pullRequestAddressOf(mention.url) : undefined;
+  const onGitHub = usePullRequestsOnGitHub();
+  usePullRequestTabAsked(pull !== undefined && !onGitHub);
   const label = mentionChipLabel(mention, name);
 
   const whole =

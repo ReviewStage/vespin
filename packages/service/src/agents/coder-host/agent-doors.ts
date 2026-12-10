@@ -17,6 +17,7 @@ import type { UnparsedWireValue, WireRecord } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type InboxStoreEffect, readInboxItemHome } from "../../inbox/inbox-store.js";
+import type { SlackBot } from "../../slack/slack-bot.js";
 import {
   COMMENT_TOOL_REFUSAL,
   type CommentToolName,
@@ -220,7 +221,7 @@ export function runAgentOpenPullRequest(
 ): Effect.Effect<
   PullRequestToolResult,
   never,
-  DatabaseServices | HttpClient.HttpClient | GitHubApp
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | SlackBot
 > {
   return Effect.gen(function* () {
     const found = yield* agentOfConversation(admitted);

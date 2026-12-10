@@ -51,7 +51,7 @@ function keepAgentsWidget(contentState: string): Promise<BackgroundNotificationT
   return liveActivityModule.keepAgentsWidget(contentState).then(
     () => BackgroundNotificationTaskResult.NewData,
     (cause: unknown) => {
-      console.error("The agents widget was not moved by the background push.", cause);
+      console.error("Failed to update the agents widget from a background push.", cause);
 
       return BackgroundNotificationTaskResult.Failed;
     },
@@ -60,7 +60,7 @@ function keepAgentsWidget(contentState: string): Promise<BackgroundNotificationT
 
 defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   if (error !== null && error !== undefined) {
-    console.error("The background push could not be read.", error);
+    console.error("Failed to read the settled push task payload.", error);
 
     return Promise.resolve(BackgroundNotificationTaskResult.Failed);
   }
@@ -75,13 +75,13 @@ defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   try {
     settleInboxWidget(itemId);
   } catch (failure) {
-    console.error("The Inbox widget was not moved by the settled thread.", failure);
+    console.error("Failed to update the Inbox widget for a settled thread.", failure);
   }
 
   return dismissThreadNotifications(itemId).then(
     () => BackgroundNotificationTaskResult.NewData,
     (cause: unknown) => {
-      console.error("The settled thread's notification was not removed.", cause);
+      console.error("Failed to dismiss the settled thread's notification.", cause);
 
       return BackgroundNotificationTaskResult.Failed;
     },
@@ -89,5 +89,5 @@ defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
 });
 
 registerTaskAsync(SETTLED_PUSH_TASK).catch((cause: unknown) =>
-  console.error("The settled push task was not registered.", cause),
+  console.error("Failed to register the settled push task.", cause),
 );

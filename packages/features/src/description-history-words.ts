@@ -1,4 +1,5 @@
-import { VERSION_CHANGE, type VersionUnit } from "./description-version-diff.js";
+import { VERSION_CHANGE } from "./description-version-change.js";
+import type { VersionUnit } from "./description-version-diff.js";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,

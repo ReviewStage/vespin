@@ -25,14 +25,31 @@ export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER]
 
 export const NO_EFFORT = "default";
 
+const DEFAULT_EFFORT = "medium";
+
 export const AGENT_FALLBACK_CHOICE = {
-  [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: "high" },
-  [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: "high" },
+  [MODEL_PROVIDER.ANTHROPIC]: { model: "anthropic/claude-opus-5.5", effort: DEFAULT_EFFORT },
+  [MODEL_PROVIDER.OPENAI]: { model: "openai/gpt-6.2-sol", effort: DEFAULT_EFFORT },
   [MODEL_PROVIDER.CURSOR]: { model: "cursor/composer-2.5", effort: NO_EFFORT },
-  [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: "high" },
+  [MODEL_PROVIDER.GOOGLE]: { model: "google/gemini-4-neon", effort: DEFAULT_EFFORT },
 } as const satisfies Record<ModelProvider, ModelChoice>;
 
 export const AGENT_DEFAULT_CHOICE = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC];
+
+const DEFAULT_PROVIDER_ORDER = [
+  MODEL_PROVIDER.ANTHROPIC,
+  MODEL_PROVIDER.OPENAI,
+  MODEL_PROVIDER.GOOGLE,
+  MODEL_PROVIDER.CURSOR,
+] as const satisfies readonly ModelProvider[];
+
+export function connectedDefaultChoice(
+  connected: (provider: ModelProvider) => boolean,
+): ModelChoice {
+  const provider = DEFAULT_PROVIDER_ORDER.find(connected);
+
+  return provider === undefined ? AGENT_DEFAULT_CHOICE : AGENT_FALLBACK_CHOICE[provider];
+}
 
 export const MODEL_SPEED = {
   STANDARD: "standard",
@@ -159,19 +176,14 @@ export const agentDefaultWriteSchema = EffectSchema.Struct({
 });
 
 export function agentFallbackChoice(
-  models: readonly Pick<CatalogModel, "id" | "provider" | "credentialMissing">[],
+  models: readonly Pick<CatalogModel, "id" | "credentialMissing">[],
 ): ModelChoice {
-  const openai = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.OPENAI];
-
-  const claudeUnpaid = models.some(
-    (model) => model.provider === MODEL_PROVIDER.ANTHROPIC && model.credentialMissing === true,
+  return connectedDefaultChoice((provider) =>
+    models.some(
+      (model) =>
+        model.id === AGENT_FALLBACK_CHOICE[provider].model && model.credentialMissing !== true,
+    ),
   );
-
-  const listed = models.find((model) => model.id === openai.model);
-
-  return claudeUnpaid && listed !== undefined && listed.credentialMissing !== true
-    ? openai
-    : AGENT_DEFAULT_CHOICE;
 }
 
 const FAMILY_SEPARATOR = "-";

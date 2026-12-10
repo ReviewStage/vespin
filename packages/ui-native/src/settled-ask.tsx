@@ -1,11 +1,12 @@
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ASK_PRESS, unnamedStep } from "@repo/features/inbox-ask-words";
-import { fieldValueOf, type InboxDraft, picksNone, stepParts } from "@repo/features/inbox-draft";
+import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
 import {
   decideButtons,
   type InboxDecideAsk,
   type InboxKnownAsk,
 } from "@repo/features/inbox-list-model";
+import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,

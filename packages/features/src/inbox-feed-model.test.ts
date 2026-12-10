@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { TURN_STATUS } from "@repo/wire";
 import { test } from "vitest";
+import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
@@ -16,6 +18,7 @@ import {
   feedFresh,
   feedLay,
   inboxFeedEntries,
+  limitGroupedEntries,
   managerThreadReason,
 } from "./inbox-feed-model.js";
 import {
@@ -377,4 +380,52 @@ test("a card's ring marks a no-ask thread done, resolves an ask, and offers noth
       ["Done", undefined, undefined],
     ],
   );
+});
+
+test("agents a provider's usage limit stopped read as one card naming every one, newest first, apart from other failures", () => {
+  const failed = (id: string, model: string, settledAt: number, limited: boolean) => ({
+    id,
+    taskId: null,
+    title: id,
+    status: AGENT_STATUS.FAILED,
+    startedBy: { userId: READER, name: "Reader" },
+    settledAt,
+    model,
+    turn: {
+      id,
+      queuedAt: 0,
+      status: TURN_STATUS.FAILED,
+      failure: limited ? AGENT_FAILURE.PLAN_LIMIT : AGENT_FAILURE.MODEL,
+    },
+  });
+
+  const entries = limitGroupedEntries(
+    inboxFeedEntries({
+      groups: [],
+      threads: [],
+      agents: [
+        failed("first", "anthropic/claude-opus-5-5", 10, true),
+        failed("crashed", "anthropic/claude-opus-5-5", 20, false),
+        failed("newest", "anthropic/claude-sonnet-5-5", 30, true),
+        failed("codex", "openai/gpt-5.5", 40, true),
+      ],
+      readerId: READER,
+      now: 100,
+    }),
+  );
+
+  const shown = entries.map((entry) =>
+    entry.kind === FEED_ENTRY.AGENT_FAILED
+      ? [
+          entry.limitReached?.limit,
+          entry.limitReached?.agents.map((agent) => agent.id) ?? entry.agent.id,
+        ]
+      : [],
+  );
+
+  assert.deepEqual(shown, [
+    [undefined, "crashed"],
+    ["Claude", ["newest", "first"]],
+    ["Codex", ["codex"]],
+  ]);
 });

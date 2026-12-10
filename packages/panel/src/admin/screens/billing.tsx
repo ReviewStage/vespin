@@ -175,7 +175,7 @@ export function BillingScreen({
 
   const read = useQuery({
     ...adminBillingQuery(reads, billingReadQuery(month)),
-    enabled: !gate.heldAtGate(),
+    enabled: !gate.heldAtGate?.(),
   });
 
   const withdraw = useAdminSignOut(onSignOut);

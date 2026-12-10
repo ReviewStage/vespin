@@ -181,6 +181,7 @@
         "apps/mobile/release/",
         "apps/mobile/vitest.config.ts",
         "apps/mobile/src/rig-",
+        "apps/mobile/src/dev/busy-render.ts",
         "apps/mobile/src/inbox-widget/"
       ],
       "flows": []
@@ -289,6 +290,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/integration",
+        "apps/mobile/src/app/(app)/settings/connected-accounts",
         "apps/mobile/src/integrations/",
         "packages/ui-native/src/integration-marks.ts"
       ],

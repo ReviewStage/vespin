@@ -18,7 +18,7 @@ import {
 } from "@repo/features/integration-wire";
 import { andList } from "@repo/features/words";
 import { causeKind } from "@repo/runtime/effect";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option } from "effect";
 import type { GitHubApp } from "../../github/github-app.js";
 import { githubOffered } from "../../integrations/github-integration.js";
 import {
@@ -29,7 +29,7 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
-import type { ConversationAdmission } from "../sessions/admitted-conversation.js";
+import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
 export interface HandedConnection {
@@ -54,8 +54,6 @@ export type ServerStanding =
   | { readonly on: false };
 
 const SERVERS_OFF: ServerStanding = { on: false };
-
-type ServerAdmission = Effect.Effect<ConversationAdmission, StoreFailure, DatabaseServices>;
 
 function takenMentions(
   policy: ConnectionPolicy,
@@ -147,16 +145,13 @@ export function turnAccountNames(
 }
 
 export function turnServers(
-  admission: ServerAdmission,
+  admitted: AdmittedConversation,
   policy: ConnectionPolicy,
   turnMentions: readonly string[] = [],
 ): Effect.Effect<ServerStanding, never, DatabaseServices | IntegrationConnect | GitHubApp> {
   return Effect.gen(function* () {
-    const admitted = yield* admission;
-
-    if (Result.isFailure(admitted)) return SERVERS_OFF;
-    const { caller } = admitted.success;
-    const { userId, conversationId } = admitted.success.target;
+    const { caller } = admitted;
+    const { userId, conversationId } = admitted.target;
     const connect = yield* accountIntegrationConnect(caller);
     const github = yield* githubOffered;
 

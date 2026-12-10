@@ -148,8 +148,6 @@ export type AnswerField = {
   readonly maxLength?: number | undefined;
 };
 
-function heldStill(): void {}
-
 export type AskAct = {
   readonly label: string;
   readonly symbol: Glyph;
@@ -246,7 +244,7 @@ export function AskActs({
         look={look}
         selected={act.pressed === true}
         disabled={act.onPress === undefined}
-        onPress={act.onPress ?? heldStill}
+        onPress={act.onPress}
       />
     );
 

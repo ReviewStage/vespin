@@ -28,6 +28,7 @@ import {
   tasksWorkspaceMemberRoleParamsSchema,
   tasksWorkspaceParamsSchema,
   tasksWorkspacePhotoSetParamsSchema,
+  tasksWorkspacePullRequestFooterSetParamsSchema,
   tasksWorkspaceRenameParamsSchema,
   tasksWorkspaceSentryDisconnectParamsSchema,
   tasksWorkspaceSlackBotChannelParamsSchema,
@@ -95,6 +96,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
+  WORKSPACE_PULL_REQUEST_FOOTER_SET: hostAct({
+    input: tasksWorkspacePullRequestFooterSetParamsSchema,
+    output: workspaceSchema,
+    refusal: "Could not change the pull request footer on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_INVITE: hostAct({
     input: tasksWorkspaceInviteParamsSchema,
     output: workspaceInvitationSchema,
@@ -140,13 +148,6 @@ export const WORKSPACE_ACTS = declaredActs({
     refusal: "Could not disconnect Sentry from that workspace on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_CONNECT: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not connect the Slack bot to that workspace on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
   }),
   WORKSPACE_SLACK_BOT_INSTALL: hostAct({
     input: tasksWorkspaceParamsSchema,

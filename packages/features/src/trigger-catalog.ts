@@ -56,6 +56,7 @@ interface TriggerFilterField {
 interface TriggerEventEntry {
   readonly words: string;
   readonly sentence: string;
+  readonly filters: readonly IntegrationTriggerFilter[];
 }
 
 export interface TriggerProviderEntry<Event extends string> {
@@ -85,10 +86,16 @@ export const TRIGGER_CATALOG = {
       [SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED]: {
         words: "an alert fires",
         sentence: "a Sentry alert rule fired",
+        filters: [
+          INTEGRATION_TRIGGER_FILTER.PROJECT,
+          INTEGRATION_TRIGGER_FILTER.ENVIRONMENT,
+          INTEGRATION_TRIGGER_FILTER.LEVEL,
+        ],
       },
       [SENTRY_TRIGGER_EVENT.ISSUE_CREATED]: {
         words: "a new issue is created",
         sentence: "Sentry opened a new issue",
+        filters: [INTEGRATION_TRIGGER_FILTER.PROJECT, INTEGRATION_TRIGGER_FILTER.LEVEL],
       },
     },
     filters: SENTRY_FILTERS,
@@ -99,6 +106,7 @@ export const TRIGGER_CATALOG = {
       [SLACK_TRIGGER_EVENT.MESSAGE_POSTED]: {
         words: "a message is posted",
         sentence: "a new message was posted in a Slack channel",
+        filters: [INTEGRATION_TRIGGER_FILTER.CHANNEL],
       },
     },
     filters: SLACK_FILTERS,
@@ -116,4 +124,11 @@ export function triggerEventEntry(
     TRIGGER_CATALOG[provider].events;
 
   return events[event];
+}
+
+export function triggerEventFilters(
+  provider: TriggerProvider,
+  event: TriggerEvent,
+): readonly IntegrationTriggerFilter[] {
+  return triggerEventEntry(provider, event)?.filters ?? [];
 }

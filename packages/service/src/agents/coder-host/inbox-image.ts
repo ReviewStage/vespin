@@ -11,19 +11,22 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
+import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
 import type { StoredInboxImage } from "../../inbox/inbox-store.js";
 import {
   type AttachmentUploads,
+  copiedUpload,
+  type LandedUpload,
   phoneCopyType,
   type ReservedUpload,
-  readBackUpload,
+  readLandedUpload,
   reserveAttachmentUpload,
   SANDBOX_UPLOAD_SECONDS,
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
-import { BlobStore, type BlobStoreFailure } from "../../storage/blob-store.js";
+import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { PHONE_COPY, type PhoneCopyKind } from "../machine/agent-machine.js";
 import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
 
@@ -182,30 +185,34 @@ function postedBytesOf(type: PostedFileType): number {
   return isPlayedType(type) ? INBOX_BOUNDS.MAX_VIDEO_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
 }
 
-export interface SandboxPostedFile<Type extends PostedFileType> extends SandboxImage<Type> {
+export interface SandboxPostedFile<Type extends PostedFileType> {
+  readonly contentType: Type;
+  readonly landed: LandedUpload;
   readonly stored: StoredAttachment;
 }
 
-function settledPosted<Type extends PostedFileType>(
-  file: SandboxImage<Type>,
-): SandboxImage<Type | typeof AUDIO_TYPE.M4A> | undefined {
-  const { contentType, bytes } = file;
+function settledType<Type extends PostedFileType>(
+  contentType: Type,
+  sample: Uint8Array,
+): Type | typeof AUDIO_TYPE.M4A | undefined {
+  if (contentType === INBOX_FILE_TYPE.PDF || !isPlayedType(contentType)) return contentType;
 
-  if (contentType === INBOX_FILE_TYPE.PDF || !isPlayedType(contentType)) return file;
-  const measured = measuredMedia(bytes, contentType);
-
-  return measured === undefined ? undefined : { ...file, contentType: measured.contentType };
+  return measuredMedia(sample, contentType)?.contentType;
 }
 
-export function retypedStored(
+export function retypedStored<Type extends string>(
   image: StoredSandboxImage<string>,
-  contentType: string,
-): Effect.Effect<void, BlobStoreFailure> {
-  if (image.contentType === contentType) return Effect.void;
-
+  contentType: Type,
+): Effect.Effect<StoredSandboxImage<Type>, BlobStoreFailure, AttachmentUploads> {
   return Effect.gen(function* () {
+    if (image.contentType === contentType) return { ...image, contentType };
+    const reserved = yield* copiedUpload(image.stored.blobKey, contentType);
     const store = yield* BlobStore;
-    yield* store.put(image.stored.blobKey, image.bytes, contentType);
+    yield* store
+      .delete([image.stored.blobKey])
+      .pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore);
+
+    return keptAs(contentType, image.landed, reserved);
   });
 }
 
@@ -227,18 +234,18 @@ function storeSandboxPosted<Type extends PostedFileType>(
     if (Result.isFailure(read)) return Result.fail(read.failure);
     const file = read.success;
 
-    if (file.bytes.byteLength > postedBytesOf(file.contentType)) {
+    if (file.landed.byteCount > postedBytesOf(file.contentType)) {
       return refused(refusals.TOO_LARGE, path);
     }
 
-    const settled = settledPosted(file);
+    const settled = settledType(file.contentType, file.landed.sample);
 
     if (settled === undefined) return refused(refusals.NOT_IMAGE, path);
-    yield* retypedStored(file, settled.contentType);
-    const phone = yield* storePhoneCopy(door, path, settled.contentType, file.reserved);
-    const stored = phone === undefined ? file.stored : { ...file.stored, phone };
+    const kept = yield* retypedStored(file, settled);
+    const phone = yield* storePhoneCopy(door, path, settled, kept.reserved);
+    const stored = phone === undefined ? kept.stored : { ...kept.stored, phone };
 
-    return Result.succeed({ contentType: settled.contentType, bytes: file.bytes, stored });
+    return Result.succeed({ contentType: settled, landed: kept.landed, stored });
   });
 }
 
@@ -262,20 +269,28 @@ export function storeSandboxBodyFile(
   return storeSandboxPosted(door, path, refusals, sniffPostedFileType);
 }
 
-export interface StoredSandboxImage<Type extends string> extends SandboxImage<Type> {
+export interface StoredSandboxImage<Type extends string> {
+  readonly contentType: Type;
+  readonly landed: LandedUpload;
   readonly stored: StoredAttachment;
   readonly reserved: ReservedUpload;
 }
 
 function keptAs<Type extends string>(
-  image: SandboxImage<Type>,
+  contentType: Type,
+  landed: LandedUpload,
   reserved: ReservedUpload,
 ): StoredSandboxImage<Type> {
   return {
-    ...image,
+    contentType,
+    landed,
     reserved,
-    stored: { id: reserved.id, blobKey: reserved.blobKey, byteCount: image.bytes.byteLength },
+    stored: { id: reserved.id, blobKey: reserved.blobKey, byteCount: landed.byteCount },
   };
+}
+
+function heldLanded(bytes: Uint8Array): LandedUpload {
+  return { byteCount: bytes.byteLength, sha256: sha256Hex(bytes), sample: bytes };
 }
 
 function readAndPut<Type extends string>(
@@ -295,7 +310,9 @@ function readAndPut<Type extends string>(
     const store = yield* BlobStore;
     yield* store.put(reserved.blobKey, read.success.bytes, read.success.contentType);
 
-    return Result.succeed(keptAs(read.success, reserved));
+    return Result.succeed(
+      keptAs(read.success.contentType, heldLanded(read.success.bytes), reserved),
+    );
   });
 }
 
@@ -337,7 +354,7 @@ function uploadedBySandbox<Type extends string>(
       Effect.ignore,
     );
 
-    const landed = yield* readBackUpload(reserved.blobKey, {
+    const landed = yield* readLandedUpload(reserved.blobKey, {
       contentType,
       maxBytes: terms.maxBytes,
     });
@@ -350,11 +367,11 @@ function uploadedBySandbox<Type extends string>(
       return yield* readAndPut(door, path, terms);
     }
 
-    if (terms.sniff(landed.value.subarray(0, SIGNATURE_BYTES)) !== contentType) {
+    if (terms.sniff(landed.value.sample.subarray(0, SIGNATURE_BYTES)) !== contentType) {
       return refused(terms.refusals.NOT_IMAGE, path);
     }
 
-    return Result.succeed(keptAs({ contentType, bytes: landed.value }, reserved));
+    return Result.succeed(keptAs(contentType, landed.value, reserved));
   });
 }
 
