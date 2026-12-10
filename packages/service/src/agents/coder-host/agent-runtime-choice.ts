@@ -292,6 +292,15 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
 });
 
+export const macProvidersOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+): Effect.fn.Return<readonly ModelProvider[], StoreFailure, DatabaseServices> {
+  const offer = (yield* macOffers(userId)).find((each) => each.deviceId === deviceId);
+
+  return offer?.providers ?? [];
+});
+
 export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   readerId: string,
 ): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {

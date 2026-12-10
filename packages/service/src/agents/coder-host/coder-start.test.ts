@@ -10,6 +10,7 @@ import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message"
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
@@ -98,6 +99,26 @@ const catalog = modelCatalogOf([
 ]);
 
 const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
+
+const GEMINI = { model: "google/gemini-4-neon", name: "Gemini 4 Neon" } as const;
+
+const withGemini = Layer.mergeAll(
+  githubReaching(INSTALLATIONS).layer,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+    {
+      id: GEMINI.model,
+      name: GEMINI.name,
+      provider: MODEL_PROVIDER.GOOGLE,
+      efforts: ["low", "medium", "high"],
+    },
+  ]),
+);
 
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
@@ -449,6 +470,43 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const choice = yield* acceptedAgentChoice(owner, undefined).pipe(Effect.provide(services));
 
         assert.equal(choice.model, "cursor/composer-2.5");
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac that names no model, by a member whose only key is Gemini's, runs on a model that Mac runs",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
+        const workspaceId = yield* openWorkspace(owner);
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const studio = randomUUID();
+
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        const { agentSessions } = fakeAgentSessions();
+
+        const started = yield* startAgent(agentSessions, owner, {
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(withGemini));
+
+        assert.deepEqual(
+          [started.agent.model, started.agent.deviceId],
+          [AGENT_DEFAULT_CHOICE.model, studio],
+        );
       }),
   );
 });

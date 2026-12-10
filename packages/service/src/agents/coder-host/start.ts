@@ -65,6 +65,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
+  connectedDefaultChoice,
   defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
@@ -135,6 +136,7 @@ import {
   agentRuntimeChoice,
   LocalAgentRefused,
   localAgentRuntimeChoice,
+  macProvidersOf,
   markedRunnable,
   modelRuntimeOf,
   type PayerKind,
@@ -701,6 +703,19 @@ const defaultPlaceOf = Effect.fnUntraced(function* (
   return Option.getOrElse(pick, (): PlaceRead => ({ machine: AGENT_MACHINE.VERCEL }));
 });
 
+const macDefaultChoice = Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string,
+  accountDefault: ModelChoice,
+): Effect.fn.Return<ModelChoice, HostedRefusal, DatabaseServices> {
+  const runs = yield* hostedStoreOrUnavailable(macProvidersOf(userId, deviceId));
+  const provider = providerModelOf(accountDefault.model)?.provider;
+
+  if (provider !== undefined && runs.includes(provider)) return accountDefault;
+
+  return connectedDefaultChoice((each) => runs.includes(each));
+});
+
 const machineOfStart = Effect.fnUntraced(function* (
   userId: string,
   ask: Pick<StartAsk, "runsOn" | "automationOrigin">,
@@ -889,7 +904,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
 
-  const { choice, keys, permissionMode, newAgentServersOff } = read;
+  const { keys, permissionMode, newAgentServersOff } = read;
   const member = ask.automationOrigin === undefined ? userId : undefined;
 
   const reach: Effect.Effect<
@@ -929,6 +944,12 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   );
 
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
+
+  const choice =
+    rules.choice === undefined && where.asked.deviceId !== undefined
+      ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
+      : read.choice;
+
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
 
   const startingMode = startingPermissionMode(
