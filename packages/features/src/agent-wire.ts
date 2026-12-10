@@ -405,6 +405,18 @@ function bytesOf(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 }
 
+export function spellsText(bytes: Uint8Array): boolean {
+  if (bytes.includes(0)) return false;
+
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function spellsUtf8(base64: string): boolean {
   try {
     const bytes = bytesOf(base64);
