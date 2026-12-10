@@ -15,7 +15,6 @@ import { type LateCatches, lateCatches } from "./late-catch.js";
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
-  reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
   republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
   resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
@@ -23,7 +22,6 @@ interface MaintenanceSweeps {
   refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
-  pruneMachineAsks: (now: number) => SweepRead<number>;
   releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
   nudgeQuietTasks: (now: number) => SweepRead<number>;
@@ -40,7 +38,6 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 }
 
 interface MaintenanceSweepAnswer {
-  turns: Swept<number>;
   republished: Swept<number>;
   keptUp: Swept<number>;
   resumed: Swept<number>;
@@ -48,7 +45,6 @@ interface MaintenanceSweepAnswer {
   liveActivities: Swept<number>;
   awayHosts: Swept<number>;
   commandsAway: Swept<number>;
-  machineAsks: Swept<number>;
   sandboxReleases: Swept<SandboxReleaseSweep>;
   attachmentBlobs: Swept<number>;
   quietTasks: Swept<number>;
@@ -112,9 +108,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    turns: yield* counted("reconcileAgents", DUE_BASIS.ROW, (late) =>
-      sweeps.reconcileAgents(now, late),
-    ),
     republished: yield* counted("republishTurns", DUE_BASIS.ROW, (late) =>
       sweeps.republishTurns(now, late),
     ),
@@ -135,9 +128,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     commandsAway: yield* counted("markCommandsAway", DUE_BASIS.ROW, (late) =>
       sweeps.markCommandsAway(now, late),
-    ),
-    machineAsks: yield* counted("pruneMachineAsks", DUE_BASIS.NONE, () =>
-      sweeps.pruneMachineAsks(now),
     ),
     sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
       sweeps.releaseSandboxes(now),
