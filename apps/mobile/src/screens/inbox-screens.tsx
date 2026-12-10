@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -372,20 +373,25 @@ function InboxRowView({
 
   const { by } = activity;
   const member = by.agent ? undefined : by.member;
+  const slackAuthor = by.agent ? undefined : by.slackAuthor;
+  const slackPicture = slackAvatarUrl(slackAuthor?.picture);
 
   const shown: ActivityShown = {
     id: item.id,
-    who: by.agent ? agentName : inboxMemberName(member, readerId),
+    who: by.agent ? agentName : (slackAuthor?.name ?? inboxMemberName(member, readerId)),
     did: activity.did,
     face: by.agent
       ? { agent: true, harness, manager: managerFace }
       : {
           agent: false,
-          person: {
-            name: member?.name ?? inboxMemberName(member, readerId),
-            id: member?.userId,
-            picture: member === undefined ? undefined : pictureOf(member.userId),
-          },
+          person:
+            slackAuthor === undefined
+              ? {
+                  name: member?.name ?? inboxMemberName(member, readerId),
+                  id: member?.userId,
+                  picture: member === undefined ? undefined : pictureOf(member.userId),
+                }
+              : { name: slackAuthor.name, id: undefined, picture: slackPicture },
         },
     kind: activity.kind,
     needsYou: activity.needsYou,
@@ -884,7 +890,9 @@ function ThreadDetail({
       writer: {
         ...message.writer,
         id: message.writer.agent ? undefined : message.writer.userId,
-        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+        picture: message.writer.agent
+          ? undefined
+          : (message.writer.slackPicture ?? pictureOf(message.writer.userId)),
         harness: message.writer.agent ? harness : undefined,
         manager: message.writer.agent ? writerManager : undefined,
         onOpen: writerOpen(item.agentId, message.writer),

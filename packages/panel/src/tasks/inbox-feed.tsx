@@ -198,6 +198,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -1674,6 +1675,7 @@ function ThreadMessageLine({
           message.authorUserId === null
             ? undefined
             : { userId: message.authorUserId, name: message.authorName },
+        slackAuthor: chatSlackAuthor(message),
       };
 
   return (

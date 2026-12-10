@@ -310,7 +310,12 @@ function itemLatest(
               ? undefined
               : { face: agent.face, working: false },
         }
-      : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
+      : {
+          name: writer.name,
+          agent: false,
+          id: writer.userId,
+          picture: writer.slackPicture ?? pictureOf(writer.userId),
+        },
     at: newest.at,
     words: newest.words.trim().length === 0 ? (newest.stamp?.words ?? "") : newest.words,
     files: newest.media.length + newest.drawn.length,
