@@ -64,6 +64,10 @@
     color: var(--ui-color-text);
   }
 
+  .ui-tab[data-closable="true"] {
+    min-width: calc(var(--ui-control-icon) + var(--ui-tab-close) + 2 * var(--ui-tab-close-inset));
+  }
+
   .ui-tab[data-closable="true"][data-selected="true"] {
     --ui-tab-end: calc(var(--ui-tab-close) + 2 * var(--ui-tab-close-inset));
   }
