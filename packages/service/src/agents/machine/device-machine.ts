@@ -91,7 +91,9 @@ const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  RESTORE_WAIT: Duration.minutes(2),
+  RESTORE_WAIT: Duration.millis(
+    DEVICE_AGENT_BOUNDS.RESTORE_MS + DEVICE_AGENT_BOUNDS.RESTORE_CLAIM_MS,
+  ),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
 } as const;
