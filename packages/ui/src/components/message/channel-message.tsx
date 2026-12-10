@@ -147,7 +147,7 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}
