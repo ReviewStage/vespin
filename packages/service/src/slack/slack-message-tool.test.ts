@@ -11,6 +11,8 @@ import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { calledPicturesOf } from "@repo/features/agent-pictures-model";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
 import { mp4Bytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -137,41 +139,62 @@ const keptIn = (agent: Agent) =>
     return { blobKeys: kept.map((each) => each.blobKey), onChat, ids: kept.map((each) => each.id) };
   });
 
+const sentToSlack = (agent: Agent, recording: Uint8Array) =>
+  Effect.gen(function* () {
+    const store = memoryBlobStore();
+    const sent: Uint8Array[] = [];
+
+    const transfer: SlackFileTransfer = {
+      send: (url, body) =>
+        Effect.map(streamed(body), (bytes) => {
+          if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sent.push(bytes);
+        }),
+      read: () => Effect.die("Slack's files were read"),
+    };
+
+    const answer = yield* runSendSlackMessage(
+      { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+      unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+      recordingSandbox(store, recording),
+    ).pipe(
+      Effect.provideService(SlackBot, slackBotOver(slackWithChannel, transfer)),
+      Effect.provide(store.layer),
+    );
+
+    assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
+    const drawn = calledPicturesOf(AGENT_TOOL.SEND_SLACK_MESSAGE, null, unparsedWire(answer));
+    const shown = drawn.flatMap((each) => (each.kept ? [each.picture.id] : []));
+
+    return { sent, objects: store.objects, shown, kept: yield* keptIn(agent) };
+  });
+
 it.layer(getTestDB())("send_slack_message's files", (it) => {
   it.effect.each([AGENT_KIND.MANAGER, AGENT_KIND.CODER])(
     "a %s's file is stored once, kept in Vespin, and streamed to Slack from storage",
     (kind) =>
       Effect.gen(function* () {
-        const store = memoryBlobStore();
         const agent = yield* openAgent(kind);
         const recording = mp4Bytes(4, 3);
-        const sent: Uint8Array[] = [];
+        const { sent, objects, shown, kept } = yield* sentToSlack(agent, recording);
 
-        const transfer: SlackFileTransfer = {
-          send: (url, body) =>
-            Effect.map(streamed(body), (bytes) => {
-              if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sent.push(bytes);
-            }),
-          read: () => Effect.die("Slack's files were read"),
-        };
-
-        const answer = yield* runSendSlackMessage(
-          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
-          unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
-          recordingSandbox(store, recording),
-        ).pipe(
-          Effect.provideService(SlackBot, slackBotOver(slackWithChannel, transfer)),
-          Effect.provide(store.layer),
-        );
-
-        assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(answer));
         assert.deepEqual(sent, [recording]);
-        const [blobKey, ...others] = store.objects.keys();
+        const [blobKey, ...others] = objects.keys();
         assert.deepEqual(others, []);
-        assert.deepEqual(store.objects.get(blobKey ?? "")?.bytes, recording);
-        const kept = yield* keptIn(agent);
+        assert.deepEqual(objects.get(blobKey ?? "")?.bytes, recording);
         assert.deepEqual(kept.blobKeys, [blobKey]);
+        assert.deepEqual(shown, kept.ids);
         assert.deepEqual(kept.onChat, kind === AGENT_KIND.MANAGER ? kept.ids : []);
       }),
+  );
+
+  it.effect("a video Vespin cannot play inline is still shared to Slack, and kept nowhere", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const recording = mp4Bytes(4, 3, true);
+      const { sent, shown, kept } = yield* sentToSlack(agent, recording);
+
+      assert.deepEqual(sent, [recording]);
+      assert.deepEqual([shown, kept.ids, kept.onChat], [[], [], []]);
+    }),
   );
 });

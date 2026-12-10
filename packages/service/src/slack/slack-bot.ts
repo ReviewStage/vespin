@@ -1209,7 +1209,9 @@ function slackFileTransfer(
           catch: failed,
         });
 
-        yield* Effect.promise(() => answer.text().catch(() => ""));
+        yield* Effect.promise(
+          () => answer.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+        );
 
         if (!answer.ok) return yield* Effect.fail(failed());
       }),

@@ -14,6 +14,7 @@ import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import type { KeptPicture } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
@@ -36,7 +37,7 @@ import {
 } from "../agents/agent-tools.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
-import { chatAttachmentOf, storeSandboxPicture } from "../agents/coder-host/show-media.js";
+import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
@@ -135,7 +136,8 @@ export const SEND_SLACK_MESSAGE_TOOL = {
     `${SLACK_MANNERS} Where the work opened a pull request, your closing message carries your ` +
     `own ${PRODUCT_NAME} link, your agent's page, beside the pull request's, since nothing ` +
     "else posts it. Answers `accepted` with the " +
-    "message's `channelId`, `ts`, `threadTs`, and `link`, or `rejected` and why.",
+    "message's `channelId`, `ts`, `threadTs`, and `link`, with `unsent` naming any file Slack " +
+    "did not take, or `rejected` and why.",
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
 
@@ -197,11 +199,17 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   files: readonly SlackUpload[],
 ) {
   const { bot, agent } = reach;
+  const unsent = new Set<SlackUpload>();
+  const said = { text: slackClipped(text, NOTIFICATION_CHARS), blocks: [slackMarkdownBlock(text)] };
 
   const content = {
-    text: slackClipped(text, NOTIFICATION_CHARS),
-    blocks: [slackMarkdownBlock(text)],
+    ...said,
     files,
+    withUnsent: (missed: readonly SlackUpload[]) => {
+      for (const upload of missed) unsent.add(upload);
+
+      return said;
+    },
   };
 
   let posted: Option.Option<SlackMessage>;
@@ -242,11 +250,11 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
   if (Option.isNone(posted)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_POSTED);
 
-  return Result.succeed({ message: posted.value, threadTs, keptFor });
+  return Result.succeed({ message: posted.value, threadTs, keptFor, unsent });
 });
 
 interface SharedFile {
-  readonly picture: PictureToKeep;
+  readonly picture: PictureToKeep | undefined;
   readonly upload: SlackUpload;
 }
 
@@ -257,12 +265,12 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   const files: SharedFile[] = [];
 
   for (const path of paths) {
-    const stored = yield* storeSandboxPicture(sandbox, path, SLACK_FILE_REFUSAL);
+    const stored = yield* storeSandboxMediaFile(sandbox, path, SLACK_FILE_REFUSAL);
 
     if (Result.isFailure(stored)) return Result.fail<string>(stored.failure);
     const { blobKey, byteCount } = stored.success.stored;
     const upload = { name: posix.basename(path), stored: { blobKey, byteCount } };
-    files.push({ picture: stored.success, upload });
+    files.push({ picture: stored.success.picture, upload });
   }
 
   return Result.succeed<readonly SharedFile[]>(files);
@@ -271,17 +279,15 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
 const keptFiles = (
   agent: Agent,
   files: readonly SharedFile[],
-): Effect.Effect<readonly ManagerChatAttachment[], never, DatabaseServices> =>
+): Effect.Effect<readonly KeptPicture[], never, DatabaseServices> =>
   Effect.gen(function* () {
-    if (files.length === 0) return [];
+    const pictures = files.flatMap((file) => (file.picture === undefined ? [] : [file.picture]));
+
+    if (pictures.length === 0) return [];
     const target = { userId: agent.userId, conversationId: agent.conversationId };
+    const kept = yield* keepStoredPictures(target, pictures);
 
-    const kept = yield* keepStoredPictures(
-      target,
-      files.map((file) => file.picture),
-    );
-
-    if (Option.isSome(kept)) return kept.value.map((each) => chatAttachmentOf(each, undefined));
+    if (Option.isSome(kept)) return kept.value;
     yield* Effect.logWarning("A Slack message's files were not kept: the transcript is full.");
 
     return [];
@@ -370,7 +376,7 @@ export function runSendSlackMessage(
       const posted = yield* postedMessage(reach, read.success, text, uploads);
 
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);
-      const { message, threadTs, keptFor } = posted.success;
+      const { message, threadTs, keptFor, unsent } = posted.success;
       const thread = threadTs ?? message.ts;
       yield* recordSlackAgentThread({
         organizationId: agent.organizationId,
@@ -380,7 +386,9 @@ export function runSendSlackMessage(
         userId: keptFor,
         origin: SLACK_THREAD_ORIGIN.AGENT_POST,
       });
-      const attachments = yield* keptFiles(agent, files.success);
+      const shared = files.success.filter((file) => !unsent.has(file.upload));
+      const pictures = yield* keptFiles(agent, shared);
+      const attachments = pictures.map((each) => chatAttachmentOf(each, undefined));
 
       if (agent.kind === AGENT_KIND.MANAGER) {
         const where = {
@@ -402,6 +410,10 @@ export function runSendSlackMessage(
         ts: message.ts,
         ...(threadTs === undefined ? undefined : { threadTs }),
         ...(Option.isSome(link) ? { link: link.value } : undefined),
+        ...(pictures.length === 0
+          ? undefined
+          : { pictures: pictures.map((each) => ({ ...each })) }),
+        ...(unsent.size === 0 ? undefined : { unsent: [...unsent].map((upload) => upload.name) }),
       };
 
       return answer;
