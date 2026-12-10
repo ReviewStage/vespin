@@ -74,6 +74,17 @@
   padding-block: 0;
 }
 
+.desktop-sidebar
+  .sidebar-account-row:has(> .ui-nav-item > .ui-nav-item-name[data-overflow="true"]) {
+  gap: 0;
+}
+
+.desktop-sidebar
+  .sidebar-account-row
+  > .ui-nav-item:has(> .ui-nav-item-name[data-overflow="true"]) {
+  padding-inline-end: 0;
+}
+
 :where(:root):not([data-ui-room="narrow"]) .desktop-sidebar .sidebar-foot {
   margin-bottom: calc(var(--sheet-gap) - var(--column-inset));
 }
