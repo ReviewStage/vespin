@@ -26,12 +26,10 @@ export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
 const CONNECT_AGENT_COPY = {
   [NOTICE_LOOK.INSET]: {
     NONE_TITLE: "Connect an agent to start",
-    NONE_DETAIL: "Agents run on a plan or an API key you connect.",
     OTHER_DETAIL: "Connect it, or choose another model below.",
   },
   [NOTICE_LOOK.CHAT]: {
     NONE_TITLE: "Connect an agent so your Chief of Staff can work",
-    NONE_DETAIL: "It runs on a plan or an API key you connect.",
     OTHER_DETAIL: "Send waits until it's connected.",
   },
 } as const satisfies Record<NoticeLook, Record<string, string>>;
@@ -65,7 +63,7 @@ export function ConnectAgentBanner({
     })?.();
 
   const title = anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE;
-  const line = anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL;
+  const line = anyPaid ? copy.OTHER_DETAIL : undefined;
 
   const actions = (size: ButtonSize) => (
     <Button size={size} variant={BUTTON_VARIANT.OUTLINE} onClick={connect}>
@@ -80,7 +78,7 @@ export function ConnectAgentBanner({
           leading={<PlugIcon />}
           title={title}
           description={line}
-          foot={actions(BUTTON_SIZE.COMPACT)}
+          actions={actions(BUTTON_SIZE.COMPACT)}
         />
       </List>
     );
