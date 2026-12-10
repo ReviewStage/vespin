@@ -33,6 +33,10 @@ interface ManagerIndex {
 
 const managerIndexes = new WeakMap<Collection<ListedAgent, string>, ManagerIndex>();
 
+function byId(one: ListedAgent, other: ListedAgent): number {
+  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
+}
+
 function heldAsManager(agent: ListedAgent | undefined): agent is ListedAgent {
   return agent !== undefined && isManager(agent) && agent.archivedAt === undefined;
 }
@@ -114,7 +118,9 @@ function managersHeld(
   const known = index.listed.get(workspaceId);
 
   if (known !== undefined) return known;
-  const listed = [...index.held.values()].filter((agent) => agent.workspaceId === workspaceId);
+  const listed = [...index.held.values()]
+    .filter((agent) => agent.workspaceId === workspaceId)
+    .toSorted(byId);
   index.listed.set(workspaceId, listed);
 
   return listed;
