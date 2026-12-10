@@ -67,6 +67,7 @@ import {
   GroupHeader,
   INSET,
   InlineEdit,
+  KEPT_SCROLL,
   LAYOUT_ELEMENT,
   PAGE_FRAME,
   PAGE_WIDTH,
@@ -93,6 +94,7 @@ import {
   Time,
   Tooltip,
   useMinute,
+  usePlaceKept,
   useRovingColumns,
   useRovingKeys,
   useRowMenu,
@@ -115,7 +117,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { SquareKanbanIcon } from "lucide-react";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { readFailedShown } from "../failure-report.js";
@@ -581,6 +583,20 @@ function pressOf(card: Element | undefined): HTMLElement | undefined {
   return card?.querySelector<HTMLElement>(CARD_HANDLE) ?? undefined;
 }
 
+function ColumnScrollKept({
+  scroller,
+  workspaceId,
+  column,
+}: {
+  scroller: RefObject<HTMLDivElement | null>;
+  workspaceId: string | undefined;
+  column: string;
+}): null {
+  usePlaceKept(scroller, KEPT_SCROLL.BOARD_COLUMN, workspaceId, column);
+
+  return null;
+}
+
 function TaskBoardColumnView({
   tasks,
   rowTab,
@@ -797,6 +813,11 @@ function TaskBoardColumnView({
               )}
             </Stack>
           </ScrollArea>
+          <ColumnScrollKept
+            scroller={scroller}
+            workspaceId={tasks.workspace?.id}
+            column={columnValue(column.head)}
+          />
         </div>
       )}
       <OlderCompleted older={column.older} onShow={onShowOlder} />
@@ -923,6 +944,7 @@ export function TasksBoard({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      subject={tasks.workspace?.id}
       label={title}
       toolbar={frame.toolbar}
       filters={filters}

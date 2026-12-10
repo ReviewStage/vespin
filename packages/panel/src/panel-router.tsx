@@ -1,5 +1,6 @@
 import type { PANEL_PATH } from "@repo/features/link-home";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
 import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -18,7 +19,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
@@ -41,6 +42,7 @@ import {
   prefetchAgentPlaces,
 } from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
+import { DocumentPlaces } from "./places/scroll-kept.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
@@ -601,7 +603,6 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
     parseSearch: readSearch,
     stringifySearch: writeSearch,
-    scrollRestoration: true,
   });
 
   commitNewRoutesAtOnce(router);
@@ -691,7 +692,17 @@ export function PanelRouterProvider({
     void router.invalidate();
   }, [router, access]);
 
-  return <RouterProvider router={router} context={{ access }} />;
+  const [documentPlaces] = useState(() => new DocumentPlaces(router.history));
+  useEffect(
+    () => documentPlaces.follow((heard) => router.subscribe("onRendered", heard)),
+    [documentPlaces, router],
+  );
+
+  return (
+    <ScrollPlacesContext value={documentPlaces}>
+      <RouterProvider router={router} context={{ access }} />
+    </ScrollPlacesContext>
+  );
 }
 
 declare module "@tanstack/react-router" {

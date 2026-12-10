@@ -1,3 +1,4 @@
+import { ScrollPlace } from "@repo/ui";
 import { Schema } from "effect";
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
@@ -42,6 +43,7 @@ export interface SidebarCollapse {
   onOverlay: (overlay: SidebarOverlay) => void;
   onResize: (width: number) => void;
   staged: boolean;
+  scroll: ScrollPlace;
 }
 
 export function sidebarInSight(sidebar: Pick<SidebarCollapse, "collapsed" | "overlay">): boolean {
@@ -56,6 +58,7 @@ export function useSidebarCollapse(fixtureMode: boolean, compact: boolean): Side
   const [keptWidth, keepWidth] = useKept(KEPT.WIDTH, SIDEBAR_WIDTH.DEFAULT);
   const [stagedWidth, setStagedWidth] = useState<number>(SIDEBAR_WIDTH.DEFAULT);
   const [overlay, setOverlay] = useState<SidebarOverlay>(SIDEBAR_OVERLAY.CLOSED);
+  const [scroll] = useState(() => new ScrollPlace());
   const collapsed = (fixtureMode ? staged : kept) || compact;
   const width = fixtureMode ? stagedWidth : clampWidth(keptWidth);
 
@@ -93,7 +96,8 @@ export function useSidebarCollapse(fixtureMode: boolean, compact: boolean): Side
       onOverlay: setOverlay,
       onResize,
       staged: fixtureMode,
+      scroll,
     }),
-    [collapsed, compact, shownOverlay, width, onToggle, onResize, fixtureMode],
+    [collapsed, compact, shownOverlay, width, onToggle, onResize, fixtureMode, scroll],
   );
 }

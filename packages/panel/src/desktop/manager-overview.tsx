@@ -405,6 +405,7 @@ export function ManagerOverview({
     <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
       <DetailPage
         frame={PAGE_FRAME.TOOLBAR}
+        subject={manager.id}
         label={OVERVIEW}
         width={PAGE_WIDTH.FULL}
         inset={DETAIL_PAGE_INSET.TOOLBAR}

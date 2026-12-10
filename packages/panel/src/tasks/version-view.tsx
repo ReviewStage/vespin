@@ -10,6 +10,7 @@ import {
   Button,
   ErrorState,
   Fill,
+  KEPT_SCROLL,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -19,6 +20,7 @@ import {
   Text,
   Toolbar,
   Tooltip,
+  usePlaceKept,
 } from "@repo/ui";
 import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
@@ -247,18 +249,27 @@ export function useVersionRestore(
 }
 
 function VersionPageFrame({
+  version,
   lead,
   title,
   actions,
   phoneGroups,
   children,
 }: {
+  version?: number | undefined;
   lead?: React.ReactNode;
   title: React.ReactNode;
   actions: React.ReactNode;
   phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceKept(
+    scroller,
+    KEPT_SCROLL.VERSION_DOCUMENT,
+    version === undefined ? undefined : String(version),
+  );
+
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -289,7 +300,7 @@ function VersionPageFrame({
         />
       )}
       <Fill className="desktop-document @container/description-document">
-        <DocumentScroll>{children}</DocumentScroll>
+        <DocumentScroll ref={scroller}>{children}</DocumentScroll>
       </Fill>
     </>
   );
@@ -316,6 +327,7 @@ export function VersionView({
 
   return (
     <VersionPageFrame
+      version={line.seq}
       lead={lead}
       title={
         <Tooltip label={momentText(line.lastEdit.at)}>

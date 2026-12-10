@@ -118,6 +118,7 @@ import {
   GroupSectionBody,
   IconButton,
   joinRefs,
+  KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
@@ -137,6 +138,7 @@ import {
   useMinute,
   useNearView,
   useNewAbove,
+  usePlaceKept,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
@@ -2995,6 +2997,7 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
     () => new Map(ordered.entries.map((entry) => [entry.key, entry] as const)),

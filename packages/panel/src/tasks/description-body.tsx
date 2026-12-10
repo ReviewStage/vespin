@@ -24,6 +24,7 @@ import {
   EDITABLE_BLOCK_CLASS,
   ErrorState,
   IconButton,
+  KEPT_SCROLL,
   QuietWords,
   SavedTick,
   STATUS_TONE,
@@ -35,6 +36,7 @@ import {
   Tooltip,
   useKeptShown,
   useMinute,
+  usePlaceKept,
   VisuallyHidden,
   whileKeptShown,
 } from "@repo/ui";
@@ -888,6 +890,7 @@ export function ListedDescriptionBody({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
+  usePlaceKept(scroller, KEPT_SCROLL.DESCRIPTION, task.id);
 
   return (
     <DocumentScroll ref={scroller}>
@@ -1057,6 +1060,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
+  usePlaceKept(scroller, KEPT_SCROLL.DESCRIPTION, task.id);
   useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
@@ -1453,7 +1457,9 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
-      {outline === undefined ? null : <DescriptionOutlineMargin key={task.id} door={outline} />}
+      {outline === undefined ? null : (
+        <DescriptionOutlineMargin key={task.id} door={outline} documentId={task.id} />
+      )}
     </DescriptionPictures>
   );
 });

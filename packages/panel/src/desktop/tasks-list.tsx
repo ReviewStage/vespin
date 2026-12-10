@@ -964,6 +964,7 @@ export function TasksList({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      subject={tasks.workspace?.id}
       newAbove={newAbove}
       label={TASKS}
       toolbar={frame.toolbar}

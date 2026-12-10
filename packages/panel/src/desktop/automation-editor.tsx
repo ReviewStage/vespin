@@ -2142,6 +2142,7 @@ function AutomationPageFrame({
   screenRef,
   layoutRef,
   hidden,
+  subject,
   title,
   toolbar,
   setup,
@@ -2151,6 +2152,7 @@ function AutomationPageFrame({
   screenRef?: Ref<HTMLDivElement> | undefined;
   layoutRef?: RefObject<HTMLDivElement | null> | undefined;
   hidden?: boolean | undefined;
+  subject?: string | undefined;
   title: ReactNode;
   toolbar: (pickUp: ToolbarPickUp) => ReactNode;
   setup: ReactNode;
@@ -2164,7 +2166,7 @@ function AutomationPageFrame({
       <Fill className="automation-editor-screen [&[hidden]]:hidden" hidden={hidden}>
         {toolbar(pickUp)}
         <div ref={layoutRef} className="automation-editor-layout relative flex min-h-0 flex-1">
-          <DetailPage frame={PAGE_FRAME.PAGE} title={title} onPickUp={setPickUp}>
+          <DetailPage frame={PAGE_FRAME.PAGE} title={title} onPickUp={setPickUp} subject={subject}>
             {setup}
           </DetailPage>
           {beside}
@@ -2554,6 +2556,7 @@ export function AutomationEditor({
       screenRef={screen}
       layoutRef={editorLayout}
       hidden={hidden.list}
+      subject={automation?.id}
       title={
         <EditorTitle
           automation={automation}

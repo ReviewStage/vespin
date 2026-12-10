@@ -468,6 +468,7 @@ export function DesktopSettings({
       >
         <SettingsPage
           key={sub ?? settings.view}
+          subject={sub ?? settings.view}
           title={
             onList === undefined ? (
               <ReplayUnmask>{named ? <ReplayMask>{title}</ReplayMask> : title}</ReplayUnmask>

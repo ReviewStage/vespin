@@ -3223,6 +3223,7 @@ function PullRequestTabBody({
                   <DetailPage
                     frame={PAGE_FRAME.TOOLBAR}
                     label="Pull request checks"
+                    subject={url}
                     inset={DETAIL_PAGE_INSET.READING}
                   >
                     <ChecksPart

@@ -48,6 +48,7 @@ import {
   useMenu,
   useResizeEdge,
   useRovingKeys,
+  useScrollKept,
 } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
@@ -554,6 +555,8 @@ function SidebarColumn({
   useFirstUsableSpan(tasks);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);
+  useScrollKept(scroller, tab === PANEL_TAB.SETTINGS ? undefined : scrollPlace);
   const runs = useVirtualRuns();
   const finding = useFindOpen();
 

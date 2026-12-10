@@ -22,6 +22,7 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
   List,
@@ -47,6 +48,7 @@ import {
   Tooltip,
   useMinute,
   useNearView,
+  usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
@@ -661,6 +663,9 @@ function DesktopVersionHistoryBody({
   const rows = useRef(new Map<number, HTMLElement>()).current;
   const sectionRows = useRef(new Map<number, HTMLElement>()).current;
   const log = useRef<HTMLDivElement>(null);
+  const sectionsScroll = useRef<HTMLDivElement>(null);
+  usePlaceKept(log, KEPT_SCROLL.VERSION_LOG, subject.task?.taskId);
+  usePlaceKept(sectionsScroll, KEPT_SCROLL.VERSION_SECTIONS, subject.task?.taskId);
   const run = useRef<VirtualRowsHandle>(null);
   const keys = useMemo(() => revisions.map((line) => String(line.seq)), [revisions]);
 
@@ -931,7 +936,7 @@ function DesktopVersionHistoryBody({
             aria-label={LIST_LABEL.SECTIONS}
             inert={opened === undefined}
           >
-            <ScrollArea>
+            <ScrollArea ref={sectionsScroll}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys and the focus are the rows' own, which the box only hears bubble. */}
               <div
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach"
