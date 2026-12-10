@@ -94,9 +94,7 @@ export interface RepositoryMend {
   readonly open: () => void;
 }
 
-export function useRepositoryMend(
-  chooser: Pick<RepositoryChooser, "scope" | "manages" | "connected">,
-): RepositoryMend | undefined {
+export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | undefined {
   const openSettings = useOpenSettings();
   const listed = useQuery(repositoryListsQuery(chooser.scope ?? EVERY_WORKSPACE)).data;
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
