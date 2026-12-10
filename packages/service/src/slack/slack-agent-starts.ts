@@ -77,7 +77,7 @@ import {
   storedToolName,
   TOOL_PART_STATE,
 } from "@repo/wire/ui-messages";
-import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
@@ -149,6 +149,8 @@ const SHARED_FILE_BYTES = Math.max(AGENT_BOUNDS.MAX_TEXT_BYTES, AGENT_BOUNDS.MAX
 const PLAYED_MIME_PREFIXES = ["video/", "audio/"] as const;
 
 const UNTYPED_FILE = "application/octet-stream";
+
+const SHARED_MEDIA_KEEP_WAIT = Duration.seconds(240);
 
 const FILES_ALONE = "(The member sent the attached files without words.)";
 
@@ -605,8 +607,12 @@ const keptSharedFile = (bot: SlackWorkspaceBot, target: ConversationTarget, file
     const terms = { contentType: file.mimetype ?? UNTYPED_FILE, maxBytes: MAX_MEDIA_FILE_BYTES };
 
     const landed = Option.flatten(
-      yield* bot.downloadInto(url, MAX_MEDIA_FILE_BYTES, (body) =>
-        landStream(reserved.blobKey, body, terms),
+      Option.flatten(
+        yield* bot
+          .downloadInto(url, MAX_MEDIA_FILE_BYTES, (body) =>
+            landStream(reserved.blobKey, body, terms),
+          )
+          .pipe(Effect.timeoutOption(SHARED_MEDIA_KEEP_WAIT)),
       ),
     );
 
@@ -629,7 +635,9 @@ function keptSharedFiles(bot: SlackWorkspaceBot, files: readonly SharedFile[]): 
       ? Effect.succeed([])
       : withAttachmentUploads(
           Effect.map(
-            Effect.forEach(files, (file) => keptSharedFile(bot, target, file)),
+            Effect.forEach(files, (file) => keptSharedFile(bot, target, file), {
+              concurrency: "unbounded",
+            }),
             (kept) => kept.flat(),
           ),
         );

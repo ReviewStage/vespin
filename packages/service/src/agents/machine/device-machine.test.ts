@@ -299,7 +299,12 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
           yield* Fiber.join(fetching);
 
           const { url, ...rest } = Schema.decodeUnknownSync(
-            Schema.Struct({ path: Schema.String, mode: Schema.Int, url: Schema.String }),
+            Schema.Struct({
+              path: Schema.String,
+              mode: Schema.Int,
+              byteCount: Schema.Int,
+              url: Schema.String,
+            }),
           )(asked.args);
 
           const address = new URL(url);
@@ -317,7 +322,7 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
               false,
               true,
               DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
-              { path, mode: 0o600 },
+              { path, mode: 0o600, byteCount: 5_000_000 },
               `/${file.blobKey}`,
               BLOB_STORE_OPERATION.PRESIGN_GET,
             ],

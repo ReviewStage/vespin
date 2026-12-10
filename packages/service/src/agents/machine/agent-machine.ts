@@ -275,7 +275,7 @@ export interface AgentMachineService {
   readonly fetchFiles: (
     place: MachinePlace,
     files: readonly StoredRunnerLineFile[],
-  ) => Effect.Effect<void, SandboxError | LaunchRefused | BlobStoreFailure>;
+  ) => Effect.Effect<readonly string[], SandboxError | LaunchRefused | BlobStoreFailure>;
   readonly checkOutMissing: (
     place: MachinePlace,
     target: ConversationTarget,

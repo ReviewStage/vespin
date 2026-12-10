@@ -12,7 +12,7 @@ import {
   deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
-import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
+import { Duration, Effect, Option, Path, Ref, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -376,22 +376,38 @@ const answeredUpload = (
     return answer(yield* putFile(file.value.path, upload.value));
   });
 
-const gotFile = (url: string, staged: string, mode: number) =>
+const gotFile = (fetch: typeof deviceAgentFetchArgsSchema.Type, staged: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const fileSystem = yield* FileSystem.FileSystem;
-    const answered = yield* client.execute(HttpClientRequest.get(url));
+
+    if (fetch.byteCount > MAX_MEDIA_FILE_BYTES) return false;
+    const answered = yield* client.execute(HttpClientRequest.get(fetch.url));
+    const stated = answered.headers["content-length"];
 
     if (
       answered.status !== HTTP_OK ||
-      Number(answered.headers["content-length"] ?? 0) > MAX_MEDIA_FILE_BYTES
+      (stated !== undefined && Number(stated) !== fetch.byteCount)
     ) {
       return false;
     }
 
-    yield* Stream.run(answered.stream, fileSystem.sink(staged, { flag: "wx", mode }));
+    const received = yield* Ref.make(0);
 
-    return true;
+    const capped = answered.stream.pipe(
+      Stream.mapEffect((chunk) =>
+        Effect.map(
+          Ref.updateAndGet(received, (count) => count + chunk.byteLength),
+          (count) => ({ chunk, count }),
+        ),
+      ),
+      Stream.takeWhile(({ count }) => count <= fetch.byteCount),
+      Stream.map(({ chunk }) => chunk),
+    );
+
+    yield* Stream.run(capped, fileSystem.sink(staged, { flag: "wx", mode: fetch.mode }));
+
+    return (yield* Ref.get(received)) === fetch.byteCount;
   }).pipe(
     Effect.scoped,
     Effect.timeoutOption(FETCH_DEADLINE),
@@ -418,10 +434,9 @@ export const fetchedAgentFile = (
     const written = `${folder}/${name}`;
 
     if (name === "" || (yield* isLink(written))) return false;
-    const staged = `${folder}/.${name}.vespin-fetch`;
-    yield* Effect.ignore(fileSystem.remove(staged));
+    const staged = `${folder}/.vespin-fetch-${crypto.randomUUID()}`;
 
-    if (!(yield* gotFile(fetch.url, staged, fetch.mode))) {
+    if (!(yield* gotFile(fetch, staged))) {
       yield* Effect.ignore(fileSystem.remove(staged));
 
       return false;

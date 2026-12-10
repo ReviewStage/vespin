@@ -86,7 +86,7 @@ import {
   type SelfUpload,
 } from "./agent-machine.js";
 import type { SandboxUpload } from "./sandbox-upload.js";
-import { fetchMissed, fileFetches } from "./stored-file-fetch.js";
+import { fetchesMissed, fileFetches } from "./stored-file-fetch.js";
 
 const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
@@ -499,22 +499,16 @@ function deviceMachineOver(
 
     fetchFiles: (place, files) =>
       Effect.flatMap(fileFetches(files), (fetches) =>
-        Effect.forEach(
-          fetches,
-          (fetch) =>
-            Effect.flatMap(
-              asked(
-                place.session,
-                DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
-                { path: fetch.path, url: fetch.url, mode: fetch.mode },
-                MAC_MACHINE.FETCH_WAIT,
-              ),
-              (answer) =>
-                answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE && answer.fetched
-                  ? Effect.void
-                  : fetchMissed(fetch),
+        fetchesMissed(fetches, (fetch) =>
+          Effect.map(
+            asked(
+              place.session,
+              DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+              { path: fetch.path, url: fetch.url, mode: fetch.mode, byteCount: fetch.byteCount },
+              MAC_MACHINE.FETCH_WAIT,
             ),
-          { discard: true },
+            (answer) => answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE && answer.fetched,
+          ),
         ),
       ),
 

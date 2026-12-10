@@ -52,6 +52,7 @@ import {
   queueRunnerLine,
   requeueRunnerLine,
   runnerLineWaitingSince,
+  swapWaitingRunnerWords,
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
@@ -106,6 +107,7 @@ import {
   Option,
   Predicate,
   Redacted,
+  Ref,
   Result,
   Schedule,
   Schema,
@@ -123,6 +125,8 @@ import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sent
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import {
+  type FileWordsSwap,
+  missedFileSwap,
   type StoredFileBody,
   storedFileOf,
   unreachedFileLine,
@@ -671,6 +675,46 @@ function carriedFile(file: RunnerFile): RunnerLineFile {
   };
 }
 
+function wordsMissed(words: string, missed: readonly string[]): string {
+  return missed.reduce((text, path) => {
+    const swap = missedFileSwap(path);
+
+    return text.replaceAll(swap.written, swap.missed);
+  }, words);
+}
+
+function contentMissed(
+  content: readonly ContentBlock[],
+  missed: readonly string[],
+): ContentBlock[] {
+  return content.map((block) =>
+    block.type === "text" ? { ...block, text: wordsMissed(block.text, missed) } : block,
+  );
+}
+
+function lineMissed(line: InputLine, missed: readonly string[]): InputLine {
+  if (missed.length === 0 || line.type !== INPUT_LINE.MESSAGE) return line;
+
+  return { ...line, content: contentMissed(line.content, missed) };
+}
+
+function messageMissed(message: RunnerMessage, missed: readonly string[]): RunnerMessage {
+  if (missed.length === 0) return message;
+
+  return {
+    ...message,
+    line: { ...message.line, content: contentMissed(message.line.content, missed) },
+  };
+}
+
+function jsonWords(words: string): string {
+  return JSON.stringify(words).slice(1, -1);
+}
+
+function jsonSwap(swap: FileWordsSwap): FileWordsSwap {
+  return { written: jsonWords(swap.written), missed: jsonWords(swap.missed) };
+}
+
 function waitingFileOf(file: RunnerLineFile): RunnerFile {
   if (isStoredRunnerFile(file)) return file;
 
@@ -1056,11 +1100,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           discard: true,
         }).pipe(Effect.withSpan("web/runnerStartReady"));
 
+        const missedFiles = yield* Ref.make<readonly string[]>([]);
+
         const ready = Effect.all(
           [
             first === undefined
               ? Effect.void
-              : filesWritten(place.running, first, made.opening?.files),
+              : Effect.flatMap(filesWritten(place.running, first, made.opening?.files), (missed) =>
+                  Ref.set(missedFiles, missed),
+                ),
             layout.linesRead
               ? waitingFilesWritten(agent, place.running, layout.fetchesFiles)
               : Effect.void,
@@ -1092,7 +1140,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               };
 
               const config = { ...made.config, ...(trace === undefined ? undefined : { trace }) };
-              const opened = made.opening === undefined ? [] : [made.opening.line];
+              const missed = yield* Ref.get(missedFiles);
+
+              const opened =
+                made.opening === undefined ? [] : [lineMissed(made.opening.line, missed)];
 
               if (layout.linesRead) {
                 yield* queued(agent, made.firstSequence, opened, {
@@ -1371,19 +1422,20 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         const stored = files.filter(isStoredRunnerFile);
         const fetched = fetches ? stored : [];
-
-        const read = fetches
-          ? []
-          : Arr.getSomes(yield* Effect.forEach(stored, readBack, { concurrency: "unbounded" }));
+        const read = fetches ? [] : stored;
+        const readBacks = yield* Effect.forEach(read, readBack, { concurrency: "unbounded" });
+        const unread = read.filter((_, index) => Option.isNone(readBacks[index] ?? Option.none()));
 
         const written = [
           ...files.filter((file): file is SandboxFile => !isStoredRunnerFile(file)),
-          ...read,
+          ...Arr.getSomes(readBacks),
         ];
 
         if (written.length > 0) yield* machine.writeFiles(place, written);
 
-        if (fetched.length > 0) yield* machine.fetchFiles(place, fetched);
+        const missed = fetched.length > 0 ? yield* machine.fetchFiles(place, fetched) : [];
+
+        return [...unread.map((file) => file.path), ...missed];
       });
 
     const filesWritten = (
@@ -1397,7 +1449,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const kept = yield* waitingRunnerFiles(userId, agent.id);
 
         if (kept.length === 0) return;
-        yield* runnerFilesWritten(place, kept.map(waitingFileOf), fetches);
+        const missed = yield* runnerFilesWritten(place, kept.map(waitingFileOf), fetches);
+
+        yield* Effect.forEach(
+          missed,
+          (path) => swapWaitingRunnerWords(userId, agent.id, jsonSwap(missedFileSwap(path))),
+          { discard: true },
+        );
       });
 
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
@@ -1833,16 +1891,27 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
           const reads = running.mark.linesRead === true;
 
-          const [ahead, opened, uploaded] = yield* Effect.all(
+          const [ahead, landed] = yield* Effect.all(
             [
               harness.ahead(agent),
-              openedLine(agent, sessionId, sent, false),
               filesWritten(runnerPlace, sent).pipe(
-                Effect.as(true),
-                Effect.catchIf(sandboxEnding, () => Effect.succeed(false)),
+                Effect.map(Option.some),
+                Effect.catchIf(sandboxEnding, () => Effect.succeedNone),
               ),
             ],
             { concurrency: "unbounded" },
+          );
+
+          const uploaded = Option.isSome(landed);
+
+          const opened = yield* openedLine(
+            agent,
+            sessionId,
+            messageMissed(
+              sent,
+              Option.getOrElse(landed, () => []),
+            ),
+            false,
           );
 
           const lines = [...ahead.lines, opened.line];

@@ -956,7 +956,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words",
+    "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words, and one whose fetch fails is named to the agent as not passed",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -967,8 +967,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const recording = new Uint8Array(5_000_000);
 
         yield* Effect.flatMap(BlobStore, (store) =>
-          store.put(blobKey, recording, "video/mp4"),
+          Effect.andThen(
+            store.put(blobKey, recording, "video/mp4"),
+            store.put("attachments/broken", recording, "video/mp4"),
+          ),
         ).pipe(Effect.provide(blobs.layer));
+
+        api.hooks.runExit = (args) => (args.some((arg) => arg.endsWith("broken.mp4")) ? 1 : 0);
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(Layer.merge(services(api), blobs.layer)),
@@ -987,6 +992,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
               data: "",
               providerOptions: {
                 [STORED_FILE_OPTION]: { blobKey, byteCount: recording.byteLength },
+              },
+            },
+            {
+              type: "file",
+              mediaType: "video/mp4",
+              filename: "broken.mp4",
+              data: "",
+              providerOptions: {
+                [STORED_FILE_OPTION]: {
+                  blobKey: "attachments/broken",
+                  byteCount: recording.byteLength,
+                },
               },
             },
           ],
@@ -1013,6 +1030,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.uploads.every((files) =>
             [...files.keys()].every((path) => !path.endsWith("recording.mp4")),
           ),
+        );
+
+        const read = (yield* Effect.flatMap(Database, (db) =>
+          db.select({ text: runnerLine.text }).from(runnerLine),
+        ))
+          .map((row) => row.text)
+          .join("\n");
+
+        assert.deepEqual(
+          [
+            read.includes("[recording.mp4 (video/mp4, 5,000,000 bytes) was attached: it is at "),
+            read.includes(
+              "[broken.mp4 (video/mp4, 5,000,000 bytes) was attached, but it could not be passed to this machine]",
+            ),
+          ],
+          [true, true],
         );
       }),
   );

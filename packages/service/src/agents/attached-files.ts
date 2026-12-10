@@ -138,13 +138,28 @@ function sizeWords(byteCount: number): string {
   return `${byteCount.toLocaleString("en-US")} bytes`;
 }
 
+function writtenFileTail(path: string): string {
+  return ` was attached: it is at ${path}, read it from there with your own tools]`;
+}
+
+const MISSED_FILE_TAIL = " was attached, but it could not be passed to this machine]";
+
 export function writtenFileLine(
   name: string,
   mediaType: string,
   path: string,
   byteCount: number,
 ): string {
-  return `[${name} (${mediaType}, ${sizeWords(byteCount)}) was attached: it is at ${path}, read it from there with your own tools]`;
+  return `[${name} (${mediaType}, ${sizeWords(byteCount)})${writtenFileTail(path)}`;
+}
+
+export interface FileWordsSwap {
+  readonly written: string;
+  readonly missed: string;
+}
+
+export function missedFileSwap(path: string): FileWordsSwap {
+  return { written: writtenFileTail(path), missed: MISSED_FILE_TAIL };
 }
 
 export function unreachedFileLine(name: string, mediaType: string, byteCount: number): string {

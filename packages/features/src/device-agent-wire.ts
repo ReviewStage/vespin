@@ -6,6 +6,8 @@ import { checkoutRestoreSnapshotSchema } from "./checkout-restore.js";
 import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
 
+const MEDIA_TRANSFER_WAIT_MS = 200_000;
+
 export const DEVICE_AGENT_BOUNDS = {
   WORKTREE_MS: 25 * 60 * 1000,
   MAX_ANSWER_BYTES: 8 * 1024 * 1024,
@@ -14,8 +16,8 @@ export const DEVICE_AGENT_BOUNDS = {
   MAX_FILES_LINE_BYTES: 3_000_000,
   MAX_LINES_READ_BYTES: 2_000_000,
   MAX_PROBE_HEAD_BYTES: 4_096,
-  UPLOAD_WAIT_MS: 200_000,
-  FETCH_WAIT_MS: 120_000,
+  UPLOAD_WAIT_MS: MEDIA_TRANSFER_WAIT_MS,
+  FETCH_WAIT_MS: MEDIA_TRANSFER_WAIT_MS,
 } as const;
 
 export const DEVICE_AGENT_LINE_KIND = {
@@ -334,6 +336,7 @@ export const deviceAgentFetchArgsSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   url: EffectSchema.String,
   mode: EffectSchema.Int,
+  byteCount: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
 });
 
 const deviceField = { deviceId: wireUuidSchema };
