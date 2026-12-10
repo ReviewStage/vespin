@@ -10,7 +10,7 @@ import {
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
-import { toolPartName, toolPartType } from "@repo/wire/ui-messages";
+import { TOOL_PART_STATE, toolPartName, toolPartType } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
 
 const PURGED_ON_DISCONNECT: ReadonlySet<IntegrationProvider> = new Set([
@@ -38,12 +38,15 @@ function purgedPartOf(provider: IntegrationProvider, connection: string) {
   const words = purgedResultWords(provider);
 
   return (part: WireValue): WireValue | undefined => {
-    if (!isRecord(part) || part.output === undefined || part.output === words) return undefined;
+    if (!isRecord(part)) return undefined;
+    const field = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? "errorText" : "output";
+
+    if (part[field] === undefined || part[field] === words) return undefined;
 
     if (connectionOfPart(part, provider) !== connection) return undefined;
     const { resultProviderMetadata: _pictures, ...kept } = part;
 
-    return { ...kept, output: words };
+    return { ...kept, [field]: words };
   };
 }
 
