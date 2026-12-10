@@ -29,6 +29,7 @@ import {
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
   type SandboxOutcome,
+  sandboxRequestSchema,
 } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
@@ -41,7 +42,7 @@ import {
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Option, Redacted, Result } from "effect";
+import { Clock, Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HOST_SANDBOX_IDLE, hostSandboxOf, stopIdleHostSandboxes } from "./host-sandbox.js";
 
@@ -115,8 +116,13 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
 
   if (kind === KIND.WRITE_STDIN) return { outcome: DONE, answer: { kind: KIND.WRITE_STDIN } };
 
+  if (kind === KIND.WRITE_FILES) return { outcome: DONE, answer: { kind: KIND.WRITE_FILES } };
+
   return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 }
+
+const requestOf = (seen: Seen) =>
+  Schema.decodeUnknownSync(sandboxRequestSchema)({ kind: seen.kind, args: seen.args });
 
 const sealedOf = (id: string) =>
   Effect.map(
@@ -709,6 +715,41 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(refused.retryable, false);
       assert.match(refused.detail ?? "", /^VMs unavailable on this Mac: /u);
       assert.deepEqual(mac.seen, []);
+    }),
+  );
+
+  it.effect("hands a VM's many files to its Mac in one write rather than one a file", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+
+      const before = mac.seen.length;
+
+      const paths = Array.from(
+        { length: 40 },
+        (_, index) => `/home/agent/.claude/skills/skill-${index}/SKILL.md`,
+      );
+
+      yield* answeredUntilDone(
+        api.writeFiles(
+          opened,
+          paths.map((path) => ({ path, contents: new TextEncoder().encode(path), mode: 0o644 })),
+        ),
+        answering,
+      );
+
+      assert.deepEqual(
+        mac.seen
+          .slice(before)
+          .map((each) => requestOf(each))
+          .map((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map((file) => file.path)
+              : request.kind,
+          ),
+        [paths],
+      );
     }),
   );
 
