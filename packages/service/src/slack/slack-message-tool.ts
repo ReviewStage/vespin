@@ -304,7 +304,7 @@ const chatOfSlackPost = (
       channelId: posted.channel,
       ts: posted.ts,
       managerApp: manager.managerApp,
-      opener: false,
+      direct: true,
     });
   }).pipe(
     Effect.tapError(logStoreFailure),

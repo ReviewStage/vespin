@@ -119,11 +119,15 @@ const recordedSlack = (calls: SlackCall[]): SlackWebApi => {
   };
 };
 
-const edited = (manager: Agent, messageId: string, slack = slackBotOver(undefined)) =>
-  runEditChat(
-    callOf(manager),
-    unparsedWire({ message_id: messageId, text: "Done, PR merged" }),
-  ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+const edited = (
+  manager: Agent,
+  messageId: string,
+  slack = slackBotOver(undefined),
+  text = "Done, PR merged",
+) =>
+  runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text })).pipe(
+    Effect.provide(Layer.succeed(SlackBot, slack)),
+  );
 
 it.layer(getTestDB())("chat_edit", (it) => {
   it.effect("a Manager edits its own message without marking its chat unread", () =>
@@ -295,7 +299,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
   );
 
   it.effect(
-    "an edit of a Manager's top-level send_slack_message post updates that Slack message",
+    "an edit of a Manager's top-level send_slack_message post updates that Slack message, keeping its Slack mentions",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId, manager } = yield* openChat;
@@ -317,7 +321,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
         const posted = calls.length;
-        const answer = yield* edited(manager, chatId, slack);
+        const answer = yield* edited(manager, chatId, slack, "Done <@U0002>, PR merged");
 
         assert.deepEqual(
           {
@@ -332,7 +336,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           {
             sent: ACTION_RESULT_STATUS.ACCEPTED,
             edited: ACTION_RESULT_STATUS.ACCEPTED,
-            updates: [[SLACK_THREAD.channelId, "1700000000.000201", "Done, PR merged"]],
+            updates: [[SLACK_THREAD.channelId, "1700000000.000201", "Done <@U0002>, PR merged"]],
           },
         );
       }),

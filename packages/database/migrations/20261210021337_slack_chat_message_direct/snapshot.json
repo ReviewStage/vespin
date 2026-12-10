@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "9e0e6f53-f850-4798-909e-f60379fa8629",
+  "id": "1ff9d6e3-a434-415a-b149-ab66797bcb68",
   "prevIds": ["cb442d96-7989-4686-a0bc-258f7b503ec9"],
   "ddl": [
     {
@@ -14389,10 +14389,10 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": "true",
+      "default": "false",
       "generated": null,
       "identity": null,
-      "name": "opener",
+      "name": "direct",
       "entityType": "columns",
       "schema": "public",
       "table": "slack_chat_message"

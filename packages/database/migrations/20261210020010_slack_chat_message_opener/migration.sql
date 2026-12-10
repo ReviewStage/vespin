@@ -1,1 +1,0 @@
-ALTER TABLE "slack_chat_message" ADD COLUMN "opener" boolean DEFAULT true NOT NULL;
