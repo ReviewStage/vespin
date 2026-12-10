@@ -36,8 +36,6 @@ export function isExemptFile(file: string): boolean {
 
 export function namesSandboxDelete(text: string): boolean {
   return (
-    text.includes("@repo/sandbox") ||
-    text.includes("deleteDrive") ||
-    [...DELETE_HELPERS].some((helper) => text.includes(helper))
+    text.includes("@repo/sandbox") || [...DELETE_HELPERS].some((helper) => text.includes(helper))
   );
 }

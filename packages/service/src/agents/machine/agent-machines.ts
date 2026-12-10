@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { AgentMachine, type AgentMachineService, type MachineLifecycle } from "./agent-machine.js";
@@ -21,11 +21,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     findPlace: (userId, session) =>
       bySession(session, (machine) => machine.findPlace(userId, session)),
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
-    firewall: {
-      write: (place, userId, sources) => of(place.machine).firewall.write(place, userId, sources),
-      keepLaunch: (place, userId, launch) =>
-        of(place.machine).firewall.keepLaunch(place, userId, launch),
-    },
+    writeGitHubCredential: (place, credential) =>
+      of(place.machine).writeGitHubCredential(place, credential),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),
@@ -57,8 +54,6 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
   return {
     ...routedLifecycle(cloud, mac),
     layout: (agent) => of(agent.machine).layout(agent),
-    deliverCredentials: (agent, credentials) =>
-      of(agent.machine).deliverCredentials(agent, credentials),
     open: (ask, use) => of(ask.agent.machine).open(ask, use),
     resume: (found, agent) => of(found.machine).resume(found, agent),
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
@@ -70,18 +65,24 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
 export const deploymentLifecycle: Effect.Effect<
   MachineLifecycle,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 > = Effect.gen(function* () {
-  return routedLifecycle(sandboxLifecycle(yield* Sandbox), yield* deviceMachine);
+  return routedLifecycle(
+    sandboxLifecycle(yield* Effect.context<DatabaseServices | SandboxRegistry>()),
+    yield* deviceMachine,
+  );
 });
 
 export function agentMachinesLayer(
   options: SandboxMachineOptions,
-): Layer.Layer<AgentMachine, never, HttpClient.HttpClient | DatabaseServices | Sandbox> {
+): Layer.Layer<AgentMachine, never, HttpClient.HttpClient | DatabaseServices | SandboxRegistry> {
   return Layer.effect(
     AgentMachine,
     Effect.gen(function* () {
-      return routedMachine(sandboxMachine(yield* Sandbox, options.run), yield* deviceMachine);
+      return routedMachine(
+        sandboxMachine(options.run, yield* Effect.context<DatabaseServices | SandboxRegistry>()),
+        yield* deviceMachine,
+      );
     }),
   );
 }

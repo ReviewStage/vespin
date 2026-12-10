@@ -10,6 +10,7 @@ import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../agents/sandbox-home.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 
@@ -21,7 +22,11 @@ export const readSandboxSize = Effect.fn("web/readSandboxSize")(function* (
 ): Effect.fn.Return<WorkspaceSandboxSizeAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
-  return { vcpus: yield* hostedStoreOrUnavailable(readWorkspaceSandboxVcpus(workspace.id)) };
+  return {
+    vcpus: yield* hostedStoreOrUnavailable(
+      readWorkspaceSandboxVcpus(workspace.id, UNCHOSEN_SANDBOX_VCPUS),
+    ),
+  };
 });
 
 export const chooseSandboxSize = Effect.fn("web/chooseSandboxSize")(function* (

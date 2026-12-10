@@ -4,12 +4,7 @@ import {
   TERMINAL_RELAY_FRAME,
   terminalRelayResizeSchema,
 } from "@repo/features/terminal-wire";
-import {
-  type InteractiveShell,
-  ptyExitSchema,
-  type SandboxError,
-  touchedWhileOpen,
-} from "@repo/sandbox";
+import type { SandboxError } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   type Cause,
@@ -23,12 +18,13 @@ import {
   Ref,
   Result,
   Schedule,
+  Schema,
   type Scope,
   Stream,
 } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
-import type { FirewallSession, RepositoryCredential } from "../agents/sandbox-firewall.js";
-import type { AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
+import type { RepositoryCredential } from "../agents/github-credential.js";
+import type { AgentSandboxService, TerminalSession } from "../agents/terminal/agent-sandbox.js";
 import { attachTerminal, TMUX } from "../agents/terminal/tmux.js";
 import { jsonOf } from "../http/http-effect.js";
 import { frameBytes } from "../http/socket.js";
@@ -71,7 +67,7 @@ export interface RelayDependencies {
   ) => Effect.Effect<Option.Option<RelayAgent>, unknown>;
   readonly sandbox: AgentSandboxService;
   readonly connect: (
-    shell: InteractiveShell,
+    session: TerminalSession,
   ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
   readonly touch: (sessionId: string) => Effect.Effect<void, SandboxError>;
   readonly claimRenewal: (
@@ -101,13 +97,29 @@ const PIPE_END = {
 
 type PipeEnd = (typeof PIPE_END)[keyof typeof PIPE_END];
 
+const PtyExitSchema = Schema.Struct({ type: Schema.Literal("exit"), code: Schema.Int });
+
 const readResize = readEither(terminalRelayResizeSchema);
-const readPtyExit = readEither(ptyExitSchema);
+const readPtyExit = readEither(PtyExitSchema);
+
+const SANDBOX_USE_EVERY = Duration.minutes(1);
+
+function usedWhileOpen(
+  use: Effect.Effect<void, SandboxError>,
+): Effect.Effect<void, never, Scope.Scope> {
+  const logged = Effect.catch(use, (failure) =>
+    Effect.logWarning(`a sandbox was not touched: ${failure.message}`),
+  );
+
+  return Effect.asVoid(
+    Effect.forkScoped(Effect.repeat(logged, { schedule: Schedule.spaced(SANDBOX_USE_EVERY) })),
+  );
+}
 
 function setCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
 ): Effect.Effect<void, unknown> {
   return Effect.flatMap(agent.repositoryCredential, (credential) =>
     deps.sandbox.setCredential(session, credential),
@@ -117,7 +129,7 @@ function setCredential(
 function renewCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
   at: Date,
 ): Effect.Effect<boolean> {
   return Effect.gen(function* () {
@@ -146,7 +158,7 @@ function renewCredential(
 function credentialRound(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
 ): Effect.Effect<Duration.Duration> {
   return Effect.gen(function* () {
     const renewedAt = yield* deps.renewedAt(agent.conversationId, session.sandboxSessionId);
@@ -168,7 +180,7 @@ function credentialRound(
 function keepCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
   firstSet: Deferred.Deferred<void>,
 ): Effect.Effect<void> {
   const firstDone = Deferred.succeed(firstSet, undefined);
@@ -301,21 +313,21 @@ export function relayTerminal(
       );
     }
 
-    yield* touchedWhileOpen(deps.touch(agent.sessionId));
+    yield* usedWhileOpen(deps.touch(agent.sessionId));
     const fromDevice = yield* Queue.make<RelayFrame, Cause.Done>();
     const held = yield* Ref.make<number | undefined>(0);
     const overheld = yield* Deferred.make<void>();
     const deviceLeft = yield* Effect.forkScoped(readDevice(device, fromDevice, held, overheld));
 
-    const session: FirewallSession = {
-      userId: agent.userId,
+    const session: TerminalSession = {
+      sessionId: agent.sessionId,
       name: sandbox.sandboxName,
       sandboxSessionId: sandbox.sandboxSessionId,
     };
 
     const firstRenewed = yield* Deferred.make<void>();
     yield* Effect.forkScoped(keepCredential(deps, agent, session, firstRenewed));
-    const pty = yield* Effect.result(deps.connect(sandbox.shell));
+    const pty = yield* Effect.result(deps.connect(session));
 
     if (Result.isFailure(pty)) return yield* device.close(TERMINAL_RELAY_CLOSE.UNAVAILABLE);
     const start = attachTerminal(ask.terminalId);

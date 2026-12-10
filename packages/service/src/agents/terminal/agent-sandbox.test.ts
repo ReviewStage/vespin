@@ -1,44 +1,32 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type CommandRun, OPEN_INTERNET, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { agentSandboxName, agentSandboxTags } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
+import { RUN_ACTION_LOG } from "./run-action-log.js";
 import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
 
-const FIXTURE_IMAGE = {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-};
+const FIXTURE_IMAGE = fixtureAgentImage();
 
-const SANDBOX = agentSandboxName(SESSION);
-const RUNNING_SESSION = "sbs_running";
+const SANDBOX = "agent-sandbox-fixture";
+const STARTED_AT = 1_000;
+const RUNNING_SESSION = String(STARTED_AT);
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
 const MEMBER_TOKEN = "member-token-fixture";
-
-const ownSession = Effect.gen(function* () {
-  const userId = `user-${randomUUID()}`;
-  yield* Effect.flatMap(Database, (db) =>
-    db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-  );
-
-  return { userId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
-});
 
 const ran = (exitCode: number, stdout = ""): CommandRun => ({ exitCode, stdout, stderr: "" });
 
@@ -68,7 +56,7 @@ function standing(
     sandbox.stand({
       name: SANDBOX,
       status,
-      running: RUNNING_SESSION,
+      createdAt: STARTED_AT,
       tags: { sessionId: SESSION },
     });
   }
@@ -85,9 +73,13 @@ function standing(
   return { layer, state: sandbox.state, sandbox };
 }
 
-function woken(kept: string) {
+function woken(kept: string, runs: string) {
   const sandbox = memorySandbox({
-    run: ({ ask }) => (ask.command === "ls" ? ran(0, `${kept}\n`) : ran(0)),
+    run: ({ ask }) => {
+      if (ask.command === "ls") return ran(0, `${kept}\n`);
+
+      return ask.args.at(-1) === RUN_ACTION_LOG.ROOT ? ran(0, runs) : ran(0);
+    },
   });
 
   const layer = Layer.provide(
@@ -102,72 +94,83 @@ function woken(kept: string) {
   return { layer, sandbox };
 }
 
+const SESSION_RUNNING = {
+  sessionId: "session-terminal",
+  name: SANDBOX,
+  sandboxSessionId: RUNNING_SESSION,
+};
+
+const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
+const GH_TOKEN = "/vercel/.config/vespin/github-token";
+
+function writtenFiles(api: ReturnType<typeof standing>) {
+  const decoder = new TextDecoder();
+
+  return Object.fromEntries(
+    api.state.files.map(({ file }) => [file.path, decoder.decode(file.contents)]),
+  );
+}
+
 it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect(
-    "an installation's token is set at the firewall on GitHub's two hosts alone, every other host left open",
+    "an installation's token is written for the terminal's gh, and as a git header on all of github.com",
     () =>
       Effect.gen(function* () {
         const api = standing(SANDBOX_STATUS.RUNNING);
-        const session = yield* ownSession;
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(session, {
+          sandbox.setCredential(SESSION_RUNNING, {
             token: Redacted.make("ghs_fixture"),
             fullName: REPOSITORY,
             access: { kind: GITHUB_ACCESS.APP },
           }),
         ).pipe(Effect.provide(api.layer));
 
-        const authorization = `Basic ${Buffer.from("x-access-token:ghs_fixture").toString("base64")}`;
-        const injected = [{ set: { authorization } }];
-        assert.deepEqual(
-          api.state.policies.map((each) => each.policy),
-          [{ hosts: { "github.com": injected, "api.github.com": injected } }],
-        );
-        assert.notDeepEqual(api.state.policies[0]?.policy, OPEN_INTERNET);
+        const basic = Buffer.from("x-access-token:ghs_fixture").toString("base64");
+        assert.deepEqual(writtenFiles(api), {
+          [GH_TOKEN]: "ghs_fixture",
+          [GIT_CONFIG]: `[http "https://github.com/"]\n\textraheader = Authorization: Basic ${basic}\n`,
+        });
       }),
   );
 
-  it.effect(
-    "a member's own token is set on all of github.com and api.github.com as Basic under their login",
-    () =>
-      Effect.gen(function* () {
-        const api = standing(SANDBOX_STATUS.RUNNING);
-        const session = yield* ownSession;
+  it.effect("a member's own token is held to the repository's git address under their login", () =>
+    Effect.gen(function* () {
+      const api = standing(SANDBOX_STATUS.RUNNING);
 
-        yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(session, {
-            token: Redacted.make(MEMBER_TOKEN),
-            fullName: REPOSITORY,
-            access: {
-              kind: GITHUB_ACCESS.TOKEN,
-              githubLogin: "octo-member",
-              githubUserId: "4242",
-              markInvalid: Effect.void,
-            },
-          }),
-        ).pipe(Effect.provide(api.layer));
+      yield* Effect.flatMap(AgentSandbox, (sandbox) =>
+        sandbox.setCredential(SESSION_RUNNING, {
+          token: Redacted.make(MEMBER_TOKEN),
+          fullName: REPOSITORY,
+          access: {
+            kind: GITHUB_ACCESS.TOKEN,
+            githubLogin: "octo-member",
+            githubUserId: "4242",
+            markInvalid: Effect.void,
+          },
+        }),
+      ).pipe(Effect.provide(api.layer));
 
-        const basic = `Basic ${Buffer.from(`octo-member:${MEMBER_TOKEN}`).toString("base64")}`;
-        assert.deepEqual(
-          api.state.policies.map((each) => each.policy),
-          [
-            {
-              hosts: {
-                "github.com": [{ set: { authorization: basic } }],
-                "api.github.com": [{ set: { authorization: basic } }],
-              },
-            },
-          ],
-        );
-      }),
+      const basic = Buffer.from(`octo-member:${MEMBER_TOKEN}`).toString("base64");
+      assert.equal(
+        writtenFiles(api)[GIT_CONFIG],
+        `[http "https://github.com/${REPOSITORY}.git"]\n\textraheader = Authorization: Basic ${basic}\n`,
+      );
+    }),
   );
 
-  it.effect(
-    "a woken sandbox runs again the run action that was running when it stopped, and nothing else",
-    () =>
+  it.effect.each([
+    ["no run of it left", "wrun_woken_unrun", () => ""],
+    [
+      "its ended run left from before the stop",
+      "wrun_woken_ended",
+      (id: string) => `${id} 1 ${btoa("Dev server")} ended\n`,
+    ],
+  ] as const)(
+    "a woken sandbox runs again the run action that was running when it stopped, and nothing else, with %s",
+    ([, session, left]) =>
       Effect.gen(function* () {
-        const { userId } = yield* ownSession;
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         yield* setRunActions(
@@ -182,20 +185,22 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const [devServer] = yield* readRunActions(task.workspaceId, "acme/api");
         assert.ok(devServer !== undefined);
 
-        const { layer, sandbox } = woken(devServer.id);
-        sandbox.stand({
-          name: SANDBOX,
-          status: SANDBOX_STATUS.STOPPED,
-          tags: agentSandboxTags(SESSION, { id: agentId, organizationId: task.workspaceId }),
-        });
+        const { layer, sandbox } = woken(devServer.id, left(devServer.id));
+        sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId, recordedAt: yield* DateTime.nowAsDate },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
 
-        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(SESSION)).pipe(
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(
           Effect.provide(layer),
         );
 
         const asked = sandbox.state.commands.map((each) => each.ask.args.join(" "));
         assert.deepEqual(
-          asked.filter((each) => each.includes("new-session") || each.includes("respawn-pane")),
+          sandbox.state.commands
+            .filter((each) => each.detached)
+            .map((each) => each.ask.args.join(" ")),
           asked.filter((each) => each.includes("pnpm dev:cloud")),
         );
         assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);

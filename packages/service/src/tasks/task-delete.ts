@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { listAgents } from "@repo/database/models/agent-store";
 import { deleteTaskCommitted } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { startedBlank } from "../agents/coder-host/status.js";
@@ -21,7 +21,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const retiring = yield* retiringReach(userId);
 

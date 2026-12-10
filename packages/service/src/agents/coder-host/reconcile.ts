@@ -15,9 +15,10 @@ import {
   lapsedAgentBoot,
   lapsedAgentBoots,
 } from "@repo/database/models/agent-boot-store";
-import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
 import {
   type Agent,
+  readAgent,
+  readAgentStarter,
   recordAgentRunnerToken,
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
@@ -37,13 +38,12 @@ import {
   openTurnDeadline,
   overdueTurnDeadlines,
   pastCap,
-  runningTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
-import { COMMAND_GONE, type CommandExit, Sandbox } from "@repo/sandbox";
+import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
@@ -57,9 +57,9 @@ import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
-import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
@@ -70,14 +70,6 @@ export type ReconciledAgent = Pick<
   Agent,
   "id" | "userId" | "conversationId" | "machine" | "deviceId"
 >;
-
-const KEEP_UP_SWEEP = {
-  SANDBOXES: 400,
-  CONCURRENCY: 10,
-  TOUCH: Duration.seconds(10),
-  SWEEP: Duration.seconds(40),
-  ENDING_WITHIN: Duration.minutes(3),
-} as const;
 
 const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
 
@@ -150,7 +142,7 @@ const placeOf = (machine: MachineLifecycle, agent: ReconciledAgent) =>
 const stderrOf = (runner: RecordedRunner) =>
   runner.handle.machine !== AGENT_MACHINE.VERCEL
     ? Effect.succeed(undefined)
-    : Effect.flatMap(Sandbox, (sandbox) =>
+    : Effect.flatMap(sessionPlacedSandbox(runner.handle.session), (sandbox) =>
         sandbox.commandStderrTail(
           { name: runner.handle.name, running: runner.handle.running },
           runner.handle.command,
@@ -158,7 +150,7 @@ const stderrOf = (runner: RecordedRunner) =>
       ).pipe(Effect.orElseSucceed(() => undefined));
 
 function exitedDetail(exit: Exclude<CommandExit, null>, stderr: string | undefined): string {
-  const ended = `exit ${exit === COMMAND_GONE ? "unknown" : String(exit)}, stderr: ${stderr ?? "none"}`;
+  const ended = `exit ${exit === COMMAND_GONE ? "unknown" : String(exit)}, stderr: ${stderr === undefined ? "none" : scrubbedOutput(stderr)}`;
 
   return `${RUNNER_LOST_DETAIL}: ${redactCredentials(ended)}`.slice(0, FAILURE_CHARS);
 }
@@ -480,14 +472,51 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
     ),
   );
 
+function runnerSaid(stderr: string | undefined): string {
+  return redactCredentials(stderr === undefined ? "none" : scrubbedOutput(stderr)).slice(
+    0,
+    FAILURE_CHARS,
+  );
+}
+
+const bootRunnerFacts = (agentId: string) =>
+  Effect.gen(function* () {
+    const starter = yield* readAgentStarter(agentId);
+
+    const agent = Option.isNone(starter)
+      ? Option.none<Agent>()
+      : yield* readAgent(starter.value, agentId);
+
+    if (Option.isNone(agent)) return { runner: RUNNER.NONE, sandbox: "no agent" };
+    const runner = yield* runnerStanding(yield* deploymentLifecycle, agent.value);
+
+    switch (runner.kind) {
+      case RUNNER.EXITED:
+        return { runner: runner.kind, runnerEnd: runner.detail };
+      case RUNNER.RUNNING:
+      case RUNNER.UNKNOWN:
+        return { runner: runner.kind, runnerStderr: runnerSaid(yield* stderrOf(runner.runner)) };
+      case RUNNER.NONE:
+        return { runner: runner.kind, sandbox: runner.found === undefined ? "none" : "found" };
+      case RUNNER.UNREAD:
+        return { runner: runner.kind };
+    }
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.succeed({ runner: RUNNER.UNREAD, unread: causeKind(cause) }),
+    ),
+  );
+
 const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
   Effect.gen(function* () {
     if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
     }
 
+    const runner = yield* bootRunnerFacts(boot.agentId);
+
     yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
-      Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
+      Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase, ...runner }),
     );
 
     return true;
@@ -625,59 +654,6 @@ export const agentBootChecks: DueCheckHandler = {
       boots.map((boot) => ({ id: boot.agentId, dueAt: boot.deadlineAt.getTime() })),
     ),
 };
-
-export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
-  function* (now: number, late?: LateCatches) {
-    const [running, held] = yield* Effect.all([
-      runningTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
-      heldAgentSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
-    ]);
-
-    const names = [...new Set([...running, ...held])];
-    let missedByEvents = 0;
-    let unconfirmed = 0;
-
-    const touched = (name: string) =>
-      keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN).pipe(
-        Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
-        Effect.flatMap((done) => {
-          if (Option.isNone(done)) {
-            unconfirmed += 1;
-
-            return Effect.logWarning("a running turn's or held sandbox was not touched in time");
-          }
-
-          if (done.value) missedByEvents += 1;
-
-          return Effect.void;
-        }),
-        Effect.catch((failure) => {
-          unconfirmed += 1;
-
-          return Effect.logWarning(`a sandbox was not touched: ${failure.message}`);
-        }),
-      );
-
-    const swept = yield* Effect.forEach(names, touched, {
-      concurrency: KEEP_UP_SWEEP.CONCURRENCY,
-      discard: true,
-    }).pipe(Effect.timeoutOption(KEEP_UP_SWEEP.SWEEP));
-
-    if (Option.isNone(swept)) {
-      yield* Effect.logWarning(
-        "the running turns' and held sandboxes were not all touched in time",
-      );
-    }
-
-    late?.add(missedByEvents);
-
-    yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
-      Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
-    );
-
-    return names.length;
-  },
-);
 
 class ReapsFailed extends Data.TaggedError("ReapsFailed")<{
   readonly failures: number;

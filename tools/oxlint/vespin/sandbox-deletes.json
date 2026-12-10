@@ -1,18 +1,13 @@
 {
-  "helpers": [
-    "deleteFor",
-    "consumeSandboxRelease",
-    "deletedWithWorkspace",
-    "deletedBaseDrive",
-    "deletedFilledDrive",
-    "deletedIfStill"
-  ],
+  "helpers": ["deleteFor", "consumeSandboxRelease", "deletedWithWorkspace", "deletedIfStill"],
   "deleters": {
-    "packages/sandbox/": "The sandbox package itself: `Sandbox`'s `delete` and `deleteDrive` over the provider, and the drive helpers built on them.",
-    "packages/service/src/agents/session-sandboxes.ts": "The one place an agent's sandbox is deleted: an unused one's release, a session's sandboxes, and a deleted workspace's.",
-    "packages/service/src/agents/workspace-drive-build.ts": "A workspace's drive build's own sandbox, which no agent owns, under the drive's name: one a dead build left stopped, deleted before a new build opens its own, and the build's own, deleted as it closes, its drive kept.",
-    "packages/service/src/accounts/workspace-deletion.ts": "A deleted workspace's agents' sandboxes and base drives, deleted through `session-sandboxes.ts`'s `deletedWithWorkspace`.",
+    "packages/sandbox/": "The sandbox package itself: `Sandbox`'s `delete` over the provider.",
+    "packages/service/src/agents/session-sandboxes.ts": "The one place an agent's sandbox is deleted: an unused one's release, a session's sandboxes, and a deleted workspace's, with its seed build's sandbox and seed.",
+    "packages/service/src/agents/workspace-drive-build.ts": "A workspace's seed build's own sandbox, which no agent owns: one a dead build left behind, deleted before a new build opens its own, and the build's own, deleted as it closes, its snapshots kept once its seed is recorded.",
+    "packages/service/src/accounts/workspace-deletion.ts": "A deleted workspace's agents' sandboxes and its seed, deleted through `session-sandboxes.ts`'s `deletedWithWorkspace`.",
     "packages/service/src/agents/machine/sandbox-machine.ts": "The sandbox machine's `discard`, which a session's reset and a launch whose agent is gone ask of it.",
-    "packages/service/src/accounts/gemini-plan-login.ts": "A Google AI plan login's own short-lived sandbox, which no agent owns, deleted once its sign-in is sealed, it fails or lapses, or the member cancels or starts again."
+    "packages/service/src/agents/base-snapshots.ts": "A base snapshot build's own short-lived sandbox, which no agent owns, deleted once its snapshot is taken or the build fails, and a crashed build's leftover under the same name.",
+    "packages/service/src/accounts/gemini-plan-login.ts": "A Google AI plan login's own short-lived sandbox, which no agent owns, deleted once its sign-in is sealed, it fails or lapses, or the member cancels or starts again.",
+    "packages/service/src/agents/agent-sandbox-open.ts": "An agent's put-away: its sandbox deleted, its snapshots kept, once its end-of-turn snapshot is recorded on the session, and a stopped one left under the name before the agent's sandbox is created again from that snapshot."
   }
 }

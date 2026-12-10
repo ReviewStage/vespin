@@ -142,7 +142,7 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson, standardSchemaOf } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -430,7 +430,7 @@ import {
 } from "./pull-request-tools.js";
 
 export type MemberMcpServices =
-  | Sandbox
+  | SandboxRegistry
   | WorkspacePlugin
   | AgentSandbox
   | AgentBrowser

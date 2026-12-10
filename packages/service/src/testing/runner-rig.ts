@@ -15,26 +15,30 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Layer, Redacted, Result } from "effect";
+import type { HttpClient } from "effect/http";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import type { NativeAgentSessions } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { RUNNER_EVENTS_PATH, runnerEventsApp } from "../agents/native-events/runner-events-app.js";
+import {
+  RUNNER_EVENTS_PATH,
+  type RunnerEventsOptions,
+  runnerEventsApp,
+} from "../agents/native-events/runner-events-app.js";
 import { launchUrl } from "../agents/workspace-mcp/bearer.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
+import type { GitHubApp } from "../github/github-app.js";
 import type { AfterResponse } from "../http/after-response.js";
 import { NO_GITHUB } from "./github-app-fake.js";
 import {
   type FakeCommand,
   launchBearer,
-  readInputLine,
+  launchConfig,
+  pulledInputLines,
   readRunnerConfig,
-  type runnerSandboxApi,
-  stdinRead,
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
-const RIG_SERVICE_HOST = "app.test";
 
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -84,7 +88,7 @@ export const launchNamed = (config: RunnerConfig) =>
 
 const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
-    const { config } = stdinRead(command, readRunnerConfig);
+    const config = yield* launchConfig(command, readRunnerConfig);
     assert.ok(command.agentId !== undefined);
 
     const read = yield* runnerLinesPast(userId, command.agentId, {
@@ -93,17 +97,13 @@ const sandboxLines = (userId: string, command: FakeCommand) =>
       limit: 50,
     });
 
-    return read.map((row) => readInputLine(JSON.parse(row.text)));
+    return pulledInputLines(read.map((row) => row.text));
   });
 
-export const sandboxLaunch = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  userId: string,
-  command: FakeCommand,
-) =>
+export const sandboxLaunch = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
-    const { config } = stdinRead(command, readRunnerConfig);
-    const bearer = launchBearer(api, command, RIG_SERVICE_HOST);
+    const config = yield* launchConfig(command, readRunnerConfig);
+    const bearer = launchBearer(command);
     assert.ok(bearer !== undefined);
     const lines = yield* sandboxLines(userId, command);
 
@@ -118,10 +118,16 @@ export const sandboxLaunch = (
     return launched;
   });
 
+export interface EventsRouteBeside {
+  readonly options: RunnerEventsOptions;
+  readonly github: Layer.Layer<GitHubApp | HttpClient.HttpClient>;
+}
+
 export const eventsRoute = (
   reached: Layer.Layer<NativeAgentSessions>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
   listener: Layer.Layer<SettledTurnListener> | Layer.Layer<never> = Layer.empty,
+  beside: EventsRouteBeside = { options: {}, github: NO_GITHUB },
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -133,11 +139,11 @@ export const eventsRoute = (
       reached,
       after,
       listener,
-      NO_GITHUB,
+      beside.github,
     );
 
     const web = HttpRouter.toWebHandler(
-      runnerEventsApp({}).pipe(HttpRouter.provideRequest(services)),
+      runnerEventsApp(beside.options).pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
     );
 

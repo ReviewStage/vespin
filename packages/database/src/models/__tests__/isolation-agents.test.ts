@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
@@ -74,6 +74,7 @@ import {
   writeAgentRunnerRecord,
 } from "../agent-runner-record.js";
 import { recordAgentSandboxOpen, runningAgentSandboxesOf } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
   archiveAgent,
@@ -113,6 +114,8 @@ import {
   readVoiceCall,
 } from "../voice-calls.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
@@ -1362,8 +1365,12 @@ it.layer(getTestDB())(
             .update(conversations)
             .set({ runtimeSessionId: sessionId })
             .where(eq(conversations.id, agent?.conversationId ?? ""));
-          const digest = createHash("sha256").update(sessionId).digest("hex").slice(0, 32);
-          yield* recordAgentSandboxOpen(agentId, useAt(`agent-sandbox-${digest}`, at));
+          const instanceId = `m_${randomUUID()}`;
+          yield* adoptedSessionSandbox(
+            { sessionId, agentId, recordedAt: at },
+            { provider: FIXTURE_PROVIDER, namespace: "", instanceId },
+          );
+          yield* recordAgentSandboxOpen(agentId, useAt(instanceId, at));
 
           return sessionId;
         });

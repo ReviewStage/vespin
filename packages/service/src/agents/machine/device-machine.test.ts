@@ -57,7 +57,8 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       agentId: opened.agent.id,
       name: found.name,
       ready: Effect.void,
-      firstLines: () => Effect.succeed({ lines: FIRST_LINES, mark: { firstSequence: 4 } }),
+      mark: { firstSequence: 4 },
+      firstLines: () => Effect.succeed(FIRST_LINES),
       abandon: () => Effect.void,
     });
   });

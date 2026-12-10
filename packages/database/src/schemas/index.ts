@@ -32,6 +32,8 @@ export * from "./agent-runner-record.js";
 
 export * from "./agent-sandbox.js";
 
+export * from "./agent-session-sandbox.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
@@ -41,6 +43,8 @@ export * from "./attachment-blob-tombstone.js";
 export * from "./auth.js";
 
 export * from "./automation.js";
+
+export * from "./base-snapshot.js";
 
 export * from "./claude-session-entry.js";
 
@@ -132,13 +136,11 @@ export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
-export * from "./sandbox-firewall.js";
-
-export * from "./sandbox-firewall-clone.js";
-
 export * from "./sandbox-owner.js";
 
 export * from "./sandbox-terminal-lease.js";
+
+export * from "./session-claim.js";
 
 export * from "./slack-config-token.js";
 
@@ -184,11 +186,15 @@ export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
 
+export * from "./workspace-sandbox-provider.js";
+
 export * from "./workspace-sandbox-script.js";
 
 export * from "./workspace-sandbox-script-run.js";
 
 export * from "./workspace-sandbox-size.js";
+
+export * from "./workspace-seed.js";
 
 export * from "./workspace-token-repository.js";
 

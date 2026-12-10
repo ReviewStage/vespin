@@ -13,7 +13,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { isTaskSettled, type TaskUpdateRequest } from "@repo/features/task-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { archivedWithTaskLetGo, doneTaskArchive } from "../agents/agent-change.js";
@@ -78,7 +78,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   TaskChangeConfirmed,
   HostedRefusal,
-  GitHubApp | HttpClient.HttpClient | DatabaseServices | Sandbox
+  GitHubApp | HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 > {
   const header = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
 

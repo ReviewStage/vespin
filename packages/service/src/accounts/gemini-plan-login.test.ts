@@ -12,18 +12,22 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
+
+const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const IMAGE = "agent-image:test";
+const BASE = { snapshotId: "snap_base" } as const;
 
 const SIGN_IN_URL =
   "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&state=abc";
@@ -34,6 +38,8 @@ const CODE = "4/test-authorization-code";
 
 const AGY_PATH = {
   OUTPUT: "/home/agent/agy-login.out",
+  INPUT: "/home/agent/agy-login.in",
+  CODE_STAGING: "/tmp/gemini-login-code-",
   TOKEN: "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token",
   AUTH_STATE: "/home/agent/.gemini/antigravity-cli/cache/acp-auth-state.json",
 } as const;
@@ -58,10 +64,27 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
 const agySandbox = (writesLogin: boolean) => {
+  const handed: string[] = [];
+  const input = { stands: true };
+
+  const staged = () =>
+    sandbox.state.files.findLast((each) => each.file.path.startsWith(AGY_PATH.CODE_STAGING))?.file;
+
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
-      const coded = loginCommand(sandbox.state.commands)?.stdin === `${CODE}\n`;
+      const coded = handed.includes(`${CODE}\n`);
+
+      const code = staged();
+
+      if (!input.stands && script.includes(`[ -p '${AGY_PATH.INPUT}' ] || exit`))
+        return { exitCode: 3, stdout: "", stderr: "" };
+
+      if (code !== undefined && script.includes(`'${code.path}' '${AGY_PATH.INPUT}'`)) {
+        handed.push(Buffer.from(code.contents).toString("utf8"));
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
 
       if (script === `cat '${AGY_PATH.OUTPUT}'`)
         return { exitCode: 0, stdout: PRINTED, stderr: "" };
@@ -84,7 +107,7 @@ const agySandbox = (writesLogin: boolean) => {
     },
   });
 
-  return sandbox;
+  return Object.assign(sandbox, { handed, input });
 };
 
 const openAccounts = (writesLogin = true) =>
@@ -119,10 +142,16 @@ const openAccounts = (writesLogin = true) =>
         Effect.succeed(
           Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
         ),
-      agentImageReference: Effect.succeed(IMAGE),
+      agentBase: (create) => create(BASE),
     });
 
-    const ask = (userId: string, path: string, body?: WireBoundaryInput, method = "POST") =>
+    const ask = (
+      userId: string,
+      path: string,
+      body?: WireBoundaryInput,
+      method = "POST",
+      sandboxes: Layer.Layer<SandboxRegistry> = sandbox.layer,
+    ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
           logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
@@ -133,7 +162,7 @@ const openAccounts = (writesLogin = true) =>
           Layer.succeed(Database, db),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandbox.layer,
+          sandboxes,
           recordingProductAnalytics().layer,
           Logger.layer([recorder]),
         );
@@ -191,7 +220,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(login?.ask.command, "sh");
         assert.match(
           login?.ask.args.at(-1) ?? "",
-          / acp --login > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+          / acp --login <&3 3<&- > '\/home\/agent\/agy-login\.out' 2>&1$/u,
         );
         assert.equal(login?.ask.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
         assert.equal(
@@ -199,9 +228,19 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           "agent",
         );
 
+        sandbox.input.stands = false;
+        const early = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        assert.equal(early.body.outcome, GEMINI_PLAN_LOGIN.STARTING);
+        assert.equal(
+          sandbox.state.deleted.length,
+          0,
+          "a code sent before agy reads stays retryable",
+        );
+        sandbox.input.stands = true;
+
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
-        assert.equal(loginCommand(sandbox.state.commands)?.stdin, `${CODE}\n`);
+        assert.deepEqual(sandbox.handed, [`${CODE}\n`]);
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
         assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
@@ -241,5 +280,23 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
+  );
+
+  it.effect("a login its database copied from production is never reached from a Preview", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true);
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+      const commands = sandbox.state.commands.length;
+      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW);
+
+      yield* ask(owner, PATH.POLL, { loginId }, "POST", preview);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", preview);
+      yield* ask(owner, PATH.CANCEL, { loginId }, "POST", preview);
+
+      assert.equal(sandbox.state.commands.length, commands);
+      assert.deepEqual(sandbox.state.deleted, []);
+      assert.equal(sandbox.state.sandboxes.size, 1);
+    }),
   );
 });

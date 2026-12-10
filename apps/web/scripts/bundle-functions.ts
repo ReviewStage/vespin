@@ -14,7 +14,7 @@ import {
   FUNCTION_METAFILE,
   functionBundlePlan,
   localOnlyReach,
-  profilerBinaryFiles,
+  nativeBinaryFiles,
   undeclaredImports,
 } from "../server/function-bundles.js";
 import {
@@ -145,7 +145,7 @@ const shipsImage = new Set(
   [...bundlesReaching(metafile, WEB, AGENT_IMAGE_READER)].map((path) => join(WEB, path)),
 );
 
-const profilerBinary = await profilerBinaryFiles(metafile, WEB);
+const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
 
 const workflowBundle = join(WEB, FUNCTION_BUNDLE_DIRECTORY, `${WORKFLOW_FUNCTION.FILE}.js`);
 
@@ -157,10 +157,7 @@ const durationOf = new Map([
 ]);
 
 function besideBundle(bundle: string) {
-  return [
-    ...(shipsImage.has(bundle) ? agentImage : []),
-    ...[profilerBinary.get(bundle)].filter((file) => file !== undefined),
-  ];
+  return [...(shipsImage.has(bundle) ? agentImage : []), ...(nativeBinaries.get(bundle) ?? [])];
 }
 
 for (const [file, output] of Object.entries(metafile.outputs)) {

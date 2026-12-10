@@ -4,23 +4,28 @@ import {
 } from "@repo/database/models/agent-sandbox-holds";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
+import { type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
-import { launchFirewallSources } from "./coder-host/checkout.js";
-import { firewallSessionOf } from "./machine/sandbox-checkout.js";
+import { recordedSandboxName } from "./agent-sandbox-open.js";
+import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
+  type CopyPace,
+  copiesCleared,
   copiesStarted,
+  copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { sandboxFirewall } from "./sandbox-firewall.js";
-import { touchAgentSandbox } from "./sandbox-use.js";
+import { sessionPlacedSandbox } from "./sandbox-placement.js";
+import { recordedSandboxUse } from "./sandbox-use.js";
 import {
   type ConnectedRepository,
   connectedRepositories,
@@ -51,29 +56,32 @@ export interface AgentCopy {
   readonly copies: readonly AgentCopyRepository[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace: CopyPace;
   readonly recorded: readonly string[];
   readonly done: boolean;
 }
 
-const placeOf = (copy: AgentCopy): SandboxRunning => ({
-  name: agentSandboxName(copy.sessionId),
-  running: copy.running,
-});
-
 const runningSandbox = (sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* (yield* Sandbox).get(agentSandboxName(sessionId));
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded === undefined) return undefined;
+    const api = yield* sessionPlacedSandbox(sessionId);
+    const standing = yield* api.get(recorded);
 
     if (standing === undefined || !UP_STATUSES.has(standing.status) || !standing.running) {
       return undefined;
     }
 
-    return { name: standing.name, running: standing.running } satisfies SandboxRunning;
+    return {
+      api,
+      place: { name: standing.name, running: standing.running } satisfies SandboxRunning,
+    };
   });
 
-const heldIn = (place: SandboxRunning) =>
+const heldIn = (api: SandboxService, place: SandboxRunning) =>
   Effect.gen(function* () {
-    const ran = yield* (yield* Sandbox).run(place, {
+    const ran = yield* api.run(place, {
       command: "bash",
       args: ["-c", HELD_SCRIPT],
     });
@@ -87,31 +95,11 @@ const heldIn = (place: SandboxRunning) =>
     );
   });
 
-type CloneCredentials = Parameters<ReturnType<typeof sandboxFirewall>["keepClones"]>[2];
-
 const credentialsKept = (
-  agentId: string,
-  userId: string,
-  place: SandboxRunning,
-  credentials: CloneCredentials,
-) =>
-  Effect.flatMap(Sandbox, (api) =>
-    sandboxFirewall(api).keepClones(firewallSessionOf(place, userId), agentId, credentials),
-  );
-
-const firewallWritten = (agentId: string, userId: string, place: SandboxRunning) =>
-  Effect.gen(function* () {
-    const agent = yield* readAgent(userId, agentId);
-
-    if (Option.isNone(agent)) return;
-
-    const sources = yield* launchFirewallSources(
-      { userId, conversationId: agent.value.conversationId },
-      agent.value,
-    );
-
-    yield* sandboxFirewall(yield* Sandbox).write(firewallSessionOf(place, userId), sources);
-  });
+  { api, place }: { readonly api: SandboxService; readonly place: SandboxRunning },
+  run: string,
+  credentials: readonly RepositoryCredential[],
+) => copyCredentialsWritten(api, place, run, credentials);
 
 const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
@@ -125,16 +113,24 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
   }));
 
 const copyHeld = (sessionId: string) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    recordAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT, new Date(now)),
-  ).pipe(
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded === undefined) return;
+    const now = yield* Clock.currentTimeMillis;
+    yield* recordAgentSandboxBeat(recorded, COPY_BEAT, new Date(now));
+  }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`an agent's repository copy did not hold its sandbox: ${failure._tag}`),
     ),
   );
 
 const copyLetGo = (sessionId: string) =>
-  releaseAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT).pipe(
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded !== undefined) yield* releaseAgentSandboxBeat(recorded, COPY_BEAT);
+  }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`an agent's repository copy did not let its sandbox go: ${failure._tag}`),
     ),
@@ -147,13 +143,14 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   run: string,
 ) {
   const agent = yield* readAgent(userId, agentId);
-  const place = yield* runningSandbox(sessionId);
+  const opened = yield* runningSandbox(sessionId);
 
-  if (Option.isNone(agent) || place === undefined) return null;
+  if (Option.isNone(agent) || opened === undefined) return null;
+  const { api, place } = opened;
   const workspaceId = agent.value.organizationId;
 
   const [wanted, held] = yield* Effect.all(
-    [connectedRepositories({ workspaceId, userId }), heldIn(place)],
+    [connectedRepositories({ workspaceId, userId }), heldIn(api, place)],
     { concurrency: "unbounded" },
   );
 
@@ -188,11 +185,9 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
 
-  yield* Effect.gen(function* () {
-    yield* credentialsKept(agentId, userId, place, credentials);
-    yield* firewallWritten(agentId, userId, place);
-    yield* copiesStarted(yield* Sandbox, place, run, copies, COPY_HELD.KEEP);
-  }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
+  yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
+    Effect.onError(() => Effect.ignore(credentialsKept(opened, run, []))),
+  );
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
@@ -205,6 +200,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     copies,
     startedAt: now.getTime(),
     credentialsAt: now.getTime(),
+    pace: copyPaceFrom(now.getTime()),
     recorded: [],
     done: false,
   } satisfies AgentCopy;
@@ -216,10 +212,11 @@ export const agentCopyStarted = (agentId: string, userId: string, sessionId: str
   );
 
 export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy: AgentCopy) {
-  const place = yield* runningSandbox(copy.sessionId);
+  const opened = yield* runningSandbox(copy.sessionId);
 
-  if (place === undefined || place.running !== copy.running) return { ...copy, done: true };
-  yield* touchAgentSandbox(place.name);
+  if (opened === undefined || opened.place.running !== copy.running) return { ...copy, done: true };
+  const { api, place } = opened;
+  yield* recordedSandboxUse(place.name);
   yield* copyHeld(copy.sessionId);
   const now = (yield* DateTime.nowAsDate).getTime();
   const due = now - copy.credentialsAt >= Duration.toMillis(AGENT_COPY.RENEW_AFTER);
@@ -231,12 +228,9 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) {
-    yield* credentialsKept(copy.agentId, copy.userId, place, minted.credentials);
-    yield* firewallWritten(copy.agentId, copy.userId, place);
-  }
+  if (renewed) yield* credentialsKept(opened, copy.run, minted.credentials);
 
-  const progress = yield* copyProgress(yield* Sandbox, place, copy.run);
+  const progress = yield* copyProgress(api, place, copy.run);
   const recorded = new Set(copy.recorded);
   const copying = new Set(copy.copies.map((each) => each.folder));
 
@@ -255,23 +249,32 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     { discard: true },
   );
 
+  const pace = copyPaced(copy.pace, progress, now);
   const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+
+  if (overran || stalled) {
+    yield* Effect.logWarning(
+      `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
+    );
+    yield* copiesCleared(api, place);
+  }
 
   return {
     ...copy,
     credentialsAt: renewed ? now : copy.credentialsAt,
+    pace,
     recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
-    done: progress.state !== COPY_STATE.RUNNING || overran,
+    done: progress.state !== COPY_STATE.RUNNING || overran || stalled,
   } satisfies AgentCopy;
 });
 
 const copyCredentialsCleared = (copy: AgentCopy) =>
   Effect.gen(function* () {
-    const place = yield* runningSandbox(copy.sessionId);
-    yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
+    const opened = yield* runningSandbox(copy.sessionId);
 
-    if (place !== undefined && place.running === copy.running) {
-      yield* firewallWritten(copy.agentId, copy.userId, place);
+    if (opened !== undefined && opened.place.running === copy.running) {
+      yield* credentialsKept(opened, copy.run, []);
     }
   });
 

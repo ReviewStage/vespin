@@ -704,7 +704,10 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
         const theirs = { userId: other, loginId };
         assert.equal(yield* readLogin(other, loginId), undefined);
-        assert.equal(yield* recordGeminiPlanLoginCommand(theirs, "cmd-other"), false);
+        assert.equal(
+          yield* recordGeminiPlanLoginCommand(theirs, "sandbox-other", "cmd-other"),
+          false,
+        );
         yield* recordGeminiPlanLoginCodeSent(theirs, AT);
         yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
         assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());

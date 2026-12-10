@@ -4,7 +4,6 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import {
   AGENT_SANDBOX_BEAT_KIND,
-  AGENT_SANDBOX_STATE,
   type AgentSandboxBeatKind,
   agentSandboxBeatTable,
   agentSandboxTable,
@@ -187,19 +186,32 @@ const findHeld = SqlSchema.findAll({
     ),
 });
 
-const findHeldLive = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ at, limit }) =>
+const findBeats = SqlSchema.findAll({
+  Request: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ ...BeatSchema.fields, beatAt: Schema.Date }),
+  execute: ({ sandboxName }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentSandboxTable.sandboxName })
-        .from(agentSandboxTable)
-        .where(and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), heldAt(at)))
-        .orderBy(sql`random()`)
-        .limit(limit),
+        .select({
+          sandboxName: agentSandboxBeatTable.sandboxName,
+          kind: agentSandboxBeatTable.kind,
+          holder: agentSandboxBeatTable.holder,
+          beatAt: agentSandboxBeatTable.beatAt,
+        })
+        .from(agentSandboxBeatTable)
+        .where(eq(agentSandboxBeatTable.sandboxName, sandboxName)),
     ),
 });
+
+export interface StoredAgentSandboxBeat extends AgentSandboxBeat {
+  readonly beatAt: Date;
+}
+
+export function agentSandboxBeatsOf(
+  sandboxName: string,
+): HoldEffect<readonly StoredAgentSandboxBeat[]> {
+  return findBeats({ sandboxName });
+}
 
 export function recordAgentSandboxBeat(
   sandboxName: string,
@@ -257,8 +269,4 @@ export function agentSandboxHeld(
   beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
 ): HoldEffect<boolean> {
   return Effect.map(findHeld({ sandboxName, at: now, beats }), (rows) => rows.length > 0);
-}
-
-export function heldAgentSandboxes(now: Date, limit: number): HoldEffect<readonly string[]> {
-  return Effect.map(findHeldLive({ at: now, limit }), (rows) => rows.map((row) => row.sandboxName));
 }

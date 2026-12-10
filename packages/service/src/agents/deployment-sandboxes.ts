@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { namespacedSandbox, Sandbox } from "@repo/sandbox";
+import {
+  guardedSandboxRegistry,
+  namespacedSandbox,
+  SandboxRegistry,
+  type SandboxScope,
+  type SandboxService,
+} from "@repo/sandbox";
 import { Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
@@ -42,16 +48,31 @@ export function deploymentSandboxNamespace(
   return `${PREVIEW_NAMESPACE.MARK}${digest.slice(0, PREVIEW_NAMESPACE.DIGEST_LENGTH)}${PREVIEW_NAMESPACE.SEPARATOR}`;
 }
 
-export function deploymentSandboxLayer<E, R>(
-  sandboxes: Layer.Layer<Sandbox, E, R>,
+const PREVIEW_ID = new RegExp(
+  `^${PREVIEW_NAMESPACE.MARK}[0-9a-f]{${PREVIEW_NAMESPACE.DIGEST_LENGTH}}${PREVIEW_NAMESPACE.SEPARATOR}`,
+);
+
+function deploymentSandboxScope(
   environment: Readonly<Record<string, string | undefined>>,
-): Layer.Layer<Sandbox, E, R> {
+): SandboxScope {
   const namespace = deploymentSandboxNamespace(environment);
 
-  if (namespace === undefined) return sandboxes;
+  if (namespace === undefined) return { namespace: "", holds: (id) => !PREVIEW_ID.test(id) };
+
+  return { namespace, holds: (id) => id.startsWith(namespace) };
+}
+
+export function deploymentSandboxLayer<E, R>(
+  sandboxes: Layer.Layer<SandboxRegistry, E, R>,
+  environment: Readonly<Record<string, string | undefined>>,
+): Layer.Layer<SandboxRegistry, E, R> {
+  const scope = deploymentSandboxScope(environment);
+  const guarded = (sandbox: SandboxService) => namespacedSandbox(sandbox, scope);
 
   return Layer.effect(
-    Sandbox,
-    Effect.map(Sandbox, (sandbox) => namespacedSandbox(sandbox, namespace)),
+    SandboxRegistry,
+    Effect.map(SandboxRegistry, (registry) =>
+      guardedSandboxRegistry(registry, scope.namespace, guarded),
+    ),
   ).pipe(Layer.provide(sandboxes));
 }

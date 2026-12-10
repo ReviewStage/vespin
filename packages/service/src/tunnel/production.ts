@@ -1,19 +1,31 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
-import { connectPty } from "../agents/sandbox-pty.js";
+import { throughPortProxy } from "../agents/held-port-proxy.js";
+import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
+import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import { voiceSocket } from "../http/socket.js";
+import {
+  startTunnelBridge,
+  TUNNEL_BRIDGE,
+  tunnelBridgePath,
+  tunnelBridgeStarted,
+} from "./bridge.js";
 import type { TunnelDependencies } from "./relay.js";
 
-export type TunnelServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
+export type TunnelServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | AgentImage
+  | SandboxRegistry;
 
 export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, TunnelServices> =
   Effect.gen(function* () {
     const context = yield* Effect.context<TunnelServices>();
-    const sandboxes = yield* Sandbox;
 
     const run = <A, E>(effect: Effect.Effect<A, E, TunnelServices>) =>
       Effect.provideContext(effect, context);
@@ -34,6 +46,25 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
           ),
         ),
       open: (sessionId) => sandbox.open(sessionId),
-      connect: (shell) => connectPty(sandboxes, shell),
+      connect: (sessionId, running, bridge) =>
+        Effect.gen(function* () {
+          const sandboxes = yield* run(sessionPlacedSandbox(sessionId));
+
+          if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge()))) {
+            return yield* new SandboxUnavailable({
+              call: SANDBOX_CALL.CMD,
+              detail: "the tunnel bridge did not start",
+            });
+          }
+
+          const socket = yield* throughPortProxy(sandboxes, running, (proxy) =>
+            proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridge)),
+          );
+
+          const voiced = yield* voiceSocket(socket);
+          socket.resume();
+
+          return voiced;
+        }),
     };
   });

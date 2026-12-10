@@ -72,7 +72,7 @@ import {
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
@@ -214,7 +214,7 @@ export type StartServices =
   | HttpClient.HttpClient
   | GitHubApp
   | ModelCatalog
-  | Sandbox;
+  | SandboxRegistry;
 
 export interface AccountModelChoices {
   readonly offered: readonly OfferedModel[];

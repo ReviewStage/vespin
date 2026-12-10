@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { HostedEnvironment } from "../environment.js";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { NO_GITHUB, openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { relayDependencies } from "./production.js";
 
@@ -27,8 +28,7 @@ const SUITE = Layer.mergeAll(
   memorySandbox().layer,
   NO_GITHUB,
   Layer.succeed(AgentImage, {
-    reference: Effect.succeed("agent-image:fixture"),
-    runner: Effect.succeed([]),
+    ...fixtureAgentImage(),
   }),
   Layer.succeed(HostedEnvironment, {
     posthogPersonalApiKey: undefined,

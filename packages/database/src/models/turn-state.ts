@@ -18,13 +18,13 @@ import {
   asc,
   desc,
   eq,
-  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -32,7 +32,6 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
@@ -426,6 +425,29 @@ const findQueued = SqlSchema.findOneOption({
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), eq(turns.status, TURN_STATUS.QUEUED)))
         .orderBy(asc(turns.queuedAt), asc(turns.id))
+        .limit(1),
+    ),
+});
+
+const findQueuedInWorkspace = SqlSchema.findOneOption({
+  Request: Schema.Struct({ organizationId: Schema.String, at: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ organizationId, at }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.organizationId, organizationId),
+            ne(agentTable.machine, AGENT_MACHINE.DEVICE),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            gte(turns.leaseUntil, at),
+            isNull(turns.cancelRequestedAt),
+            isNull(turns.waitsUntil),
+          ),
+        )
         .limit(1),
     ),
 });
@@ -925,57 +947,6 @@ const findOverdueTurns = SqlSchema.findAll({
     ),
 });
 
-const findRunningDeadline = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String, at: Schema.Date }),
-  Result: Schema.Struct({ leaseUntil: Schema.Date }),
-  execute: ({ userId, conversationId, at }) =>
-    Database.use((db) =>
-      db
-        .select({ leaseUntil: turns.leaseUntil })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.userId, userId),
-            eq(turns.conversationId, conversationId),
-            eq(turns.status, TURN_STATUS.RUNNING),
-            gt(turns.leaseUntil, at),
-          ),
-        )
-        .orderBy(desc(turns.leaseUntil))
-        .limit(1),
-    ),
-});
-
-const findRunningSandboxes = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
-        .select({ sandboxName: agentRunnerRecord.sandboxName })
-        .from(turns)
-        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
-        .innerJoin(
-          agentRunnerRecord,
-          and(
-            eq(agentRunnerRecord.userId, agentTable.userId),
-            eq(agentRunnerRecord.agentId, agentTable.id),
-          ),
-        )
-        .where(
-          and(
-            eq(turns.status, TURN_STATUS.RUNNING),
-            gt(turns.leaseUntil, at),
-            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
-            isNotNull(agentRunnerRecord.sandboxSessionId),
-          ),
-        )
-        .groupBy(agentRunnerRecord.sandboxName)
-        .orderBy(sql`random()`)
-        .limit(limit),
-    ),
-});
-
 export interface TurnTarget {
   readonly userId: string;
   readonly conversationId: string;
@@ -1254,6 +1225,10 @@ export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
   return Effect.map(findOpen({ conversationId }), Option.isSome);
 }
 
+export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {
+  return Effect.map(findQueuedInWorkspace({ organizationId, at }), Option.isSome);
+}
+
 export function queuedTurnOf(conversationId: string): TurnStateEffect<Option.Option<string>> {
   return Effect.map(
     findQueued({ conversationId }),
@@ -1414,22 +1389,6 @@ export function lapsedSince(
   return from === null
     ? turn.leaseUntil.getTime()
     : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
-}
-
-export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<readonly string[]> {
-  return Effect.map(findRunningSandboxes({ at, limit }), (rows) =>
-    rows.map((row) => row.sandboxName),
-  );
-}
-
-export function runningTurnDeadline(
-  target: { readonly userId: string; readonly conversationId: string },
-  at: Date,
-): TurnStateEffect<Option.Option<Date>> {
-  return Effect.map(
-    findRunningDeadline({ ...target, at }),
-    Option.map((row) => row.leaseUntil),
-  );
 }
 
 export interface OpenTurnDeadline {

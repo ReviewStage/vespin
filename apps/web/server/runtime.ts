@@ -1,14 +1,16 @@
-import { vercelSandboxLayer } from "@repo/sandbox/vercel";
+import { sandboxRegistryLayer } from "@repo/sandbox";
+import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
+import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
+import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 
@@ -18,9 +20,14 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
-const sandboxLayer = deploymentSandboxLayer(
-  vercelSandboxLayer.pipe(Layer.provide(FetchHttpClient.layer)),
-  process.env,
+const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
+  deploymentDefault: deploymentSandboxProvider(process.env),
+  unextendedCap: SANDBOX_UNEXTENDED_CAP,
+});
+
+const sandboxLayer = Layer.merge(
+  deploymentSandboxLayer(registryLayer, process.env),
+  vercelSandboxSessionsLayer,
 );
 
 const driveBuildsLayer =

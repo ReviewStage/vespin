@@ -1,4 +1,5 @@
 import { causeKind } from "@repo/runtime/effect";
+import { isRefusedForGood } from "@repo/sandbox";
 import {
   agentCopyEnded,
   agentCopyPolled,
@@ -14,7 +15,7 @@ import {
 } from "@repo/service/agents/workspace-drive-build";
 import type { WebServices } from "@repo/service/runtime";
 import { Cause, Effect } from "effect";
-import { getStepMetadata } from "workflow";
+import { FatalError, getStepMetadata } from "workflow";
 import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
@@ -24,7 +25,13 @@ function driveStep<A, E>(
   step: Effect.Effect<A, E, WebServices | AgentImage>,
 ): Promise<A> {
   return runWeb(
-    driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))),
+    driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))).pipe(
+      Effect.catch((failure) =>
+        isRefusedForGood(failure)
+          ? Effect.die(new FatalError(failure.message))
+          : Effect.fail(failure),
+      ),
+    ),
   );
 }
 
@@ -43,12 +50,14 @@ function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>)
 }
 
 installWorkflowSteps({
-  driveBuildOpened: (workspaceId) => driveStep(workspaceId, driveBuildOpened(workspaceId)),
-  driveRoundStarted: (builder, round) =>
-    driveStep(builder.workspaceId, driveRoundStarted(builder, round)),
+  driveBuildOpened: (workspaceId, provider, whenBaseMissing) =>
+    driveStep(workspaceId, driveBuildOpened(workspaceId, provider, whenBaseMissing)),
+  driveRoundStarted: (builder, round, landed) =>
+    driveStep(builder.workspaceId, driveRoundStarted(builder, round, landed)),
   driveRoundPolled: (builder, round) =>
     driveStep(builder.workspaceId, driveRoundPolled(builder, round)),
-  driveBuildClosed: (workspaceId) => driveStep(workspaceId, driveBuildClosed(workspaceId)),
+  driveBuildClosed: (workspaceId, provider, built) =>
+    driveStep(workspaceId, driveBuildClosed(workspaceId, provider, built)),
   agentCopyStarted: (agentId, userId, sessionId, run) =>
     copyStep(agentId, agentCopyStarted(agentId, userId, sessionId, run)),
   agentCopyPolled: (copy) => copyStep(copy.agentId, agentCopyPolled(copy)),

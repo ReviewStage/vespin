@@ -8,15 +8,20 @@ import {
   releasableAgentSandboxes,
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
+import {
+  forgetSessionSnapshot,
+  instanceSnapshotOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
-  deletedFilledDrive,
   isSandboxError,
-  Sandbox,
+  PUT_AWAY,
   type SandboxError,
+  SandboxRegistry,
+  type SandboxRegistryService,
   type SandboxService,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
@@ -29,14 +34,16 @@ import {
   Effect,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { SESSION_TAG } from "./agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
+import { homeOf } from "./sandbox-home.js";
+import { agentPlacedSandbox } from "./sandbox-placement.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
@@ -44,34 +51,60 @@ const ARCHIVE_DELETE = {
   CONCURRENCY: 5,
 } as const;
 
+export interface SessionSandbox {
+  readonly sessionId: string;
+  readonly provider: string;
+  readonly instanceId: string | undefined;
+  readonly savedAs?: string | undefined;
+}
+
 export interface SessionSandboxesService {
-  readonly deleteFor: (sessionId: string) => Effect.Effect<number, SandboxError>;
+  readonly deleteFor: (session: SessionSandbox) => Effect.Effect<number, SandboxError>;
 }
 
 export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionSandboxesService>()(
   "SessionSandboxes",
 ) {}
 
-function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
+const SKIPPED = "a sandbox's provider is not one this deployment runs, so it is left standing";
+
+const providerOpened = <A, E, R>(
+  registry: SandboxRegistryService,
+  provider: string,
+  use: (api: SandboxService) => Effect.Effect<A, E, R>,
+  skipped: A,
+) => {
+  const known = registry.cloudProviders.find((each) => each === provider);
+
+  return known === undefined
+    ? Effect.as(Effect.logWarning(SKIPPED).pipe(Effect.annotateLogs({ provider })), skipped)
+    : Effect.flatMap(registry.cloud(known), use);
+};
+
+function sessionSandboxesOver(registry: SandboxRegistryService): SessionSandboxesService {
   return {
-    deleteFor: (sessionId) =>
-      Effect.gen(function* () {
-        const sandboxes = yield* api.listTagged(SESSION_TAG, sessionId);
+    deleteFor: ({ provider, instanceId, savedAs }) =>
+      providerOpened(
+        registry,
+        provider,
+        (api) =>
+          Effect.gen(function* () {
+            if (instanceId !== undefined) yield* api.delete(instanceId);
 
-        for (const sandbox of sandboxes) yield* api.delete(sandbox.name);
+            if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 
-        return sandboxes.length;
-      }),
+            return instanceId === undefined ? 0 : 1;
+          }),
+        0,
+      ),
   };
 }
 
-export const sessionSandboxesLayer: Layer.Layer<SessionSandboxes, never, Sandbox> = Layer.effect(
-  SessionSandboxes,
-  Effect.map(Sandbox, sessionSandboxesOver),
-);
+export const sessionSandboxesLayer: Layer.Layer<SessionSandboxes, never, SandboxRegistry> =
+  Layer.effect(SessionSandboxes, Effect.map(SandboxRegistry, sessionSandboxesOver));
 
 export interface SandboxDeleteReach {
-  readonly sessionSandboxes: Layer.Layer<SessionSandboxes, never, Sandbox>;
+  readonly sessionSandboxes: Layer.Layer<SessionSandboxes, never, SandboxRegistry>;
   readonly keepAwake: <R>(work: Effect.Effect<void, never, R>) => Effect.Effect<void, never, R>;
 }
 
@@ -99,13 +132,42 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
+export interface WorkspaceSeedLeft {
+  readonly provider: string;
+  readonly snapshotId: string;
+}
+
+const seedPartDeleted = <E extends { readonly _tag: string }, R>(
+  deleted: Effect.Effect<void, E, R>,
+) =>
+  deleted.pipe(
+    Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a deleted workspace's seed was not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
+
+const seedDeleted = (seed: WorkspaceSeedLeft) =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    seedPartDeleted(
+      providerOpened(
+        registry,
+        seed.provider,
+        (api) => api.deleteSnapshot(seed.snapshotId),
+        undefined,
+      ),
+    ),
+  );
+
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
-  sessionIds: readonly string[],
-  drives: readonly string[],
+  sessions: readonly SessionSandbox[],
+  seeds: readonly WorkspaceSeedLeft[],
 ) {
-  const deleteSession = (sessionId: string) =>
-    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(sessionId)).pipe(
+  const deleteSession = (session: SessionSandbox) =>
+    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
       Effect.provide(reach.sessionSandboxes),
       Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
       Effect.catch((failure) =>
@@ -115,27 +177,16 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
       ),
     );
 
-  const deleteDrive = (name: string) =>
-    deletedFilledDrive({ name, drive: name }).pipe(
-      Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
-      Effect.catch((failure) =>
-        Effect.logWarning(
-          `a deleted workspace's drive was not deleted: ${describeDeleteFailure(failure)}`,
-        ),
-      ),
-    );
+  const deleteSeeds = Effect.forEach(seeds, seedDeleted, { discard: true });
 
   yield* reach.keepAwake(
     Effect.all(
       [
-        Effect.forEach(sessionIds, deleteSession, {
+        Effect.forEach(sessions, deleteSession, {
           concurrency: ARCHIVE_DELETE.CONCURRENCY,
           discard: true,
         }),
-        Effect.forEach(drives, deleteDrive, {
-          concurrency: ARCHIVE_DELETE.CONCURRENCY,
-          discard: true,
-        }),
+        deleteSeeds,
       ],
       { concurrency: 2, discard: true },
     ),
@@ -146,6 +197,7 @@ const SANDBOX_RELEASE_OUTCOME = {
   RELEASED: "released",
   USED_SINCE: "used-since",
   NOT_RELEASING: "not-releasing",
+  SKIPPED: "skipped",
 } as const;
 
 type SandboxReleaseOutcome = (typeof SANDBOX_RELEASE_OUTCOME)[keyof typeof SANDBOX_RELEASE_OUTCOME];
@@ -156,7 +208,9 @@ export interface SandboxReleaseSweep {
 }
 
 interface SandboxReleasesService {
-  readonly publish: (sandboxName: string) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
+  readonly publish: (
+    sandboxName: string,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
 }
 
 const releaseMessageSchema = Schema.Struct({ sandboxName: Schema.String });
@@ -215,9 +269,41 @@ const releasedHolding = (sandboxName: string) =>
       return SANDBOX_RELEASE_OUTCOME.USED_SINCE;
     }
 
-    yield* (yield* Sandbox)
-      .delete(sandboxName)
-      .pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const placed = yield* Effect.result(agentPlacedSandbox(row.value.agentId));
+
+    if (Result.isFailure(placed)) {
+      if (placed.failure.retryable) return yield* placed.failure;
+      yield* Effect.logWarning(`${SKIPPED}: ${placed.failure.message}`);
+      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.LIVE);
+
+      return SANDBOX_RELEASE_OUTCOME.SKIPPED;
+    }
+
+    const api = placed.success;
+
+    const pauses = yield* Effect.match(api.putAway, {
+      onFailure: () => false,
+      onSuccess: (way) => way === PUT_AWAY.PAUSE,
+    });
+
+    if (pauses) {
+      yield* api.pause(sandboxName).pipe(
+        Effect.catchTag("SandboxGone", () => Effect.void),
+        Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT),
+      );
+      yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
+
+      return SANDBOX_RELEASE_OUTCOME.RELEASED;
+    }
+
+    yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const saved = yield* instanceSnapshotOf(homeOf(api), row.value.agentId, sandboxName);
+
+    if (Option.isSome(saved)) {
+      yield* api.deleteSnapshot(saved.value.snapshotId);
+      yield* forgetSessionSnapshot(saved.value.sessionId, saved.value.snapshotId);
+    }
+
     yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
 
     return SANDBOX_RELEASE_OUTCOME.RELEASED;
@@ -226,7 +312,7 @@ const releasedHolding = (sandboxName: string) =>
 const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
   function* (
     sandboxName: string,
-  ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | Sandbox> {
+  ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | SandboxRegistry> {
     const outcome: SandboxReleaseOutcome = yield* Effect.gen(function* () {
       const row = yield* agentSandboxRelease(sandboxName);
 
@@ -260,7 +346,7 @@ const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelea
 export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnusedSandboxes")(
   function* (
     now: number,
-  ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | Sandbox> {
+  ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | SandboxRegistry> {
     const releases = yield* SandboxReleases;
     const bounds = releaseBounds(now);
     const rows = yield* releasableAgentSandboxes(bounds, SANDBOX_RELEASE.SWEEP_LIMIT);
@@ -320,7 +406,7 @@ const vercelRelease = (sandboxName: string) =>
 
 const inProcessRelease = (
   sandboxName: string,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> =>
   Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
 
 const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
@@ -349,7 +435,7 @@ export const sandboxReleasesFromEnvironment = Layer.effect(
 );
 
 export function sandboxReleasesHandler(
-  services: Context.Context<DatabaseServices | Sandbox>,
+  services: Context.Context<DatabaseServices | SandboxRegistry>,
 ): (request: Request) => Promise<Response> {
   return queueConsumer(
     services,

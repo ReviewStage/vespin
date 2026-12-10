@@ -29,6 +29,7 @@ import type {
   TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { DateTime, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { workspaceDriveBuildStarted } from "../agents/workspace-drive.js";
@@ -56,7 +57,11 @@ import {
 import { issueByNumber } from "./issues.js";
 import { PullRequestLinkKey, PullRequestLinks } from "./pull-request-links.js";
 
-export type WorkspaceRepositoriesServices = DatabaseServices | GitHubApp | HttpClient.HttpClient;
+export type WorkspaceRepositoriesServices =
+  | DatabaseServices
+  | GitHubApp
+  | HttpClient.HttpClient
+  | SandboxRegistry;
 
 export interface RepositoryPlace {
   readonly workspaceId: string;

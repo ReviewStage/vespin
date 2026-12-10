@@ -1,6 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
+import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
   AGENT_RUN_AUTOMATION,
@@ -72,7 +72,6 @@ import {
   type FromMessage,
 } from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   NO_TASK_OWNER,
   PERSON_PAGE_AGENTS,
@@ -109,6 +108,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Duration, Effect } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -399,7 +399,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxNamedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
@@ -442,7 +442,7 @@ export function inboxOutsideStatements(userId: string, named: SQL, since: Date, 
   };
 }
 
-const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${SANDBOX_SIZE.VCPUS})`;
+const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
 
 const SANDBOX_STATE_OF_AGENT = sql<SandboxState | null>`case
   when ${agentSandboxTable.sandboxName} is null then null

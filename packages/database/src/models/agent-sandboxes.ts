@@ -24,8 +24,10 @@ import {
   type AgentSandboxState,
   agentSandboxTable,
 } from "../schemas/agent-sandbox.js";
+import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
+import type { SandboxHome } from "./agent-session-sandboxes.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -225,7 +227,7 @@ const findRunningOfWorkspace = SqlSchema.findAll({
         .innerJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxNamedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
@@ -348,8 +350,65 @@ const markAgentUnused = SqlSchema.void({
     ),
 });
 
-export function sandboxNamedFor(session: SQLWrapper): SQL<string | null> {
-  return sql<string | null>`'agent-sandbox-' || left(encode(sha256(${session}::bytea), 'hex'), 32)`;
+const IdleSandboxSchema = Schema.Struct({
+  sandboxName: Schema.String,
+  agentId: Schema.String,
+  userId: Schema.String,
+  sessionId: Schema.String,
+});
+
+export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
+
+const findIdle = SqlSchema.findAll({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    usedBy: Schema.Date,
+    usedAfter: Schema.UndefinedOr(Schema.Date),
+    limit: Schema.Int,
+  }),
+  Result: IdleSandboxSchema,
+  execute: ({ provider, namespace, usedBy, usedAfter, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          sandboxName: agentSandboxTable.sandboxName,
+          agentId: agentSandboxTable.agentId,
+          userId: agentTable.userId,
+          sessionId: agentSessionSandboxTable.sessionId,
+        })
+        .from(agentSandboxTable)
+        .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
+        .innerJoin(
+          agentSessionSandboxTable,
+          and(
+            eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
+            eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
+          ),
+        )
+        .where(
+          and(
+            eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            isNull(agentSandboxTable.bootingSince),
+            lte(agentSandboxTable.usedAt, usedBy),
+            usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
+            or(
+              isNull(agentSessionSandboxTable.snapshotAt),
+              lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
+            ),
+          ),
+        )
+        .orderBy(asc(agentSandboxTable.usedAt))
+        .limit(limit),
+    ),
+});
+
+export function sandboxRecordedFor(session: SQLWrapper): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select ${agentSessionSandboxTable.instanceId} from ${agentSessionSandboxTable} where ${agentSessionSandboxTable.sessionId} = ${session})`;
 }
 
 export function recordAgentSandboxBooting(
@@ -373,6 +432,10 @@ export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffe
     Effect.andThen(forgetTurnSnapshotsOfSandbox(sandboxName), forgetAgentSandboxHolds(sandboxName)),
     markReleased({ sandboxName }),
   );
+}
+
+export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
+  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxOpen(
@@ -449,4 +512,13 @@ export function runningAgentSandboxesOf(
   usedSince: Date,
 ): SandboxUseEffect<readonly RunningAgentSandbox[]> {
   return findRunningOfWorkspace({ organizationId, usedSince });
+}
+
+export function idleAgentSandboxes(
+  home: SandboxHome,
+  usedBy: Date,
+  usedAfter: Date | undefined,
+  limit: number,
+): SandboxUseEffect<readonly IdleAgentSandbox[]> {
+  return findIdle({ ...home, usedBy, usedAfter, limit });
 }

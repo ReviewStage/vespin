@@ -36,6 +36,7 @@ import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
@@ -173,8 +174,7 @@ const harnessesOf = (userId: string) =>
       environment,
       NO_GITHUB,
       Layer.succeed(AgentImage, {
-        reference: Effect.succeed("agent-image:fixture"),
-        runner: Effect.succeed([]),
+        ...fixtureAgentImage(),
       }),
     );
 
@@ -195,7 +195,7 @@ const harnessesOf = (userId: string) =>
                 : Option.none(),
     });
 
-    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
     return { api, sequence, claude, codex, gemini, reached, launches };
   });

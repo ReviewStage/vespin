@@ -5,11 +5,11 @@ import {
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { CommandRun, SandboxError } from "@repo/sandbox";
+import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
 import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
+import { cloneCommandEnv, type RepositoryCredential } from "./github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import type { FirewallSources } from "./sandbox-firewall.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const REPOSITORY_REFUSAL = {
@@ -23,9 +23,7 @@ export const REPOSITORY_REFUSAL = {
   GITHUB_UNAVAILABLE:
     "GitHub could not be read to confirm the repository. The call may be made again.",
   SANDBOX_UNAVAILABLE: "the sandbox could not be opened. The call may be made again.",
-  NO_FIREWALL:
-    "the sandbox cannot carry the repository's credential, so the repository could " +
-    "not be checked out.",
+  SANDBOX_REFUSED: "the sandbox could not be opened:",
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
@@ -98,20 +96,15 @@ const WORKSPACE_LINK_SCRIPT = [
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
 ].join("\n");
 
-export interface RepositoryFirewall {
-  readonly write: (sources: FirewallSources) => Effect.Effect<void, SandboxError>;
-  readonly carries?: string;
-}
-
 export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly within?: Duration.Duration;
 }
 
 export interface RepositorySandbox {
   readonly run: (options: SandboxRunOptions, parent?: Tracer.AnySpan) => PromiseLike<CommandRun>;
-  readonly firewall?: RepositoryFirewall;
 }
 
 export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
@@ -133,8 +126,14 @@ function cloneUrl(repository: string): string {
   return `https://${GITHUB_HOST}/${repository}.git`;
 }
 
+export function stderrSaid(failed: CommandRun): string {
+  return scrubbedOutput(failed.stderr)
+    .trim()
+    .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+}
+
 function gitRefusal(failed: CommandRun): RepositoryRefusal {
-  const detail = failed.stderr.trim().slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+  const detail = stderrSaid(failed);
 
   return new RepositoryRefusal({
     reason:
@@ -163,40 +162,24 @@ export function runInSandbox(
 
 const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential")(function* (
   sandbox: RepositorySandbox,
-  fullName: string,
-  token: Redacted.Redacted,
-  access: GitHubTokenAccess,
-  run: Effect.Effect<CommandRun, RepositoryRefusal>,
+  credential: RepositoryCredential,
+  options: SandboxRunOptions,
   accepted: readonly number[] = [0],
 ): Effect.fn.Return<number, RepositoryRefusal> {
-  const firewall = sandbox.firewall;
-
-  if (firewall === undefined)
-    return yield* new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.NO_FIREWALL });
-  const refused = () => new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED });
-
-  const timed = run.pipe(
+  const ran = yield* runInSandbox(
+    sandbox,
+    {
+      ...options,
+      env: { ...options.env, ...cloneCommandEnv([credential]) },
+      within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
+    },
+    REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+  ).pipe(
     Effect.timeoutOrElse({
       duration: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
       orElse: () => new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED }),
     }),
   );
-
-  const carried = firewall.carries?.toLowerCase() === fullName.toLowerCase();
-  const withdrawn = firewall.write({}).pipe(Effect.mapError(refused));
-
-  const ended = yield* (
-    carried
-      ? timed
-      : firewall.write({ clone: { fullName, token, access } }).pipe(
-          Effect.mapError(refused),
-          Effect.andThen(timed),
-          Effect.onInterrupt(() => Effect.ignore(withdrawn)),
-        )
-  ).pipe(Effect.exit);
-
-  if (!carried) yield* withdrawn;
-  const ran = yield* ended;
 
   if (!accepted.includes(ran.exitCode)) return yield* gitRefusal(ran);
 
@@ -209,8 +192,9 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
   token: Redacted.Redacted,
   { access = { kind: GITHUB_ACCESS.APP } }: CloneAccess = {},
 ): Effect.fn.Return<void, RepositoryRefusal> {
-  const clone = runInSandbox(
+  yield* underCloneCredential(
     sandbox,
+    { fullName: confirmed.fullName, token, access },
     {
       command: CHECKOUT_SCRIPT,
       workingDirectory: SANDBOX_PATH.WORKSPACE,
@@ -221,10 +205,7 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
         [SANDBOX_VARIABLE.URL]: cloneUrl(confirmed.fullName),
       },
     },
-    REPOSITORY_REFUSAL.CHECKOUT_FAILED,
   );
-
-  yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
 
 export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorkspaceCheckout")(
@@ -234,8 +215,9 @@ export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorksp
     token: Redacted.Redacted,
     access: GitHubTokenAccess,
   ): Effect.fn.Return<boolean, RepositoryRefusal> {
-    const claim = runInSandbox(
+    const exit = yield* underCloneCredential(
       sandbox,
+      { fullName: confirmed.fullName, token, access },
       {
         command: WORKSPACE_CLAIM_SCRIPT,
         workingDirectory: SANDBOX_PATH.WORKSPACE,
@@ -246,13 +228,8 @@ export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorksp
           [SANDBOX_VARIABLE.BRANCH]: confirmed.defaultBranch,
         },
       },
-      REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+      [0, NOT_HELD_EXIT],
     );
-
-    const exit = yield* underCloneCredential(sandbox, confirmed.fullName, token, access, claim, [
-      0,
-      NOT_HELD_EXIT,
-    ]);
 
     return exit === 0;
   },

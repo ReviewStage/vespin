@@ -105,12 +105,6 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
-import {
-  keepFirewallClones,
-  keepFirewallLaunch,
-  readFirewallClones,
-  readFirewallLaunch,
-} from "../sandbox-firewall-store.js";
 import { createTask } from "../task-store.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
@@ -1132,53 +1126,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         assert.deepEqual(posted, { stands: true }, "a later ask takes no grant from it");
         assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "nor reads its answer");
       }),
-    );
-  });
-
-  describe("the launch kept at a sandbox session's firewall", () => {
-    const AT = new Date("2026-11-04T12:00:00Z");
-    const LATER = new Date("2026-11-04T12:05:00Z");
-
-    const openOwner = Effect.gen(function* () {
-      const userId = `user-${randomUUID()}`;
-      yield* Effect.flatMap(Database, (db) =>
-        db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-      );
-      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
-
-      return { userId, sandboxSessionId: `sbx_${randomUUID()}`, agentId };
-    });
-
-    const launchOf = (agentId: string, sealedEntries: string) => ({
-      version: randomUUID(),
-      agentId,
-      sealedEntries,
-    });
-
-    it.effect(
-      "one account's session row is never read through another's, whose launch keeps to a row of its own",
-      () =>
-        Effect.gen(function* () {
-          const owner = yield* openOwner;
-          const other = yield* openOwner;
-          const theirs = { userId: other.userId, sandboxSessionId: owner.sandboxSessionId };
-          yield* keepFirewallLaunch(owner, launchOf(owner.agentId, "sealed-owner"), AT);
-
-          assert.equal(yield* readFirewallLaunch(theirs), undefined);
-          yield* keepFirewallLaunch(theirs, launchOf(other.agentId, "sealed-other-own"), LATER);
-
-          assert.equal((yield* readFirewallLaunch(owner))?.sealedEntries, "sealed-owner");
-          assert.equal((yield* readFirewallLaunch(theirs))?.sealedEntries, "sealed-other-own");
-
-          yield* keepFirewallClones(
-            owner,
-            { agentId: owner.agentId, sealedEntries: "clones-owner" },
-            AT,
-          );
-          assert.equal(yield* readFirewallClones(theirs), undefined);
-          yield* keepFirewallClones(theirs, undefined, LATER);
-          assert.equal(yield* readFirewallClones(owner), "clones-owner");
-        }),
     );
   });
 });

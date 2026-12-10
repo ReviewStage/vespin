@@ -1,55 +1,115 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
-import { Context, Data, Effect, Layer } from "effect";
-
-export const AGENT_IMAGE_REPOSITORY = "agent-image";
-
-export const AGENT_IMAGE_FILE = "agent-image.txt";
+import type { DatabaseServices } from "@repo/database/core/query";
+import type { ImageNotReady, Sandbox, SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
+import { Context, Data, Effect, type Ref } from "effect";
 
 export const AGENT_RUNNER_FOLDER = "agent-runner";
 
+export const PROVISION_FOLDER = "provision";
+
+export const PROVISION_FILE = {
+  SCRIPT: "provision.sh",
+  TMUX: "tmux.conf",
+  CURSOR: "cursor.js",
+  AGY_INSTALL: "agy-install.sh",
+} as const;
+
+export const PROVISION_FILES: readonly string[] = Object.values(PROVISION_FILE);
+
+const PROVISION_HASH_DIGITS = 24;
+
 export class AgentImageMissing extends Data.TaggedError("AgentImageMissing") {}
 
-interface RunnerFile {
+export interface ImageFile {
   readonly name: string;
   readonly contents: Uint8Array;
 }
 
-export interface AgentImageService {
-  readonly reference: Effect.Effect<string, AgentImageMissing>;
-  readonly runner: Effect.Effect<readonly RunnerFile[], AgentImageMissing>;
+export interface Provision {
+  readonly hash: string;
+  readonly files: readonly ImageFile[];
+}
+
+export interface AgentSnapshotSource {
+  readonly snapshotId: string;
+}
+
+export interface AgentImageFiles {
+  readonly runner: Effect.Effect<readonly ImageFile[], AgentImageMissing>;
+  readonly provision: Effect.Effect<Provision, AgentImageMissing>;
+}
+
+type FromBase = <A, E, R>(
+  create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R | Sandbox>;
+
+export type AgentBaseSeam = <A, E, R>(
+  create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
+) => Effect.Effect<A, unknown, R | DatabaseServices | Sandbox | SandboxRegistry>;
+
+export interface AgentImageService extends AgentImageFiles {
+  readonly base: (
+    vcpus: number | undefined,
+    published?: Ref.Ref<boolean>,
+  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady, Sandbox>;
+  readonly baseGone: (snapshotId: string) => Effect.Effect<void, never, Sandbox>;
+  readonly fromBase: (vcpus: number | undefined, published?: Ref.Ref<boolean>) => FromBase;
 }
 
 export class AgentImage extends Context.Service<AgentImage, AgentImageService>()("AgentImage") {}
 
-const builtFile = (directory: string, file: string) =>
-  Effect.tryPromise({
-    try: () => readFile(join(directory, file)),
-    catch: () => new AgentImageMissing(),
-  });
+function provisionHashOf(files: readonly ImageFile[]): string {
+  const digest = createHash("sha256");
 
-const cachedRead = (directory: string, file: string) => Effect.cached(builtFile(directory, file));
+  for (const file of files) {
+    digest.update(file.name).update("\0").update(file.contents).update("\0");
+  }
 
-const cachedRunner = (directory: string) =>
-  Effect.cached(
-    Effect.forEach(Object.values(RUNNER_UNIT), (name) =>
-      Effect.map(
-        builtFile(join(directory, AGENT_RUNNER_FOLDER), name),
-        (contents): RunnerFile => ({ name, contents }),
+  return digest.digest("hex").slice(0, PROVISION_HASH_DIGITS);
+}
+
+function memoized<A>(read: () => Promise<A>): () => Promise<A> {
+  let held: Promise<A> | undefined;
+
+  return () => {
+    if (held !== undefined) return held;
+    const reading = read();
+    held = reading;
+    reading.catch(() => {
+      if (held === reading) held = undefined;
+    });
+
+    return reading;
+  };
+}
+
+const filesIn = (directory: string, names: readonly string[]) =>
+  memoized(() =>
+    Promise.all(
+      names.map(
+        async (name): Promise<ImageFile> => ({
+          name,
+          contents: await readFile(join(directory, name)),
+        }),
       ),
     ),
   );
 
-export function agentImageFromDirectory(directory: string): Layer.Layer<AgentImage> {
-  return Layer.effect(
-    AgentImage,
-    Effect.map(
-      Effect.all([cachedRead(directory, AGENT_IMAGE_FILE), cachedRunner(directory)]),
-      ([reference, runner]) => ({
-        reference: Effect.map(reference, (bytes) => bytes.toString("utf8").trim()),
-        runner,
-      }),
-    ),
-  );
+const imageRead = <A>(read: () => Promise<A>) =>
+  Effect.tryPromise({ try: read, catch: () => new AgentImageMissing() });
+
+export function agentImageFilesAt(directory: string): AgentImageFiles {
+  const runner = filesIn(join(directory, AGENT_RUNNER_FOLDER), Object.values(RUNNER_UNIT));
+  const provision = filesIn(join(directory, PROVISION_FOLDER), PROVISION_FILES);
+
+  return {
+    runner: imageRead(runner),
+    provision: Effect.map(imageRead(provision), (files) => ({
+      hash: provisionHashOf(files),
+      files,
+    })),
+  };
 }

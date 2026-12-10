@@ -400,7 +400,7 @@ it.layer(SUITE)("the runner events route", (it) => {
   );
 
   it.effect(
-    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
+    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the newer launch's bearer, and one retired from the conversation are refused",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;

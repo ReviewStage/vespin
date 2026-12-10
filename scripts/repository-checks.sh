@@ -227,14 +227,22 @@ if [[ -n "$undeclared_web_packages" ]]; then
     exit 1
 fi
 
-sandbox_sdk_escapes=$(grep -rnE --include='*.ts' --include='*.tsx' --include='*.mjs' --include='package.json' \
-    --exclude-dir=node_modules '"@vercel/(sandbox|oidc)"' \
-    "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" |
-    grep -vE "^$APP_REPO_ROOT/(packages/sandbox/src/vercel/|packages/sandbox/package\.json:|tools/claude-code-probe/)" || true)
+sandbox_sdk_names() {
+    grep -rnE --include='*.ts' --include='*.tsx' --include='*.mjs' --include='package.json' \
+        --exclude-dir=node_modules "$1" \
+        "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" |
+        grep -vE "^$APP_REPO_ROOT/($2|packages/sandbox/package\.json:)" || true
+}
+sandbox_sdk_escapes=$(
+    sandbox_sdk_names '"@computesdk/' 'packages/sandbox/src/provider/'
+    sandbox_sdk_names '"computesdk"' 'packages/sandbox/src/'
+    sandbox_sdk_names '"@vercel/oidc"' 'packages/sandbox/src/(provider|vercel-usage)/'
+    sandbox_sdk_names '"@vercel/sandbox"' '(tools/claude-code-probe/|packages/sandbox/src/(provider|vercel-usage)/)'
+)
 sandbox_repository_reaches=$(grep -rnoE --include='*.ts' '(from|import) "@repo/[a-z-]+' \
     "$APP_REPO_ROOT/packages/sandbox/src" | grep -v '"@repo/wire$' || true)
 if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
-    printf 'error: only packages/sandbox/src/vercel/ names @vercel/sandbox or @vercel/oidc, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
+    printf 'error: only packages/sandbox/src/provider/ names a ComputeSDK provider, only packages/sandbox/src/ names computesdk, only its provider/ and vercel-usage/ name @vercel/oidc, only its provider/ and vercel-usage/ and tools/claude-code-probe/ name @vercel/sandbox, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
         "${sandbox_sdk_escapes:+$sandbox_sdk_escapes$'\n'}" "$sandbox_repository_reaches" >&2
     exit 1
 fi

@@ -8,11 +8,11 @@ import { afterEach, expect, it, type TestContext } from "vitest";
 import {
   PREVIEW_ORIGIN_HEADER,
   PREVIEW_ORIGIN_VARIABLE,
+  PREVIEW_RELAY_PORT,
   recordingRelay,
-  relayPortOf,
   restoringRelay,
 } from "./preview-relay.js";
-import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
+import { RUN_ACTION_PROCESS_NAME } from "./run-action-log.js";
 
 const PREVIEW_ORIGIN = "https://acme-42-a1b2c3.vespin.page";
 
@@ -92,7 +92,7 @@ async function relayedHeaders(
 
   for (let tried = 1; ; tried++) {
     try {
-      return { port, seen: await asked(relayPortOf(port), headers) };
+      return { port, seen: await asked(PREVIEW_RELAY_PORT, headers) };
     } catch (error) {
       if (tried >= READY_TRIES) throw error;
       await delay(READY_PAUSE_MS);
@@ -171,7 +171,7 @@ it.runIf(process.platform === "linux")(
 
     const { args } = recordingRelay(port);
     started.relay = spawn(process.execPath, args.with(4, record), { stdio: "ignore" });
-    await answering(relayPortOf(port));
+    await answering(PREVIEW_RELAY_PORT);
 
     expect(JSON.parse(await readFile(record, "utf8")).env).toMatchObject({
       [PREVIEW_ORIGIN_VARIABLE]: PREVIEW_ORIGIN,
@@ -200,20 +200,20 @@ it.runIf(process.platform === "linux")(
     const { args } = recordingRelay(port);
     const recording = spawn(process.execPath, args.with(4, record), { stdio: "ignore" });
     started.relay = recording;
-    await answering(relayPortOf(port));
+    await answering(PREVIEW_RELAY_PORT);
     recording.kill();
 
     if (shell.pid !== undefined) process.kill(-shell.pid);
 
     delete started.shell;
-    await Promise.all([closed(port), closed(relayPortOf(port))]);
+    await Promise.all([closed(port), closed(PREVIEW_RELAY_PORT)]);
 
     const restoring = restoringRelay();
 
     started.relay = spawn(process.execPath, [...restoring.args.slice(0, -1), record], {
       stdio: "ignore",
     });
-    await answering(relayPortOf(port));
+    await answering(PREVIEW_RELAY_PORT);
     await delay(RESTART_GRACE_MS);
 
     expect(await answers(port)).toBe(false);

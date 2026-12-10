@@ -63,6 +63,18 @@ const SOURCES = {
 
 const UPLOAD_DIRECTORY = "/tmp/agent-probe-upload";
 
+const DRIVER_INBOX = "/tmp/agent-probe-inbox";
+
+const DRIVER_INBOX_DIGITS = 6;
+
+const DRIVER_STAGING = "/tmp/agent-probe-staging";
+
+const DRIVER_LINE_MODE = 0o600;
+
+const OPEN_INBOX = `install -d -o ${PROBE_SANDBOX.AGENT_USER} -g ${PROBE_SANDBOX.AGENT_USER} -m 700 "$1"`;
+
+const HAND_LINE = `install -o ${PROBE_SANDBOX.AGENT_USER} -g ${PROBE_SANDBOX.AGENT_USER} -m 600 "$1" "$2.part" && mv "$2.part" "$2"; status=$?; rm -f "$1"; exit $status`;
+
 const WAIT = {
   INIT: Duration.minutes(3),
   FIRST_TURN: Duration.minutes(20),
@@ -125,6 +137,9 @@ interface Settings {
 interface DriverRun {
   readonly command: Command;
   readonly events: Queue.Queue<WireValue>;
+  readonly sandbox: Sandbox;
+  readonly inbox: string;
+  readonly sent: { count: number };
 }
 
 const settingsConfig = Config.all({
@@ -289,6 +304,38 @@ const run = Effect.fn("probe/run")(function* (
   return stdout.trim();
 });
 
+const asRoot = Effect.fn("probe/asRoot")(function* (
+  scrub: Sanitizer,
+  sandbox: Sandbox,
+  step: string,
+  script: string,
+  args: readonly string[],
+) {
+  const finished = yield* attempt(scrub, step, () =>
+    sandbox.runCommand({ cmd: "bash", args: ["-c", script, SCRIPT_NAME, ...args], sudo: true }),
+  );
+
+  if (finished.exitCode !== 0) {
+    return yield* new ProbeStepFailed({ step, detail: `exit ${finished.exitCode}` });
+  }
+});
+
+const handed = Effect.fn("probe/handed")(function* (
+  scrub: Sanitizer,
+  driver: DriverRun,
+  step: string,
+  text: string,
+) {
+  const name = String(driver.sent.count).padStart(DRIVER_INBOX_DIGITS, "0");
+  driver.sent.count += 1;
+  const staged = `${DRIVER_STAGING}/${randomBytes(8).toString("hex")}`;
+
+  yield* attempt(scrub, step, () =>
+    driver.sandbox.writeFiles([{ path: staged, content: text, mode: DRIVER_LINE_MODE }]),
+  );
+  yield* asRoot(scrub, driver.sandbox, step, HAND_LINE, [staged, `${driver.inbox}/${name}.json`]);
+});
+
 const launchDriver = Effect.fn("probe/launchDriver")(function* (
   scrub: Sanitizer,
   settings: Settings,
@@ -296,14 +343,16 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
   into: WireValue[],
   resume: string | undefined,
 ) {
+  const inbox = `${DRIVER_INBOX}/${randomBytes(8).toString("hex")}`;
+  yield* asRoot(scrub, sandbox, "open the driver's inbox", OPEN_INBOX, [inbox]);
+
   const command = yield* attempt(scrub, "launch the driver as the agent user", () =>
     sandbox.runCommand({
       cmd: AS_AGENT[0],
-      args: [...AS_AGENT.slice(1), "node", PROBE_FILES.DRIVER],
+      args: [...AS_AGENT.slice(1), "node", PROBE_FILES.DRIVER, inbox],
       cwd: PROBE_SANDBOX.CHECKOUT,
       sudo: true,
       detached: true,
-      stdin: true,
     }),
   );
 
@@ -345,11 +394,10 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
     options: QUERY_OPTIONS,
   };
 
-  yield* attempt(scrub, "configure the driver", () =>
-    command.writeStdin(`${JSON.stringify(config)}\n`),
-  );
+  const driver: DriverRun = { command, events, sandbox, inbox, sent: { count: 0 } };
+  yield* handed(scrub, driver, "configure the driver", JSON.stringify(config));
 
-  return { command, events } satisfies DriverRun;
+  return driver;
 });
 
 function waitFor(
@@ -374,9 +422,7 @@ function waitFor(
 }
 
 function send(scrub: Sanitizer, driver: DriverRun, line: WireRecord) {
-  return attempt(scrub, `send ${String(line.type)}`, () =>
-    driver.command.writeStdin(`${JSON.stringify(line)}\n`),
-  );
+  return handed(scrub, driver, `send ${String(line.type)}`, JSON.stringify(line));
 }
 
 const isInit = (value: WireValue) => sessionInit([value]) !== undefined;

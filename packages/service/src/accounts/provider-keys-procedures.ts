@@ -37,6 +37,8 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { Clock, DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
+import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -84,7 +86,7 @@ const DEVICE_POLL_BRAKE = {
 
 export interface ProviderKeysProcedureSeams {
   resolveUserId: UserIdResolver;
-  agentImageReference?: Effect.Effect<string, unknown>;
+  agentBase?: AgentBaseSeam;
 }
 
 const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
@@ -483,18 +485,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
     startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context, input }) {
       const { userId } = context;
 
-      if (seams.agentImageReference === undefined) {
+      if (seams.agentBase === undefined) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }
 
       if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
 
-      const image = yield* Effect.option(seams.agentImageReference);
+      const base = yield* Effect.option(onDeploymentSandbox(seams.agentBase(Effect.succeed)));
 
-      if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
       return yield* hostedStoreOrUnavailable(
-        startGeminiPlanLogin(userId, image.value, input ?? {}),
+        startGeminiPlanLogin(userId, seams.agentBase, input ?? {}),
       );
     }),
 

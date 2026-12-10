@@ -1,4 +1,4 @@
-import { arrayReadingKnown, itemKind } from "@repo/wire";
+import { arrayReadingKnown, DEVICE_ARCH, type DeviceArch, itemKind } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -111,12 +111,7 @@ export const DEVICE_PLATFORM = {
 
 export type DevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATFORM];
 
-export const DEVICE_ARCH = {
-  ARM64: "arm64",
-  X64: "x64",
-} as const;
-
-export type DeviceArch = (typeof DEVICE_ARCH)[keyof typeof DEVICE_ARCH];
+export { DEVICE_ARCH, type DeviceArch };
 
 export const DEVICE_MODEL_MAX_CHARS = 200;
 

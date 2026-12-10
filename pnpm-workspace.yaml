@@ -31,7 +31,13 @@ catalog:
   "@orpc/server": 2.0.0-beta.44
   "@modelcontextprotocol/server": 2.5.0
   "@modelcontextprotocol/client": 2.5.0
-  "@vercel/sandbox": 3.9.1
+  "@vercel/sandbox": 4.1.0
+  "@computesdk/vercel": 1.7.67
+  "@computesdk/instabox": 1.0.2
+  "@computesdk/sail": 1.0.35
+  "@insforge/instabox-sdk": 0.11.0
+  "@sailresearch/sdk": 0.18.3
+  computesdk: 4.1.29
   "@vercel/oidc": 4.0.9
   "@tanstack/react-router": 1.171.0
   "@tanstack/react-store": 0.11.4
@@ -124,6 +130,7 @@ patchedDependencies:
   "@tiptap/extension-list@3.33.1": patches/@tiptap__extension-list@3.33.1.patch
   "@tiptap/markdown@3.33.1": patches/@tiptap__markdown@3.33.1.patch
   "@xterm/addon-webgl@0.19.0": patches/@xterm__addon-webgl@0.19.0.patch
+  computesdk@4.1.29: patches/computesdk@4.1.29.patch
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 
 overrides:

@@ -9,20 +9,27 @@ import {
 import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { standingSessionsNamed } from "@repo/database/models/recorded-session";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
-import { AgentBrowser, agentBrowserOver } from "../agents/browser/agent-browser.js";
+import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
+import {
+  AgentBrowser,
+  agentBrowserPlaced,
+  proxiedCdpDialer,
+} from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sandboxLetGo } from "../agents/coder-host/runner-sessions.js";
-import { sandboxPtyOf } from "../agents/sandbox-pty.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import type { BrowserLiveDependencies } from "./relay.js";
 
-export type BrowserLiveServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
+export type BrowserLiveServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | AgentImage
+  | SandboxRegistry;
 
 export const browserLiveDependencies: Effect.Effect<
   BrowserLiveDependencies,
@@ -34,8 +41,11 @@ export const browserLiveDependencies: Effect.Effect<
   const run = <A, E>(effect: Effect.Effect<A, E, BrowserLiveServices>) =>
     Effect.provideContext(effect, context);
 
-  const sandbox = yield* Sandbox;
-  const browser = agentBrowserOver(sandbox, sandboxPtyOf(sandbox), yield* AgentImage);
+  const browser = agentBrowserPlaced(
+    proxiedCdpDialer,
+    yield* AgentImage,
+    yield* Effect.context<DatabaseServices | SandboxRegistry>(),
+  );
 
   return {
     readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
@@ -68,18 +78,21 @@ export const browserLiveDependencies: Effect.Effect<
       ),
     holdSandbox: (sessionId, holder) =>
       run(
-        recordedSandboxBeat(agentSandboxName(sessionId), {
-          kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-          holder,
-        }),
+        Effect.asVoid(
+          withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedSandboxBeat(sandboxName, { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder }),
+          ),
+        ),
       ),
     releaseSandbox: (sessionId, holder) =>
       run(
         Effect.andThen(
-          recordedSandboxBeatReleased(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-            holder,
-          }),
+          withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedSandboxBeatReleased(sandboxName, {
+              kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
+              holder,
+            }),
+          ),
           sandboxLetGo(sessionId),
         ),
       ),

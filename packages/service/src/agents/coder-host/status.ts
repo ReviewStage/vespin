@@ -44,10 +44,11 @@ import {
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
-import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { CODER_REFUSAL, HANDOVER_REFUSAL } from "./bounds.js";
 import { permissionModeOf } from "./permission-mode.js";
@@ -158,7 +159,7 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
     AGENT_FAILURE.SANDBOX,
     [
       REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
-      REPOSITORY_REFUSAL.NO_FIREWALL,
+      REPOSITORY_REFUSAL.SANDBOX_REFUSED,
       REPOSITORY_REFUSAL.CHECKOUT_FAILED,
     ],
   ],
@@ -187,6 +188,7 @@ const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.LINE_UNTAKEN, AGENT_FAILURE.LINE_UNTAKEN],
   [TURN_FAILURE.PLAN_LIMIT, AGENT_FAILURE.PLAN_LIMIT],
   [TURN_FAILURE.REFUSAL, AGENT_FAILURE.REFUSAL],
+  [TURN_FAILURE.SANDBOX, AGENT_FAILURE.SANDBOX],
 ];
 
 export function hostLostOf(
@@ -408,7 +410,7 @@ function summaryFields(
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
-      : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
+      : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),

@@ -66,7 +66,8 @@ export interface StoredStartedFrom {
   readonly steps: number;
   readonly totalSteps: number;
   readonly branch?: string;
-  readonly sandbox?: string;
+  readonly snapshot?: string;
+  readonly snapshotNamespace?: string;
   readonly session?: string;
   readonly cutBefore?: string;
 }
@@ -155,6 +156,7 @@ export const agentTable = pgTable(
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
     targetDeviceId: uuid("target_device_id").references(() => device.id, { onDelete: "set null" }),
+    sandboxProvider: text("sandbox_provider"),
     permissionMode: text("permission_mode")
       .$type<AgentPermissionMode>()
       .notNull()
@@ -177,6 +179,9 @@ export const agentTable = pgTable(
     index("agent_from_message")
       .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
       .where(sql`${table.fromMessage} is not null`),
+    index("agent_started_from_snapshot")
+      .on(sql`(${table.startedFrom}->>'snapshot')`)
+      .where(sql`(${table.startedFrom}->>'snapshot') is not null`),
     uniqueIndex("agent_runner_token_hash")
       .on(table.runnerTokenHash)
       .where(sql`${table.runnerTokenHash} is not null`),

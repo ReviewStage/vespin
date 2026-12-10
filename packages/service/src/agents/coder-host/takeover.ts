@@ -36,7 +36,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
+import { SandboxRegistry } from "@repo/sandbox";
 import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -48,7 +48,7 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
-import { agentSandboxOf } from "../agent-sandbox-open.js";
+import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
@@ -371,13 +371,14 @@ const sourceWorkOf = (
         ? yield* standingSessionsOf(source.userId, [source.conversationId])
         : [];
 
-    if (session !== undefined) {
-      const sandbox = yield* Sandbox;
-      const found = yield* agentSandboxOf(sandbox, session.sessionId);
+    const saved = session === undefined ? undefined : yield* putAwaySnapshotOf(session.sessionId);
 
-      if (found?.status === SANDBOX_STATUS.STOPPED && (yield* sandbox.ownDriveStands(found.name))) {
-        return { on: TAKEN_ON.SNAPSHOT, sandbox: found.name } satisfies SourceWork;
-      }
+    if (saved !== undefined) {
+      return {
+        on: TAKEN_ON.SNAPSHOT,
+        snapshotId: saved,
+        namespace: (yield* SandboxRegistry).namespace,
+      } satisfies SourceWork;
     }
 
     const copy = yield* copySourceWork(userId, source, repository, forked, idempotencyKey);
@@ -766,7 +767,11 @@ export const openedTakingOver = <E, R>(
   inherited: Inherited,
   agent: Agent,
   opening: Effect.Effect<void, E, R>,
-): Effect.Effect<void, E | HostedRefusal, R | DatabaseServices | HttpClient.HttpClient | Sandbox> =>
+): Effect.Effect<
+  void,
+  E | HostedRefusal,
+  R | DatabaseServices | HttpClient.HttpClient | SandboxRegistry
+> =>
   Effect.gen(function* () {
     const { from, rules } = inherited;
 

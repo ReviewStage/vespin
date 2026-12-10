@@ -20,19 +20,17 @@ import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import type { WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import { writtenLine } from "../../testing/runner-rig.js";
 import {
+  launchConfig,
   readCursorConfig,
   runnerSandboxApi,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
@@ -81,7 +79,7 @@ function ring(): KeyRing {
 }
 
 function services(api: ReturnType<typeof runnerSandboxApi>) {
-  const http = Layer.provideMerge(vercelSandboxOver(api.respond), fakeHttpClientLayer(api.respond));
+  const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
 
   return Layer.mergeAll(
     http,
@@ -89,29 +87,16 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
-      reference: Effect.succeed("agent-image:fixture"),
-      runner: Effect.succeed([]),
+      ...fixtureAgentImage(),
     }),
   );
 }
 
-const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
-
-  return policy?.allow?.[host];
-};
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
   it.effect(
-    "an agent on its starter's Cursor key launches with a placeholder as CURSOR_API_KEY, the key swapped in at the firewall on both of Cursor's hosts, on Cursor's own model and Auto-review",
+    "an agent on its starter's Cursor key launches with the key as CURSOR_API_KEY and nowhere else, on Cursor's own model and Auto-review",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const apiKey = "crsr_fixture_account_key";
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
@@ -178,27 +163,8 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         const [command] = api.commands;
         assert.ok(command !== undefined);
-        const placeholder = command.env[RUNNER_ENV.CURSOR_API_KEY];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-
-        const swap = {
-          match: {
-            headers: [
-              { key: { exact: "authorization" }, value: { exact: `Bearer ${placeholder}` } },
-            ],
-          },
-          transform: [{ headers: { authorization: `Bearer ${apiKey}` } }],
-        };
-
-        assert.deepEqual(rulesOn(api, "api.cursor.com"), [swap]);
-        assert.deepEqual(rulesOn(api, "api2.cursor.sh"), [
-          {
-            ...swap,
-            match: { ...swap.match, path: { startsWith: "/auth/exchange_user_api_key" } },
-          },
-        ]);
-
-        const { config } = stdinRead(command, readCursorConfig);
+        assert.equal(command.env[RUNNER_ENV.CURSOR_API_KEY], apiKey);
+        const config = yield* launchConfig(command, readCursorConfig);
         assert.equal(config.harness, RUNNER_HARNESS.CURSOR);
         assert.equal(config.sdk, CURSOR_SDK_ENTRY);
         assert.deepEqual(config.model, {
@@ -211,7 +177,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
         });
         assert.equal(config.permissionMode, PERMISSION_MODE.AUTO);
         assert.equal(config.instructions, INSTRUCTIONS);
-        assert.equal(JSON.stringify([command, api.sandboxes]).includes(apiKey), false);
+        assert.equal(JSON.stringify([command.args, api.sandboxes]).includes(apiKey), false);
       }),
   );
 

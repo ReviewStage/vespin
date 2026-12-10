@@ -14,6 +14,7 @@ const terminalContract = {
   openTerminal: agentsContract.openTerminal,
   renameTerminal: agentsContract.renameTerminal,
   endTerminal: agentsContract.endTerminal,
+  runActionOutput: agentsContract.runActionOutput,
   sandboxResume: agentsContract.sandboxResume,
 };
 
@@ -40,8 +41,6 @@ const id = EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.i
 const size = (maximum: number) =>
   EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum }));
 
-const title = EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(60));
-
 export const TERMINAL_FLOW = {
   ACK_EVERY_BYTES: 5_000,
   PAUSE_ABOVE_BYTES: 100_000,
@@ -54,17 +53,6 @@ export const TERMINAL_FLOW = {
 export const terminalAgentParamsSchema = EffectSchema.Struct({ agentId: id });
 
 export const terminalShellParamsSchema = EffectSchema.Struct({ agentId: id, terminalId: id });
-
-export const terminalCreateParamsSchema = EffectSchema.Struct({
-  agentId: id,
-  title: EffectSchema.optional(title),
-});
-
-export const terminalRenameParamsSchema = EffectSchema.Struct({
-  agentId: id,
-  terminalId: id,
-  title,
-});
 
 export const terminalConnectParamsSchema = EffectSchema.Struct({
   connectionId: id,
@@ -96,17 +84,11 @@ export const terminalsActAnswerSchema = answerView(agentsContract.renameTerminal
   as: TERMINAL_RENAMES,
 });
 
-export const terminalCreatedActAnswerSchema = answerView(agentsContract.openTerminal, {
-  as: TERMINAL_RENAMES,
-});
-
 export const terminalResumedActAnswerSchema = answerView(agentsContract.sandboxResume, {
   as: TERMINAL_RENAMES,
 });
 
 export type TerminalsActAnswer = typeof terminalsActAnswerSchema.Type;
-
-export type TerminalCreatedActAnswer = typeof terminalCreatedActAnswerSchema.Type;
 
 export type TerminalResumedActAnswer = typeof terminalResumedActAnswerSchema.Type;
 

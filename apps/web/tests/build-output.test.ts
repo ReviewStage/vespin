@@ -16,7 +16,7 @@ import {
   functionEntryPath,
   HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
-import { functionBundlePlan, profilerBinaryFiles } from "../server/function-bundles";
+import { functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
 import { functionPublicPath, webFunctions } from "../server/function-layout";
 import { apiRewrites } from "../server/function-rewrites";
 
@@ -55,7 +55,7 @@ function emitFromTask(): Promise<EmittedTree> {
 async function emitTree(): Promise<EmittedTree> {
   const task = await functionBundlePlan(WEB);
   const result = await build({ ...task.options, write: false });
-  const profilerBinary = await profilerBinaryFiles(result.metafile, WEB);
+  const nativeBinaries = await nativeBinaryFiles(result.metafile, WEB);
   const contentsOf = new Map(result.outputFiles.map((file) => [file.path, file.contents] as const));
   const outputDirectory = mkdtempSync(join(tmpdir(), "build-output-"));
 
@@ -64,14 +64,13 @@ async function emitTree(): Promise<EmittedTree> {
       const bundle = join(WEB, "dist-functions", `${definition.file}.js`);
       const contents = contentsOf.get(bundle);
       assert.ok(contents, definition.file);
-      const binary = profilerBinary.get(bundle);
 
       return {
         path: functionPublicPath(definition),
         contents,
         maxDuration: definition.maxDuration,
         queueTopic: definition.queueTopic,
-        files: binary === undefined ? [] : [binary],
+        files: nativeBinaries.get(bundle) ?? [],
       };
     }),
     ...(await Promise.all(

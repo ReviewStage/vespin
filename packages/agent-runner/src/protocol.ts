@@ -18,6 +18,7 @@ export const RUNNER_ENV = {
   CURSOR_API_KEY: "CURSOR_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   PLACE: "APP_RUNNER_PLACE",
+  LINES_URL: "APP_RUNNER_LINES_URL",
 } as const;
 
 export const PROVIDER_CREDENTIALS = [
@@ -427,7 +428,6 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   fork: Schema.optionalKey(Schema.Boolean),
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -458,7 +458,6 @@ export const CodexConfigSchema = Schema.Struct({
   fork: Schema.optionalKey(Schema.Boolean),
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -503,7 +502,6 @@ export const CursorConfigSchema = Schema.Struct({
   instructions: Schema.String,
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -555,7 +553,6 @@ export const GeminiConfigSchema = Schema.Struct({
   instructions: Schema.String,
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),

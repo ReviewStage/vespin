@@ -22,11 +22,9 @@ import {
   tasksPageAnswerSchema,
 } from "@repo/features/tasks-view";
 import {
-  type TerminalCreatedActAnswer,
   type TerminalResumedActAnswer,
   type TerminalStateEvent,
   type TerminalsActAnswer,
-  terminalCreatedActAnswerSchema,
   terminalOutputEventSchema,
   terminalResumedActAnswerSchema,
   terminalStateEventSchema,
@@ -122,15 +120,6 @@ export interface HostOperator {
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
   onOfflineRefusedChanged(listener: (count: number) => void): () => void;
   terminalList(params: { agentId: string }): Effect.Effect<TerminalsActAnswer | undefined>;
-  terminalCreate(params: {
-    agentId: string;
-    title?: string | undefined;
-  }): Effect.Effect<TerminalCreatedActAnswer | undefined>;
-  terminalRename(params: {
-    agentId: string;
-    terminalId: string;
-    title: string;
-  }): Effect.Effect<TerminalsActAnswer | undefined>;
   terminalKill(params: {
     agentId: string;
     terminalId: string;
@@ -391,23 +380,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     terminalList: (params) =>
       Effect.map(
         client.call(GATEWAY_METHOD.TERMINALS_LIST, { agentId: params.agentId }),
-        answerOf(terminalsActAnswerSchema, undefined),
-      ),
-    terminalCreate: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_CREATE, {
-          agentId: params.agentId,
-          ...(params.title === undefined ? undefined : { title: params.title }),
-        }),
-        answerOf(terminalCreatedActAnswerSchema, undefined),
-      ),
-    terminalRename: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_RENAME, {
-          agentId: params.agentId,
-          terminalId: params.terminalId,
-          title: params.title,
-        }),
         answerOf(terminalsActAnswerSchema, undefined),
       ),
     terminalKill: (params) =>

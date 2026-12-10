@@ -6,14 +6,13 @@ import {
 } from "@repo/database/models/sandbox-terminal-lease";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { Sandbox } from "@repo/sandbox";
+import { type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import { recordedSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
-import { connectPty } from "../agents/sandbox-pty.js";
-import { touchedAgentSandbox } from "../agents/sandbox-use.js";
+import { recordedSandboxUse } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
@@ -22,18 +21,19 @@ import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { RelayDependencies } from "./relay.js";
 
+const TERMINAL_STREAM_UNAVAILABLE = "a sandbox's terminal has no stream to attach to";
+
 export type RelayServices =
   | DatabaseServices
   | HostedEnvironment
   | HttpClient.HttpClient
   | GitHubApp
   | AgentImage
-  | Sandbox;
+  | SandboxRegistry;
 
 export const relayDependencies: Effect.Effect<RelayDependencies, never, RelayServices> = Effect.gen(
   function* () {
     const context = yield* Effect.context<RelayServices>();
-    const sandboxes = yield* Sandbox;
 
     const run = <A, E>(effect: Effect.Effect<A, E, RelayServices>) =>
       Effect.provideContext(effect, context);
@@ -68,8 +68,13 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
           }),
         ),
       sandbox,
-      connect: (shell) => connectPty(sandboxes, shell),
-      touch: (sessionId) => run(touchedAgentSandbox(agentSandboxName(sessionId))),
+      connect: () => Effect.fail(new SandboxUnavailable({ detail: TERMINAL_STREAM_UNAVAILABLE })),
+      touch: (sessionId) =>
+        run(
+          Effect.flatMap(recordedSandboxName(sessionId), (sandboxName) =>
+            sandboxName === undefined ? Effect.void : recordedSandboxUse(sandboxName),
+          ),
+        ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
         run(claimCredentialRenewal(conversationId, sandboxSessionId, now, renewedBefore)).pipe(
           Effect.tapError(logStoreFailure),

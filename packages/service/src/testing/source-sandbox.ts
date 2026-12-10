@@ -2,27 +2,27 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  commandRunStreamed,
-  driveAnswered,
-  sandboxesListed,
-  sandboxFound,
-  sandboxListRefusal,
-  sandboxStopRefusal,
-  sessionAnswered,
-} from "@repo/sandbox/vercel/testing";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import type { CommandAsk, CommandRun } from "@repo/sandbox";
+import { type MemorySandbox, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
-  RUNNING: "sbs_running",
-  WOKEN: "sbs_woken",
-  STOPPED: "sbs_stopped",
+  NAME: "agent-sandbox-source",
 } as const;
 
 function gitEnvironment(home: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+}
+
+function ranInCheckout(source: SourceCheckout, ask: CommandAsk): CommandRun {
+  const done = spawnSync(ask.command, ask.args, {
+    cwd: source.checkout,
+    env: gitEnvironment(source.root),
+    encoding: "utf8",
+  });
+
+  return { exitCode: done.status ?? 1, stdout: done.stdout, stderr: done.stderr };
 }
 
 export interface SourceCheckout {
@@ -59,108 +59,30 @@ export function sourceCheckout(root: string): SourceCheckout {
   return { root, remote, checkout, sh };
 }
 
-export interface SentToSandbox {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Headers;
-  readonly body: string;
-}
-
 export interface SourceSandbox {
-  readonly state: { status: string | undefined; session: string | undefined };
-  readonly stops: string[];
-  readonly policies: { readonly session: string; readonly hosts: readonly string[] }[];
-  readonly ran: string[];
-  readonly answer: (sent: SentToSandbox) => Response | undefined;
+  readonly memory: MemorySandbox;
+  readonly envs: Readonly<Record<string, string>>[];
 }
 
 export function sourceSandbox(
   source: SourceCheckout,
-  status: string | undefined,
-  ownsDrive = false,
+  answered: (ask: CommandAsk) => CommandRun = (ask) => ranInCheckout(source, ask),
+  hooks: Pick<MemorySandboxHooks, "pauses" | "keepsNoSnapshots"> = {},
 ): SourceSandbox {
-  const name = agentSandboxName(SOURCE_SANDBOX.SESSION);
+  const envs: SourceSandbox["envs"] = [];
 
-  const state: SourceSandbox["state"] = {
-    status,
-    session: status === "running" ? SOURCE_SANDBOX.RUNNING : undefined,
-  };
+  const memory = memorySandbox({
+    ...hooks,
+    run: ({ ask, running }) => {
+      assert.equal(ask.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
+      assert.equal(running, memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.running);
+      envs.push(ask.env ?? {});
 
-  const stops: string[] = [];
-  const policies: SourceSandbox["policies"] = [];
-  const ran: string[] = [];
+      return answered(ask);
+    },
+  });
 
-  const answer = ({ url, method, headers, body }: SentToSandbox): Response | undefined => {
-    const parsed = new URL(url);
+  memory.stand({ name: SOURCE_SANDBOX.NAME });
 
-    if (parsed.host !== "vercel.com") return undefined;
-    const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
-    const drive = /^\/api\/v2\/sandboxes\/drives\/([^/]+)$/u.exec(parsed.pathname)?.[1];
-
-    if (drive !== undefined) {
-      return ownsDrive && drive === `${name}-drive`
-        ? Response.json(driveAnswered({ id: "drv_source", name: drive }))
-        : Response.json({ error: { code: "not_found" } }, { status: 404 });
-    }
-
-    if (parsed.pathname.endsWith("/cmd")) {
-      const asked = JSON.parse(body);
-      assert.equal(asked.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
-      assert.equal(session, state.session);
-      ran.push(session);
-
-      const done = spawnSync(asked.command, asked.args, {
-        cwd: source.checkout,
-        env: gitEnvironment(source.root),
-        encoding: "utf8",
-      });
-
-      return commandRunStreamed(
-        { id: "cmd_1", sessionId: session },
-        { exitCode: done.status ?? 1, stdout: done.stdout, stderr: done.stderr },
-      );
-    }
-
-    if (parsed.pathname.endsWith("/stop") && method === "POST") {
-      const refused = sandboxStopRefusal({ headers });
-
-      if (refused === undefined) {
-        stops.push(session);
-        state.status = "stopped";
-      }
-
-      return refused ?? Response.json(sessionAnswered({ id: session, status: "stopped" }));
-    }
-
-    if (parsed.pathname.endsWith("/network-policy")) {
-      policies.push({ session, hosts: Object.keys(JSON.parse(body).allow ?? {}) });
-
-      return Response.json(sessionAnswered({ id: session, status: "running" }));
-    }
-
-    if (parsed.searchParams.get("resume") === "true") {
-      state.status = "running";
-      state.session = SOURCE_SANDBOX.WOKEN;
-    }
-
-    const listed = {
-      name,
-      status: state.status ?? "stopped",
-      currentSessionId: state.session ?? SOURCE_SANDBOX.STOPPED,
-      createdAt: 0,
-    };
-
-    if (/^\/api\/v2\/sandboxes\/[^/]+$/u.test(parsed.pathname)) {
-      return parsed.pathname === `/api/v2/sandboxes/${name}` && state.status !== undefined
-        ? Response.json(sandboxFound(listed))
-        : new Response(null, { status: 404 });
-    }
-
-    return (
-      sandboxListRefusal(parsed) ??
-      Response.json(sandboxesListed(state.status === undefined ? [] : [listed]))
-    );
-  };
-
-  return { state, stops, policies, ran, answer };
+  return { memory, envs };
 }

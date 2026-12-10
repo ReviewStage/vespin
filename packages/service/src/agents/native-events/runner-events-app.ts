@@ -55,7 +55,7 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
+import { SANDBOX_LEASE_TTL, type SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import {
   Cause,
@@ -98,7 +98,7 @@ import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
+import { withRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
   machineRoomAfterLimit,
@@ -113,7 +113,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
-import { touchRunningTurnSandbox } from "../sandbox-use.js";
+import { recordedSandboxUse, SANDBOX_USE_EVERY } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   limitResetAt,
@@ -247,28 +247,39 @@ export interface RunnerEnded {
 
 export interface RunnerEventsOptions<R = never> {
   readonly read?: NativeReader;
-  readonly ended?: (ended: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly idled?: (idled: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly alive?: (alive: RunnerAlive) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
+  readonly ended?: (
+    ended: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
+  readonly idled?: (
+    idled: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
+  readonly alive?: (
+    alive: RunnerAlive,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
     agent: Agent,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
+  readonly turnStarted?: (
+    agent: Agent,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
-export function sandboxTouched(
+export function sandboxUseRecorded(
   alive: RunnerAlive,
-): Effect.Effect<void, never, Sandbox | DatabaseServices> {
+): Effect.Effect<void, never, SandboxRegistry | DatabaseServices> {
   const { sessionId } = alive;
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target);
+  return Effect.asVoid(
+    withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxUse(sandboxName)),
+  );
 }
 
 export function sandboxAtRunnerEnd(
   ended: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> {
   const { sessionId } = ended;
 
   if (sessionId === undefined) return Effect.void;
@@ -295,7 +306,7 @@ export function sandboxAtRunnerEnd(
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> {
   const { sessionId } = idled;
 
   if (sessionId === undefined) return Effect.void;
@@ -823,7 +834,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       ends.length === 0 &&
       state.turn !== undefined &&
       (state.keptAliveAt === undefined ||
-        now - state.keptAliveAt >= Duration.toMillis(SANDBOX_TOUCH_EVERY));
+        now - state.keptAliveAt >= Duration.toMillis(SANDBOX_USE_EVERY));
 
     if (keepsAlive) state = { ...state, keptAliveAt: now };
 
@@ -1070,12 +1081,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   | HttpServerRequest.HttpServerRequest
   | DatabaseServices
   | Scope.Scope
-  | Sandbox
+  | SandboxRegistry
   | GitHubApp
   | HttpClient.HttpClient
   | R
 > {
-  const { read, ended, idled, alive, title } = options;
+  const { read, ended, idled, alive, title, turnStarted } = options;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
 
   if (incoming.method !== HTTP_METHOD.POST) {
@@ -1148,6 +1159,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   if (Option.isSome(starting)) {
     yield* Effect.forEach(started, starting.value.heard, { discard: true });
   }
+
+  if (started.length > 0 && turnStarted !== undefined) yield* turnStarted(agent.value);
 
   const listener = yield* Effect.serviceOption(SettledTurnListener);
 
@@ -1254,7 +1267,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
 export function runnerEventsApp<R = never>(
   options: RunnerEventsOptions<R> = {},
-): WebRoutes<DatabaseServices | Sandbox | GitHubApp | HttpClient.HttpClient | R> {
+): WebRoutes<DatabaseServices | SandboxRegistry | GitHubApp | HttpClient.HttpClient | R> {
   const endpoint = runnerEventsEndpoint(options);
 
   return Layer.mergeAll(

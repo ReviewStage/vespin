@@ -1,9 +1,11 @@
-import { Sandbox } from "@repo/sandbox";
+import { SandboxRegistry } from "@repo/sandbox";
+import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
 import { onboardingEventsFromEnvironment } from "./accounts/onboarding-events.js";
 import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
+import { baseSnapshotBuildsFromEnvironment } from "./agents/base-snapshots.js";
 import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
@@ -62,20 +64,20 @@ const slackBot = slackBotFromEnvironment.pipe(
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
 
+const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
+
 const usageQueues = usageQueuesFromEnvironment.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      webSqlClient,
-      FetchHttpClient.layer,
-      billingEnvironment,
-      Layer.effect(Sandbox, Effect.service(Sandbox)),
-    ),
+    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
   ),
 );
 
 export const webServices = Layer.mergeAll(
-  Layer.effect(Sandbox, Effect.service(Sandbox)),
-  endedSessionsChargedOnDelete.pipe(Layer.provide(Layer.merge(webSqlClient, usageQueues))),
+  Layer.effect(SandboxRegistry, Effect.service(SandboxRegistry)),
+  sandboxSessionsHanded,
+  endedSessionsChargedOnDelete.pipe(
+    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+  ),
   usageQueues,
   FetchHttpClient.layer,
   webSqlClient,
@@ -114,15 +116,10 @@ export const webServices = Layer.mergeAll(
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        webSqlClient,
-        FetchHttpClient.layer,
-        Layer.effect(Sandbox, Effect.service(Sandbox)),
-        apnsSender,
-        blobStoreFromEnvironment,
-      ),
+      Layer.mergeAll(webSqlClient, FetchHttpClient.layer, apnsSender, blobStoreFromEnvironment),
     ),
   ),
+  baseSnapshotBuildsFromEnvironment,
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
   voiceCallLeasesFromEnvironment,
