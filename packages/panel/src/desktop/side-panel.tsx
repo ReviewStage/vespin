@@ -441,13 +441,19 @@ export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePa
   return HOLDER_KINDS[holder];
 }
 
+const SIDE_COLUMN = ".side-panel";
+
 export interface ColumnFocus {
   readonly onArea: (area: HTMLDivElement | null) => (() => void) | undefined;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
 
-export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
+export function useColumnFocus(
+  keys: ColumnKeysHeard,
+  take: (ask: number) => boolean,
+  side: string = SIDE_COLUMN,
+): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   const shown = useKeptShown();
   useLayoutEffect(
@@ -467,22 +473,25 @@ export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boo
     [keys, take, shown],
   );
 
-  const onArea = useCallback((area: HTMLDivElement | null) => {
-    if (area === null) return undefined;
+  const onArea = useCallback(
+    (area: HTMLDivElement | null) => {
+      if (area === null) return undefined;
 
-    const hear = (event: Event) => {
-      const side = event.target instanceof Element && event.target.closest(".side-panel") !== null;
-      setFocus(side ? COLUMN.SIDE : COLUMN.MAIN);
-    };
+      const hear = (event: Event) => {
+        const held = event.target instanceof Element && event.target.closest(side) !== null;
+        setFocus(held ? COLUMN.SIDE : COLUMN.MAIN);
+      };
 
-    area.addEventListener("pointerdown", hear);
-    area.addEventListener("focusin", hear);
+      area.addEventListener("pointerdown", hear);
+      area.addEventListener("focusin", hear);
 
-    return () => {
-      area.removeEventListener("pointerdown", hear);
-      area.removeEventListener("focusin", hear);
-    };
-  }, []);
+      return () => {
+        area.removeEventListener("pointerdown", hear);
+        area.removeEventListener("focusin", hear);
+      };
+    },
+    [side],
+  );
 
   return { onArea, focus, setFocus };
 }
