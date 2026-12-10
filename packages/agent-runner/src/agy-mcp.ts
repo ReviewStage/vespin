@@ -507,6 +507,7 @@ function listedChange(folder: string, done: () => boolean): Effect.Effect<void> 
   return Effect.callback<void>((resume) => {
     try {
       const watcher = watch(folder, () => settle());
+
       const settle = () => {
         if (!done()) return;
 
