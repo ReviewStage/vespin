@@ -1,4 +1,4 @@
-import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";

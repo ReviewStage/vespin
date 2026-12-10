@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import {
@@ -118,11 +119,18 @@ function woken(kept: string, runs: string) {
   return { layer, sandbox };
 }
 
-const SESSION_RUNNING = {
-  sessionId: "session-terminal",
-  name: SANDBOX,
-  sandboxSessionId: RUNNING_SESSION,
-};
+const recordedRunning = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const task = yield* startTask(userId, { name: "Teammate invitations" });
+  const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+  const sessionId = `wrun_${randomUUID()}`;
+  yield* adoptedSessionSandbox(
+    { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+  );
+
+  return { sessionId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
+});
 
 const PRE_DEPLOY_WRAPPER = [
   "dir=$1",
@@ -271,9 +279,10 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     () =>
       Effect.gen(function* () {
         const api = standing(SANDBOX_STATUS.RUNNING);
+        const running = yield* recordedRunning;
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(SESSION_RUNNING, {
+          sandbox.setCredential(running, {
             token: Redacted.make("ghs_fixture"),
             fullName: REPOSITORY,
             access: { kind: GITHUB_ACCESS.APP },
@@ -297,7 +306,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         const at = yield* DateTime.nowAsDate;
-        const taking = { sessionId: SESSION_RUNNING.sessionId, source: "put-away-fixture" };
+        const taking = { sessionId: `wrun_${randomUUID()}`, source: "put-away-fixture" };
 
         yield* adoptedSessionSandbox(
           { sessionId: taking.sessionId, agentId, recordedAt: at },
@@ -306,8 +315,14 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
 
         yield* markSessionSnapshotTaking(taking, SANDBOX, at);
 
+        const running = {
+          sessionId: taking.sessionId,
+          name: SANDBOX,
+          sandboxSessionId: RUNNING_SESSION,
+        };
+
         const renewed = Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(SESSION_RUNNING, {
+          sandbox.setCredential(running, {
             token: Redacted.make("ghs_fixture"),
             fullName: REPOSITORY,
             access: { kind: GITHUB_ACCESS.APP },
@@ -344,6 +359,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect("a renewal writes its files outside any transaction", () =>
     Effect.gen(function* () {
       const api = standing(SANDBOX_STATUS.RUNNING);
+      const running = yield* recordedRunning;
       const inTransaction: boolean[] = [];
 
       const probed: SandboxService = {
@@ -363,7 +379,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       };
 
       yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(SESSION_RUNNING, {
+        sandbox.setCredential(running, {
           token: Redacted.make("ghs_fixture"),
           fullName: REPOSITORY,
           access: { kind: GITHUB_ACCESS.APP },
@@ -423,9 +439,10 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect("a member's own token is held to the repository's git address under their login", () =>
     Effect.gen(function* () {
       const api = standing(SANDBOX_STATUS.RUNNING);
+      const running = yield* recordedRunning;
 
       yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(SESSION_RUNNING, {
+        sandbox.setCredential(running, {
           token: Redacted.make(MEMBER_TOKEN),
           fullName: REPOSITORY,
           access: {

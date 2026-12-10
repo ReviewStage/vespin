@@ -1,6 +1,5 @@
-import { optionalReadingUnknown } from "@repo/wire";
+import { optionalReadingUnknown, SANDBOX_VCPU_SIZES } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { SANDBOX_VCPU_SIZES } from "./sandbox-size.js";
 import { countedNumber } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 

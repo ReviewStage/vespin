@@ -2,17 +2,17 @@ import { instabox } from "@computesdk/instabox";
 import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
 import { Sandbox } from "@insforge/instabox-sdk";
-import {
-  DEVICE_ARCH,
-  SANDBOX_PROVIDER,
-  type SandboxProviderKey,
-  sandboxProviderOf,
-} from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Config, Duration, Effect } from "effect";
 import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
-import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import {
+  SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
+  SANDBOX_ROUTED_PORT,
+  type SandboxCapabilities,
+} from "../vocabulary.js";
 import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
@@ -33,7 +33,35 @@ import {
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 import { vercelCommands } from "./vercel-commands.js";
 
-const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
+const VERCEL_CAPABILITIES: SandboxCapabilities = {
+  extendTimeout: false,
+  snapshot: true,
+  snapshotKeepsSource: false,
+  snapshotEventual: false,
+  sizes: true,
+  pause: true,
+  stdin: true,
+};
+
+const SAIL_CAPABILITIES: SandboxCapabilities = {
+  extendTimeout: false,
+  snapshot: true,
+  snapshotKeepsSource: true,
+  snapshotEventual: false,
+  sizes: true,
+  pause: true,
+  stdin: true,
+};
+
+const INSTABOX_CAPABILITIES: SandboxCapabilities = {
+  extendTimeout: false,
+  snapshot: true,
+  snapshotKeepsSource: true,
+  snapshotEventual: true,
+  sizes: true,
+  pause: true,
+  stdin: false,
+};
 
 const INSTABOX_PLAN_ENVIRONMENT = "INSTABOX_PLAN";
 
@@ -68,7 +96,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   commands: onInstance(vercelCommands),
   lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   ids: SANDBOX_IDS.LABELED,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
+  capabilities: VERCEL_CAPABILITIES,
   classify: vercelRefusal,
   files: vercelFileBytes,
   stateOf: vercelStateOf,
@@ -93,7 +122,8 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   commands: onInstance(sailCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
+  capabilities: SAIL_CAPABILITIES,
   classify: sailRefusal,
   files: sailFileBytes,
   stateOf: sailStateOf,
@@ -123,7 +153,8 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   commands: onInstance(instaboxCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 4,
+  vcpus: SANDBOX_VCPUS.FOUR,
+  capabilities: INSTABOX_CAPABILITIES,
   classify: instaboxRefusal,
   files: instaboxFileBytes,
   stateOf: instaboxStateOf,
@@ -159,9 +190,3 @@ export const cloudSandboxEntries: Effect.Effect<
   SAIL_SANDBOX_ENTRY,
   { ...INSTABOX_SANDBOX_ENTRY, callBound: INSTABOX_CALLS_AT_ONCE[plan] },
 ]);
-
-export function deploymentSandboxProvider(
-  environment: Readonly<Record<string, string | undefined>>,
-): SandboxProviderKey | undefined {
-  return sandboxProviderOf(environment[DEPLOYMENT_PROVIDER_ENVIRONMENT]);
-}

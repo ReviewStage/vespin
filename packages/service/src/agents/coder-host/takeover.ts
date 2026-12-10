@@ -36,7 +36,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SandboxRegistry } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -374,12 +374,7 @@ const sourceWorkOf = (
     const saved = session === undefined ? undefined : yield* putAwaySnapshotOf(session.sessionId);
 
     if (saved !== undefined) {
-      return {
-        on: TAKEN_ON.SNAPSHOT,
-        snapshotId: saved.snapshotId,
-        provider: saved.provider,
-        namespace: (yield* SandboxRegistry).namespace,
-      } satisfies SourceWork;
+      return { on: TAKEN_ON.SNAPSHOT, ...saved } satisfies SourceWork;
     }
 
     const copy = yield* copySourceWork(userId, source, repository, forked, idempotencyKey);

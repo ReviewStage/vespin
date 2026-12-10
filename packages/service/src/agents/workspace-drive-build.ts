@@ -96,7 +96,7 @@ const SEED_SKIPPED = {
 
 export interface DriveBuilder {
   readonly workspaceId: string;
-  readonly provider?: SandboxProviderKey;
+  readonly provider: SandboxProviderKey;
   readonly ownerId: string;
   readonly name: string;
   readonly running: string;
@@ -284,7 +284,7 @@ const baseReady = (workspaceId: string) =>
 
 const driveBuildOpenedOn = Effect.fn("web/driveBuildOpened")(function* (
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   whenBaseMissing: DriveBaseMissing,
 ) {
   const owner = yield* workspaceDriveOwner(workspaceId);
@@ -330,7 +330,7 @@ const driveBuildOpenedOn = Effect.fn("web/driveBuildOpened")(function* (
 
       return {
         workspaceId,
-        ...(provider === undefined ? undefined : { provider }),
+        provider,
         ownerId: owner.value.userId,
         name: place.name,
         running: place.running,
@@ -350,7 +350,7 @@ const driveBuildOpenedOn = Effect.fn("web/driveBuildOpened")(function* (
 
 export const driveBuildOpened = (
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   whenBaseMissing: DriveBaseMissing,
 ) => onProviderSandbox(provider, driveBuildOpenedOn(workspaceId, provider, whenBaseMissing));
 
@@ -680,6 +680,6 @@ export const driveStepTried = <A, E, R>(
 
 export const driveBuildClosed = (
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   built: DriveBuilt | null,
 ) => onProviderSandbox(built?.builder.provider ?? provider, driveBuildClosedOn(workspaceId, built));

@@ -425,7 +425,7 @@ const onTwoProviders = (
   Layer.mergeAll(
     fallback.sandboxLayer,
     placed.layer,
-    Layer.succeed(
+    Layer.effect(
       SandboxRegistry,
       sandboxRegistry(
         [

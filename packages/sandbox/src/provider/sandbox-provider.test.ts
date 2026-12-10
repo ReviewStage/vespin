@@ -3,7 +3,8 @@ import { Sandbox as InstaboxSandbox } from "@insforge/instabox-sdk";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration, Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
-import { sandboxRegistry } from "../registry.js";
+import { capabilitiesOf } from "../compute-sandbox.js";
+import { SANDBOX_PLACEMENT, sandboxRegistry } from "../registry.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 
 const InstaboxCreateAsked = Schema.Struct({
@@ -29,8 +30,8 @@ it.effect(
         throw new Error("the fixture creates no machine");
       });
 
-      const registry = sandboxRegistry(yield* cloudSandboxEntries, {
-        deploymentDefault: undefined,
+      const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+        deploymentDefault: SANDBOX_PROVIDER.INSTABOX,
         unextendedCap: Duration.hours(1),
       });
 
@@ -54,4 +55,24 @@ it.effect(
         { vault: false, archiveMs: 3_600_000, autoSuspendMs: 600_000 },
       );
     }),
+);
+
+it.effect("declares each provider's capabilities as its ComputeSDK provider reports them", () =>
+  Effect.gen(function* () {
+    const entries = yield* cloudSandboxEntries;
+
+    for (const entry of entries) {
+      const provider = entry.open({
+        kind: SANDBOX_PLACEMENT.CLOUD,
+        provider: entry.key,
+        organizationId: "organization",
+      });
+
+      assert.deepEqual(
+        entry.capabilities,
+        capabilitiesOf(provider, entry.commands.stdin),
+        entry.key,
+      );
+    }
+  }),
 );

@@ -96,7 +96,7 @@ const vercelSandbox = Effect.gen(function* () {
   const entry = (yield* cloudSandboxEntries).find((each) => each.key === SANDBOX_PROVIDER.VERCEL);
   assert.isDefined(entry);
 
-  const registry = sandboxRegistry(
+  const registry = yield* sandboxRegistry(
     [
       {
         ...entry,

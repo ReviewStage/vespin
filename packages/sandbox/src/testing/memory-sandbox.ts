@@ -1,7 +1,7 @@
-import { DEVICE_ARCH, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS, type SandboxProviderKey } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
-import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
+import { type ComputeSandboxConfig, capabilitiesOf, computeSandbox } from "../compute-sandbox.js";
 import type { NativeCommands } from "../native-commands.js";
 import { instaboxSnapshotProgressOf } from "../provider/snapshot-progress.js";
 import {
@@ -31,7 +31,7 @@ import {
   memoryStateOf,
 } from "./memory-provider.js";
 
-const MEMORY_VCPUS = 2;
+const MEMORY_VCPUS = SANDBOX_VCPUS.TWO;
 
 export interface MemorySandbox {
   readonly layer: Layer.Layer<Sandbox | SandboxRegistry>;
@@ -58,6 +58,7 @@ export function memorySandboxEntry(
     lifetime: undefined,
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
+    capabilities: capabilitiesOf(provider, commands.stdin),
     classify: memoryRefusal,
     files: memoryFileBytes,
     stateOf: memoryStateOf,

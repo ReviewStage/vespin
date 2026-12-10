@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
@@ -14,7 +15,7 @@ import {
 } from "../agent-session-sandboxes.js";
 import { dueSandboxReleaseTombstones } from "../sandbox-release-tombstones.js";
 
-const FIXTURE_PROVIDER = "fixture-provider";
+const FIXTURE_PROVIDER = SANDBOX_PROVIDER.INSTABOX;
 
 const PREVIEW_NAMESPACE = "pv000000-";
 

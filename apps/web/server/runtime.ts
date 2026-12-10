@@ -1,5 +1,5 @@
 import { sandboxRegistryLayer } from "@repo/sandbox";
-import { cloudSandboxEntries, deploymentSandboxProvider } from "@repo/sandbox/provider";
+import { cloudSandboxEntries } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
@@ -14,14 +14,11 @@ import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 
-let standing: ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> | undefined;
-
 const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
 const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
-  deploymentDefault: deploymentSandboxProvider(process.env),
   unextendedCap: SANDBOX_UNEXTENDED_CAP,
 });
 
@@ -30,19 +27,23 @@ const sandboxLayer = Layer.merge(
   vercelSandboxSessionsLayer,
 );
 
+type WebLayerError = WebServicesError | Layer.Error<typeof sandboxLayer>;
+
+let standing: ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> | undefined;
+
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
     : Layer.merge(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer);
 
-function webLayer(): Layer.Layer<WebServices, WebServicesError> {
+function webLayer(): Layer.Layer<WebServices, WebLayerError> {
   return Layer.provideMerge(
     webServices,
     Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer, driveBuildsLayer),
   );
 }
 
-function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> {
+function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> {
   standing ??= ManagedRuntime.make(webLayer());
 
   return standing;

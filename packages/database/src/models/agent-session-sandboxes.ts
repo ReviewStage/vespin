@@ -456,16 +456,25 @@ const findInstanceSnapshot = SqlSchema.findOneOption({
 
 const startSnapshot = sql<string | null>`(${agentTable.startedFrom}->>'snapshot')`;
 
+const startProvider = sql<string | null>`(${agentTable.startedFrom}->>'snapshotProvider')`;
+
+const HeldSnapshotSchema = Schema.Struct({ provider: Schema.String, snapshotId: Schema.String });
+
 const findSessionHolding = SqlSchema.findAll({
-  Request: Schema.Struct({ snapshotId: Schema.String, apartFrom: Schema.NullOr(Schema.String) }),
+  Request: Schema.Struct({
+    provider: Schema.String,
+    snapshotId: Schema.String,
+    apartFrom: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ snapshotId, apartFrom }) =>
+  execute: ({ provider, snapshotId, apartFrom }) =>
     Database.use((db) =>
       db
         .select({ sessionId: agentSessionSandboxTable.sessionId })
         .from(agentSessionSandboxTable)
         .where(
           and(
+            eq(agentSessionSandboxTable.provider, provider),
             eq(agentSessionSandboxTable.snapshotId, snapshotId),
             apartFrom === null ? undefined : ne(agentSessionSandboxTable.sessionId, apartFrom),
           ),
@@ -475,15 +484,16 @@ const findSessionHolding = SqlSchema.findAll({
 });
 
 const findForkWaiting = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: HeldSnapshotSchema,
   Result: Schema.Struct({ agentId: Schema.String }),
-  execute: (snapshotId) =>
+  execute: ({ provider, snapshotId }) =>
     Database.use((db) =>
       db
         .select({ agentId: agentTable.id })
         .from(agentTable)
         .where(
           and(
+            eq(startProvider, provider),
             eq(startSnapshot, snapshotId),
             notExists(
               db
@@ -778,15 +788,20 @@ export function instanceSnapshotOf(
 }
 
 export function snapshotStillNeeded(
+  provider: string,
   snapshotId: string,
   apartFromSession: string | null = null,
 ): SessionSandboxEffect<boolean> {
   return Effect.gen(function* () {
-    const holding = yield* findSessionHolding({ snapshotId, apartFrom: apartFromSession });
+    const holding = yield* findSessionHolding({
+      provider,
+      snapshotId,
+      apartFrom: apartFromSession,
+    });
 
     if (holding.length > 0) return true;
 
-    return (yield* findForkWaiting(snapshotId)).length > 0;
+    return (yield* findForkWaiting({ provider, snapshotId })).length > 0;
   });
 }
 

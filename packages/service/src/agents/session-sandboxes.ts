@@ -297,7 +297,7 @@ const deletedIfStillDue = (
 
       if (
         Option.isSome(saved) &&
-        !(yield* snapshotStillNeeded(saved.value.snapshotId, session.value))
+        !(yield* snapshotStillNeeded(api.provider, saved.value.snapshotId, session.value))
       ) {
         yield* api.deleteSnapshot(saved.value.snapshotId);
       }
@@ -413,7 +413,7 @@ const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombston
   Effect.gen(function* () {
     if (tombstone.instanceId !== null) yield* api.delete(tombstone.instanceId);
 
-    if (tombstone.snapshotId !== null && !(yield* snapshotStillNeeded(tombstone.snapshotId))) {
+    if (tombstone.snapshotId !== null && !(yield* snapshotStillNeeded(api.provider, tombstone.snapshotId))) {
       yield* api.deleteSnapshot(tombstone.snapshotId);
     }
 

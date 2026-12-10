@@ -14,8 +14,10 @@ import {
   SANDBOX_STOP_AFTER,
   Sandbox,
   SandboxRegistry,
+  type SandboxRegistryService,
   type SandboxService,
 } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
@@ -220,11 +222,24 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
   },
 );
 
+const putAwayIdleOn =
+  (registry: SandboxRegistryService, now: number) => (provider: SandboxProviderKey) =>
+    Effect.flatMap(registry.cloud(provider), (sandbox) =>
+      Effect.provideService(putAwayIdleSandboxes(now), Sandbox, sandbox),
+    ).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a provider's idle sandboxes were not swept: ${failure._tag}`).pipe(
+            Effect.annotateLogs({ provider }),
+          ),
+          0,
+        ),
+      ),
+    );
+
 export const putAwayIdleSandboxesOfEachProvider = (now: number) =>
   Effect.flatMap(SandboxRegistry, (registry) =>
-    Effect.forEach(registry.cloudProviders, (provider) =>
-      Effect.flatMap(registry.cloud(provider), (sandbox) =>
-        Effect.provideService(putAwayIdleSandboxes(now), Sandbox, sandbox),
-      ),
-    ),
+    Effect.forEach(registry.cloudProviders, putAwayIdleOn(registry, now), {
+      concurrency: "unbounded",
+    }),
   ).pipe(Effect.map(Arr.reduce(0, (total, claimed) => total + claimed)));

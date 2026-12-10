@@ -71,8 +71,8 @@ it.effect("a sized create on hosted Instabox opens a box of the plan's size", ()
       hostedInstabox(new URL(input instanceof Request ? input.url : String(input)), init),
     );
 
-    const registry = sandboxRegistry(yield* cloudSandboxEntries, {
-      deploymentDefault: undefined,
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.INSTABOX,
       unextendedCap: Duration.minutes(5),
     });
 

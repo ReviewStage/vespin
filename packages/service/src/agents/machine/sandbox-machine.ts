@@ -25,7 +25,6 @@ import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   CLOUD_SETUP_SCRIPT,
   type CloudSetupScript,
@@ -43,6 +42,7 @@ import {
   scrubbedOutput,
   UP_STATUSES,
 } from "@repo/sandbox";
+import type { SandboxVcpus } from "@repo/wire";
 import {
   Brand,
   Context,
@@ -103,8 +103,12 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
-import { offeredVcpus } from "../sandbox-home.js";
-import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
+import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
+import {
+  agentOpenedSandbox,
+  agentPlacedSandbox,
+  sessionPlacedSandbox,
+} from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedSandboxBooted,
@@ -958,7 +962,7 @@ function machineOver(
         sessionId,
         agentId: agent.id,
         tags: agentSandboxTags(sessionId, agent),
-        vcpus: yield* workspaceVcpusOf(agent, offeredVcpus(api.defaultVcpus)),
+        vcpus: yield* workspaceVcpusOf(agent, api.defaultVcpus),
         ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
       }).pipe(
@@ -1035,10 +1039,13 @@ function machineOver(
     Effect.gen(function* () {
       const read = yield* repositoryRead;
 
-      const source =
-        (agent.startedFrom?.snapshotNamespace ?? "") === api.namespace
-          ? agent.startedFrom?.snapshot
-          : undefined;
+      const source = forkStartSnapshot(agent.startedFrom, homeOf(api));
+
+      if (agent.startedFrom?.sourceUnreachable === true) {
+        yield* Effect.logWarning(
+          "An agent's sandbox was not created from its source, which named a drive no deployment keeps",
+        );
+      }
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1437,22 +1444,32 @@ export function sandboxMachine(
   run: SandboxRunner,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentMachineService {
+  const over = <A, E, R>(
+    placed: Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry>,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.flatMap(Effect.provideContext(placed, context), (api) =>
+      call(machineOver(api, run, context)),
+    );
+
   const on = <A, E, R>(
     agentId: string,
     call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
-  ) =>
-    Effect.flatMap(Effect.provideContext(agentPlacedSandbox(agentId), context), (api) =>
-      call(machineOver(api, run, context)),
-    );
+  ) => over(agentPlacedSandbox(agentId), call);
+
+  const placing = <A, E, R>(
+    agentId: string,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) => over(agentOpenedSandbox(agentId), call);
 
   return {
     ...sandboxLifecycle(context),
 
     layout: () => Effect.succeed(SANDBOX_LAYOUT),
 
-    open: (ask, use) => on(ask.agent.id, (machine) => machine.open(ask, use)),
+    open: (ask, use) => placing(ask.agent.id, (machine) => machine.open(ask, use)),
 
-    resume: (found, agent) => on(agent.id, (machine) => machine.resume(found, agent)),
+    resume: (found, agent) => placing(agent.id, (machine) => machine.resume(found, agent)),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       on(agent.id, (machine) => machine.checkOutMissing(place, target, agent, setup, setUpDue)),
