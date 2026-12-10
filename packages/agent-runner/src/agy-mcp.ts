@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import {
@@ -60,6 +60,11 @@ const decodeConfig = Schema.decodeUnknownOption(
 export interface RelayCommand {
   readonly command: string;
   readonly script: string;
+}
+
+export interface RelayAccess {
+  readonly bearer: Redacted.Redacted;
+  readonly listed: string;
 }
 
 function settledWithin(
@@ -274,7 +279,11 @@ export function agyTrimNoteOf(plan: AgyToolPlan): string | undefined {
   ].join("\n");
 }
 
-function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand) {
+function entryOf(
+  { server, eager, enabled }: AgyServerPlan,
+  relay: RelayCommand,
+  access: RelayAccess,
+) {
   const entry = {
     command: relay.command,
     args: [
@@ -284,6 +293,10 @@ function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand)
       server.name,
       String(server.toolTimeoutSeconds),
     ],
+    env: {
+      [AGY_RELAY_BEARER]: Redacted.value(access.bearer),
+      [AGY_RELAY_LISTED_DIR]: access.listed,
+    },
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
@@ -293,7 +306,12 @@ function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand)
   return { ...entry, enabledTools: enabled };
 }
 
-export function writeAgyMcpConfig(home: string, plan: AgyToolPlan, relay: RelayCommand): void {
+export function writeAgyMcpConfig(
+  home: string,
+  plan: AgyToolPlan,
+  relay: RelayCommand,
+  access: RelayAccess,
+): void {
   const path = join(home, AGY_MCP_CONFIG);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
@@ -306,7 +324,7 @@ export function writeAgyMcpConfig(home: string, plan: AgyToolPlan, relay: RelayC
   })();
 
   const ours = Object.fromEntries(
-    plan.servers.map((each) => [each.server.name, entryOf(each, relay)]),
+    plan.servers.map((each) => [each.server.name, entryOf(each, relay, access)]),
   );
 
   const kept = Object.entries(standing ?? {}).filter(([name]) => !plan.omitted.includes(name));
@@ -318,6 +336,7 @@ export function writeAgyMcpConfig(home: string, plan: AgyToolPlan, relay: RelayC
       mode: 0o600,
     },
   );
+  chmodSync(path, 0o600);
 }
 
 function listedForAgy(

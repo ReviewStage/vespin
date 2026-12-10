@@ -288,7 +288,14 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     JSON.stringify({ mcpServers: { down: { command: "old" }, mine: { command: "kept" } } }),
   );
 
-  if (plan !== undefined) writeAgyMcpConfig(home, plan, { command: "node", script: "runner.mjs" });
+  if (plan !== undefined) {
+    writeAgyMcpConfig(
+      home,
+      plan,
+      { command: "node", script: "runner.mjs" },
+      { bearer: Redacted.make(BEARER), listed: home },
+    );
+  }
 
   const written = Object.keys(JSON.parse(readFileSync(config, "utf8")).mcpServers);
   rmSync(home, { recursive: true, force: true });
