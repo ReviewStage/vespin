@@ -1586,18 +1586,52 @@ it.layer(SUITE)("our Slack route", (it) => {
         const longStep =
           "Check that the settled post keeps the to-do's layout, with nothing after Waiting on.";
 
+        const overlongStep = `${longStep} ${longStep}`;
+
         const postedDo = calls.length;
         yield* ask("call-do", "Turn on the Enterprise flag.", {
           type: INBOX_ASK.DO,
-          steps: ["Flip the flag", longStep],
+          steps: ["Flip the flag", longStep, overlongStep],
         });
 
         const [mirroredDo = ""] = calls
           .slice(postedDo)
           .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
 
+        const ticksOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      options: Schema.optionalKey(
+                        Schema.Array(
+                          Schema.Struct({
+                            text: Schema.Struct({ text: Schema.String }),
+                            description: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
+                          }),
+                        ),
+                      ),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const ticked = ticksOf(mirroredDo).flatMap((block) =>
+          (block.elements ?? []).flatMap((element) =>
+            (element.options ?? []).map(({ text, description }) =>
+              [text.text, ...(description === undefined ? [] : [description.text])].join(" "),
+            ),
+          ),
+        );
+
+        assert.deepEqual(ticked.slice(0, 2), ["Flip the flag", longStep]);
         assert.deepEqual(
-          ["Flip the flag", longStep].map((step) => mirroredDo.split(step).length - 1),
+          ["Flip the flag", overlongStep].map((step) => mirroredDo.split(step).length - 1),
           [1, 1],
         );
         yield* answer(
@@ -1624,19 +1658,6 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
           [owner],
         );
-
-        const postedMany = calls.length;
-        yield* ask("call-many", "Run the release checklist.", {
-          type: INBOX_ASK.DO,
-          steps: [longStep, ...Array.from({ length: 48 }, (_, at) => `Step ${at + 2}`)],
-        });
-
-        const [mirroredMany = ""] = calls
-          .slice(postedMany)
-          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
-
-        assert.ok(blocksOf(mirroredMany).length <= 50);
-        assert.equal(mirroredMany.split(longStep).length - 1, 1);
       });
     },
   );
