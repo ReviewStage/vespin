@@ -56,6 +56,7 @@ import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
+  settingsPageFormerTitles,
   settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
@@ -1486,7 +1487,7 @@ function settingsPageRows(
       icon,
       label: title,
       terms: [title],
-      keywords: [title, SETTINGS_WORD],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
       onChoose: () => open(page),
     };
   });

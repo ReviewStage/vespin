@@ -919,7 +919,7 @@ can also act directly in the app:
 - **Commands on your Mac:** set Settings › This Mac › "Let agents run commands
   on this Mac" to Never.
 - **Integrations:** switch one off for a single agent in its message box's MCP
-  menu, or disconnect it in Settings › Integrations. Revoke connected apps in
+  menu, or disconnect it in Settings › Connected accounts. Revoke connected apps in
   Settings › MCP › Agents with access.
 - **GitHub:** revoke the Vespin GitHub App in GitHub's settings under
   Applications.

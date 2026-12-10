@@ -842,7 +842,7 @@ deployment without the App, and a turn is handed GitHub's server wherever the
 App is configured. The token is read afresh at every call, through
 `userToken`, which refreshes it if need be before it lapses. What the agents reach is what the App reaches
 for the account, under the App's permissions, on the repositories it is
-installed on. Settings › Integrations' GitHub row is where an account links its own GitHub, through the connect
+installed on. Settings › Connected accounts' GitHub row is where an account links its own GitHub, through the connect
 page, or disconnects it, under the Mac's session; that link reaches no
 repository of a workspace's, which comes from the workspace's installation
 alone. The grant ends with the account's GitHub, when the developer
@@ -954,7 +954,7 @@ more than one sees exactly what it saw before:
 - `GET /api/account/integrations/{provider}/tools` answers the tools the
   provider's server offers the account's agents, `{ tools: [{ name, title?,
   description, annotations?, parameters? }] }`, for the composer's MCP
-  popover and Settings › Integrations. It reads them as an MCP client does
+  popover and Settings › Connected accounts. It reads them as an MCP client does
   (`src/integrations/mcp-tools.ts`: `initialize`, then `tools/list` page by
   page, JSON or event-stream answers), with the account's token from
   Connect. A title is the tool's own, else its annotations', the spec's
