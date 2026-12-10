@@ -72,7 +72,8 @@ function useLinesInView(
 
     if (box === null || handle === null) return;
     const next = linesInView(box, handle, latest.current);
-    placed.current = next.length > 0;
+
+    if (next.length > 0) placed.current = true;
     setInView((was) => (sameKeys(was, next) ? was : next));
   }, [list, rows]);
 
