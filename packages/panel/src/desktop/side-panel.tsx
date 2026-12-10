@@ -1481,7 +1481,7 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet
-        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
+        mark={TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
