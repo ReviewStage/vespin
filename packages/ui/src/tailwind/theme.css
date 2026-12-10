@@ -860,6 +860,7 @@
   );
   --shadow-floating-edge: inset 0 0 0 1px var(--ui-color-border), var(--ui-menu-shadow);
   --color-button-ground: var(--ui-button-ground);
+  --color-sticky-ground: var(--ui-sticky-ground, var(--ui-color-ground));
   --color-inert-link: color-mix(in srgb, currentColor 40%, transparent);
   --spacing-file-tree: min(var(--file-tree-width, 264px), 40%);
   --spacing-crumb-tree: min(
