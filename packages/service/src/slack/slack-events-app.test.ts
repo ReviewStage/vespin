@@ -1360,7 +1360,11 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
 
-        assert.ok(team !== undefined && !(mirrored ?? "").includes("asks for an answer"));
+        assert.ok(
+          team !== undefined &&
+            !(mirrored ?? "").includes("asks for an answer") &&
+            (mirrored ?? "").includes("Waiting on "),
+        );
 
         const pressedIn = (slackUser: string) => {
           const kept = keptAfterResponse();
@@ -1405,7 +1409,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               ts,
               drawn.some((block) =>
                 (block.elements ?? []).some(
-                  ({ text }) => Predicate.isString(text) && text.endsWith(': Chose "Team"'),
+                  ({ text }) => Predicate.isString(text) && text.includes(': Chose "Team"'),
                 ),
               ),
               drawn.some((block) => block.type === "actions"),

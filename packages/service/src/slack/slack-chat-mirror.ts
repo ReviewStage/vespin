@@ -156,11 +156,11 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function managerOpener(manager: Agent) {
+function managerLink(manager: Agent) {
   return agentLink(manager.userId, manager.organizationId, manager.id).pipe(
-    Effect.map((link) => [slackOpenInBlock(link)]),
+    Effect.map((link): string | undefined => link),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => []),
+    Effect.orElseSucceed(() => undefined),
   );
 }
 
@@ -176,7 +176,7 @@ function chatReplyContent(
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const opener = "manager" in author && !direct ? yield* managerOpener(manager) : [];
+    const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
     const mirrored = mirroredAttachments(author);
     const uploads = uploadsOf(mirrored);
 
@@ -184,9 +184,11 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: chatAskBlocks,
+            onSome: (item) => chatAskBlocks(item, link),
           })
         : [];
+
+    const opener = asked.length > 0 || link === undefined ? [] : [slackOpenInBlock(link)];
 
     const said = (unsent: readonly SlackUpload[]) => {
       const words = withSharedUnmarked(mentioned, mirrored, unsent);
