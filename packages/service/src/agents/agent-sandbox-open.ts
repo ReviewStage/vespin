@@ -36,6 +36,7 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  SnapshotGone,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Clock, DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "effect";
@@ -646,19 +647,24 @@ const savedSnapshotRecorded = (sessionId: string, instanceId: string, snapshotId
     );
   });
 
-const savedWorkForgotten = (sessionId: string, savedAs: string) =>
+const savedWorkForgotten = (sessionId: string, savedAs: string, gone: SnapshotGone) =>
   Effect.andThen(
     forgetSessionSnapshot(sessionId, savedAs).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`a gone saved sandbox was not forgotten: ${failure._tag}`),
       ),
     ),
-    Effect.fail(new SandboxUnavailable({ retryable: false, detail: SAVED_SANDBOX_GONE })),
+    Effect.fail(
+      new SnapshotGone({
+        ...(gone.call === undefined ? undefined : { call: gone.call }),
+        detail: SAVED_SANDBOX_GONE,
+      }),
+    ),
   );
 
 const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, savedAs: string) =>
   createdFrom(of, { ...snapshot, snapshotId: savedAs }).pipe(
-    Effect.catchTag("SnapshotGone", () => savedWorkForgotten(of.sessionId, savedAs)),
+    Effect.catchTag("SnapshotGone", (gone) => savedWorkForgotten(of.sessionId, savedAs, gone)),
   );
 
 const savedSandboxRunning = (

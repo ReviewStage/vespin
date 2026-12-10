@@ -1,7 +1,11 @@
-import { InstaboxAuthError, InstaboxError, InstaboxQuotaError } from "@insforge/instabox-sdk";
+import {
+  InstaboxAuthError,
+  InstaboxError,
+  InstaboxQuotaError,
+  isLimitCode,
+} from "@insforge/instabox-sdk";
 import {
   ApiError,
-  InvalidArgumentError,
   NotFoundError,
   PermissionDeniedError,
   SailboxCreationError,
@@ -12,12 +16,11 @@ import { APIError } from "@vercel/sandbox";
 import { Option, Schema } from "effect";
 import {
   answeredRefusal,
+  answeredStatusRefusal,
   errorWords,
-  goneRefusal,
   type ProviderRefusal,
   REFUSAL,
   refused,
-  statusRefusal,
 } from "../refusal.js";
 
 const VERCEL_ANSWERED = {
@@ -51,8 +54,6 @@ const VERCEL_OIDC_CONTEXT_MISSING: ReadonlySet<string> = new Set([
   "LocalOidcContextError",
 ]);
 
-const SAIL_KEY_SAID = /api[ _-]?key/iu;
-
 const SAIL_KEY_MISSING_SAID = /^Missing Sail API key/u;
 
 const SAIL_PLAN_LIMIT = {
@@ -63,8 +64,6 @@ const SAIL_PLAN_LIMIT = {
 
 const SAIL_PLAN_LIMIT_CODES: ReadonlySet<string> = new Set(Object.values(SAIL_PLAN_LIMIT));
 
-const SAIL_CHECKPOINT_SAID = /checkpoint/iu;
-
 const INSTABOX_CODE = { NO_ACCESS: "permission_denied", NOT_FOUND: "not_found" } as const;
 
 const INSTABOX_WAITED_OUT_CODE = {
@@ -73,6 +72,8 @@ const INSTABOX_WAITED_OUT_CODE = {
 } as const;
 
 const INSTABOX_WAITED_OUT: ReadonlySet<string> = new Set(Object.values(INSTABOX_WAITED_OUT_CODE));
+
+const INSTABOX_TOO_MANY_REQUESTS = 429;
 
 const INSTABOX_KEY_MISSING_SAID = /^Missing InstaBox API key/u;
 
@@ -91,6 +92,14 @@ function sailPlanLimit(body: typeof SailBodySchema.Type | undefined): string | u
   return [said?.code, said?.type].find(
     (each): each is string =>
       each !== undefined && each !== null && SAIL_PLAN_LIMIT_CODES.has(each),
+  );
+}
+
+function instaboxWaitedOut(cause: InstaboxQuotaError): boolean {
+  return (
+    cause.retryable ||
+    INSTABOX_WAITED_OUT.has(cause.code) ||
+    (cause.status === INSTABOX_TOO_MANY_REQUESTS && !isLimitCode(cause.code))
   );
 }
 
@@ -131,17 +140,10 @@ export function vercelRefusal(cause: unknown): ProviderRefusal {
 }
 
 export function sailRefusal(cause: unknown): ProviderRefusal {
-  if (
-    (cause instanceof InvalidArgumentError || cause instanceof PermissionDeniedError) &&
-    SAIL_KEY_SAID.test(cause.message)
-  ) {
-    return refused(REFUSAL.CREDENTIAL);
-  }
+  if (cause instanceof PermissionDeniedError) return refused(REFUSAL.CREDENTIAL);
 
   if (cause instanceof NotFoundError || cause instanceof SailboxTerminatedError) {
-    return SAIL_CHECKPOINT_SAID.test(cause.message)
-      ? refused(REFUSAL.SNAPSHOT_GONE)
-      : goneRefusal(cause.message);
+    return refused(REFUSAL.GONE);
   }
 
   if (cause instanceof ApiError || cause instanceof SailboxCreationError) {
@@ -151,7 +153,7 @@ export function sailRefusal(cause: unknown): ProviderRefusal {
 
     return cause.status === undefined
       ? refused(REFUSAL.UNAVAILABLE, cause.retryable)
-      : statusRefusal(cause.status, cause.message);
+      : answeredStatusRefusal(cause.status);
   }
 
   if (cause instanceof SailError) return refused(REFUSAL.UNAVAILABLE, cause.retryable);
@@ -169,14 +171,14 @@ export function instaboxRefusal(cause: unknown): ProviderRefusal {
   }
 
   if (cause instanceof InstaboxQuotaError) {
-    return cause.retryable || INSTABOX_WAITED_OUT.has(cause.code)
+    return instaboxWaitedOut(cause)
       ? refused(REFUSAL.UNAVAILABLE, true)
       : { code: REFUSAL.PLAN_LIMIT, retryable: false, limit: cause.code };
   }
 
   if (cause instanceof InstaboxError) {
     return cause.code === INSTABOX_CODE.NOT_FOUND
-      ? goneRefusal(cause.message)
+      ? refused(REFUSAL.GONE)
       : refused(REFUSAL.UNAVAILABLE, cause.retryable);
   }
 

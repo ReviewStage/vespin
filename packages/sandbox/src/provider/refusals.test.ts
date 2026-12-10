@@ -12,29 +12,19 @@ import { instaboxRefusal, sailRefusal } from "./refusals.js";
 
 it.each([
   {
-    said: "a refused API key is the deployment's credential, never taken again",
+    said: "a refused permission is the deployment's credential, whatever its words",
+    error: new PermissionDeniedError("forbidden"),
+    answered: { code: REFUSAL.CREDENTIAL, retryable: false },
+  },
+  {
+    said: "an invalid argument is unavailable by its class, whatever its words",
     error: new InvalidArgumentError("invalid API key"),
-    answered: { code: REFUSAL.CREDENTIAL, retryable: false },
-  },
-  {
-    said: "a key without the permission is the deployment's credential",
-    error: new PermissionDeniedError("this API key cannot create Sailboxes"),
-    answered: { code: REFUSAL.CREDENTIAL, retryable: false },
-  },
-  {
-    said: "a malformed id is unavailable, never read as gone",
-    error: new InvalidArgumentError('sailbox id must start with "sb_"'),
     answered: { code: REFUSAL.UNAVAILABLE, retryable: false },
   },
   {
-    said: "a Sailbox the provider cannot find is gone",
-    error: new NotFoundError("sailbox sb_1 not found"),
-    answered: { code: REFUSAL.GONE, retryable: false },
-  },
-  {
-    said: "a checkpoint the provider cannot find is a gone snapshot",
+    said: "anything the provider cannot find is gone by its class, whatever its words",
     error: new NotFoundError("checkpoint sbcp_1 not found"),
-    answered: { code: REFUSAL.SNAPSHOT_GONE, retryable: false },
+    answered: { code: REFUSAL.GONE, retryable: false },
   },
   {
     said: "a quota the account set is a plan limit, never taken again",
@@ -67,6 +57,11 @@ it.each([
   {
     said: "a limit that waiting resolves is taken again",
     error: new InstaboxQuotaError("too many in flight", { status: 429, code: "concurrency_limit" }),
+    answered: { code: REFUSAL.UNAVAILABLE, retryable: true },
+  },
+  {
+    said: "a bare 429 with no limit code is taken again, never read as a plan limit",
+    error: new InstaboxQuotaError("Too Many Requests", { status: 429, code: "http_429" }),
     answered: { code: REFUSAL.UNAVAILABLE, retryable: true },
   },
   {

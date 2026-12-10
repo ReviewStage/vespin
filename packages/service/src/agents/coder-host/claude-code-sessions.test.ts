@@ -71,6 +71,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  ErrorReporter,
   Exit,
   Fiber,
   Layer,
@@ -1149,6 +1150,36 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId)?.failure,
           TURN_FAILURE.SANDBOX,
         );
+      }),
+  );
+
+  it.effect(
+    "a launch its sandbox's provider refuses for good fails its turn at once and files no start failure",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const reported: unknown[] = [];
+        const recorder = ErrorReporter.make(({ cause }) => reported.push(cause));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        api.failStart.remaining = 1;
+        api.failStart.status = 403;
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const handed = yield* sessions
+          .deliverTurn(opened.sessionId, agent.conversationId)
+          .pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])));
+
+        assert.equal(handed, TURN_HANDOVER.FAILED);
+        assert.ok(
+          (yield* newestFailureDetail(agent))?.startsWith(REPOSITORY_REFUSAL.SANDBOX_REFUSED),
+        );
+        assert.deepEqual(reported, []);
       }),
   );
 

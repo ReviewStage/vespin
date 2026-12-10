@@ -8,6 +8,7 @@ import {
 } from "@repo/features/agent-boot";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { literalsReadingUnknown } from "@repo/wire";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -52,7 +53,7 @@ const BootRowSchema = Schema.Struct({
   phase: Schema.Literals(PHASES),
   phaseAt: Schema.Date,
   deadlineAt: Schema.Date,
-  failure: Schema.NullOr(Schema.Literals(FAILURES)),
+  failure: Schema.NullOr(literalsReadingUnknown(FAILURES, BOOT_FAILURE.MACHINE_UNAVAILABLE)),
 });
 
 export const BootPhaseColumnSchema = Schema.NullOr(Schema.Literals(PHASES));

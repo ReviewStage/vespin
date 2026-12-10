@@ -4,6 +4,8 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
+  isFinalRefusal,
+  isRefusedForGood,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRegistry,
@@ -95,6 +97,7 @@ export const BROWSER_UNREACHABLE = {
   NOT_RESUMED: "not-resumed",
   STARTING: "starting",
   SNAPSHOT_GONE: "snapshot-gone",
+  SANDBOX_REFUSED: "sandbox-refused",
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
@@ -110,6 +113,8 @@ const UNREACHABLE_MESSAGE = {
   [BROWSER_UNREACHABLE.STARTING]: "the agent's sandbox is starting; try again in a minute",
   [BROWSER_UNREACHABLE.SNAPSHOT_GONE]:
     "the agent's sandbox shut down after being idle, and its next turn starts a fresh one",
+  [BROWSER_UNREACHABLE.SANDBOX_REFUSED]:
+    "the sandbox provider refused to open the agent's sandbox, and trying again won't help",
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
@@ -466,7 +471,8 @@ export function agentBrowserOver(
             Predicate.isTagged(failure, "BrowserUnreachable") ||
             !(
               Predicate.isTagged(failure, "SnapshotGone") ||
-              Predicate.isTagged(failure, "ImageNotReady")
+              Predicate.isTagged(failure, "ImageNotReady") ||
+              isFinalRefusal(failure)
             ),
         }),
         Effect.mapError((failure) =>
@@ -474,6 +480,7 @@ export function agentBrowserOver(
             Match.tag("BrowserUnreachable", (refused) => refused),
             Match.tag("SnapshotGone", () => unreachable(BROWSER_UNREACHABLE.SNAPSHOT_GONE)),
             Match.tag("ImageNotReady", () => unreachable(BROWSER_UNREACHABLE.STARTING)),
+            Match.when(isRefusedForGood, () => unreachable(BROWSER_UNREACHABLE.SANDBOX_REFUSED)),
             Match.orElse(() => sandboxUnavailable()),
           ),
         ),

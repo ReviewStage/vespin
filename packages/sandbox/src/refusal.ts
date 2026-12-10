@@ -55,7 +55,7 @@ export function refused(code: AnsweredCode, retryable = false): ProviderRefusal 
   return { code, retryable };
 }
 
-export function goneRefusal(said: string): ProviderRefusal {
+function goneRefusal(said: string): ProviderRefusal {
   return refused(SNAPSHOT_SAID.test(said) ? REFUSAL.SNAPSHOT_GONE : REFUSAL.GONE);
 }
 
@@ -73,14 +73,10 @@ function answeredStatus(cause: unknown): number | undefined {
   return written === undefined ? undefined : Number(written);
 }
 
-export function statusRefusal(status: number | undefined, said: string): ProviderRefusal {
-  if (status === ANSWERED.NOT_FOUND) return goneRefusal(said);
-
-  if (status === ANSWERED.GONE && SNAPSHOT_SAID.test(said)) return refused(REFUSAL.SNAPSHOT_GONE);
+export function answeredStatusRefusal(status: number | undefined): ProviderRefusal {
+  if (status === ANSWERED.NOT_FOUND) return refused(REFUSAL.GONE);
 
   if (status === ANSWERED.NAME_TAKEN) return refused(REFUSAL.NAME_TAKEN);
-
-  if (status === ANSWERED.ENDING && ENDING_SAID.test(said)) return refused(REFUSAL.ENDING);
 
   if (status === ANSWERED.UNAUTHORIZED || status === ANSWERED.FORBIDDEN) {
     return refused(REFUSAL.CREDENTIAL);
@@ -91,6 +87,16 @@ export function statusRefusal(status: number | undefined, said: string): Provide
     status !== undefined &&
       (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR),
   );
+}
+
+function statusRefusal(status: number | undefined, said: string): ProviderRefusal {
+  if (status === ANSWERED.NOT_FOUND) return goneRefusal(said);
+
+  if (status === ANSWERED.GONE && SNAPSHOT_SAID.test(said)) return refused(REFUSAL.SNAPSHOT_GONE);
+
+  if (status === ANSWERED.ENDING && ENDING_SAID.test(said)) return refused(REFUSAL.ENDING);
+
+  return answeredStatusRefusal(status);
 }
 
 export function answeredRefusal(cause: unknown): ProviderRefusal {
