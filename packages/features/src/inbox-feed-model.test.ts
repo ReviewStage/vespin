@@ -353,6 +353,11 @@ test.each([
     "Grace Hopper approve the screenshots?",
   ],
   ["keeps the number its stored title opens with", "1. Overview", "1. Overview"],
+  [
+    "drops the emphasis its stored title wraps around a link",
+    "*Review [**the guide**](https://example.com)*",
+    "Review the guide",
+  ],
   ["draws no title where its stored title says nothing", " ", undefined],
 ])("a card %s", (_, title, shown) => {
   const asked = taskThread([message("1", 10, false)]);

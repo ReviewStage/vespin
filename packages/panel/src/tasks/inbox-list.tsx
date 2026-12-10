@@ -152,6 +152,17 @@ export const InboxItemRow = memo(function InboxItemRow({
   const addressee = usePerson(addressedTo);
   const coarse = useCoarsePointer();
 
+  const holderLabel =
+    addressedTo === undefined || addressedTo.userId === reader
+      ? holderName(holder)
+      : `${holderName(holder)} · ${addressedWords(addressee)}`;
+
+  const subject = {
+    mark: <UnreadMark unread={unread} />,
+    name: title.words,
+    detail: holderLabel,
+  };
+
   const { groups, openInTab } = useInboxItemActions(item, {
     onMark: onMark === undefined ? undefined : (_item, next) => onMark(listed, next),
     onResolve,
@@ -168,7 +179,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         ref={ref}
         ink={LIST_ROW_INK.SIDEBAR}
         currentLook={LIST_ROW_CURRENT_LOOK.TINT}
-        leading={<UnreadMark unread={unread} />}
+        leading={subject.mark}
         title={title.drawn}
         description={
           <span
@@ -182,10 +193,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         describedAs={heard}
         lead={{
           icon: <HolderGlyph holder={holder} />,
-          label:
-            addressedTo === undefined || addressedTo.userId === reader
-              ? holderName(holder)
-              : `${holderName(holder)} · ${addressedWords(addressee)}`,
+          label: holderLabel,
         }}
         leadAt={LIST_ROW_LEAD.ABOVE}
         meta={
@@ -211,9 +219,10 @@ export const InboxItemRow = memo(function InboxItemRow({
         onOpenInTab={openInTab}
         menu={
           several === undefined
-            ? rowMenu(ITEM_THING, groups(), undefined, true)
+            ? { ...rowMenu(ITEM_THING, groups(), undefined, true), subject }
             : {
                 ...rowMenu(ITEM_THING, selectionMenu(several.acts), undefined, true),
+                subject,
                 heading: countWords(several.count, TERM.INBOX_ITEM),
               }
         }

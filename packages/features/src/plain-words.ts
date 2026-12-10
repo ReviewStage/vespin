@@ -17,6 +17,10 @@ const STRAY_MARKS = /\*\*|`/gu;
 
 const CUT_MARK = "…";
 
+type LinkPieceOf<Kind extends LinkPiece["kind"]> = Extract<LinkPiece, { readonly kind: Kind }>;
+
+const LINK_SLOT = "\uFFFC";
+
 const PLAIN_WORDS_KEPT = 1000;
 
 const plainWordsKept = new Map<string, string>();
@@ -61,16 +65,30 @@ function trimmedEnds(pieces: readonly LinkPiece[]): readonly LinkPiece[] {
   });
 }
 
+function plainLink(link: LinkPieceOf<typeof LINK_PIECE.LINK>): LinkPiece {
+  if (link.label === link.target) return link;
+
+  return { ...link, label: strayless(link.label), name: strayless(link.name) };
+}
+
 export function storedTitlePieces(title: string): readonly LinkPiece[] {
   const first = firstLine(title);
 
   if (first === undefined) return [];
-  const line = cutLinkNamed(first.trim().replace(STORED_TITLE_MARKS, ""));
+  const line = cutLinkNamed(first.trim().replace(STORED_TITLE_MARKS, "").replaceAll(LINK_SLOT, ""));
+  const pieces = linkPieces(line);
+  const links = pieces.flatMap((piece) => (piece.kind === LINK_PIECE.LINK ? [piece] : []));
+
+  const words = strayless(
+    pieces.map((piece) => (piece.kind === LINK_PIECE.WORDS ? piece.words : LINK_SLOT)).join(""),
+  ).split(LINK_SLOT);
 
   return trimmedEnds(
-    linkPieces(line).flatMap((piece) =>
-      piece.kind === LINK_PIECE.WORDS ? addressPieces(strayless(piece.words)) : [piece],
-    ),
+    words.flatMap((said, at) => {
+      const link = links[at];
+
+      return link === undefined ? addressPieces(said) : [...addressPieces(said), plainLink(link)];
+    }),
   );
 }
 
