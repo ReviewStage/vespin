@@ -12,7 +12,6 @@ import {
   type InboxDraft,
   picksNone,
   shownTicks,
-  stepParts,
   withDoPress,
   withNoneOfThese,
   withPicks,
@@ -26,6 +25,7 @@ import {
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
+import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   answerWords,
   INBOX_ASK,

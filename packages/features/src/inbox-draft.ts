@@ -22,7 +22,6 @@ import {
   openAskOf,
   optionsCarryMedia,
 } from "./inbox-wire.js";
-import { textFences } from "./markdown-fence.js";
 
 export interface InboxDraft {
   readonly choices: readonly string[];
@@ -130,30 +129,6 @@ export function withPicks(draft: InboxDraft, choices: readonly string[]): InboxD
 
 function shownSteps(ask: Pick<InboxDoAsk, "steps">): number {
   return Math.max(ask.steps.length, 1);
-}
-
-interface StepFence {
-  readonly code: string;
-  readonly lang: string | undefined;
-}
-
-type StepPartsResult = {
-  readonly say: string;
-  readonly fences: readonly StepFence[];
-};
-
-export function stepParts(step: string): StepPartsResult {
-  const fences = textFences(step);
-  const ends = [0, ...fences.flatMap((fence) => [fence.from, fence.to]), step.length];
-
-  const runs = Array.from({ length: ends.length / 2 }, (_, at) =>
-    step.slice(ends[2 * at], ends[2 * at + 1]).trim(),
-  );
-
-  return {
-    say: runs.filter((run) => run !== "").join("\n\n"),
-    fences: fences.map((fence) => ({ code: fence.code, lang: fence.lang })),
-  };
 }
 
 function tickedSteps(draft: Pick<InboxDraft, "steps">): readonly number[] {
