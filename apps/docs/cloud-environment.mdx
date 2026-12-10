@@ -36,7 +36,7 @@ pnpm install
 cp .env.example .env
 ```
 
-The agent starts while the script runs. Its output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when it finishes, and the agent reads that log before relying on the setup. A script that fails stops at the failed command and runs again the next time the sandbox starts.
+The agent starts while the script runs. Its output goes to `/tmp/vespin-setup.log`, which ends with `--- exit N` when it finishes, and the agent reads that log before relying on the setup. A script that fails stops at the failed command and runs again the next time the sandbox is made.
 
 ## Run actions
 
