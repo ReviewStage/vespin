@@ -87,7 +87,7 @@ export function useFollowerOffer(
       if (task === undefined) return;
 
       void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId: task.workspaceId }).catch(
-        (cause: unknown) => console.error("Reading the members again did not go.", cause),
+        (cause: unknown) => console.error("Failed to refetch members.", cause),
       );
     },
     add: (userId) =>

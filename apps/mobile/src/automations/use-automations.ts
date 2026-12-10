@@ -42,7 +42,7 @@ export interface AutomationsRead<Rows> {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the automations again did not go.", cause);
+  console.error("Failed to refetch automations.", cause);
 }
 
 export function useWorkspaceAutomations(

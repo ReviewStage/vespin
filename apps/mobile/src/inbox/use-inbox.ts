@@ -602,7 +602,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
 }
 
 function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not go.`, error);
+  return (error) => console.error(`${what} failed.`, error);
 }
 
 const NOD_WENT = { TAKEN: "taken", SETTLED: "settled", CHANGED: "changed" } as const;

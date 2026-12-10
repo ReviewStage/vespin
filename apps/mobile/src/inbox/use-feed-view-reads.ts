@@ -12,7 +12,7 @@ import type { PhoneFeedEntry } from "./use-inbox-feed.js";
 const VIEW_TICK_MS = 200;
 
 function markRefused(cause: unknown): void {
-  console.error("A read mark did not go.", cause);
+  console.error("Failed to mark as read.", cause);
 }
 
 export interface FeedViewReads {

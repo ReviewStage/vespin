@@ -196,7 +196,7 @@ export function useTaskComments(
 }
 
 function commentsRetryLost(cause: unknown): void {
-  console.error("Reading the comments again did not go.", cause);
+  console.error("Failed to refetch comments.", cause);
 }
 
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
