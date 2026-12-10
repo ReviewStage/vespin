@@ -74,6 +74,7 @@ const CHAT_REFUSAL = {
   ASKED: `Not edited: that message has an ask on it; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
   GROWING: "Not edited: that message is still being written; try again once it is done.",
   REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
+  SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
 const LIMIT = Schema.optionalKey(
@@ -213,15 +214,15 @@ export const REACT_CHAT_TOOL = {
 export const EDIT_CHAT_TOOL = {
   name: AGENT_TOOL.EDIT_CHAT,
   description:
-    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER}, to keep a status ` +
+    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE}, to keep a status ` +
     "message of yours current, such as `On it` becoming `Done, PR merged`, rather than sending a " +
     "second message. In a thread that mirrors a Slack thread, post one status reply when you " +
     "take the work on and edit it as the work moves, rather than staying silent until it is " +
-    "done: the reply you posted there is edited in Slack too. People see the new words marked " +
+    `done: the reply you posted there, like a message you sent with ${AGENT_TOOL.SEND_SLACK_MESSAGE}, is edited in Slack too. People see the new words marked ` +
     "(edited), but nobody is told: the chat is not marked unread and no one is notified, in " +
     `${PRODUCT_NAME} or Slack. So anything a person must see, answer, or act on goes in a new ${AGENT_TOOL.SEND_TO_USER} ` +
     "message, with an ask where they must act. You edit only your own messages, and never one " +
-    "with an ask on it or with replies.",
+    "with an ask on it, with replies, or spoken on a voice call.",
   inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
@@ -613,6 +614,8 @@ export function runEditChat(
           return agentToolRejected(CHAT_REFUSAL.ASKED);
         case MANAGER_SAID_EDIT.REPLIED:
           return agentToolRejected(CHAT_REFUSAL.REPLIED);
+        case MANAGER_SAID_EDIT.SPOKEN:
+          return agentToolRejected(CHAT_REFUSAL.SPOKEN);
         case MANAGER_SAID_EDIT.GROWING:
           return agentToolRejected(CHAT_REFUSAL.GROWING);
         case MANAGER_SAID_EDIT.NO_MESSAGE:

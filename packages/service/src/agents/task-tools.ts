@@ -340,7 +340,8 @@ export const CREATE_TASK_TOOL = {
     "Make a task in your workspace for the developer you work for, as the sidebar's New task " +
     "would: owned by them, on the repository named, " +
     "with their brief and a description to start from where given, and no agent on it, for work that " +
-    "should stand as a task of its own where the developer asked for one; " +
+    "should stand as a task of its own where the developer asked for one, or, as a Manager, for " +
+    "work you start; " +
     `start an agent on it with ${AGENT_TOOL.START_AGENT}'s taskId. ` +
     "Give it a status, a priority, and an assignee where the developer said them. A task a " +
     "Manager makes is under that Manager unless it names another manager, or null for none; a " +

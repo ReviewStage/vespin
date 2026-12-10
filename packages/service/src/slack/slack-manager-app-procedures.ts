@@ -24,7 +24,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing, keyRingMiddleware } from "../orpc/base.js";
 import { SlackBot } from "./slack-bot.js";
 import { SLACK_CONFIG_TOKEN_UNUSABLE, usableConfigToken } from "./slack-config-token.js";
 import { setManagerAppIcon } from "./slack-manager-app-icon.js";
@@ -33,6 +33,7 @@ import {
   type SlackManagerAppManifest,
   slackManagerAppManifest,
   slackManagerBotName,
+  slackManagerTitle,
 } from "./slack-manager-app-manifest.js";
 import {
   type ReachedManagerApp,
@@ -47,8 +48,6 @@ const SLACK_MANIFEST_UPDATE_URL = "https://slack.com/api/apps.manifest.update";
 const MANIFEST_CALL_DEADLINE = Duration.seconds(10);
 
 const CHANNEL_NAMES_DEADLINE = Duration.seconds(3);
-
-const UNTITLED_MANAGER = "Manager";
 
 const AnswerSchema = Schema.Struct({ ok: Schema.Boolean });
 
@@ -189,24 +188,18 @@ function createFromManifest(
   });
 }
 
-const workspaceMemberNames = Effect.fn("web/slackManagerMemberNames")(function* (
-  organizationId: string,
-) {
-  const members = yield* hostedStoreOrUnavailable(listMembers(organizationId));
-
-  return members.map((member) => member.name);
-});
-
 const managerManifest = Effect.fn("web/slackManagerManifest")(function* (
   agent: Agent,
   handle: string | null,
   origin: string,
 ) {
+  const members = yield* hostedStoreOrUnavailable(listMembers(agent.organizationId));
+
   return slackManagerAppManifest({
     agentId: agent.id,
-    title: agent.title?.trim() || UNTITLED_MANAGER,
+    title: slackManagerTitle(agent, members),
     handle,
-    memberNames: yield* workspaceMemberNames(agent.organizationId),
+    memberNames: members.map((member) => member.name),
     origin,
   });
 });
@@ -303,6 +296,20 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   return answerOf(stored.value);
 });
 
+export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
+  function* (userId: string, agent: Agent, origin: string) {
+    const ring = yield* hostedKeyRing;
+    const app = yield* slackManagerAppOfAgent(ring, agent.organizationId, agent.id);
+
+    if (Option.isNone(app)) return;
+
+    yield* syncManagerSlackApp(ring, userId, { agent, app: app.value }, origin);
+  },
+  Effect.catch((failure) =>
+    Effect.logWarning("A Manager's change could not be pushed to its Slack app", failure),
+  ),
+);
+
 export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) {
   const held = hosted.slackManagerApp
     .use(accountMiddleware(seams.resolveUserId))
@@ -317,19 +324,22 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
       );
 
       const unmade = standings.some(({ state }) => state === null);
-      const memberNames = unmade ? yield* workspaceMemberNames(organizationId) : [];
+      const members = unmade ? yield* hostedStoreOrUnavailable(listMembers(organizationId)) : [];
+      const memberNames = members.map((member) => member.name);
       const channelNames = unmade ? yield* workspaceChannelNames(organizationId) : undefined;
 
-      const managers = standings.map(({ agentId, title, state }) =>
-        state === null
-          ? {
-              agentId,
-              title,
-              state: SLACK_MANAGER_APP_ROW_STATE.NONE,
-              defaultHandle: slackManagerBotName(title?.trim() || UNTITLED_MANAGER, memberNames),
-            }
-          : { agentId, title, state },
-      );
+      const managers = standings.map((standing) => {
+        const { agentId, title, state } = standing;
+
+        if (state !== null) return { agentId, title, state };
+
+        return {
+          agentId,
+          title,
+          state: SLACK_MANAGER_APP_ROW_STATE.NONE,
+          defaultHandle: slackManagerBotName(slackManagerTitle(standing, members), memberNames),
+        };
+      });
 
       return (
         channelNames === undefined ? { managers } : { managers, channelNames }

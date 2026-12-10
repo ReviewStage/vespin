@@ -44,6 +44,7 @@ import {
   findRanges,
   matchFrom,
   NO_PAINTING,
+  placed,
   releaseFolds,
   repaint,
   reveal,
@@ -159,6 +160,8 @@ function useFindMatches(
   held: { readonly now: () => boolean; readonly drawing: boolean },
 ): FindMatches {
   const painting = useRef<FindPainting>(NO_PAINTING);
+  const live = useRef<Range | undefined>(undefined);
+  const anchor = useRef<Range | undefined>(undefined);
   const folds = useRef(new Set<HTMLDetailsElement>());
   const [tally, setTally] = useState<FindTally>({ count: 0, at: -1 });
   const { onAt } = kept;
@@ -168,6 +171,12 @@ function useFindMatches(
     (next: FindPainting) => {
       repaint(painting.current, next);
       painting.current = next;
+      const current = next.ranges[next.at];
+      live.current ??= document.createRange();
+
+      if (current === undefined) anchor.current = undefined;
+      else if (current.startContainer.isConnected) anchor.current = placed(live.current, current);
+
       setTally({ count: next.ranges.length, at: next.at });
       onAt(next.at);
     },
@@ -186,15 +195,12 @@ function useFindMatches(
     if (drawing || drawingNow()) return;
 
     const search = (shown: boolean) => {
-      const held = painting.current;
       const ranges = findRanges(root, query, leftOut);
       const resume = resumed.current;
       resumed.current = -1;
 
       const at =
-        resume >= 0 && resume < ranges.length
-          ? resume
-          : matchFrom(ranges, held.ranges[held.at], root);
+        resume >= 0 && resume < ranges.length ? resume : matchFrom(ranges, anchor.current, root);
 
       paint({ ranges, at });
       const range = ranges[at];

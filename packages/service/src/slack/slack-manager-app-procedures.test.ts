@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
@@ -21,7 +22,10 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
-import { slackManagerAppProcedures } from "./slack-manager-app-procedures.js";
+import {
+  pushedManagerSlackApp,
+  slackManagerAppProcedures,
+} from "./slack-manager-app-procedures.js";
 
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -57,6 +61,7 @@ const procedures = slackManagerAppProcedures({
 interface Heard {
   readonly authorization: string | null;
   readonly manifest: {
+    readonly display_information: { readonly name: string };
     readonly oauth_config: { readonly redirect_urls: readonly string[] };
     readonly features: { readonly bot_user: { readonly display_name: string } };
   };
@@ -71,6 +76,7 @@ interface SlackAnswers {
 function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) {
   const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
   const heard: Heard[] = [];
+  const updated: Heard["manifest"][] = [];
   const icons: (readonly [string | null, string | null])[] = [];
 
   const layer = fakeHttpClientLayer(async (url, init) => {
@@ -82,6 +88,12 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
       return Response.json(
         iconRefusal === undefined ? { ok: true } : { ok: false, error: iconRefusal },
       );
+    }
+
+    if (url === "https://slack.com/api/apps.manifest.update") {
+      updated.push(JSON.parse(form.get("manifest") ?? "null"));
+
+      return Response.json({ ok: true, app_id: form.get("app_id") });
     }
 
     assert.equal(url, "https://slack.com/api/apps.manifest.create");
@@ -112,7 +124,7 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
     });
   });
 
-  return { layer, heard, icons, appId };
+  return { layer, heard, updated, icons, appId };
 }
 
 const teamChannels: SlackWebApi = (method) =>
@@ -190,7 +202,15 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
         return JSON.parse(yield* Effect.promise(() => response.text()));
       });
 
-    return { workspaceId, agentId: agent.id, create, list };
+    const renamed = (title: string) =>
+      Effect.gen(function* () {
+        yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
+        const stored = Option.getOrThrow(yield* readAgent(userId, agent.id));
+
+        yield* pushedManagerSlackApp(userId, stored, ORIGIN).pipe(Effect.provide(services));
+      });
+
+    return { workspaceId, agentId: agent.id, create, list, renamed };
   });
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
@@ -308,6 +328,24 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
       assert.deepEqual(
         [created.status, JSON.parse(created.text), slack.icons.length],
         [HOSTED_HTTP_STATUS.OK, { app: { appId: slack.appId, state: "created" } }, 1],
+      );
+    }),
+  );
+
+  it.effect("pushes a rename to the app on save, keeping the handle the member picked", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer);
+
+      yield* manager.create("release-bot");
+      yield* manager.renamed("Releases");
+
+      assert.deepEqual(
+        slack.updated.map((manifest) => [
+          manifest.display_information.name,
+          manifest.features.bot_user.display_name,
+        ]),
+        [["Releases", "release-bot"]],
       );
     }),
   );

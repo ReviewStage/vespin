@@ -22,12 +22,16 @@ export function isSettledToolPartState(state: ToolPartState): boolean {
   return state === TOOL_PART_STATE.OUTPUT_AVAILABLE || state === TOOL_PART_STATE.OUTPUT_ERROR;
 }
 
-const TOOL_PART_TYPE_PREFIX = "tool-";
+const TOOL_PART_TYPE_PREFIX = "tool-" as const;
 
 export function toolPartName(type: string): string | undefined {
   return type.startsWith(TOOL_PART_TYPE_PREFIX)
     ? type.slice(TOOL_PART_TYPE_PREFIX.length)
     : undefined;
+}
+
+export function toolPartType(name: string): `tool-${string}` {
+  return `${TOOL_PART_TYPE_PREFIX}${name}`;
 }
 
 export type StoredToolPart = Extract<ToolUIPart<UITools>, { state: ToolPartState }>;

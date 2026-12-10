@@ -1,4 +1,4 @@
-import { githubAvatarAt } from "@repo/features/account-picture";
+import { githubAvatarAt, PERSON_PICTURE_PIXELS } from "@repo/features/account-picture";
 import {
   AUTOMATION_RUN_STANDING,
   type AutomationRunStanding,
@@ -134,8 +134,6 @@ function ringOf(actor: Actor, pile: ActorPile, tiled: boolean): string {
   return "shadow-actor-ring";
 }
 
-const PICTURE_DENSITY = 2;
-
 const GLYPH_OF_STATE = {
   [ACTOR_STATE.WORKING]: GLYPH_STATE.WORKING,
   [ACTOR_STATE.FAILED]: GLYPH_STATE.FAILED,
@@ -162,10 +160,8 @@ const AVATAR_OF_SIZE = {
   [ACTOR_SIZE.PAGE]: AVATAR_SIZE.PAGE,
 } as const satisfies Record<ActorSize, AvatarSize>;
 
-function pictureAt(pictureUrl: string | undefined, size: ActorSize): string | undefined {
-  return pictureUrl === undefined
-    ? undefined
-    : githubAvatarAt(pictureUrl, ACTOR_PIXELS[size] * PICTURE_DENSITY);
+function pictureOf(pictureUrl: string | undefined): string | undefined {
+  return pictureUrl === undefined ? undefined : githubAvatarAt(pictureUrl, PERSON_PICTURE_PIXELS);
 }
 
 function PersonDisc({
@@ -179,7 +175,7 @@ function PersonDisc({
   pictureUrl: string | undefined;
   size: ActorSize;
 }): React.JSX.Element {
-  const src = pictureAt(pictureUrl, size);
+  const src = pictureOf(pictureUrl);
 
   return (
     <Avatar
@@ -305,13 +301,16 @@ function Face({
           glyph={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
           size={size}
           tiled={tiled}
-          src={pictureAt(actor.avatarUrl, size)}
+          src={pictureOf(actor.avatarUrl)}
         />
       ) : (
         <PersonDisc id={actor.login} name={actor.login} pictureUrl={actor.avatarUrl} size={size} />
       );
     case ACTOR_KIND.SOMEONE:
-      if (actor.reason === SOMEONE_REASON.FORMER && actor.name !== undefined) {
+      if (
+        actor.name !== undefined &&
+        (actor.reason === SOMEONE_REASON.FORMER || actor.pictureUrl !== undefined)
+      ) {
         return (
           <PersonDisc
             id={actor.userId ?? actor.name}
@@ -327,11 +326,9 @@ function Face({
 }
 
 export function commentAuthor(actor: Actor): CommentAuthor {
-  const picture = (url: string | undefined) => pictureAt(url, ACTOR_SIZE.ROW);
-
   switch (actor.kind) {
     case ACTOR_KIND.PERSON:
-      return { name: actor.name, id: actor.userId, picture: picture(actor.pictureUrl) };
+      return { name: actor.name, id: actor.userId, picture: pictureOf(actor.pictureUrl) };
     case ACTOR_KIND.APP:
       return {
         name: actorName(actor),
@@ -372,15 +369,15 @@ export function commentAuthor(actor: Actor): CommentAuthor {
             name: actor.login,
             outline: AVATAR_OUTLINE.SQUARE,
             glyph: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-            picture: picture(actor.avatarUrl),
+            picture: pictureOf(actor.avatarUrl),
           }
-        : { name: actor.login, picture: picture(actor.avatarUrl) };
+        : { name: actor.login, picture: pictureOf(actor.avatarUrl) };
     case ACTOR_KIND.SOMEONE:
       if (leftWithFace(actor)) {
         return {
           name: actorName(actor),
           id: actor.userId ?? actorName(actor),
-          picture: picture(actor.pictureUrl),
+          picture: pictureOf(actor.pictureUrl),
         };
       }
 

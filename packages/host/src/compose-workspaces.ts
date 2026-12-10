@@ -45,6 +45,7 @@ import {
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
+  type TasksWorkspacePullRequestFooterSetParams,
   type TasksWorkspaceRenameParams,
   type TasksWorkspaceSentryAnswer,
   type TasksWorkspaceSlackBotAnswer,
@@ -199,6 +200,7 @@ export interface WorkspacesClient {
     | "rename"
     | "setSlug"
     | "setExperiment"
+    | "setPullRequestFooter"
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
@@ -1037,6 +1039,7 @@ function workspaceRowActs(
   | "WORKSPACE_RENAME"
   | "WORKSPACE_SLUG_SET"
   | "WORKSPACE_EXPERIMENT_SET"
+  | "WORKSPACE_PULL_REQUEST_FOOTER_SET"
   | "WORKSPACE_PHOTO_SET"
   | "WORKSPACE_TRANSFER"
   | "WORKSPACE_LEAVE"
@@ -1107,6 +1110,19 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
+  const workspaceFooterSet = workspaceWrite<
+    TasksWorkspacePullRequestFooterSetParams & AskedOver,
+    TasksWorkspaceAnswer
+  >({
+    workspaceId: ({ workspaceId }) => workspaceId,
+    change:
+      ({ on }) =>
+      (row) => ({ ...row, pullRequestFooter: on }),
+    send: ({ workspaceId, on }) =>
+      workspaceWritten(reach, client.workspaces.setPullRequestFooter(workspaceId, on)),
+    unsent: WORKSPACE_UNANSWERED,
+  });
+
   return {
     WORKSPACE_CREATE: ({ name }) =>
       Effect.gen(function* () {
@@ -1129,6 +1145,11 @@ function workspaceRowActs(
     }),
     WORKSPACE_EXPERIMENT_SET: declaredWrite(dependencies.pool, workspaceExperimentSet, {
       read: (set: TasksWorkspaceExperimentSetParams) =>
+        Effect.succeed({ ...set, rows: list.rows() }),
+      answered: workspaceAnswered("workspace"),
+    }),
+    WORKSPACE_PULL_REQUEST_FOOTER_SET: declaredWrite(dependencies.pool, workspaceFooterSet, {
+      read: (set: TasksWorkspacePullRequestFooterSetParams) =>
         Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),

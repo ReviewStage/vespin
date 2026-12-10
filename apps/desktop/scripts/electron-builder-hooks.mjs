@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { signAsync } from "@electron/osx-sign";
 import { machOAboveMinimum } from "./mach-o-minimum.mjs";
 import {
@@ -27,6 +28,8 @@ import {
 } from "./release-config.mjs";
 
 const ELECTRON_BUILDER_NOTARIZE_ENV = "APP_ELECTRON_BUILDER_NOTARIZE";
+
+const BLOCK_MAP_VERSION = "2";
 
 const SIGN_ATTEMPTS = 4;
 const SIGN_RETRY_INTERVAL_MS = 5_000;
@@ -215,6 +218,29 @@ export async function notarizeElectronBuilderApp(context) {
   }
 }
 
+function assertBlockMapOfZip(zipPath) {
+  const blockMapPath = `${zipPath}.blockmap`;
+
+  if (!fs.existsSync(blockMapPath))
+    throw new Error(`electron-builder did not write ${blockMapPath}`);
+
+  const blockMap = JSON.parse(zlib.gunzipSync(fs.readFileSync(blockMapPath)).toString());
+
+  if (blockMap.version !== BLOCK_MAP_VERSION) {
+    throw new Error(
+      `${blockMapPath} is block map version ${blockMap.version}, not ${BLOCK_MAP_VERSION}`,
+    );
+  }
+
+  const mappedBytes = blockMap.files
+    .flatMap((file) => file.sizes)
+    .reduce((total, size) => total + size, 0);
+
+  if (mappedBytes !== fs.statSync(zipPath).size) {
+    throw new Error(`${blockMapPath} maps ${mappedBytes} bytes, not the ${zipPath} beside it`);
+  }
+}
+
 function writeSha256(artifactPath) {
   const output = execFileSync("shasum", ["-a", "256", path.basename(artifactPath)], {
     cwd: path.dirname(artifactPath),
@@ -246,6 +272,8 @@ export async function finalizeElectronBuilderArtifacts(buildResult) {
   if (!fs.existsSync(dmgPath)) throw new Error(`electron-builder did not write ${dmgPath}`);
 
   if (!fs.existsSync(zipPath)) throw new Error(`electron-builder did not write ${zipPath}`);
+
+  assertBlockMapOfZip(zipPath);
 
   if (shouldNotarize()) {
     const credentials = resolveNotaryCredentials(process.env);

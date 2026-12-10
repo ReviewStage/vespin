@@ -1,9 +1,10 @@
 import { LATER_FILTER, type LaterFilter } from "./later-model.js";
+import { loadingWords, readFailedWords } from "./words.js";
 
 export const LATER_LIST_WORDS = {
   TITLE: "Later",
-  READING: "Loading Later…",
-  NOT_READ: "Couldn't read Later",
+  READING: loadingWords("Later"),
+  NOT_READ: readFailedWords("Later"),
   EMPTY: "Nothing set aside for later",
 } as const;
 

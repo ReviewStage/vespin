@@ -608,6 +608,7 @@ function ListPage({
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
         label="Automations"
+        subject={workspace?.id}
         toolbar={
           <AutomationsHead
             tasks={tasks}
@@ -756,6 +757,7 @@ function RunsPage({
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
         newAbove={newAbove}
+        subject={workspace?.id}
         label={AUTOMATIONS}
         toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
         filters={

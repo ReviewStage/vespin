@@ -33,8 +33,10 @@ import {
 } from "../../events/server-events.js";
 import { GitHubApp, type GitHubBearer, githubRead } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import type { SlackBot } from "../../slack/slack-bot.js";
 import { agentRepositoryToken, agentRequesters, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
+import { pullRequestFooter, withFooter } from "./pull-request-footer.js";
 
 const PULL_REQUEST_BOUNDS = {
   MAX_TITLE_CHARS: 256,
@@ -84,7 +86,8 @@ export const OPEN_PULL_REQUEST_TOOL = {
     "merges into: the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request; " +
     "draft false opens it ready for review, true as a draft. " +
     `Use this rather than \`gh pr create\`: it opens as the member who asked for your work where you write as them, and as ${PRODUCT_NAME}'s GitHub ` +
-    "App otherwise, and adds nothing to the description. Where GitHub refuses that member's own access, it opens as the App " +
+    "App otherwise, and ends the description with one line saying where the work started, the agent's page, and who asked for it, " +
+    `which ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE} keeps last. Where GitHub refuses that member's own access, it opens as the App ` +
     "and the answer says so, and your later pull requests open as the App too; tell the developer, so that member can sign in with GitHub again.",
   inputSchema: openPullRequestInputSchema,
 } as const;
@@ -249,12 +252,12 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
   );
 });
 
-function pullRequestOf(input: OpenPullRequestInput): PullRequestAsked {
+function pullRequestOf(input: OpenPullRequestInput, footer: string | undefined): PullRequestAsked {
   return {
     head: input.head,
     base: input.base,
     title: input.title,
-    body: input.body.trimEnd(),
+    body: withFooter(input.body.trimEnd(), footer, PULL_REQUEST_BOUNDS.MAX_BODY_CHARS),
     draft: input.draft,
   };
 }
@@ -277,12 +280,12 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
   agent: WithRepository<Agent>,
   input: OpenPullRequestInput,
   extra: AgentRepositoryEntry | undefined,
-): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices> {
+): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices | SlackBot> {
   const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
 
   if (Result.isFailure(minted)) return pullRequestRejected(`Not opened: ${minted.failure.reason}`);
   const { bearer, fullName, access } = minted.success;
-  const pullRequest = pullRequestOf(input);
+  const pullRequest = pullRequestOf(input, yield* pullRequestFooter(target.userId, agent));
 
   if (access.kind === GITHUB_ACCESS.TOKEN) {
     const asMember = yield* attempt(bearer, fullName, pullRequest);
@@ -361,7 +364,7 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
   target: ConversationTarget,
   agent: WithRepository<Agent>,
   input: UnparsedWireValue,
-): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices> {
+): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices | SlackBot> {
   const repositories = yield* Effect.result(
     Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
   );

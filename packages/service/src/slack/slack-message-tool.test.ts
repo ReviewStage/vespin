@@ -51,6 +51,11 @@ const slackWithChannel: SlackWebApi = (method) => {
       return Effect.succeed({ ok: true, upload_url: UPLOAD_URL, file_id: "F0001" });
     case "files.completeUploadExternal":
       return Effect.succeed({ ok: true });
+    case "files.info":
+      return Effect.succeed({
+        ok: true,
+        file: { shares: { public: { [CHANNEL]: [{ ts: "1700000000.000002" }] } } },
+      });
     default:
       return Effect.fail(new SlackBotFailure({ method }));
   }

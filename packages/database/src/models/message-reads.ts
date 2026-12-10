@@ -916,6 +916,41 @@ function latestTurnsRead(
   );
 }
 
+const findTurnSenders = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    userId: Schema.String,
+    turnId: Schema.String,
+  }),
+  Result: Schema.Struct({ sender: Schema.String }),
+  execute: ({ conversationId, userId, turnId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ sender: sql<string>`${messages.sender}` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.userId, userId),
+            or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.sender),
+          ),
+        ),
+    ),
+});
+
+export function turnSendersOf(
+  userId: string,
+  conversationId: string,
+  turnId: string,
+): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnSenders({ userId, conversationId, turnId }),
+    (rows) => new Set(rows.map((row) => row.sender)),
+  );
+}
+
 export function latestTurnsOf(
   userId: string,
   conversationIds: readonly string[],

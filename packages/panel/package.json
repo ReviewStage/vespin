@@ -37,6 +37,7 @@
     "./last-sign-in": "./src/last-sign-in.js",
     "./live-reads": "./src/live-reads.js",
     "./panel-root": "./src/panel-root.js",
+    "./markdown-landing": "./src/markdown-landing.js",
     "./panel-router": "./src/panel-router.js",
     "./panel-spans": "./src/panel-spans.js",
     "./surface-open-span": "./src/surface-open-span.js",
@@ -116,8 +117,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "catalog:",
-    "rehype-raw": "7.0.0",
-    "remark-breaks": "4.0.0"
+    "rehype-raw": "7.0.0"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

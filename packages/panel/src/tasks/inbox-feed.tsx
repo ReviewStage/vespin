@@ -81,7 +81,9 @@ import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
+  type ChatSendingMark,
   chatRunOpens,
+  chatSendingPlaces,
   inboxRunMark,
 } from "@repo/features/manager-chat-view";
 import {
@@ -123,10 +125,12 @@ import {
   HarnessMark,
   IconButton,
   joinRefs,
+  KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
+  newMessagesStandingOf,
   PlaceholderScope,
   QuietWords,
   SCROLL_ANCHOR,
@@ -142,6 +146,7 @@ import {
   useMinute,
   useNearView,
   useNewAbove,
+  usePlaceKept,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
@@ -554,8 +559,14 @@ function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   );
 }
 
-function NewRule({ lands = false }: { lands?: boolean | undefined }): React.JSX.Element {
-  const rule = <NewMessagesRule />;
+function NewRule({
+  unread,
+  lands = false,
+}: {
+  unread: boolean;
+  lands?: boolean | undefined;
+}): React.JSX.Element {
+  const rule = <NewMessagesRule standing={newMessagesStandingOf(unread)} />;
 
   return lands ? <ConversationLanding>{rule}</ConversationLanding> : rule;
 }
@@ -653,12 +664,32 @@ interface RunEntry {
 
 const RUN_BREAK = undefined;
 
-function continuingKeys(drawn: readonly (RunEntry | undefined)[]): ReadonlySet<string> {
-  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+function pendingSendingMark(
+  reply: PendingInboxReply,
+  readerId: string | undefined,
+): ChatSendingMark {
+  return {
+    clientKey: reply.key,
+    sentAt: reply.at,
+    ...(readerId === undefined ? undefined : { sentBy: readerId }),
+  };
+}
 
-  return new Set(
-    drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
-  );
+function runEnd(drawn: readonly (RunEntry | undefined)[]): ChatRunMark | undefined {
+  return drawn.at(-1)?.mark;
+}
+
+function continuingKeys(
+  drawn: readonly (RunEntry | undefined)[],
+  sending: readonly ChatSendingMark[] = [],
+): ReadonlySet<string> {
+  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+  const placed = chatSendingPlaces(runEnd(drawn), sending);
+
+  return new Set([
+    ...drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+    ...[...placed].flatMap(([key, place]) => (place.opens ? [] : [key])),
+  ]);
 }
 
 const ITEM_LINE = {
@@ -1229,8 +1260,15 @@ function TaskThreadBody({
     markedLine === undefined ? (fresh?.first ?? line) : markedLine.line,
   );
 
+  const [markingUnread, setMarkingUnread] = useState(false);
+
+  if (markingUnread && isUnread(row)) setMarkingUnread(false);
+
+  const lineUnread = isUnread(row) || markingUnread;
+
   const markUnreadFrom = (message: InboxMessage) => {
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
+    setMarkingUnread(true);
 
     if (marking.current?.holds !== lineHolds) {
       marking.current = { unmarked: line, accepted: undefined, holds: lineHolds };
@@ -1251,6 +1289,7 @@ function TaskThreadBody({
         }
 
         if (pick !== picks.current) return;
+        setMarkingUnread(false);
         moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
         setMarked(
           standing.accepted === undefined ? undefined : { ...standing.accepted, holds: lineHolds },
@@ -1289,26 +1328,21 @@ function TaskThreadBody({
       ? [RUN_BREAK]
       : [];
 
-  const continuing = continuingKeys([
-    ...(root === undefined
-      ? []
-      : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
-    ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
-    ...shown.flatMap((each) => [
-      ...(each.id === newId ? [RUN_BREAK] : []),
-      { key: each.id, mark: inboxRunMark(each) },
-      ...afterwards(each),
-    ]),
-    ...undelivered.map(() => RUN_BREAK),
-    ...pending.map((reply) => ({
-      key: reply.key,
-      mark: {
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: readerId ?? null,
-        createdAt: reply.at,
-      },
-    })),
-  ]);
+  const continuing = continuingKeys(
+    [
+      ...(root === undefined
+        ? []
+        : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
+      ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
+      ...shown.flatMap((each) => [
+        ...(each.id === newId ? [RUN_BREAK] : []),
+        { key: each.id, mark: inboxRunMark(each) },
+        ...afterwards(each),
+      ]),
+      ...undelivered.map(() => RUN_BREAK),
+    ],
+    pending.map((reply) => pendingSendingMark(reply, readerId)),
+  );
 
   const lineOf = (key: string, line: ItemLine) =>
     answering === undefined ? null : (
@@ -1369,7 +1403,7 @@ function TaskThreadBody({
           <EarlierFold count={earlier.length} onOpen={openEarlier} />
           {shown.map((each) => (
             <div key={each.id} className="contents">
-              {each.id === newId ? <NewRule lands={allReplies} /> : null}
+              {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
               {message(each)}
             </div>
           ))}
@@ -1910,19 +1944,19 @@ function ManagerThreadCard({
   const landed = useMemo(() => threadClientKeys(read), [read]);
   const cardLines = managerCardLines(thread, asks);
 
-  const continuing = continuingKeys(
-    cardLines.flatMap((each) => {
-      if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
-      const at = replyAt.get(each.message.id);
-      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+  const cardRun = cardLines.flatMap((each) => {
+    if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
+    const at = replyAt.get(each.message.id);
+    const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      return [
-        ...(broken ? [RUN_BREAK] : []),
-        { key: each.message.id, mark: each.message },
-        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
-      ];
-    }),
-  );
+    return [
+      ...(broken ? [RUN_BREAK] : []),
+      { key: each.message.id, mark: each.message },
+      ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+    ];
+  });
+
+  const continuing = continuingKeys(cardRun);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -1980,7 +2014,7 @@ function ManagerThreadCard({
             return (
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
-                {at !== undefined && at === newAt ? <NewRule /> : null}
+                {at !== undefined && at === newAt ? <NewRule unread={thread.unread} /> : null}
                 {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
               </div>
             );
@@ -2001,6 +2035,7 @@ function ManagerThreadCard({
             messages={messages}
             replyScope={scope}
             landed={landed}
+            runBefore={runEnd(cardRun)}
           />
         </LazyBoundary>
       )}
@@ -3107,6 +3142,7 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
     () => new Map(ordered.entries.map((entry) => [entry.key, entry] as const)),

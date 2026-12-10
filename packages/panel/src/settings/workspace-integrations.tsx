@@ -53,7 +53,6 @@ import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
-import { SlackConfigTokenSection } from "./slack-config-token.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -102,7 +101,7 @@ const DISCONNECT = {
   RUNNING: "Disconnecting",
 } as const;
 
-function ConnectButton({
+export function ConnectButton({
   running,
   busyLabel,
   onConnect,
@@ -296,7 +295,7 @@ function useIntegrationsRead(workspace: Workspace) {
   };
 }
 
-function useSlackConnect(workspaceId: string) {
+export function useSlackConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
@@ -483,7 +482,6 @@ function SlackPage({
           )}
         />
       </SettingsSection>
-      <SlackConfigTokenSection workspaceId={workspace.id} />
       {manages ? (
         <>
           <SettingsSection

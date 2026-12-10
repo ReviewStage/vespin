@@ -55,6 +55,7 @@ export const ENTITY_KIND = {
   MAC_APP: MENTION_KIND.MAC_APP,
   COMPUTER: MENTION_KIND.COMPUTER,
   MACHINE: MENTION_KIND.MACHINE,
+  SLACK_USER: MENTION_KIND.SLACK_USER,
 } as const satisfies Record<string, Entity["kind"]>;
 
 export type EntityKind = (typeof ENTITY_KIND)[keyof typeof ENTITY_KIND];
@@ -216,6 +217,7 @@ const ENTITY_NAME: EntityNames = {
   [ENTITY_KIND.MAC_APP]: NO_LIVE_NAME,
   [ENTITY_KIND.COMPUTER]: NO_LIVE_NAME,
   [ENTITY_KIND.MACHINE]: NO_LIVE_NAME,
+  [ENTITY_KIND.SLACK_USER]: NO_LIVE_NAME,
 };
 
 export const ENTITY_WORD: Readonly<Record<EntityKind, string>> = {
@@ -254,6 +256,7 @@ export const ENTITY_WORD: Readonly<Record<EntityKind, string>> = {
   [ENTITY_KIND.MAC_APP]: "app",
   [ENTITY_KIND.COMPUTER]: "computer",
   [ENTITY_KIND.MACHINE]: "machine",
+  [ENTITY_KIND.SLACK_USER]: "Slack user",
 };
 
 export function entityWordHeard(kind: EntityKind, name: string): string | undefined {

@@ -10,7 +10,6 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
-import { sha256Hex } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../../core.js";
@@ -108,23 +107,23 @@ function readPicture(
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
     const file = read.success;
-    const measured = measuredMedia(file.bytes, file.contentType);
+    const measured = measuredMedia(file.landed.sample, file.contentType);
 
     if (measured === undefined) return Result.fail(`${SHOW_MEDIA_REFUSAL.NOT_IMAGE} ${path}`);
 
     if (
       !isPlayedType(measured.contentType) &&
-      file.bytes.byteLength > INBOX_BOUNDS.MAX_IMAGE_BYTES
+      file.landed.byteCount > INBOX_BOUNDS.MAX_IMAGE_BYTES
     ) {
       return Result.fail(`${SHOW_MEDIA_REFUSAL.TOO_LARGE} ${path}`);
     }
 
-    yield* retypedStored(file, measured.contentType);
-    const phone = yield* storePhoneCopy(binding.sandbox, path, measured.contentType, file.reserved);
+    const kept = yield* retypedStored(file, measured.contentType);
+    const phone = yield* storePhoneCopy(binding.sandbox, path, measured.contentType, kept.reserved);
 
     return Result.succeed({
-      stored: phone === undefined ? file.stored : { ...file.stored, phone },
-      sha256: sha256Hex(file.bytes),
+      stored: phone === undefined ? kept.stored : { ...kept.stored, phone },
+      sha256: file.landed.sha256,
       ...measured,
     });
   });

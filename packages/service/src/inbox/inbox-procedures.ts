@@ -11,6 +11,7 @@ import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/writ
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   chatClosedMessage,
@@ -26,6 +27,7 @@ import {
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
+  inboxAnswersRefusal,
   inboxAnswersReply,
   inboxClosedMessage,
   inboxStartTitle,
@@ -65,6 +67,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
+import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   acknowledgeInboxItem,
   answerInboxAsk,
@@ -81,6 +84,8 @@ import {
   readInboxItemHome,
   readInboxMessageHolder,
   readInboxThreadHolder,
+  readKeyedAnswers,
+  readOpenAsk,
   remindInboxItem,
   retitleInboxThread,
   type StoredInboxItem,
@@ -123,11 +128,15 @@ function retiredRefusal(refusal: HostedRefusal): boolean {
 
 const NOD: InboxReply = { reply: INBOX_REPLY.ACKNOWLEDGED };
 
-function settledForAgent(agentId: string, itemId: string) {
+function threadSettled(itemId: string) {
   return Effect.andThen(
     afterResponse("a settled thread's push", pushThreadSettled(itemId)),
-    reconsiderRunArchive(agentId),
+    afterResponse("a settled ask's Slack post", redrawChatAskInSlack(itemId)),
   );
+}
+
+function settledForAgent(agentId: string, itemId: string) {
+  return Effect.andThen(threadSettled(itemId), reconsiderRunArchive(agentId));
 }
 
 function holdsAsk(item: InboxItem): boolean {
@@ -278,16 +287,17 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
+    readonly id?: string | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers } = sent;
+  const { text, clientKey, attachments, answers, id } = sent;
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* agentHearing(userId, stored.value.item.agentId);
 
   const answered = yield* hostedStoreOrUnavailable(
-    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments }),
+    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments, id }),
   );
 
   if (Option.isNone(answered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -358,6 +368,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly answers: InboxAnswers;
+    readonly id?: string | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -616,6 +627,57 @@ function replyChatOf(
       });
 }
 
+const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
+) {
+  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, said.clientKey));
+
+  if (Option.isSome(replayed)) return replayed.value;
+  const asking = yield* hostedStoreOrUnavailable(readOpenAsk(userId, itemId));
+
+  if (Option.isNone(asking)) return undefined;
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+
+  if (Option.isNone(stored) || !readersItem(stored.value.item, userId)) return undefined;
+  const answers: InboxAnswers = { ask: asking.value.id, reply: INBOX_REPLY.ANSWERED };
+  const refusal = inboxAnswersRefusal(asking.value.ask, answers, said.text, said.attachments);
+
+  return refusal === undefined ? answers : undefined;
+});
+
+const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  itemId: string,
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+    readonly id?: string | undefined;
+  },
+) {
+  const answers = yield* wordsAnswerOf(userId, itemId, said);
+
+  if (answers === undefined) return Option.none();
+
+  const { item, outcome, txid } = yield* answerAsMember(writer, userId, itemId, {
+    ...said,
+    answers,
+  });
+
+  if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
+    return Option.none();
+  }
+
+  return Option.some(txid === undefined ? { item } : { item, txid });
+});
+
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -627,6 +689,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
     readonly id?: string | undefined;
+    readonly answersNothing?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, revision, id } = asked;
@@ -649,6 +712,13 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       answers,
     });
   }
+
+  const inWords =
+    asked.answersNothing === true || revision !== undefined
+      ? Option.none()
+      : yield* answeredInWords(writer, userId, itemId, { text, clientKey, attachments, id });
+
+  if (Option.isSome(inWords)) return inWords.value;
 
   const posted = yield* hostedStoreOrUnavailable(
     postInboxMessage(userId, itemId, { text, clientKey, files: attachments, revision, id }),
@@ -704,7 +774,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (revision !== undefined && item.status !== INBOX_STATUS.OPEN) {
-    yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
+    yield* threadSettled(item.id);
   }
 
   return txid === undefined ? { item } : { item, txid };

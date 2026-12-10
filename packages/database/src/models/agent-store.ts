@@ -2127,6 +2127,106 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+const findRunningOnDevices = SqlSchema.findAll({
+  Request: Schema.Struct({
+    readerId: Schema.String,
+    organizationId: Schema.String,
+    deviceIds: Schema.Array(Schema.String),
+    perDevice: Schema.Number,
+  }),
+  Result: Schema.Struct({
+    deviceId: Schema.String,
+    id: Schema.String,
+    name: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    count: Schema.Number,
+  }),
+  execute: ({ readerId, organizationId, deviceIds, perDevice }) =>
+    Database.use((db) => {
+      const ranked = db
+        .select({
+          deviceId: sql<string>`${agentTable.deviceId}`.as("device_id"),
+          id: agentTable.id,
+          name: AGENT_SHOWN_NAME.as("name"),
+          taskId: agentTable.taskId,
+          createdAt: agentTable.createdAt,
+          rank: sql<number>`row_number() over (partition by ${agentTable.deviceId} order by ${agentTable.createdAt}, ${agentTable.id})`.as(
+            "rank",
+          ),
+          count: sql<number>`(count(*) over (partition by ${agentTable.deviceId}))::int`.as(
+            "count",
+          ),
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.deviceId, [...deviceIds]),
+            eq(agentTable.organizationId, organizationId),
+            isNull(agentTable.archivedAt),
+            agentVisibleTo(readerId),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(turns)
+                .where(
+                  and(
+                    eq(turns.conversationId, agentTable.conversationId),
+                    inArray(turns.status, [...TURN_OPEN]),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .as("ranked");
+
+      return db
+        .select({
+          deviceId: ranked.deviceId,
+          id: ranked.id,
+          name: ranked.name,
+          taskId: ranked.taskId,
+          count: ranked.count,
+        })
+        .from(ranked)
+        .where(lte(ranked.rank, perDevice))
+        .orderBy(asc(ranked.createdAt), asc(ranked.id));
+    }),
+});
+
+export interface RunningOnDevice {
+  readonly agents: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly taskId: string | null;
+  }[];
+  readonly count: number;
+}
+
+export function runningAgentsOnDevices(
+  readerId: string,
+  organizationId: string,
+  deviceIds: readonly string[],
+  perDevice: number,
+): AgentStoreEffect<ReadonlyMap<string, RunningOnDevice>> {
+  if (deviceIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findRunningOnDevices({ readerId, organizationId, deviceIds, perDevice }),
+    (rows) => {
+      const byDevice = new Map<string, RunningOnDevice>();
+
+      for (const { deviceId, count, ...agent } of rows) {
+        byDevice.set(deviceId, {
+          agents: [...(byDevice.get(deviceId)?.agents ?? []), agent],
+          count,
+        });
+      }
+
+      return byDevice;
+    },
+  );
+}
+
 const findAgentStarter = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ userId: Schema.String }),
@@ -3641,6 +3741,7 @@ export type LineSent =
       readonly automationId: string | undefined;
     }
   | { readonly kind: typeof MESSAGE_SENDER.GITHUB; readonly login: string }
+  | { readonly kind: typeof MESSAGE_SENDER.SLACK; readonly name: string }
   | {
       readonly kind: typeof MESSAGE_SENDER.AGENT;
       readonly name: string;
@@ -3721,6 +3822,10 @@ function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined 
       return row.senderName === null
         ? undefined
         : { kind: MESSAGE_SENDER.GITHUB, login: row.senderName };
+    case MESSAGE_SENDER.SLACK:
+      return row.senderName === null
+        ? undefined
+        : { kind: MESSAGE_SENDER.SLACK, name: row.senderName };
     case MESSAGE_SENDER.AGENT:
       return row.senderName === null
         ? undefined

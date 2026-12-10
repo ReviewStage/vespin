@@ -18,6 +18,7 @@ import {
   INTEGRATION_CONNECT_FAILURE,
   type IntegrationConnect,
 } from "./integration-connect.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import { expireIntegrationConnection, readIntegrationConnection } from "./integration-store.js";
 
 interface UnavailableSentences {
@@ -34,9 +35,9 @@ export function integrationUnavailable(provider: IntegrationProvider): Unavailab
 
   return {
     NOT_CONNECTED: signedIn
-      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.`
-      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.`,
-    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Integrations; carry on without it.`,
+      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`
+      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
+    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
     NOT_CONFIGURED: `${name} is not set up on this deployment of ${PRODUCT_NAME}; carry on without it.`,
     UNREACHABLE: `${name}'s sign-in service could not be reached just now. Try once more later, or carry on without it.`,
     NO_ACCOUNT: `This session stands for no account that can use ${name}.`,
@@ -154,6 +155,19 @@ interface GrantTokenAsk {
   readonly fresh: boolean;
 }
 
+export const expiredAfterPurge = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  connectionName: string,
+) {
+  const standing = yield* readIntegrationConnection(userId, connectionName);
+
+  if (standing?.status === INTEGRATION_ROW_STATUS.CONNECTED) {
+    yield* purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.ACCESS_ENDED);
+  }
+
+  yield* expireIntegrationConnection(userId, connectionName);
+});
+
 const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   grant: Extract<IntegrationGrantRef, { holder: typeof INTEGRATION_GRANT_HOLDER.ACCOUNT }>,
   { fresh }: GrantTokenAsk,
@@ -166,7 +180,7 @@ const accountToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isFailure(issued)) {
     switch (issued.failure.reason) {
       case INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED:
-        yield* expireIntegrationConnection(userId, connectionName);
+        yield* expiredAfterPurge(userId, connectionName);
 
         return Result.fail(sentences.EXPIRED);
       case INTEGRATION_CONNECT_FAILURE.NOT_CONFIGURED:

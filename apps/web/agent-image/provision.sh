@@ -19,6 +19,7 @@ readonly REQUIRED_PACKAGES=(
   curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
   poppler-utils libheif-examples libheif-plugin-libde265
   docker.io docker-cli docker-compose docker-buildx libgtk-3-0t64
+  xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
 )
 
 readonly DEFAULT_USER=ubuntu

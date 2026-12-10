@@ -92,6 +92,11 @@ import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
+import {
+  PAGE_COMMENT_LAYER,
+  PAGE_COMMENTS,
+  PENDING_PAGE_COMMENT,
+} from "../desktop/pages-on-demand.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import {
@@ -110,14 +115,12 @@ import {
   holdsFiles,
   ownWordsIn,
   PAGE_COMMENT_WORDS,
-  PageCommentLayer,
   type PageCommentOn,
-  PageComments,
-  PendingPageComment,
   pageDraftPlace,
   threadsByElement,
   withQuote,
-} from "./description-comments.js";
+} from "./comment-focus.js";
+import type { PageComments } from "./description-comments.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -1012,7 +1015,7 @@ function PagePaneBody({
                       review={review}
                       lead={PAGE_REVIEW_LEAD}
                       pendingOf={(held, busy) => (
-                        <PendingPageComment
+                        <PENDING_PAGE_COMMENT
                           comment={held}
                           review={review}
                           busy={busy}
@@ -1056,7 +1059,7 @@ function PagePaneBody({
               onLoaded={framed.loaded}
             >
               {comments === undefined ? null : (
-                <PageCommentLayer
+                <PAGE_COMMENT_LAYER
                   starting={startingCard}
                   control={comments.control}
                   doors={comments.doors}
@@ -1094,7 +1097,7 @@ function PagePaneBody({
               style={cssCustomProperties({ "--page-comments-width": `${commentsWidth.width}px` })}
             >
               <ResizeEdge edge={commentsEdge} />
-              <PageComments
+              <PAGE_COMMENTS
                 control={comments.control}
                 doors={comments.doors}
                 review={reviewing}

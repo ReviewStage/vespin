@@ -24,7 +24,7 @@ const listCommand = Command.make("list", {}, () =>
     const lines = !sentry.configured
       ? ["Sentry is not offered on this deployment."]
       : sentry.installations.length === 0
-        ? ["No Sentry organization is linked. Link one from Settings › Integrations in the app."]
+        ? ["No Sentry organization is linked. Link one from Settings › Workspace in the app."]
         : columns(
             sentry.installations.map((one) => [one.installationId, one.account ?? "(unnamed)"]),
           );

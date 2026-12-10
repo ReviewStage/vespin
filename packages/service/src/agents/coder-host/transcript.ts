@@ -162,6 +162,7 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
   phase: wireBootOf(row.phase),
   since: row.phaseAt.getTime(),
   ...(row.failure === undefined ? undefined : { failure: row.failure }),
+  ...(row.step === undefined ? undefined : { step: row.step }),
 });
 
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
@@ -298,6 +299,8 @@ function senderOf(sent: LineSent): AgentSender {
       };
     case MESSAGE_SENDER.GITHUB:
       return { name: sent.login, kind: AGENT_SENDER.GITHUB };
+    case MESSAGE_SENDER.SLACK:
+      return { name: sent.name, kind: AGENT_SENDER.SLACK };
     case MESSAGE_SENDER.AGENT:
       return {
         name: sent.name,
