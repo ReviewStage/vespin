@@ -9,13 +9,15 @@ import {
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { mp4Bytes } from "@repo/wire/testing";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { fakeAppBridge } from "../testing/app-bridge.js";
+import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -106,7 +108,7 @@ async function drawnTab(
 ) {
   fakeAppBridge({});
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
-  const sent: { text: string; clientKey: string }[] = [];
+  const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
   let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
@@ -130,8 +132,8 @@ async function drawnTab(
 
   const control = agentsControl({
     agents: [agent],
-    onMessage: (_agentId, { text, clientKey }) => {
-      sent.push({ text, clientKey });
+    onMessage: (_agentId, { text, clientKey, attachments }) => {
+      sent.push({ text, clientKey, ...(attachments === undefined ? undefined : { attachments }) });
 
       return new Promise((resolve) => answers.push(resolve));
     },
@@ -174,6 +176,19 @@ async function drawnTab(
     send: async (words: string) => {
       typeInComposer(container, words);
       pressInComposer(container, "Enter");
+      await settle();
+    },
+    paste: async (files: readonly File[]) => {
+      const pasting = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+        clipboardData: { files, types: ["Files"], getData: () => "" },
+      });
+
+      act(() => void composerEditor(container).dispatchEvent(pasting));
+
+      for (let turn = 0; turn < 8; turn += 1) {
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      }
+
       await settle();
     },
     answer: async (index: number, answer: AgentAgentAnswer) => {
@@ -298,6 +313,46 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "the line tried again stands last",
   );
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
+});
+
+test("a refused message carrying a video sent by upload sends the same upload again on Try again, and one whose upload was not kept says so by the file's name", async () => {
+  const tab = await drawnTab([]);
+  const video = new Uint8Array(2_000_000);
+  video.set(mp4Bytes(4, 3));
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: () =>
+      Promise.resolve({ upload: "signed-upload", url: "https://blob.test/put", headers: {} }),
+  });
+
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+  await tab.paste([new File([video], "Screen Recording.mov", { type: "video/quicktime" })]);
+  await tab.send("Watch the recording");
+  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+  await tab.pick("Watch the recording", "Try again");
+
+  const upload = {
+    name: "Screen Recording.mov",
+    mediaType: "video/mp4",
+    upload: "signed-upload",
+    byteCount: video.byteLength,
+  };
+
+  assert.deepEqual(
+    tab.sent.map((each) => each.attachments),
+    [[upload], [upload]],
+  );
+
+  await tab.answer(1, { failure: AGENT_CALL_FAILURE.INVALID_CHOICE });
+  const line = tab.lines("Watch the recording")[0];
+  const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
+  await act(async () => mark?.click());
+
+  assert.ok(
+    document.body.textContent?.includes("Screen Recording.mov couldn't be uploaded."),
+    document.body.textContent ?? "",
+  );
 });
 
 test("Edit takes a message that did not go back into the box, ahead of the words written since, and lets its line go", async () => {

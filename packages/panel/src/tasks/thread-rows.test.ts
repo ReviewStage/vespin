@@ -115,14 +115,21 @@ const REFUSED = message("local-refused", UNSEQUENCED, {
   refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
   attachments: [
     { name: "shot.png", mediaType: "image/png", url: "data:image/png;base64,AAAA" },
-    { name: "recording.mp4", mediaType: "video/mp4", url: "" },
+    { name: "Screen Recording.mov", mediaType: "video/mp4", url: "" },
+    { name: "Screen Recording.mov", mediaType: "video/mp4", url: "" },
   ],
   uploads: [
     {
-      name: "recording.mp4",
+      name: "Screen Recording.mov",
       mediaType: "video/mp4",
-      upload: "signed-upload",
+      upload: "signed-first",
       byteCount: 52_428_800,
+    },
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-second",
+      byteCount: 31_457_280,
     },
   ],
 });
@@ -199,10 +206,16 @@ test("a Manager's chat draws its kept messages newest first, a queued send as pe
   assert.deepEqual(chat?.sending?.[1]?.attachments, [
     { name: "shot.png", mediaType: "image/png", data: "AAAA" },
     {
-      name: "recording.mp4",
+      name: "Screen Recording.mov",
       mediaType: "video/mp4",
-      upload: "signed-upload",
+      upload: "signed-first",
       byteCount: 52_428_800,
+    },
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-second",
+      byteCount: 31_457_280,
     },
   ]);
   assert.equal(chat?.before, 1);

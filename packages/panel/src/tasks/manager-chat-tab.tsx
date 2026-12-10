@@ -121,7 +121,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
-import { keepPictureRead } from "../picture-query.js";
+import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
@@ -649,9 +649,10 @@ function filesOf(
   if (sent !== undefined || message.attachments === undefined) return sent;
 
   const files = message.attachments.map((file) => {
-    if (isUploadedAttachment(file)) return { name: file.name, mediaType: file.mediaType };
     const id = crypto.randomUUID();
-    keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
+    else keepPictureRead(client, agentId, id, fileUrl(file));
 
     return { name: file.name, mediaType: file.mediaType, id };
   });

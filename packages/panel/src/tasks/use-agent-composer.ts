@@ -12,13 +12,14 @@ import {
   type AgentRuntime,
   type AgentTranscriptMessage,
   type AgentTurn,
-  agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
   isUploadedAttachment,
   type MessageAttachment,
   type MessageComment,
+  messageAttachmentsSchema,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -37,7 +38,7 @@ import {
   useDraftBeside,
   useDraftWords,
 } from "../composer-drafts.js";
-import { keepPictureRead, pictureNow } from "../picture-query.js";
+import { heldUploadNow, keepHeldUpload, keepPictureRead, pictureNow } from "../picture-query.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js";
@@ -128,10 +129,14 @@ function filesHeld(
   agentId: string,
   files: SendingMessage["files"],
 ): readonly MessageAttachment[] {
-  const held = (files ?? []).flatMap(({ name, mediaType, id }) => {
-    const read = id === undefined ? undefined : pictureNow(client, agentId, id);
+  const held = (files ?? []).flatMap(({ name, mediaType, id }): MessageAttachment[] => {
+    if (id === undefined) return [];
+    const uploaded = heldUploadNow(agentId, id);
 
-    if (read?.kind !== PICTURE_STATE.READY) return [];
+    if (uploaded !== undefined) return [uploaded];
+    const read = pictureNow(client, agentId, id);
+
+    if (read.kind !== PICTURE_STATE.READY) return [];
 
     return [
       {
@@ -143,7 +148,7 @@ function filesHeld(
   });
 
   return Option.getOrElse(
-    Schema.decodeUnknownOption(agentAttachmentsSchema)(held),
+    Schema.decodeUnknownOption(messageAttachmentsSchema)(held),
     () => [] as const,
   );
 }
@@ -301,19 +306,29 @@ export function useAgentComposer(input: {
 
   const at = latest.current;
 
+  const unkeptUploadWords = (message: SendingMessage): string | undefined => {
+    const words = (message.files ?? []).flatMap(({ name, id }) =>
+      id !== undefined && heldUploadNow(agentId, id) !== undefined
+        ? [ATTACHMENT_REFUSAL.NOT_UPLOADED(name)]
+        : [],
+    );
+
+    return words.length === 0 ? undefined : words.join(" ");
+  };
+
   const noteOf = (message: SendingMessage): ComposerNote | undefined => {
     const { refused } = message;
 
     if (refused === undefined) return undefined;
 
-    const goalWords =
+    const invalidWords =
       refused.failure === AGENT_CALL_FAILURE.INVALID_CHOICE
-        ? goalRefusalWords(at.runtime, message.text)
+        ? (goalRefusalWords(at.runtime, message.text) ?? unkeptUploadWords(message))
         : undefined;
 
-    return goalWords === undefined
+    return invalidWords === undefined
       ? { ...messageRefusalNote(refused, at.taskId, at.payer, at.starter), cause: refused }
-      : { reason: FAILURE_REASON.OTHER, text: goalWords, cause: refused };
+      : { reason: FAILURE_REASON.OTHER, text: invalidWords, cause: refused };
   };
 
   const ending = sending.findLast(
@@ -364,7 +379,8 @@ export function useAgentComposer(input: {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
 
-      if (!isUploadedAttachment(file)) keepPictureRead(queryClient, agentId, id, fileUrl(file));
+      if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
+      else keepPictureRead(queryClient, agentId, id, fileUrl(file));
 
       return id;
     });

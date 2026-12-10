@@ -55,6 +55,8 @@ export interface ThreadRows<Ask extends OlderAsk> {
 type OlderAsk = OlderAskNamed & { readonly before: number };
 
 export function sentAttachments(row: PooledMessage): readonly MessageAttachment[] | undefined {
+  const uploads = (row.uploads ?? []).values();
+
   const files = row.attachments.flatMap((file): MessageAttachment[] => {
     if (!("url" in file)) return [];
     const at = file.url.indexOf(BASE64_MARK);
@@ -69,9 +71,10 @@ export function sentAttachments(row: PooledMessage): readonly MessageAttachment[
       ];
     }
 
-    const uploaded = row.uploads?.find((each) => each.name === file.name);
+    if (file.url !== "") return [];
+    const uploaded = uploads.next();
 
-    return uploaded === undefined ? [] : [uploaded];
+    return uploaded.done === true ? [] : [uploaded.value];
   });
 
   return files.length === 0 ? undefined : files;

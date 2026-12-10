@@ -72,12 +72,14 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
+import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
 import {
   AGENT,
   AGENT_ATTACHMENT_UPLOADS,
@@ -292,6 +294,67 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           ).length,
           1,
         );
+      }),
+  );
+
+  it.effect(
+    "a member's upload gone from storage or past its landing window is refused, and the agent is handed nothing",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const video = new Uint8Array(1_000_000);
+        video.set(mp4Bytes(4, 3));
+
+        const uploaded = Effect.gen(function* () {
+          const presigned = readAnswer(
+            attachmentUploadAnswerSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* ask(
+              request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                method: "POST",
+                body: { mediaType: "video/mp4", byteCount: video.byteLength },
+              }),
+            ),
+          );
+
+          blobs.acceptUpload(presigned.url, "video/mp4", video);
+
+          return { presigned, stored: new URL(presigned.url).pathname.slice(1) };
+        });
+
+        const sendWith = (upload: string) =>
+          ask(
+            messageAs(owner, agent.id, {
+              text: "Watch the recording.",
+              clientKey: randomUUID(),
+              attachments: [
+                {
+                  name: "Screen Recording.mov",
+                  mediaType: "video/mp4",
+                  upload,
+                  byteCount: video.byteLength,
+                },
+              ],
+            }),
+          );
+
+        const invalid = refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+        const gone = yield* uploaded;
+        blobs.objects.delete(gone.stored);
+
+        assert.deepEqual(yield* sendWith(gone.presigned.upload), invalid);
+
+        const lapsed = yield* uploaded;
+        yield* TestClock.adjust(Duration.seconds(CLIENT_UPLOAD_LANDING_SECONDS + 1));
+
+        assert.deepEqual(yield* sendWith(lapsed.presigned.upload), invalid);
+        assert.equal(agentSessions.sent.length, 0);
       }),
   );
 
