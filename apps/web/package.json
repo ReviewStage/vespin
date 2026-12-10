@@ -67,7 +67,7 @@
     "@electric-sql/pglite": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
-    "@sentry/esbuild-plugin": "catalog:",
+    "@sentry/cli": "2.58.6",
     "@tanstack/db": "catalog:",
     "@types/jsdom": "^30.0.0",
     "@types/mdast": "catalog:",
