@@ -37,6 +37,7 @@ import {
   PRESS_GUARD_RULE,
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
+import { namesProviderSet, PROVIDER_LIST_GUARD_RULE } from "./shared/provider-list-guard.ts";
 import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
 import { REPOSITORY_ROOT, TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
@@ -156,6 +157,16 @@ const GUARDS = [
       namesBoxPart(readFileSync(absolute, "utf8")),
     remedy:
       "Draw the box with useMessageBox and MessageBox (or MessageField) from message-box.tsx, adding the slot or option it lacks there, or name a box that differs on purpose in tools/oxlint/vespin/message-box.json with its reason",
+  },
+  {
+    rule: PROVIDER_LIST_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      namesProviderSet(readFileSync(absolute, "utf8")),
+    remedy:
+      "Read MODEL_PROVIDERS from @repo/features/models-wire, or name a file whose list is a subset on purpose in tools/oxlint/vespin/provider-lists.json with its reason",
   },
   {
     rule: SANDBOX_DELETE_GUARD_RULE,

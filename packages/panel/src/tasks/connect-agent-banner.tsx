@@ -1,6 +1,6 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
-import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
@@ -8,6 +8,7 @@ import {
   Button,
   type ButtonSize,
   HarnessMark,
+  Inline,
   LIST_VARIANT,
   List,
   ListRow,
@@ -24,17 +25,15 @@ export const NOTICE_LOOK = {
 
 export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
 
-const PROVIDERS: readonly ModelProvider[] = [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI];
-
 const CONNECT_AGENT_COPY = {
   [NOTICE_LOOK.INSET]: {
     NONE_TITLE: "Connect an agent to start",
-    NONE_DETAIL: "Agents run on your Claude or Codex plan, or an API key.",
+    NONE_DETAIL: "Agents run on a plan or an API key you connect.",
     OTHER_DETAIL: "Connect it, or choose another model below.",
   },
   [NOTICE_LOOK.CHAT]: {
     NONE_TITLE: "Connect an agent so your Chief of Staff can work",
-    NONE_DETAIL: "It runs on your Claude or Codex plan, or an API key.",
+    NONE_DETAIL: "It runs on a plan or an API key you connect.",
     OTHER_DETAIL: "Send waits until it's connected.",
   },
 } as const satisfies Record<NoticeLook, Record<string, string>>;
@@ -62,7 +61,7 @@ export function ConnectAgentBanner({
 
   const offered = anyPaid
     ? [unpaid.provider]
-    : [...PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
+    : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
 
   const connect = (provider: ModelProvider) =>
     remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
@@ -90,7 +89,7 @@ export function ConnectAgentBanner({
           leading={<PlugIcon />}
           title={title}
           description={line}
-          actions={actions(BUTTON_SIZE.COMPACT)}
+          foot={<Inline>{actions(BUTTON_SIZE.COMPACT)}</Inline>}
         />
       </List>
     );

@@ -36,17 +36,21 @@ export const AGENT_FALLBACK_CHOICE = {
 
 export const AGENT_DEFAULT_CHOICE = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC];
 
-const DEFAULT_PROVIDER_ORDER = [
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-  MODEL_PROVIDER.GOOGLE,
-  MODEL_PROVIDER.CURSOR,
-] as const satisfies readonly ModelProvider[];
+const PROVIDER_RANK = {
+  [MODEL_PROVIDER.ANTHROPIC]: 0,
+  [MODEL_PROVIDER.OPENAI]: 1,
+  [MODEL_PROVIDER.GOOGLE]: 2,
+  [MODEL_PROVIDER.CURSOR]: 3,
+} as const satisfies Record<ModelProvider, number>;
+
+export const MODEL_PROVIDERS: readonly ModelProvider[] = Object.values(MODEL_PROVIDER).toSorted(
+  (a, b) => PROVIDER_RANK[a] - PROVIDER_RANK[b],
+);
 
 export function connectedDefaultChoice(
   connected: (provider: ModelProvider) => boolean,
 ): ModelChoice {
-  const provider = DEFAULT_PROVIDER_ORDER.find(connected);
+  const provider = MODEL_PROVIDERS.find(connected);
 
   return provider === undefined ? AGENT_DEFAULT_CHOICE : AGENT_FALLBACK_CHOICE[provider];
 }

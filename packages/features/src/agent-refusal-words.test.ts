@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { messageRefusalWords, startRefusalWords } from "./agent-refusal-words.js";
+import {
+  messageRefusalWords,
+  startFailureWords,
+  startRefusalWords,
+} from "./agent-refusal-words.js";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 
 describe("refusal words drawn with no Settings button beside them", () => {
@@ -13,6 +17,11 @@ describe("refusal words drawn with no Settings button beside them", () => {
       "a start refused for a signed-out plan",
       startRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT }, null),
       "Your plan is signed out. Connect it again in Settings to start an agent.",
+    ],
+    [
+      "a start refused for a credential of no named provider",
+      startFailureWords(AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING),
+      "Connect Claude, Codex, Gemini, or Cursor in Settings to start an agent.",
     ],
     [
       "a message refused for the reader's own unreadable key",

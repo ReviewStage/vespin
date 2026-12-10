@@ -2,7 +2,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
-import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
+import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   PLAN_NAME,
@@ -112,11 +112,7 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
 
-export const HARNESSES_DRAWN: readonly CredentialProvider[] = [
-  ...HARNESSES,
-  PROVIDER_KEY_PROVIDER.CURSOR,
-  PROVIDER_KEY_PROVIDER.GOOGLE,
-];
+export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",

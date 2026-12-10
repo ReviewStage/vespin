@@ -1,0 +1,5 @@
+{
+  "packages/features/src/agent-credentials-model.ts": "`HARNESSES` is the providers the iOS app's Agent keys page connects, Anthropic and OpenAI, until it can connect Gemini and Cursor.",
+  "packages/features/src/provider-key-wire.ts": "`MODEL_API_PROVIDERS` is the providers whose API keys write PR chapters and replay summaries, a subset on purpose.",
+  "packages/host/src/fixture-inbox.ts": "Fixture data: one Mac's providers as its offer reports them."
+}
