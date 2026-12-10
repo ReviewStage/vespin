@@ -4,7 +4,11 @@ import { loadMarkdown } from "@repo/ui/markdown-load";
 import { useCallback, useEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
-import { prefetchAgentPlaces, prefetchManagerSettings } from "./desktop/pages-on-demand.js";
+import {
+  prefetchAgentPlaces,
+  prefetchManagerSettings,
+  releasePullRequestTabPrefetch,
+} from "./desktop/pages-on-demand.js";
 import { usePrefetchMarkdownHtmlParser } from "./markdown-html-parser.js";
 import type { SessionReplayWord } from "./session-replay.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
@@ -63,6 +67,7 @@ export function usePrefetchBundles(): void {
       .then(prefetchManagerSettings)
       .catch(() => undefined)
       .then(() => {
+        releasePullRequestTabPrefetch();
         prefetchEditorBundle();
         prefetchMarkdownHtmlParser();
       });

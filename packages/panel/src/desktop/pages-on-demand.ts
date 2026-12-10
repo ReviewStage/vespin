@@ -38,6 +38,21 @@ function onDemand<Loaded>(load: () => Promise<Loaded>): OnDemand<Loaded> {
   };
 }
 
+interface Gate {
+  readonly opened: Promise<void>;
+  readonly open: () => void;
+}
+
+function gate(): Gate {
+  let open = (): void => undefined;
+
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+
+  return { opened, open: () => open() };
+}
+
 function drawnOnDemand<Loaded, Props extends object>(
   place: OnDemand<Loaded>,
   pick: (loaded: Loaded) => ComponentType<Props>,
@@ -69,7 +84,7 @@ const PLACES_ON_DEMAND: Readonly<Record<PlaceOnDemand, () => Promise<void>>> = {
   [PLACE_ON_DEMAND.CHAT]: managerChat.prefetch,
 };
 
-const placesPrefetched = Promise.withResolvers<void>();
+const pullRequestTabGate = gate();
 
 const PREFETCH_ORDER: readonly PlaceOnDemand[] = [
   PLACE_ON_DEMAND.TAB,
@@ -120,8 +135,10 @@ export const managerSettingsLoaded = managerSettings.loaded;
 
 export const prefetchManagerSettings = managerSettings.prefetch;
 
+export const releasePullRequestTabPrefetch = pullRequestTabGate.open;
+
 export function prefetchPullRequestTab(): void {
-  void placesPrefetched.promise.then(() => pullRequestTab.load()).catch(() => undefined);
+  void pullRequestTabGate.opened.then(() => pullRequestTab.load()).catch(() => undefined);
 }
 
 export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
@@ -132,13 +149,10 @@ export function landPlaces(places: readonly PlaceOnDemand[]): Promise<void> {
 }
 
 export function prefetchAgentPlaces(landing?: PlaceOnDemand): Promise<void> {
-  const first = landing === undefined ? Promise.resolve() : PLACES_ON_DEMAND[landing]();
+  const first = landing === undefined ? Promise.resolve() : landPlaces([landing]);
 
   return PREFETCH_ORDER.reduce<Promise<void>>(
-    (after, place) => after.then(() => PLACES_ON_DEMAND[place]()),
+    (after, place) => after.then(() => landPlaces([place])),
     first,
-  ).then(
-    () => placesPrefetched.resolve(),
-    () => placesPrefetched.resolve(),
   );
 }
