@@ -3,6 +3,7 @@ import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { ScrollPlacesContext } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
 import { loadMarkdown, markdownLoaded } from "@repo/ui/markdown-load";
+import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import type { WireBoundaryInput } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -121,7 +122,11 @@ function markdownFirst(): Promise<void> | undefined {
 }
 
 function keptPanelFirst(): Promise<void> | undefined {
-  return loadPanelContent(keptPanelKinds());
+  return loadPanelContent(keptPanelKinds())?.catch(() => undefined);
+}
+
+function pageFirst(): Promise<void> | undefined {
+  return loadPanelContent([STRIP_TAB_KIND.PAGE])?.catch(() => undefined);
 }
 
 const placesRoute = createRoute({
@@ -180,7 +185,11 @@ const taskIndexRoute = createRoute({
   validateSearch: taskSearchSchema,
 });
 
-const taskPageRoute = createRoute({ getParentRoute: () => taskRoute, path: "page/$pageId" });
+const taskPageRoute = createRoute({
+  getParentRoute: () => taskRoute,
+  path: "page/$pageId",
+  loader: pageFirst,
+});
 
 const taskInboxItemRoute = createRoute({ getParentRoute: () => taskRoute, path: "inbox/$itemId" });
 
@@ -238,7 +247,11 @@ const agentMessageRoute = createRoute({
   path: "message/$messageId",
 });
 
-const agentPageRoute = createRoute({ getParentRoute: () => agentRoute, path: "page/$pageId" });
+const agentPageRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "page/$pageId",
+  loader: pageFirst,
+});
 
 const agentInboxItemRoute = createRoute({
   getParentRoute: () => agentRoute,
@@ -654,7 +667,10 @@ export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promis
   return Promise.all([
     ...matchedRoutes.map((route) => router.loadRouteChunk(route)),
     ...(drawsMarkdown ? [loadMarkdown()] : []),
-    keptPanelFirst(),
+    ...(matchedRoutes.includes(placesRoute) ? [keptPanelFirst()] : []),
+    ...(matchedRoutes.some((route) => route === taskPageRoute || route === agentPageRoute)
+      ? [pageFirst()]
+      : []),
   ]).then(
     () => undefined,
     () => undefined,

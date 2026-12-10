@@ -147,6 +147,7 @@ test("A landing owes the content of the tab its kept panel stands open on, and n
   }
 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
+
   const stand = () =>
     act(() =>
       root.render(createElement(Probe, { task: { id: LINKED, holds: {} }, pages: [PAGE] })),
