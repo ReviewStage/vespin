@@ -58,6 +58,8 @@ const UNPICKED_PAD = "\u2002\u2002";
 
 const STEP_TICK_LABEL = "Done";
 
+const STEP_SECTIONS_MAX = 40;
+
 type TickOption = {
   readonly text: { readonly type: "plain_text"; readonly text: string };
   readonly value: string;
@@ -146,6 +148,14 @@ function stepSection(step: string, at: number): SlackBlock {
   };
 }
 
+function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
+  if (steps.every(fitsATick)) return tickBlocks(steps.map(stepTick));
+
+  if (steps.length <= STEP_SECTIONS_MAX) return steps.map(stepSection);
+
+  return tickBlocks(steps.map((_, at) => stepTick(`Step ${at + 1}`, at)));
+}
+
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
   const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
     type: "button",
@@ -156,7 +166,7 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
   });
 
   return {
-    blocks: steps.every(fitsATick) ? tickBlocks(steps.map(stepTick)) : steps.map(stepSection),
+    blocks: stepBlocks(steps),
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
@@ -659,7 +669,11 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const drawsSteps = knownAsk(asked.ask)?.type === INBOX_ASK.DO;
+  const known = knownAsk(asked.ask);
+
+  const drawsSteps =
+    known?.type === INBOX_ASK.DO &&
+    (known.steps.every(fitsATick) || known.steps.length <= STEP_SECTIONS_MAX);
 
   return [
     ...(drawsSteps ? [] : details),

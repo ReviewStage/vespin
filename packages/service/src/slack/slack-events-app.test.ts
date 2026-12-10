@@ -1624,6 +1624,19 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
           [owner],
         );
+
+        const postedMany = calls.length;
+        yield* ask("call-many", "Run the release checklist.", {
+          type: INBOX_ASK.DO,
+          steps: [longStep, ...Array.from({ length: 48 }, (_, at) => `Step ${at + 2}`)],
+        });
+
+        const [mirroredMany = ""] = calls
+          .slice(postedMany)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        assert.ok(blocksOf(mirroredMany).length <= 50);
+        assert.equal(mirroredMany.split(longStep).length - 1, 1);
       });
     },
   );
