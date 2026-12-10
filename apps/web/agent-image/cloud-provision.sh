@@ -17,6 +17,7 @@ readonly REQUIRED_PACKAGES=(
   python3 python3-pip python-is-python3 tmux gh
   curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
   poppler-utils libheif-examples
+  xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
 )
 readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
 readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)
