@@ -1,4 +1,5 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
+import type { UploadedAttachment } from "@repo/features/agent-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -101,6 +102,7 @@ export type PooledMessage = MessageRow & {
   readonly delivered?: true | undefined;
   readonly takenAt?: number | undefined;
   readonly startedFrom?: StartedFrom | undefined;
+  readonly uploads?: readonly UploadedAttachment[] | undefined;
 };
 
 interface SentChange {

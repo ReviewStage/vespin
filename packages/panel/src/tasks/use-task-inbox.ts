@@ -162,7 +162,7 @@ function outboxUndelivered(
         taskId,
         itemId: askedOn(row),
         text: row.text,
-        attachments: sentAttachments(row) ?? [],
+        attachments: inlineAttachmentsOf(sentAttachments(row) ?? []),
         files: row.attachments.length,
         ...(row.answers === null ? undefined : { answers: row.answers }),
         at: row.createdAt,

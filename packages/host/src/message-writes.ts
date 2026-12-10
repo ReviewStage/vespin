@@ -163,7 +163,9 @@ export function drawnSend(
   sender: MessageSender | undefined,
   at: number,
 ): PooledMessage {
-  return pooled(
+  const uploads = (sent.attachments ?? []).filter(isUploadedAttachment);
+
+  const row = pooled(
     {
       id: sent.clientKey,
       itemId: sent.itemId,
@@ -202,6 +204,8 @@ export function drawnSend(
     },
     [],
   );
+
+  return uploads.length === 0 ? row : { ...row, uploads };
 }
 
 interface Pressing<Params> {
