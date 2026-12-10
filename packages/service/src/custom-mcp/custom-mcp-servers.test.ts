@@ -15,7 +15,7 @@ import {
 } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_LANDING_STATUS } from "@repo/features/integration-wire";
 import { fakeHttpClientLayer, noNetwork } from "@repo/wire/testing";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Logger, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
@@ -274,6 +274,50 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
         );
       }).pipe(Effect.provide(oauthServer)),
   );
+  it.effect(
+    "logs why a refused code did not connect, naming neither the code nor the state",
+    () => {
+      const logged: string[] = [];
+
+      return Effect.gen(function* () {
+        const member = yield* openAccount;
+
+        const added = yield* addCustomMcpServer(
+          ring,
+          member,
+          { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
+          SERVICE,
+        );
+
+        const state = new URL(added.added ? (added.signInUrl ?? "") : "").searchParams.get("state");
+        const code = "refused-fixture-code";
+
+        assert.equal(
+          yield* settleCustomMcpSignIn(ring, {
+            browserAccount: member,
+            state,
+            code,
+            issuer: null,
+            error: null,
+          }),
+          INTEGRATION_LANDING_STATUS.NOT_COMPLETED,
+        );
+
+        const warning = logged.find((line) => line.includes("token-exchange"));
+        assert.ok(warning?.includes("invalid_grant"));
+        assert.ok(warning?.includes('"serverHost":"93.184.215.14"'));
+        assert.ok(logged.every((line) => !line.includes(code) && !line.includes(state ?? "")));
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            oauthServer,
+            Logger.layer([Logger.make(({ message }) => logged.push(JSON.stringify(message)))]),
+          ),
+        ),
+      );
+    },
+  );
+
   it.effect("an agent's draft is kept once, at a public address alone", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
