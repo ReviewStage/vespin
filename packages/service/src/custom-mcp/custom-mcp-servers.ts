@@ -530,7 +530,7 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
       tools: listed.success,
       at: now,
     }),
-  );
+  ).pipe(Effect.tapError(() => landedAt(STATUS.UNAVAILABLE, STAGE.STORE_COMMIT, server)));
 
   return connected ? STATUS.CONNECTED : yield* landedAt(STATUS.EXPIRED, STAGE.STORE_COMMIT, server);
 });

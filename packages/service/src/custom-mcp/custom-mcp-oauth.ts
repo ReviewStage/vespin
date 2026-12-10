@@ -1,4 +1,9 @@
-import { auth, type OAuthClientProvider, OAuthError } from "@modelcontextprotocol/client";
+import {
+  auth,
+  type OAuthClientProvider,
+  OAuthError,
+  OAuthErrorCode,
+} from "@modelcontextprotocol/client";
 import { CUSTOM_MCP_ADD_FAILURE, type CustomMcpAddFailure } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
@@ -61,7 +66,9 @@ function providerOver(held: Held, state: string, at: number): OAuthClientProvide
   };
 }
 
-const OAUTH_ERROR_CODE = /^[a-z0-9_.-]{1,64}$/i;
+const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set(Object.values(OAuthErrorCode));
+
+const UNRECOGNIZED_OAUTH_ERROR = "unrecognized";
 
 const HTTP_STATUS = /\b(?:status|HTTP) ([1-5]\d\d)\b/;
 
@@ -82,7 +89,9 @@ export interface SignInRefusal {
 }
 
 export function safeOAuthErrorCode(code: string | null | undefined): string | undefined {
-  return code !== null && code !== undefined && OAUTH_ERROR_CODE.test(code) ? code : undefined;
+  if (code === null || code === undefined) return undefined;
+
+  return OAUTH_ERROR_CODES.has(code) ? code : UNRECOGNIZED_OAUTH_ERROR;
 }
 
 function signInFailure(cause: unknown): CustomMcpAddFailure {
