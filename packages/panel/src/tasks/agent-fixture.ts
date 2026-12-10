@@ -623,6 +623,7 @@ const TRANSCRIPT: AppTranscript = {
     reactions: [
       {
         messageId: DIGEST_MESSAGE_ID,
+        kind: "thumbsup",
         emoji: "👍",
         agentId: DIGEST_AGENT.id,
         name: DIGEST_AGENT.title,

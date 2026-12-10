@@ -64,6 +64,7 @@ const messageReactionsOf = (readerId: string, agentId: string) =>
       : {
           reactions: rows.map((row) => ({
             messageId: row.lineId,
+            kind: row.kind,
             emoji: row.emoji,
             agentId: row.reactorAgentId,
             name: agentName({ title: row.reactorTitle, model: row.reactorModel }),

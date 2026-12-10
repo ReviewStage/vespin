@@ -1860,6 +1860,7 @@ export type AgentSubagentTitle = typeof agentSubagentTitleSchema.Type;
 
 const agentMessageReactionSchema = EffectSchema.Struct({
   messageId: EffectSchema.String,
+  kind: EffectSchema.String,
   emoji: EffectSchema.String,
   agentId: EffectSchema.String,
   name: EffectSchema.String,

@@ -2,13 +2,13 @@
 title: How Vespin isolates coding agents
 description: What a cloud agent's sandbox holds, what it can reach, and how long it lasts.
 published: 2026-11-13
-updated: 2026-11-13
+updated: 2026-12-09
 related: [where-vespin-agents-run, how-the-vespin-inbox-works]
 faq:
   - q: Can a cloud agent push straight to my default branch?
     a: "It can if GitHub lets it. Its token can write to the repository, so only a branch protection rule on GitHub stops a direct push. See [Branches and pull requests](#branches-and-pull-requests)."
   - q: Does archiving an agent delete its sandbox?
-    a: No. The sandbox and its drive go after 7 days unused, or when you delete the agent or its task.
+    a: Yes, shortly after. Otherwise the sandbox and its drive are deleted after 7 days of inactivity, or when you delete the agent or its task.
 ---
 
 Each cloud agent runs in its own [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox), with its own checkout of the repository. Agents on your own machines aren't isolated this way. See [Where Vespin agents run](where-vespin-agents-run.md) for those.
@@ -47,4 +47,4 @@ Anyone in the workspace who can see an agent can message it, open a terminal in 
 
 ## Lifetime
 
-A sandbox stops after 5 idle minutes. The checkout lives on the sandbox's drive, which outlives the stop, so the agent picks up where it left off. We delete the sandbox and its drive after 7 days unused, or when you delete its agent or task. Archiving an agent doesn't delete its sandbox.
+A sandbox stops after 5 idle minutes. The checkout lives on the sandbox's drive, which outlives the stop, so the agent picks up where it left off. We delete the sandbox and its drive shortly after you archive its agent, after 7 days of inactivity, or when you delete its agent or task.

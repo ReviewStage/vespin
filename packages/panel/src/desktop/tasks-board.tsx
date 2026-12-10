@@ -869,6 +869,7 @@ export function TasksBoard({
         managers: managers.grouped,
         now,
       }),
+    [filter, display, tasks.me, directory, managers, now],
   );
 
   const standingDoor = useStandingDoor(tasks);

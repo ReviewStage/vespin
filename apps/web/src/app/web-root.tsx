@@ -7,6 +7,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import { browserLinkPlatform } from "../link-platform";
+import { BOOT_MARK } from "./boot-marks";
 import { fetchTakingEarlySession } from "./early-session";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { composeWeb, WebHostTag } from "./web-host";
@@ -47,7 +48,10 @@ function panelAfterHost(
   return new Promise<WebPanel>((resolve, reject) => {
     setTimeout(() => {
       import("./web-panel")
-        .then(({ startWebPanel }) => resolve(startWebPanel(history, sentry, hiddenBeforePanel)))
+        .then(({ startWebPanel }) => {
+          performance.mark(BOOT_MARK.PANEL_LOADED);
+          resolve(startWebPanel(history, sentry, hiddenBeforePanel));
+        })
         .catch(reject);
     }, 0);
   }).finally(() => document.removeEventListener("visibilitychange", noteHidden));

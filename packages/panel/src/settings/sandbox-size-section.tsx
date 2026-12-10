@@ -30,7 +30,6 @@ const SIZE_ROW_SKELETON: SettingsRowSkeletonLayout = {
 const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   value: vcpus,
   label: sandboxSizeWords(vcpus),
-  tag: vcpus === SANDBOX_SIZE.VCPUS ? WORDS.DEFAULT : undefined,
 }));
 
 function SizeRow({

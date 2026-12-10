@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "6e5bba45-a43b-4d13-94db-00b77bc893a5",
+  "id": "2e7ae44e-4850-4e7e-be80-d54a156063eb",
   "prevIds": ["a12cda1b-5e6c-4c1d-8b9d-ead9b0845aaa", "ddd0cb32-cdb8-4ef7-99f4-9b2a3f94d9d2"],
   "ddl": [
     {
@@ -79,12 +79,6 @@
     {
       "isRlsEnabled": false,
       "name": "agent_follower",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "agent_message_reaction",
       "entityType": "tables",
       "schema": "public"
     },
@@ -781,6 +775,12 @@
     {
       "isRlsEnabled": false,
       "name": "task_section_entry",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "task_stall",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2919,84 +2919,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_follower"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sender_agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "line_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "reactor_agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "kind",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "emoji",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "type": "text",
@@ -16909,6 +16831,58 @@
       "table": "task_section_entry"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "escalated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -18985,27 +18959,6 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_follower"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "reactor_agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "agent_message_reaction_reactor",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "nameExplicit": true,
@@ -24247,32 +24200,6 @@
     },
     {
       "nameExplicit": false,
-      "columns": ["sender_agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "agent_message_reaction_sender_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["reactor_agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "agent_message_reaction_reactor_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "agent_message_reaction"
-    },
-    {
-      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -27172,6 +27099,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "task_stall_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["nudged_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "task_stall_nudged_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -27536,14 +27489,6 @@
       "entityType": "pks",
       "schema": "public",
       "table": "agent_follower"
-    },
-    {
-      "columns": ["sender_agent_id", "line_id", "reactor_agent_id", "kind"],
-      "nameExplicit": true,
-      "name": "agent_message_reaction_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "columns": ["user_id", "agent_id"],
@@ -28586,6 +28531,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["task_id"],
+      "nameExplicit": false,
+      "name": "task_stall_pkey",
+      "schema": "public",
+      "table": "task_stall",
+      "entityType": "pks"
+    },
+    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "usage_charge_pkey",
@@ -28887,13 +28840,6 @@
       "entityType": "checks",
       "schema": "public",
       "table": "account_sound_choice"
-    },
-    {
-      "value": "\"kind\" <> '' and \"emoji\" <> ''",
-      "name": "agent_message_reaction_kind",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "agent_message_reaction"
     },
     {
       "value": "(num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 1 or (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0)) and (\"inbox_message_id\" is null or \"inbox_item_id\" is not null)",

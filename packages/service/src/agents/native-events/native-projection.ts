@@ -1,9 +1,8 @@
-import type { CheckoutSnapshot } from "@repo/agent-runner/protocol";
+import type { CheckoutSnapshot, Harness } from "@repo/agent-runner/protocol";
 import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
-import type { ModelProvider } from "@repo/features/models-wire";
 import {
   isRecord,
   isWireString,
@@ -26,7 +25,6 @@ import {
   TURN_FAILURE,
   type TurnFailure,
 } from "../../core.js";
-import { providerModelOf } from "../../providers/model-catalog.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { SESSION_TURN, SESSION_TURN_KIND } from "../sessions/agent-sessions.js";
 import {
@@ -278,6 +276,7 @@ export interface NativeProjectionContext {
   readonly attempt: number;
   readonly queuedTurnId: string | undefined;
   readonly model: string | undefined;
+  readonly harness: Harness;
   readonly ownKey: boolean;
   readonly machineLogin?: boolean | undefined;
   readonly movedAfterLimit?: UsageLimitMove | undefined;
@@ -699,21 +698,15 @@ class Fold {
     this.#setTurn(undefined);
   }
 
-  #modelProvider(): ModelProvider | undefined {
-    return this.#context.model === undefined
-      ? undefined
-      : providerModelOf(this.#context.model)?.provider;
-  }
-
   #provider(): ConnectionLostNotice["provider"] {
-    return connectionLostProviderOf(this.#modelProvider());
+    return connectionLostProviderOf(this.#context.harness);
   }
 
   #limitNotice(turn: Turn, resetsAt: number | null, moved?: UsageLimitMove): Turn {
     return this.#tell(turn, {
       kind: RUN_EVENT.USAGE_LIMIT_REACHED,
       notice: {
-        agent: usageLimitAgentOf(this.#modelProvider()),
+        agent: usageLimitAgentOf(this.#context.harness),
         resetsAt,
         ...(moved === undefined ? undefined : { moved }),
       },

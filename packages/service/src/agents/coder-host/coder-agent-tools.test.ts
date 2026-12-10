@@ -1561,7 +1561,7 @@ test("start_agent naming a device by its name runs on the caller's member's own 
 
   assert.deepEqual(await start("Laptop", "call-ambiguous"), {
     status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId. ${listed}`,
+    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Ada's MacBook Pro", or its deviceId. ${listed}`,
   });
   assert.equal(agentSessions.sent.length, 0, "nothing was started");
 

@@ -237,6 +237,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
+  readonly deferredFor?: ToolGate;
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -252,7 +253,7 @@ interface ToolSpec<Name extends string> {
 
 type Served = Pick<
   CatalogTool,
-  "gates" | "alwaysLoad" | "content" | "watched" | "refused" | "variant"
+  "gates" | "alwaysLoad" | "deferredFor" | "content" | "watched" | "refused" | "variant"
 >;
 
 function served<const Name extends string>(
@@ -470,6 +471,7 @@ const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 const CATALOG = [
   served(INBOX_TOOLS.POST, postThreadDoor, {
     ...OWN_THREADS_LOADED,
+    deferredFor: TOOL_GATE.MANAGER,
     variant: (_experiments, open) =>
       open.has(TOOL_GATE.MANAGER)
         ? MANAGER_POST_THREAD_TOOL
@@ -649,6 +651,12 @@ export function listedTool(
   const spec = tool.variant(standing.experiments, standing.open);
 
   return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
+}
+
+export function loadsFirst(tool: CatalogTool, standing: AgentStanding): boolean {
+  if (tool.alwaysLoad !== true) return false;
+
+  return tool.deferredFor === undefined || !standing.open.has(tool.deferredFor);
 }
 
 export function offeredTools(standing: AgentStanding): readonly CatalogTool<ServedTool>[] {

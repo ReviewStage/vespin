@@ -68,7 +68,7 @@ const SLACK_FILE_REFUSAL = {
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
 
-export const SLACK_MANNERS =
+const SLACK_MANNERS =
   "Talk in Slack like a coworker, not a report: casual, plain words, the answer first. Most " +
   "replies are one or two short messages of a sentence or two each, one call per message, and " +
   "rarely more than three. Leave out how you found it, file paths, numbers, and caveats unless " +

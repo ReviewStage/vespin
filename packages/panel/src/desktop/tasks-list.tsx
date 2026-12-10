@@ -859,6 +859,16 @@ export function TasksList({
         managers: managers.grouped,
         now,
       }),
+    [
+      filter,
+      display,
+      tasks.me,
+      tasks.workspace?.id,
+      listTasks.taskSections,
+      directory,
+      managers,
+      now,
+    ],
   );
 
   const drawsSettled = settledRowsDrawn(groups);

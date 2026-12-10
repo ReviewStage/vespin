@@ -70,7 +70,7 @@ export function WorkedFor({
           {workingTime(endedAt - startedAt)}
         </span>
         {WORKED_SEPARATOR}
-        <Time at={endedAt} look={TIME_LOOK.DAY} now={now} />
+        <Time at={endedAt} look={TIME_LOOK.DAY} now={now} hint={false} />
       </NoteLine>
     </Tooltip>
   );

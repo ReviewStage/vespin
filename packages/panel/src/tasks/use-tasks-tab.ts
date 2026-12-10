@@ -104,6 +104,7 @@ import {
   type HomeRoute,
   type UnknownWorkspaceRoute,
   useBoardRoute,
+  useMachinesRoute,
   usePersonRoute,
 } from "../workspace-routes.js";
 import { inboxItemHomeQueryOptions, taskByNumberQueryOptions } from "./agent-reads.js";
@@ -466,6 +467,7 @@ export function useTasksTab(input: {
   const routedInbox = useInboxRoute();
   const backs = useNarrowBacks(narrowRoom);
   const routedBoard = useBoardRoute();
+  const routedMachines = useMachinesRoute();
   const routedPerson = usePersonRoute();
   const pagesNow = useRef({ board: routedBoard, person: routedPerson });
   useLayoutEffect(() => {
@@ -978,6 +980,7 @@ export function useTasksTab(input: {
   const routedOver =
     routedAdmin.open ||
     routedBoard.open ||
+    routedMachines.open ||
     routedPerson.userId !== undefined ||
     routedAutomations.open;
 
@@ -1465,6 +1468,7 @@ export function useTasksTab(input: {
     const step = stepOf(target);
 
     if (routedBoard.open) turnBoard(step, true);
+    else if (routedMachines.open) routedMachines.onTurn(step, true);
     else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
     else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
     else if (input.homeView.open && boundFor === undefined) turnHome(step, true);

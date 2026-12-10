@@ -281,6 +281,17 @@ machines, with your account, so New task starts there in each of your
 signed-in apps; only apps signed in to your account read it, and it is
 deleted with your account.
 
+A machine running Vespin's host may also send us, as it checks in, how much of
+its CPU and memory is in use, as two whole percentages of the whole machine,
+never which processes use them, their names, or any path. We keep only the
+latest reading, replaced at its next check-in (and cleared by one that carries
+none), and it is deleted with your account. The Machines page shows each
+machine of a workspace's members to that workspace's members, yours to your
+teammates and theirs to you: its name, its kind, whether it is online, its
+latest reading while it is, and the agents at work on it in that workspace
+that the reader can already see. It never shows an agent of another workspace
+or of your personal account.
+
 When such an agent starts, it runs on the Claude Code or Codex login already
 set up on that machine, never on a credential you saved in Vespin: we send that
 machine none of your Anthropic or OpenAI credentials, and its work counts
@@ -833,8 +844,7 @@ below, become unreachable at once and are purged from storage within about a
 minute. Deleting an agent deletes its transcript at once. Deleting an agent asks Vercel to delete
 its sandbox and the drive holding its checkout; where that fails or does not
 finish in time, the delete goes ahead anyway, and the sandbox and drive may
-remain. Archiving an agent deletes neither: its sandbox and drive are deleted once
-they have gone seven days unused, as any agent's are. A sandbox keeps no snapshot; the snapshots of one made
+remain. Sandboxes and drives are deleted shortly after an agent is archived, or after 7 days of inactivity. A sandbox keeps no snapshot; the snapshots of one made
 before that changed otherwise expire and are removed seven days after they
 were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace

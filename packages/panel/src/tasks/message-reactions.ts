@@ -1,9 +1,15 @@
 import type { AgentMessageReaction } from "@repo/features/agent-wire";
 import { createContext } from "react";
 
+export interface MessageReactor {
+  readonly agentId: string;
+  readonly name: string;
+}
+
 export interface MessageReactionShown {
+  readonly kind: string;
   readonly emoji: string;
-  readonly names: readonly string[];
+  readonly reactors: readonly MessageReactor[];
 }
 
 export type MessageReactions = ReadonlyMap<string, readonly MessageReactionShown[]>;
@@ -16,18 +22,18 @@ export function messageReactionsOf(
   given: readonly AgentMessageReaction[] | undefined,
 ): MessageReactions {
   if (given === undefined || given.length === 0) return NO_MESSAGE_REACTIONS;
-  const shown = new Map<string, Map<string, string[]>>();
+  const shown = new Map<string, Map<string, MessageReactionShown>>();
 
-  for (const reaction of given) {
-    const faces = shown.get(reaction.messageId) ?? new Map<string, string[]>();
-    faces.set(reaction.emoji, [...(faces.get(reaction.emoji) ?? []), reaction.name]);
-    shown.set(reaction.messageId, faces);
+  for (const { messageId, kind, emoji, agentId, name } of given) {
+    const kinds = shown.get(messageId) ?? new Map<string, MessageReactionShown>();
+    const standing = kinds.get(kind);
+    kinds.set(kind, {
+      kind,
+      emoji,
+      reactors: [...(standing?.reactors ?? []), { agentId, name }],
+    });
+    shown.set(messageId, kinds);
   }
 
-  return new Map(
-    [...shown].map(([messageId, faces]) => [
-      messageId,
-      [...faces].map(([emoji, names]) => ({ emoji, names })),
-    ]),
-  );
+  return new Map([...shown].map(([messageId, kinds]) => [messageId, [...kinds.values()]]));
 }

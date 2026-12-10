@@ -41,7 +41,7 @@ import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -96,11 +96,11 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
+import { isAskDmThread, openChatAskInSlackThread, slackAnswerer } from "./slack-chat-asks.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
 import { type SlackMentionNaming, slackTextsNamed } from "./slack-mention-names.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
-import { askDmIn, rewriteThreadDm, settledLine, threadDmAt } from "./thread-dms.js";
 
 const SLACK_EVENT = { APP_MENTION: "app_mention", MESSAGE: "message" } as const;
 
@@ -148,7 +148,7 @@ const SLACK_REPLY = {
   NO_MEMBER: `I couldn't find you in a ${PRODUCT_NAME} workspace connected to this Slack. Connect your Slack account in ${PRODUCT_NAME}'s Settings › Integrations, then write to me again.`,
   UNREAD_TEAMMATE: `I couldn't reach Slack to check who you are, so I didn't act on that. Please write to me again in a minute.`,
   NOT_TEAMMATE: `I only take work from full members of this Slack workspace, so I didn't act on that.`,
-  NOT_RECIPIENT: `This thread was sent to another ${PRODUCT_NAME} member, so I didn't post your reply.`,
+  ASK_DM: `Replies here no longer reach this ask, so I didn't act on that. Answer it in ${PRODUCT_NAME}.`,
 } as const;
 
 const SLACK_REPLY_GUIDE = [
@@ -791,6 +791,19 @@ const sendToAgent = Effect.fnUntraced(function* (
     ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
     : undefined;
 
+  const root = chat?.threadRoot ?? null;
+
+  const answered =
+    root !== null &&
+    (yield* answerChatAskByReply(addressed, userId, agent.value.id, root, attachments));
+
+  if (answered) {
+    yield* touchSlackAgentThread(kept);
+    yield* bot.react(addressed.channel, addressed.ts, HEARD_EMOJI);
+
+    return;
+  }
+
   const sent = yield* Effect.result(
     steerAgent(
       yield* routedSessions(userId),
@@ -960,7 +973,7 @@ const startFromSlack = Effect.fnUntraced(function* (
   });
 });
 
-const dmReplyAnswers = Effect.fnUntraced(function* (
+const replyAnswers = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
   userId: string,
   itemId: string,
@@ -979,96 +992,47 @@ const dmReplyAnswers = Effect.fnUntraced(function* (
       ? inboxThreadSend(thread, draft, readersItem(item, userId))?.answers
       : replayed.answers;
 
-  if (answers === undefined) return undefined;
-
-  const askDm = yield* hostedStoreOrUnavailable(
-    askDmIn(answers.ask, { channel: addressed.channel, threadTs: threadOf(addressed) }),
-  );
-
-  const asked = thread.find((message) => message.id === answers.ask);
-
-  return Option.isNone(askDm) || asked === undefined
-    ? undefined
-    : { answers, askDm: askDm.value, asked };
+  return answers;
 });
 
-const postDmReply = Effect.fnUntraced(function* (
+const answerChatAskByReply = Effect.fnUntraced(function* (
   addressed: SlackAddressed,
-  words: string,
-  userId: string,
-  itemId: string,
+  member: string,
+  agentId: string,
+  root: string,
   attachments: readonly AgentAttachment[],
 ) {
-  const writer = storeWriter({ tools: CODER_TOOL_SET });
-  const said = { text: words, clientKey: addressed.eventId, attachments };
+  const itemId = yield* openChatAskInSlackThread(agentId, {
+    channelId: addressed.channel,
+    root,
+    before: addressed.ts,
+  });
 
-  const plain = Effect.as(
-    messageAsMember(writer, userId, itemId, { ...said, answersNothing: true }),
-    undefined,
-  );
+  if (Option.isNone(itemId)) return false;
+  const answerer = yield* slackAnswerer(itemId.value, Option.some(member));
 
-  const answering = yield* dmReplyAnswers(addressed, userId, itemId, attachments);
+  if (Option.isNone(answerer)) return false;
+  const answers = yield* replyAnswers(addressed, answerer.value, itemId.value, attachments);
 
-  if (answering === undefined) return yield* plain;
+  if (answers === undefined) return false;
 
-  return yield* messageAsMember(writer, userId, itemId, {
-    ...said,
-    answers: answering.answers,
-  }).pipe(
-    Effect.as(answering),
+  return yield* messageAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    answerer.value,
+    itemId.value,
+    {
+      text: addressed.text,
+      clientKey: addressed.eventId,
+      attachments,
+      answers,
+    },
+  ).pipe(
+    Effect.as(true),
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
-      () => plain,
+      () => Effect.succeed(false),
     ),
   );
-});
-
-const replyToThreadDm = Effect.fnUntraced(function* (
-  bot: SlackWorkspaceBot,
-  addressed: SlackAddressed,
-  dm: { readonly itemId: string; readonly organizationId: string; readonly to: string | undefined },
-) {
-  const thread = threadOf(addressed);
-  const member = yield* bot.memberOf(addressed.teamId, addressed.slackUserId);
-
-  if (Option.isNone(member)) {
-    yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
-
-    return;
-  }
-
-  if (member.value !== dm.to) {
-    yield* bot.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NOT_RECIPIENT));
-
-    return;
-  }
-
-  const attachments = yield* sharedFiles(bot, addressed.files);
-  const naming = yield* mentionNaming(bot, addressed, dm.organizationId, member.value);
-  const [words = addressed.text] = yield* slackTextsNamed(naming, [addressed.text]);
-
-  const posted = yield* Effect.result(
-    postDmReply(addressed, words, member.value, dm.itemId, attachments),
-  );
-
-  if (Result.isFailure(posted)) {
-    yield* bot.reply(addressed.channel, thread, refusalReply("post your reply", posted.failure));
-
-    return;
-  }
-
-  yield* bot.react(addressed.channel, addressed.ts, HEARD_EMOJI);
-  const answered = posted.success;
-
-  if (answered === undefined) return;
-  const { asked } = answered;
-
-  yield* rewriteThreadDm(
-    answered.askDm,
-    dm.itemId,
-    { id: asked.id, text: asked.text, ask: asked.ask },
-    settledLine(INBOX_ASK_STATUS.ANSWERED),
-  ).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 });
 
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
@@ -1093,16 +1057,10 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     return;
   }
 
-  if (addressed.threadTs !== undefined) {
-    const dm = yield* threadDmAt(addressed.channel, addressed.threadTs);
+  if (addressed.threadTs !== undefined && (yield* isAskDmThread(addressed.channel, thread))) {
+    yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.ASK_DM));
 
-    if (Option.isSome(dm)) {
-      const bot = yield* slack.forWorkspace(dm.value.organizationId);
-
-      if (bot.connected) yield* replyToThreadDm(bot, addressed, dm.value);
-
-      return;
-    }
+    return;
   }
 
   const email = yield* Effect.cached(answering.userEmail(addressed.slackUserId));

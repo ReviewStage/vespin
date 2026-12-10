@@ -53,6 +53,7 @@ import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
@@ -523,6 +524,64 @@ it.layer(SUITE)("an automation's runs", (it) => {
         assert.deepEqual(
           [yield* stateOf("run-sandbox"), yield* stateOf("own-sandbox")],
           [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE],
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's agent archived an hour ago has its sandbox released by the sweep, while one archived since or unarchived keeps its sandbox",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openAutomation();
+        const usedAt = new Date(yield* Clock.currentTimeMillis);
+
+        const openedAgent = (sandboxName: string) =>
+          Effect.gen(function* () {
+            const made = yield* createAgent(owner, {
+              taskId: null,
+              workspaceId,
+              idempotencyKey: randomUUID(),
+              model: SOL,
+              effort: "low",
+              repository: null,
+              descriptionSnapshot: null,
+              prompt: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            });
+
+            const agentId = Option.getOrThrow(made).agent.id;
+
+            yield* recordAgentSandboxOpen(agentId, {
+              sandboxName,
+              at: usedAt,
+              writtenBefore: usedAt,
+            });
+
+            return agentId;
+          });
+
+        const archivedLong = yield* openedAgent("archived-long-sandbox");
+        const archivedSince = yield* openedAgent("archived-since-sandbox");
+        const unarchived = yield* openedAgent("unarchived-sandbox");
+
+        yield* archiveAgent(owner, archivedLong, true);
+        yield* archiveAgent(owner, unarchived, true);
+        yield* archiveAgent(owner, unarchived, false);
+        yield* TestClock.adjust("59 minutes");
+        yield* archiveAgent(owner, archivedSince, true);
+        yield* TestClock.adjust("1 minute");
+        yield* releaseUnusedSandboxes(yield* Clock.currentTimeMillis);
+
+        const stateOf = (sandboxName: string) =>
+          Effect.map(agentSandboxRelease(sandboxName), (row) => Option.getOrThrow(row).state);
+
+        assert.deepEqual(
+          [
+            yield* stateOf("archived-long-sandbox"),
+            yield* stateOf("archived-since-sandbox"),
+            yield* stateOf("unarchived-sandbox"),
+          ],
+          [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE, AGENT_SANDBOX_STATE.LIVE],
         );
       }),
   );

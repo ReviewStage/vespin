@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
@@ -34,7 +35,7 @@ import {
 } from "@repo/features/agent-parts";
 import type { QueuedMessage } from "@repo/features/agent-queue-wire";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
-import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
+import { noticeHarnessOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import {
   agentAtWork,
@@ -354,7 +355,7 @@ import {
   MessagePlaceProvider,
   useMessageReveal,
 } from "./message-links.js";
-import { MessageReactionsOn } from "./message-reactions.js";
+import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -1895,10 +1896,12 @@ export function TurnWorkRows({
   parts,
   moving,
   delegation,
+  reactions,
 }: {
   parts: readonly AgentPart[];
   moving: boolean;
   delegation: DelegationDoors | undefined;
+  reactions: MessageReactions;
 }): React.JSX.Element {
   const rows = useMemo(() => workRows(parts, moving), [parts, moving]);
 
@@ -1910,9 +1913,11 @@ export function TurnWorkRows({
   );
 
   return (
-    <MessageContent>
-      <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
-    </MessageContent>
+    <MessageReactionsOn value={reactions}>
+      <MessageContent>
+        <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+      </MessageContent>
+    </MessageReactionsOn>
   );
 }
 
@@ -2384,6 +2389,7 @@ function AgentTranscriptView({
   ended: turnEnded,
   endReason = FAILURE_REASON.OTHER,
   keyProvider,
+  noticeHarness,
   onOpenApiKeys,
   onRetry,
   onOlder,
@@ -2433,6 +2439,7 @@ function AgentTranscriptView({
   ended?: EndLineParts | undefined;
   endReason?: FailureReason;
   keyProvider?: ModelProvider | undefined;
+  noticeHarness?: Harness | undefined;
   onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
@@ -2476,12 +2483,13 @@ function AgentTranscriptView({
     lastPart?.kind === AGENT_PART.USAGE_LIMIT && lastPart.notice.resetsAt === null;
 
   const limitEnded = turnEnded?.failure === AGENT_FAILURE.PLAN_LIMIT;
-  const ended = endsOnNotice || limitEnded ? undefined : turnEnded;
 
   const limitNotice =
-    limitEnded && !endsOnNotice ? (
-      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(keyProvider), resetsAt: null }} />
+    limitEnded && !endsOnNotice && noticeHarness !== undefined ? (
+      <UsageLimitNotice notice={{ agent: usageLimitAgentOf(noticeHarness), resetsAt: null }} />
     ) : undefined;
+
+  const ended = endsOnNotice || limitNotice !== undefined ? undefined : turnEnded;
 
   useTurnEndSaid(ended, working);
 
@@ -3104,6 +3112,7 @@ function AgentTabView({
 
   const name = agentName(agent, models);
   const keyProvider = providerOf(agent.model);
+  const noticeHarness = noticeHarnessOf(agent.runtime, agent.model);
   const tab = useRef<HTMLElement>(null);
   useReplySaid({
     messages: transcript.messages,
@@ -3311,6 +3320,7 @@ function AgentTabView({
                                   }
                                   endReason={endLineReason(standing.failure, starter)}
                                   keyProvider={keyProvider}
+                                  noticeHarness={noticeHarness}
                                   onOpenApiKeys={
                                     onOpenApiKeys === undefined
                                       ? undefined

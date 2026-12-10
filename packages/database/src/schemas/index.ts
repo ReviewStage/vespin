@@ -166,6 +166,8 @@ export * from "./task-read.js";
 
 export * from "./task-section.js";
 
+export * from "./task-stall.js";
+
 export * from "./thread-read.js";
 
 export * from "./usage.js";

@@ -46,6 +46,7 @@ import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
   harnessNameOf,
+  noticeHarnessOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
   usageLimitAgentOf,
@@ -137,7 +138,6 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
-  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -533,7 +533,7 @@ function deviceNameRefusal(
   const why =
     matched === 0
       ? `no device of the member's or their teammates' is named ${named}`
-      : `${matched} devices are named ${named}, so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId`;
+      : `${matched} devices are named ${named}, so name the one you mean by its owner's name, as "Ada's MacBook Pro", or its deviceId`;
 
   const theirs =
     devices.length === 0
@@ -712,7 +712,7 @@ const START_RUNS_ON_WORDS =
   `Where the agent runs: ${IN_THE_CLOUD_WORDS} for the cloud, ` +
   `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for one of the ` +
   "member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or " +
-  `its owner's, as "Dean's MacBook Pro", or ` +
+  `its owner's, as "Ada's MacBook Pro", or ` +
   `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; it ` +
   "must be online, and a name matching none of those devices, or several, is refused with " +
   "them listed. An agent started on a teammate's Mac is theirs. " +
@@ -737,7 +737,8 @@ const START_CHOICE_FIELDS = {
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
           "Leave it and effort out to run on your own model and effort, or with from on the " +
-          "model of the agent it starts from.",
+          "model of the agent it starts from, unless the developer asked for a model or an " +
+          "effort, or their instructions or memory name one.",
       ),
     ),
     effort: Schema.optionalKey(
@@ -974,10 +975,8 @@ export const START_PAYER_WORDS =
 export const START_AGENT_TOOL = {
   name: AGENT_TOOL.START_AGENT,
   description:
-    "Start a new agent on the task its taskId names, your own or another of your workspace, " +
-    "on the task's description itself with no prompt, or on the prompt given in the " +
-    "description's place, with the note after either and any pictures images names, which it sees as " +
-    `images. ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
+    "Start a new agent on a task of your workspace, on its description or on the prompt given " +
+    `in its place. ${START_LEAVES_TASK_WORDS} ` +
     "Start it on the task you work on, by your own taskId, for any part of that task's work, even one " +
     "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
     "name another task only for work unrelated to it, or where the developer asked for that, and for " +
@@ -986,14 +985,10 @@ export const START_AGENT_TOOL = {
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
     "The agent messages you when it finishes or needs you. " +
-    "Leave model and effort out, so it runs on your own, unless the developer asked for a model or " +
-    "an effort, or their instructions or memory name one. " +
     `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
-    "With from, it starts from another agent instead: it continues an agent (or worker) that failed, " +
-    "ended, or ran out of context, with mode continue, which stops it, or forks one with mode fork at a " +
-    "messageId to try another direction while it goes on; one already continued may be continued again, and the answer names " +
-    "the earlier continuations (earlierContinuations). A start from another agent copies its work " +
-    "and summarizes its transcript, so it may take a minute to answer.",
+    "Use from to continue an agent that failed, ended, or ran out of context, again if need be, " +
+    "or to fork one; that start copies its work and summarizes its transcript, so it may take a " +
+    "minute to answer.",
   inputSchema: START_AGENT_INPUT,
 } as const;
 
@@ -1011,8 +1006,8 @@ export const LIST_MODELS_TOOL = {
     `a ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on your own, never on it. ` +
     "Call it before you name a model, an effort, or a context window, which you name only where the " +
     `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
-    `${AGENT_TOOL.UPDATE_AGENT}: an agent on Claude Code runs Claude models alone, and one on ` +
-    "Codex GPT models alone, with no fast version, and neither takes a choice of context window.",
+    `${AGENT_TOOL.UPDATE_AGENT}: its own provider's models alone, and only the speeds and ` +
+    "context windows its harness takes.",
   inputSchema: LIST_MODELS_INPUT,
 } as const;
 
@@ -1029,9 +1024,7 @@ export const UPDATE_TASK_TOOL = {
     "work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their " +
     "asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still " +
     "in use unless the developer asked for it. A task is never archived: a settled one stands Done " +
-    "or Canceled. A block is Linear's: the blocker's work comes first and the task it blocks waits " +
-    "on it, as advice, never a lock. Both tasks must be in your workspace, a task never blocks " +
-    "itself, and a block that would close a cycle is refused. A child task works in its parent's " +
+    "or Canceled. A block is advice, never a lock. A child task works in its parent's " +
     "repository, so a parent working in another is refused, as is one under which the task would " +
     "descend from itself. A task's Manager stands apart from its assignee: name another Manager " +
     "to hand the task to it, or null to take it from under its Manager. Answers the task as it " +
@@ -1354,9 +1347,14 @@ function usageLimitWords(notice: UsageLimitNotice): string {
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
-  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+  const harness = noticeHarnessOf(undefined, agent.model);
 
-  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
+  if (harness === undefined) return undefined;
+
+  return usageLimitWords({
+    agent: usageLimitAgentOf(harness),
+    resetsAt: turn.waitsUntil.getTime(),
+  });
 }
 
 interface EntryWords {

@@ -16,6 +16,11 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
 import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import { machineName } from "@repo/features/machine-name";
+import {
+  chatReactionCard,
+  chatReactionEmoji,
+  chatReactionWords,
+} from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
@@ -56,7 +61,6 @@ import {
   TURN_ROW,
   type TurnRow,
 } from "@repo/features/turn-rows";
-import { andList } from "@repo/features/words";
 import { keyWordsIn } from "@repo/features/workspace-key";
 import {
   APP_ICON_STAND_IN,
@@ -215,7 +219,7 @@ import {
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
-import type { MessageReactionShown } from "./message-reactions.js";
+import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
 import { ServerCard } from "./server-card.js";
@@ -1579,6 +1583,27 @@ function SentCall({
   );
 }
 
+function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
+  return {
+    kind,
+    emoji,
+    count: reactors.length,
+    reacted: false,
+    by: reactors.map(({ name }) => name),
+  };
+}
+
+function reactorActor({ agentId, name }: MessageReactor): Actor {
+  return {
+    kind: ACTOR_KIND.AGENT,
+    agentId,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+    face: undefined,
+  };
+}
+
 export function CallReactions({
   reactions,
 }: {
@@ -1587,16 +1612,25 @@ export function CallReactions({
   return (
     <div className="tool-reactions mb-item-gap ml-transcript-gutter">
       <ReactionRow>
-        {reactions.map((reaction) => (
-          <ReactionChip
-            key={reaction.emoji}
-            emoji={reaction.emoji}
-            count={reaction.names.length}
-            label={`${andList(reaction.names)} reacted ${reaction.emoji}`}
-            card={{ who: andList(reaction.names), what: `reacted ${reaction.emoji}` }}
-            reacted={false}
-          />
-        ))}
+        {reactions.map((reaction) => {
+          const counted = reactionCountOf(reaction);
+
+          return (
+            <ReactionChip
+              key={reaction.kind}
+              emoji={chatReactionEmoji(counted)}
+              count={counted.count}
+              label={chatReactionWords(counted)}
+              card={{
+                ...chatReactionCard(counted),
+                reactors: reaction.reactors.map((reactor) => (
+                  <ActorRef key={reactor.agentId} actor={reactorActor(reactor)} chip />
+                )),
+              }}
+              reacted={false}
+            />
+          );
+        })}
       </ReactionRow>
     </div>
   );
