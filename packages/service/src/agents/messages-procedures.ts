@@ -2,6 +2,7 @@ import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
@@ -37,7 +38,6 @@ import {
   AGENT_CURSOR_START,
   AGENT_KIND,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentMessagesAnswer,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -312,7 +312,7 @@ const mirroredReply = (
   agent: Agent,
   threadRoot: string,
   messageId: string | undefined,
-  words: { readonly text: string; readonly attachments?: readonly AgentAttachment[] },
+  words: { readonly text: string; readonly attachments?: readonly HandedFile[] },
 ) =>
   Effect.gen(function* () {
     const names = yield* readAccountNames([userId]);
@@ -322,7 +322,7 @@ const mirroredReply = (
     yield* postChatReplyToSlack(agent, threadRoot, words.text, {
       member,
       messageId,
-      attachments: (words.attachments ?? []).filter((file) => file.data !== ""),
+      attachments: words.attachments ?? [],
     });
   });
 
