@@ -72,6 +72,7 @@ import { pageTab } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Equal, Option, Schema } from "effect";
 import {
+  Activity,
   type ComponentProps,
   type ReactNode,
   type RefObject,
@@ -764,7 +765,7 @@ function PagePaneBody({
   page: PageLine;
   findActive: boolean;
   beside?: ReactNode;
-  bar?: HTMLElement | null | undefined;
+  bar?: { readonly room: HTMLElement | null; readonly shown: boolean } | undefined;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -1048,9 +1049,14 @@ function PagePaneBody({
         ) : (
           <>
             {beside === undefined || beside === null ? null : <PaneBar path={beside} />}
-            {bar === null
+            {bar.room === null
               ? null
-              : createPortal(<PaneBarActions actions={tools} menu={barMenu} />, bar)}
+              : createPortal(
+                  <Activity mode={bar.shown ? "visible" : "hidden"}>
+                    <PaneBarActions actions={tools} menu={barMenu} />
+                  </Activity>,
+                  bar.room,
+                )}
           </>
         )}
         <div className="page-view-row relative flex min-h-0 flex-1">

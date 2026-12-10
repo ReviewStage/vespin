@@ -84,7 +84,10 @@ export function PaneBarActions({
   const drop = useMenu(true);
 
   return (
-    <div className={cn(ACTIONS, LOOSE_ACTIONS)}>
+    <div
+      className={cn(ACTIONS, LOOSE_ACTIONS)}
+      {...(menu === undefined ? undefined : drop.contextMenu())}
+    >
       {actions}
       {menu === undefined ? null : <BarMenu menu={menu} drop={drop} />}
     </div>

@@ -1990,7 +1990,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
-                bar={shown ? barRoom : null}
+                bar={barRoom === undefined ? undefined : { room: barRoom, shown }}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
