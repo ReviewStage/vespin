@@ -11,7 +11,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import { answerEditOf } from "@repo/features/inbox-settled-asks";
@@ -649,6 +649,7 @@ function filesOf(
   if (sent !== undefined || message.attachments === undefined) return sent;
 
   const files = message.attachments.map((file) => {
+    if (isUploadedAttachment(file)) return { name: file.name, mediaType: file.mediaType };
     const id = crypto.randomUUID();
     keepPictureRead(client, agentId, id, fileUrl(file));
 

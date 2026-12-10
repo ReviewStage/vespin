@@ -1,4 +1,8 @@
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  type AgentAttachment,
+  isUploadedAttachment,
+  type UploadedAttachment,
+} from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
@@ -49,6 +53,7 @@ import { useSteadyDoor, useSteadyDoors, useSteadyList } from "../steady-door.js"
 import {
   type AttachedFiles,
   type AttachedFilesOptions,
+  type FileUploader,
   useAttachedFiles,
 } from "../use-attached-files.js";
 import {
@@ -115,7 +120,7 @@ type PickerOptions = Omit<
   "editor" | "room" | "words" | "placeholder" | "keywords" | "onNote"
 >;
 
-interface MessageBoxOptions extends PickerOptions {
+interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends PickerOptions {
   readonly draft: BoxWords;
   readonly setDraft: (text: string) => void;
   readonly placeholder: string;
@@ -123,7 +128,8 @@ interface MessageBoxOptions extends PickerOptions {
   readonly maxLength: number;
   readonly onSubmit: () => void;
   readonly held?: boolean | undefined;
-  readonly holder?: AttachedFilesOptions["holder"];
+  readonly holder?: NoInfer<AttachedFilesOptions<Uploaded>["holder"]>;
+  readonly upload?: FileUploader<Uploaded> | undefined;
   readonly takesFiles?: boolean | undefined;
   readonly keywords?: readonly string[] | undefined;
   readonly onKey?: ((event: KeyboardEvent) => boolean) | undefined;
@@ -136,10 +142,10 @@ interface MessageBoxOptions extends PickerOptions {
   readonly pooledAs?: string | undefined;
 }
 
-interface Drawn {
-  readonly options: MessageBoxOptions;
+interface Drawn<Uploaded extends UploadedAttachment> {
+  readonly options: MessageBoxOptions<Uploaded>;
   readonly words: BoxWords;
-  readonly inWords: BoxFiles;
+  readonly inWords: BoxFiles<Uploaded>;
   readonly module: DescriptionEditorModule | undefined;
   readonly pickers: ComposerPickers;
   readonly takesFocus: boolean;
@@ -148,18 +154,18 @@ interface Drawn {
 
 const DRAWN: unique symbol = Symbol("message-box drawn");
 
-export interface MessageBoxControl {
+export interface MessageBoxControl<Uploaded extends UploadedAttachment = never> {
   readonly editor: RefObject<ComposerEditorHandle | undefined>;
   readonly room: RefObject<HTMLDivElement | null>;
   readonly frame: RefObject<HTMLElement | null>;
-  readonly files: AttachedFiles;
+  readonly files: AttachedFiles<Uploaded>;
   readonly dictation: DictationControl;
   readonly dictating: boolean;
   readonly note: { readonly note: ComposerNote; readonly cut: boolean } | undefined;
   readonly quiet: () => void;
   readonly folds: (below: FoldWidth) => boolean;
   readonly handBack: (set: (open: boolean) => void) => (open: boolean) => void;
-  readonly [DRAWN]: Drawn;
+  readonly [DRAWN]: Drawn<Uploaded>;
 }
 
 function hiddenPresses(
@@ -305,8 +311,8 @@ export function ComposerActions({ children }: { children: ReactNode }): React.JS
   );
 }
 
-interface BoxFiles {
-  readonly beside: readonly AgentAttachment[];
+interface BoxFiles<Uploaded extends UploadedAttachment> {
+  readonly beside: readonly (AgentAttachment | Uploaded)[];
   readonly field: ComposerFieldFiles | undefined;
   readonly viewer: ReactNode;
 }
@@ -317,7 +323,11 @@ function markersOf(text: string): string {
     .join(" ");
 }
 
-function useBoxFiles(takes: boolean, words: BoxWords, files: AttachedFiles): BoxFiles {
+function useBoxFiles<Uploaded extends UploadedAttachment>(
+  takes: boolean,
+  words: BoxWords,
+  files: AttachedFiles<Uploaded>,
+): BoxFiles<Uploaded> {
   const { attachments } = files;
   const chips = attachmentChips(attachments);
   const markers = useWordsOf(words, (text) => (takes ? markersOf(text) : ""));
@@ -332,13 +342,22 @@ function useBoxFiles(takes: boolean, words: BoxWords, files: AttachedFiles): Box
       names,
       chip: shown.chip,
       copies: {
-        copied: files.known,
+        copied: (name) => {
+          const file = files.known(name);
+
+          return file === undefined || isUploadedAttachment(file) ? undefined : file;
+        },
         pasted: (pasted) => files.adopt(copiedFiles(pasted)),
         linked: (pictures) => files.adopt(linkedFiles(pictures)),
         copiedAlone: (name, words) => {
           const file = files.known(name);
 
-          if (file === undefined || file.data === "" || !file.mediaType.startsWith("image/"))
+          if (
+            file === undefined ||
+            isUploadedAttachment(file) ||
+            file.data === "" ||
+            !file.mediaType.startsWith("image/")
+          )
             return;
           const url = Promise.resolve(`data:${file.mediaType};base64,${file.data}`);
           copyPictureWithWordsThroughShell(words, url).catch(() => undefined);
@@ -362,11 +381,11 @@ function BoxFoot({
   return <ComposerFoot {...foot} counter={{ length, limit }} />;
 }
 
-function BoxField({
+function BoxField<Uploaded extends UploadedAttachment>({
   box,
   onEnter,
 }: {
-  box: MessageBoxControl;
+  box: MessageBoxControl<Uploaded>;
   onEnter: () => void;
 }): React.JSX.Element {
   const { options, words, module, pickers, takesFocus, say, inWords } = box[DRAWN];
@@ -412,7 +431,9 @@ function BoxField({
   );
 }
 
-export function useMessageBox(options: MessageBoxOptions): MessageBoxControl {
+export function useMessageBox<Uploaded extends UploadedAttachment = never>(
+  options: MessageBoxOptions<Uploaded>,
+): MessageBoxControl<Uploaded> {
   const editor = useRef<ComposerEditorHandle | undefined>(undefined);
   const room = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLElement>(null);
@@ -429,8 +450,9 @@ export function useMessageBox(options: MessageBoxOptions): MessageBoxControl {
   const takesFiles = options.takesFiles !== false;
   const words = options.draft;
 
-  const files = useAttachedFiles({
+  const files = useAttachedFiles<Uploaded>({
     holder: options.holder,
+    upload: options.upload,
     held: options.held === true || !takesFiles,
     onRefusal: (words) => say(SAID.FILE, words),
     words: words.get(),
@@ -499,7 +521,7 @@ export function useMessageBox(options: MessageBoxOptions): MessageBoxControl {
   };
 }
 
-export function MessageBox({
+export function MessageBox<Uploaded extends UploadedAttachment = never>({
   box,
   look,
   className,
@@ -517,7 +539,7 @@ export function MessageBox({
   notes,
   ...frame
 }: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
-  box: MessageBoxControl;
+  box: MessageBoxControl<Uploaded>;
   look?: ComposerLook | undefined;
   className?: string | undefined;
   head?: ReactNode;
@@ -663,14 +685,14 @@ export function MessageBox({
   );
 }
 
-export function MessageField({
+export function MessageField<Uploaded extends UploadedAttachment = never>({
   box,
   look = COMPOSER_LOOK.INPUT,
   className,
   invalid,
   ...frame
 }: Omit<HTMLAttributes<HTMLElement>, "className" | "children"> & {
-  box: MessageBoxControl;
+  box: MessageBoxControl<Uploaded>;
   look?: ComposerLook | undefined;
   className?: string | undefined;
   invalid?: boolean | undefined;

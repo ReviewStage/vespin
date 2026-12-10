@@ -12,6 +12,8 @@ import {
   agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
+  isUploadedAttachment,
+  type MessageAttachment,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -45,7 +47,7 @@ const UNANSWERED: AgentQueueAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERE
 
 const NO_MESSAGES: readonly QueuedMessage[] = [];
 
-function filesOf(change: AgentQueueChange): readonly AgentAttachment[] {
+function filesOf(change: AgentQueueChange): readonly MessageAttachment[] {
   if (change.change !== QUEUE_CHANGE.ADD && change.change !== QUEUE_CHANGE.EDIT) return [];
 
   return change.attachments ?? [];
@@ -62,14 +64,14 @@ function keepLandedFiles(
   owner: string,
   queue: AgentQueue,
   messageId: string,
-  attachments: readonly AgentAttachment[],
+  attachments: readonly MessageAttachment[],
 ): void {
   const landed = queue.messages.find((message) => message.id === messageId);
 
   for (const [index, file] of (landed?.files ?? []).entries()) {
     const held = attachments[index];
 
-    if (file.id === undefined || held === undefined) continue;
+    if (file.id === undefined || held === undefined || isUploadedAttachment(held)) continue;
 
     if (pictureNow(client, owner, file.id).kind !== PICTURE_STATE.READY) {
       keepPictureRead(client, owner, file.id, fileUrl(held));
@@ -129,7 +131,8 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
     const drawnAs = files.map((file) => {
       const id = crypto.randomUUID();
-      keepPictureRead(queryClient, agentId, id, fileUrl(file));
+
+      if (!isUploadedAttachment(file)) keepPictureRead(queryClient, agentId, id, fileUrl(file));
 
       return id;
     });

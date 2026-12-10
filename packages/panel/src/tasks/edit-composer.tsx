@@ -3,7 +3,7 @@ import {
   RESTORE_FILES_SHORT_WORDS,
   RESTORE_FILES_WORDS,
 } from "@repo/features/agent-rewind-model";
-import type { AgentAttachment, AgentTranscriptMessage } from "@repo/features/agent-wire";
+import type { AgentTranscriptMessage, MessageAttachment } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   Checkbox,
@@ -53,7 +53,7 @@ export interface EditComposerDoors {
   readonly onCancel: () => void;
   readonly onSend: (
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     restoreFiles: boolean,
   ) => void;
 }
@@ -62,7 +62,7 @@ const noop = () => undefined;
 
 function unheld(
   line: readonly LineAttachment[],
-  files: readonly AgentAttachment[],
+  files: readonly MessageAttachment[],
 ): readonly LineAttachment[] {
   const free = [...files];
 
@@ -77,10 +77,10 @@ function unheld(
 }
 
 function joined(
-  files: readonly AgentAttachment[],
+  files: readonly MessageAttachment[],
   line: readonly LineAttachment[],
   dropped: readonly string[],
-): readonly AgentAttachment[] {
+): readonly MessageAttachment[] {
   const joining = unheld(
     line.filter((each) => !dropped.includes(each.key)),
     files,
@@ -105,7 +105,7 @@ export function EditComposer({
   const [resumed] = useState(() => kept !== EMPTY_DRAFT);
   const [draft, setDraft] = useState(() => (resumed ? kept.text : words));
 
-  const [attachments, setAttachments] = useState<readonly AgentAttachment[]>(() =>
+  const [attachments, setAttachments] = useState<readonly MessageAttachment[]>(() =>
     resumed
       ? joined(kept.attachments, line.attachments, kept.dropped ?? [])
       : line.attachments.map((each) => each.attachment),
@@ -115,7 +115,7 @@ export function EditComposer({
   held.current = { ...held.current, text: draft, attachments };
   const offered = useRef(new Set(line.attachments.map((each) => each.key)));
 
-  const keep = (text: string, files: readonly AgentAttachment[]) => {
+  const keep = (text: string, files: readonly MessageAttachment[]) => {
     const dropped = [
       ...held.current.dropped.filter((key) => !line.attachments.some((each) => each.key === key)),
       ...unheld(line.attachments, files)

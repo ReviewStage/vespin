@@ -12,13 +12,13 @@ import {
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
-  type AgentAttachment,
   type AgentChangesPeople,
   type AgentPullRequest,
   type AgentRunsOnRequest,
   type AgentSummary,
   CONTEXT_WINDOW,
   type ListedAgent,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
@@ -652,7 +652,7 @@ export interface AgentsControl {
   onContinueDraft: (
     sourceId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
   ) => string;
   onSuggestDraft: (
     suggestion: DraftSuggestion,
@@ -673,7 +673,7 @@ export interface AgentsControl {
     draftId: string,
     prompt: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -691,7 +691,7 @@ export interface AgentsControl {
     fork: AgentFork,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -701,7 +701,7 @@ export interface AgentsControl {
     suggestion: DraftSuggestion,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -746,7 +746,7 @@ export interface AgentsControl {
 export interface AgentDraft {
   readonly id: string;
   readonly prompt: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly fork?: AgentFork | undefined;
@@ -793,7 +793,7 @@ function taskDraft(
 export interface HandedDraft {
   readonly id: string;
   readonly prompt: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
@@ -915,7 +915,7 @@ interface PendingStart {
 type AgentContinuer = (
   agentId: string,
   note?: string,
-  attachments?: readonly AgentAttachment[],
+  attachments?: readonly MessageAttachment[],
   choice?: ModelChoice,
 ) => Promise<Failure | undefined>;
 
@@ -923,11 +923,11 @@ interface PendingContinue {
   on: string;
   key: string;
   note: string | undefined;
-  attachments: readonly AgentAttachment[];
+  attachments: readonly MessageAttachment[];
   choice: ModelChoice | undefined;
 }
 
-function sameFiles(a: readonly AgentAttachment[], b: readonly AgentAttachment[]): boolean {
+function sameFiles(a: readonly MessageAttachment[], b: readonly MessageAttachment[]): boolean {
   return a.length === b.length && a.every((file, index) => file === b[index]);
 }
 
@@ -1391,7 +1391,7 @@ export function useAgents(input: {
   const onContinueDraft = (
     sourceId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
   ): string => {
     const joins = draft?.fork?.agentId === sourceId && draft.fork.messageId === undefined;
     const adds = words.trim() !== "" || attachments.length > 0;
@@ -1575,7 +1575,7 @@ export function useAgents(input: {
     draftId: string,
     prompt: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -1642,7 +1642,7 @@ export function useAgents(input: {
     fork: AgentFork,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -1675,7 +1675,7 @@ export function useAgents(input: {
     suggestion: DraftSuggestion,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
