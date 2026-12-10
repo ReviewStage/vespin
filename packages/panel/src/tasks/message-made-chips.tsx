@@ -4,10 +4,18 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
-import { GLYPH_INK, GlyphSlot, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
+import {
+  GLYPH_INK,
+  GlyphSlot,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextButton,
+} from "@repo/ui";
 import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { MADE_KIND, type MadeThing } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -70,41 +78,45 @@ function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors):
   return link === undefined ? undefined : linkChip(link.href, link.words, doors);
 }
 
-function Turn(): ReactNode {
-  return (
-    <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
-      <CornerDownRightIcon />
-    </GlyphSlot>
-  );
+const SHOWN_BEFORE_MORE = 3;
+
+function everyUnder(thing: MadeThing): readonly MadeThing[] {
+  return underOf(thing).flatMap((each) => [each, ...everyUnder(each)]);
 }
 
-function MadeBranches({
-  under,
+function chipsOf(
+  things: readonly MadeThing[],
+  stepOf: WorkspaceStepOf,
+  doors: MentionDoors,
+): ReactNode {
+  return things.map((thing) => (
+    <Fragment key={thingKey(thing)}>{chipOf(thing, stepOf, doors)}</Fragment>
+  ));
+}
+
+function MadeChips({
+  every,
   stepOf,
   doors,
 }: {
-  under: readonly MadeThing[];
+  every: readonly MadeThing[];
   stepOf: WorkspaceStepOf;
   doors: MentionDoors;
 }): ReactNode {
-  if (under.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const hidden = every.length - SHOWN_BEFORE_MORE;
+
+  if (open || hidden <= 1) return chipsOf(every, stepOf, doors);
 
   return (
-    <div className="ms-ui-24 flex min-w-0 flex-col gap-ui-4">
-      {under.map((thing) => {
-        const chip = chipOf(thing, stepOf, doors);
-
-        return chip === undefined ? null : (
-          <Fragment key={thingKey(thing)}>
-            <div className="flex min-w-0 items-center gap-ui-4">
-              <Turn />
-              {chip}
-            </div>
-            <MadeBranches under={underOf(thing)} stepOf={stepOf} doors={doors} />
-          </Fragment>
-        );
-      })}
-    </div>
+    <>
+      {chipsOf(every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        <TextButton aria-expanded={false} onClick={() => setOpen(true)}>
+          <ReplayUnmask>{`+${hidden} more`}</ReplayUnmask>
+        </TextButton>
+      </Text>
+    </>
   );
 }
 
@@ -112,25 +124,23 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
   const doors = useMentionDoors();
   const stepOf = useWorkspaceStepOf();
 
-  const tops = (made ?? NOTHING_UNDER).filter(
-    (thing) => chipOf(thing, stepOf, doors) !== undefined,
-  );
+  const every = (made ?? NOTHING_UNDER)
+    .flatMap((thing) => [thing, ...everyUnder(thing)])
+    .filter((thing) => chipOf(thing, stepOf, doors) !== undefined);
 
-  const [only] = tops;
-
-  if (only === undefined) return null;
-  const alone = tops.length === 1 && underOf(only).length === 0;
+  if (every.length === 0) return null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-ui-4" data-message-made="">
-      <div className="flex min-w-0 items-center gap-ui-4">
-        <Turn />
+    <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
+      <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
+        <CornerDownRightIcon />
+      </GlyphSlot>
+      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
         </Text>
-        {alone ? chipOf(only, stepOf, doors) : null}
+        <MadeChips every={every} stepOf={stepOf} doors={doors} />
       </div>
-      {alone ? null : <MadeBranches under={tops} stepOf={stepOf} doors={doors} />}
     </div>
   );
 }
