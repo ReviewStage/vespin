@@ -497,7 +497,7 @@ main() {
     require_macos_version "$(sw_vers -productVersion 2>/dev/null || true)"
   fi
   if [ "$kernel" = "Darwin" ] && app_runs_host "$(id -u)"; then
-    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Machines.\n'
+    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Your machines.\n'
     return 0
   fi
   require_own_account

@@ -1,8 +1,11 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
-import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
+import {
+  type PictureToKeep,
+  readConversationPicture,
+} from "@repo/database/models/conversation-pictures";
 import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
@@ -10,6 +13,8 @@ import {
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
@@ -28,7 +33,7 @@ import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
-import type { SlackBot } from "../../slack/slack-bot.js";
+import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
@@ -40,6 +45,7 @@ import {
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import {
   askWords,
   INBOX_REFUSAL,
@@ -296,6 +302,60 @@ function chatAttachmentsOf(
   });
 }
 
+const SLACK_PICTURE_NAME = "picture";
+
+const SLACK_EXTENSION: ReadonlyMap<string, string> = new Map(Object.entries(MEDIA_EXTENSION));
+
+function slackPictureOf(
+  conversationId: string,
+  attachment: ManagerChatAttachment,
+  number: number,
+): Effect.Effect<readonly SlackUpload[], StoreFailure | BlobStoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const extension = SLACK_EXTENSION.get(attachment.mediaType);
+
+    if (!("id" in attachment) || extension === undefined) return [];
+    const stored = yield* readConversationPicture(conversationId, attachment.id);
+
+    if (Option.isNone(stored)) return [];
+    const bytes = yield* attachmentBytes(stored.value.body);
+
+    if (Option.isNone(bytes) || bytes.value.byteLength > SANDBOX_DOOR_MAX_BYTES) return [];
+    const title = attachment.caption ?? attachment.name;
+
+    return [
+      {
+        name: `${SLACK_PICTURE_NAME}-${number}.${extension}`,
+        ...(title === undefined || title === "" ? undefined : { title }),
+        bytes: bytes.value,
+      },
+    ];
+  });
+}
+
+function sharedInSlack(text: string, pictures: readonly ChatPicture[]): readonly ChatPicture[] {
+  return pictures
+    .flatMap((each) =>
+      descriptionAttachmentOf(each.path) === undefined
+        ? [{ each, at: text.indexOf(each.path) }]
+        : [],
+    )
+    .sort((one, other) => one.at - other.at)
+    .map(({ each }) => each);
+}
+
+function slackPicturesOf(conversationId: string, pictures: readonly ChatPicture[]) {
+  return Effect.map(
+    Effect.forEach(pictures, (picture, index) =>
+      slackPictureOf(conversationId, picture.attachment, index + 1).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed((): readonly SlackUpload[] => []),
+      ),
+    ),
+    (each) => each.flat(),
+  );
+}
+
 function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
@@ -442,6 +502,7 @@ export function runSendToUser(
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
         messageId: written.id,
+        pictures: slackPicturesOf(manager.conversationId, sharedInSlack(text, pictures)),
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;

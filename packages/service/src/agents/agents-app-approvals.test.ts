@@ -10,6 +10,8 @@ import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_PERMISSION_MODE,
   APPROVAL_ANSWER,
+  APPROVAL_STATUS,
+  approvalAnswerAnswerSchema,
   PERMISSION_MODE_APPLIES,
 } from "@repo/features/agent-approval-wire";
 import { agentAnswerSchema } from "@repo/features/agent-wire";
@@ -33,7 +35,11 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const approvalPath = (approvalId: string) => `/api/agents/{id}/approvals/${approvalId}`;
 
-const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, requestId: string) =>
+const asked = (
+  started: Effect.Success<ReturnType<typeof messagedAgent>>,
+  requestId: string,
+  connection?: string,
+) =>
   Effect.gen(function* () {
     yield* recordApprovalAsked({
       conversationId: started.target.conversationId,
@@ -46,6 +52,7 @@ const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, reques
       description: null,
       input: { command: "git push --force" },
       commandPrefix: null,
+      ...(connection === undefined ? undefined : { connection }),
       at: new Date(yield* Clock.currentTimeMillis),
     });
     const pending = yield* listPendingApprovals(started.owner, started.agent.id);
@@ -120,6 +127,32 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
       assert.deepEqual(agentSessions.answered, []);
       assert.equal((yield* listPendingApprovals(owner, agent.id)).length, 1);
     }),
+  );
+
+  it.effect(
+    "an answer to a connection's confirmation is kept for the waiting call, never written to the runner, and allows it once",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const started = yield* messagedAgent(agentSessions, { running: true });
+        const { agent, ask, owner } = started;
+        const approvalId = yield* asked(started, "request-gmail", "gmail");
+
+        const answered = readAnswer(
+          approvalAnswerAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(approvalPath(approvalId), owner, {
+              method: "POST",
+              id: agent.id,
+              body: { answer: APPROVAL_ANSWER.ALLOW_FOR_AGENT },
+            }),
+          ),
+        );
+
+        assert.equal(answered.approval.status, APPROVAL_STATUS.ALLOWED);
+        assert.deepEqual(agentSessions.answered, []);
+      }),
   );
 
   it.effect(

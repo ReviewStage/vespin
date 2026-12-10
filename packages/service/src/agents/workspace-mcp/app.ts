@@ -11,6 +11,7 @@ import {
   EXCESS_KEYS,
   HTTP_METHOD,
   isRecord,
+  isWireString,
   type UnparsedWireValue,
   type WireRecord,
 } from "@repo/wire";
@@ -123,6 +124,8 @@ interface RpcError {
 }
 
 type RpcAnswer = Result.Result<object, RpcError>;
+
+const CALLER_TOOL_USE_KEY = "claudecode/toolUseId";
 
 function fieldOf(value: UnparsedWireValue, field: string): UnparsedWireValue {
   return isRecord(value) ? value[field] : undefined;
@@ -338,9 +341,16 @@ function integrationServer(connection: string): McpServer {
       }
 
       const input = fieldOf(params, "arguments");
+      const toolUseId = fieldOf(fieldOf(params, "_meta"), CALLER_TOOL_USE_KEY);
 
       return Effect.map(
-        callConnectionTool(admitted, connection, call.success.name, isRecord(input) ? input : {}),
+        callConnectionTool(
+          admitted,
+          connection,
+          call.success.name,
+          isRecord(input) ? input : {},
+          isWireString(toolUseId) ? toolUseId : undefined,
+        ),
         (answered) =>
           Result.succeed(
             Result.isSuccess(answered) ? answered.success : refusedCall(answered.failure),
