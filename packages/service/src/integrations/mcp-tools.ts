@@ -31,6 +31,14 @@ const END_TIMEOUT = Duration.seconds(2);
 
 const DESCRIPTION_MAX_CHARS = 8000;
 
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
+
+const UNREADABLE_SDK_CODES: ReadonlySet<SdkErrorCode> = new Set([
+  SdkErrorCode.InvalidResult,
+  SdkErrorCode.UnsupportedResultType,
+  SdkErrorCode.ListPaginationExceeded,
+]);
+
 const MESSAGE_MAX_CHARS = 200;
 
 const CREDENTIAL_PATTERN = /bearer\s|xox[a-z]-|[A-Za-z0-9_+=-]{32,}/i;
@@ -208,14 +216,6 @@ interface McpSession {
   ) => Effect.Effect<CallToolResult, McpToolsFailure>;
 }
 
-const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
-
-const UNREADABLE_SDK_CODES: ReadonlySet<SdkErrorCode> = new Set([
-  SdkErrorCode.InvalidResult,
-  SdkErrorCode.UnsupportedResultType,
-  SdkErrorCode.ListPaginationExceeded,
-]);
-
 function signedIn(credential: McpCredential): Readonly<Record<string, string>> {
   return credential === undefined ? {} : { [credential.header]: credential.value };
 }
@@ -244,7 +244,7 @@ function fetchThrough(
       return new Response(
         NULL_BODY_STATUSES.has(response.status)
           ? null
-          : Stream.toReadableStreamWith(response.stream, context),
+          : Stream.toReadableStreamWith(response.stream, context, { signal: sent.signal }),
         { status: response.status, headers: response.headers },
       );
     });
