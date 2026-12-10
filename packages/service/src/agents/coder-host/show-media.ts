@@ -10,6 +10,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../../core.js";
@@ -25,16 +26,13 @@ import {
 } from "./inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 
-export const TRANSCRIPT_FULL_WORDS = `this transcript already keeps ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION / 1_000_000} MB of pictures, recordings, and sound clips, as many as it may.`;
-
 const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
   NO_FILE: "Not shown: no such file in your sandbox:",
   NOT_IMAGE:
     "Not shown: that file is not a PNG, JPEG, or WebP image whose header states its size, a WebM or H.264 MP4 video whose video track states its size, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
-  TOO_LARGE: `Not shown: a picture is kept up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB. Take a picture smaller, such as the viewport only, or as a JPEG; record a video or a sound clip shorter or smaller, such as a clip as an M4A or an MP3; and show it again:`,
+  TOO_LARGE: `Not shown: a picture is kept up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. Take a picture smaller, such as the viewport only, or as a JPEG; record a video or a sound clip shorter or smaller, such as a clip as an M4A or an MP3; and show it again:`,
   UNREADABLE_FILE: "Not shown: that file could not be read from your sandbox:",
-  FULL: `Not shown: ${TRANSCRIPT_FULL_WORDS}`,
   UNAVAILABLE: "Not shown: the files could not be kept just now. The call may be made again.",
 } as const;
 
@@ -67,7 +65,7 @@ export const SHOW_MEDIA_TOOL = {
     "A flow, such as clicking through a form, is shown as a WebM recording, such as Playwright's `page.screencast.start({ path })` once the page has drawn, which the transcript plays. " +
     "A sound clip you made, such as a voice or a sound effect, is shown the same way, for the developer to hear: " +
     "no model hears sound, so its caption says what it holds. " +
-    `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB. ` +
+    `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
     "Never show a picture of a secret. A Markdown image in your reply shows nothing; this is the one " +
     "way to show a picture, a recording, or a sound clip in your transcript. " +
     `It answers each file's id, which ${AGENT_TOOL.POST_THREAD} draws in place of a path, so another agent of your workspace you hand the id to may draw it in its own thread.`,
@@ -95,7 +93,9 @@ function readPicture(
 ): Effect.Effect<Result.Result<PictureToKeep, string>, BlobStoreFailure, AttachmentUploads> {
   return Effect.gen(function* () {
     const read = yield* storeSandboxImage(binding.sandbox, path, {
-      maxBytes: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
+      maxBytes: MAX_MEDIA_FILE_BYTES,
+      maxBytesOf: (type) =>
+        isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES,
       sniff: sniffMediaType,
       refusals: {
         NO_FILE: SHOW_MEDIA_REFUSAL.NO_FILE,
@@ -148,7 +148,7 @@ export function runShowMedia(
 
     const kept = yield* keepStoredPictures(binding.target, pictures);
 
-    if (Option.isNone(kept)) return showMediaRejected(SHOW_MEDIA_REFUSAL.FULL);
+    if (Option.isNone(kept)) return showMediaRejected(SHOW_MEDIA_REFUSAL.UNAVAILABLE);
 
     const answer = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
