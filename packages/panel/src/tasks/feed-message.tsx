@@ -4,6 +4,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
+  type InboxSlackAuthor,
   threadAnswered,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -64,6 +65,7 @@ export type FeedWriter =
   | {
       readonly kind: typeof FEED_WRITER.PERSON;
       readonly who: { readonly userId: string; readonly name: string } | undefined;
+      readonly slackAuthor?: InboxSlackAuthor | undefined;
     };
 
 interface WriterParts {
@@ -94,8 +96,9 @@ function AgentFace({
 
 function usePersonParts(
   who: { readonly userId: string; readonly name: string } | undefined,
+  slackAuthor: InboxSlackAuthor | undefined,
 ): WriterParts {
-  const person = usePerson(who);
+  const person = usePerson(who, slackAuthor);
 
   return {
     avatar: <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />,
@@ -104,7 +107,10 @@ function usePersonParts(
 }
 
 function useWriterParts(writer: FeedWriter): WriterParts {
-  const person = usePersonParts(writer.kind === FEED_WRITER.PERSON ? writer.who : undefined);
+  const person = usePersonParts(
+    writer.kind === FEED_WRITER.PERSON ? writer.who : undefined,
+    writer.kind === FEED_WRITER.PERSON ? writer.slackAuthor : undefined,
+  );
 
   if (writer.kind === FEED_WRITER.PERSON) return person;
   const { subject, models, onOpen } = writer;
@@ -241,7 +247,11 @@ export function AskAnswerMessage({
     <InboxPictures itemId={item.id} control={images}>
       <FeedMessage
         messageId={message.id}
-        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
+        writer={{
+          kind: FEED_WRITER.PERSON,
+          who: message.member,
+          slackAuthor: message.slackAuthor,
+        }}
         at={message.createdAt}
         continues={continues}
         settled={settled}
@@ -476,7 +486,7 @@ export function HeldItemMessage({
 
   const writer: FeedWriter = byAgent
     ? { kind: FEED_WRITER.AGENT, ...agent }
-    : { kind: FEED_WRITER.PERSON, who: message.member };
+    : { kind: FEED_WRITER.PERSON, who: message.member, slackAuthor: message.slackAuthor };
 
   return (
     <FeedMessage

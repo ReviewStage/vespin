@@ -16,6 +16,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { KeptPicture } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import {
   decodeMention,
@@ -39,12 +40,13 @@ import {
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
+import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../storage/attachment-uploads.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
-import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
+import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -193,15 +195,34 @@ export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
   return out + text.slice(at);
 });
 
+function openedIn(agent: Agent, clientKey: string) {
+  const [messageId] = managerChatIdsOf(clientKey);
+
+  return agent.kind === AGENT_KIND.MANAGER && messageId !== undefined
+    ? { kind: LINK_DESTINATION.MESSAGE, agentId: agent.id, messageId }
+    : { kind: LINK_DESTINATION.AGENT, agentId: agent.id };
+}
+
 const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   reach: SlackReach,
+  clientKey: string,
   input: SendSlackMessageInput,
   text: string,
   files: readonly SlackUpload[],
 ) {
   const { bot, agent } = reach;
   const unsent = new Set<SlackUpload>();
-  const said = { text: slackClipped(text, NOTIFICATION_CHARS), blocks: [slackMarkdownBlock(text)] };
+
+  const opener = yield* workspaceStepOf(agent.userId, agent.organizationId).pipe(
+    Effect.map((step) => [slackOpenInBlock(linkOf(openedIn(agent, clientKey), step))]),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => []),
+  );
+
+  const said = {
+    text: slackClipped(text, NOTIFICATION_CHARS),
+    blocks: [slackMarkdownBlock(text), ...opener],
+  };
 
   const content = {
     ...said,
@@ -374,7 +395,7 @@ export function runSendSlackMessage(
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
       const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);
       const uploads = files.success.map((file) => file.upload);
-      const posted = yield* postedMessage(reach, read.success, text, uploads);
+      const posted = yield* postedMessage(reach, call.clientKey, read.success, text, uploads);
 
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);
       const { message, threadTs, keptFor, unsent } = posted.success;

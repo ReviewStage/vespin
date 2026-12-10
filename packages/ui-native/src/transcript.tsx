@@ -1,5 +1,6 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
+import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -650,36 +651,51 @@ function ChannelSaid({
           drawing={drawing}
         />
       )}
-      {wordless || inboxReply !== undefined ? null : (
-        <MessageMenu
-          words={item.words}
-          at={item.at}
-          link={drawing.messageLink?.(item.place.row)}
-          more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
-          groups={reacting}
-          width={width}
-        >
-          <View>
-            <MessageWords>
-              <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
-                <Markdown
-                  words={words}
-                  look={MARKDOWN_LOOK.CONVERSATION}
-                  typed={!sender.manager}
-                  linkCards
-                  repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
-                  onOpenLink={drawing.onOpenLink}
-                  width={width}
-                  wordPictures={item.wordPictures}
-                  wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                  after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
-                />
-              </PictureOriginProvider>
-            </MessageWords>
-          </View>
-        </MessageMenu>
-      )}
+      {wordless || inboxReply !== undefined
+        ? null
+        : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) =>
+            piece.kind === CHAT_PIECE.PICTURES ? (
+              <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
+                <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                  <ShownRun media={piece.pictures} drawing={drawing} />
+                </PictureOriginProvider>
+              </HeldLeadProvider>
+            ) : (
+              <MessageMenu
+                key={index}
+                words={item.words}
+                at={item.at}
+                link={drawing.messageLink?.(item.place.row)}
+                more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+                groups={reacting}
+                width={width}
+              >
+                <View>
+                  <MessageWords>
+                    <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                      <Markdown
+                        words={piece.text}
+                        look={MARKDOWN_LOOK.CONVERSATION}
+                        typed={!sender.manager}
+                        linkCards
+                        repository={drawing.repository}
+                        linkStanding={drawing.linkStanding}
+                        onOpenLink={drawing.onOpenLink}
+                        width={width}
+                        wordPictures={item.wordPictures}
+                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+                        after={
+                          pieces.slice(index + 1).every((each) => each.kind !== CHAT_PIECE.WORDS)
+                            ? editedAfter(item, sender.name, drawing)
+                            : undefined
+                        }
+                      />
+                    </PictureOriginProvider>
+                  </MessageWords>
+                </View>
+              </MessageMenu>
+            ),
+          )}
       {chatAsk === undefined || chatAsk === null ? null : (
         <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
       )}
@@ -1657,12 +1673,35 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
   readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
+  readonly onOpenEditHistory?: ((edited: EditedMessage) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
+}
+
+export interface EditedMessage {
+  readonly messageId: string;
+  readonly by: string;
+  readonly text: string;
+  readonly editedAt: number;
+}
+
+function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
+  const open = drawing.onOpenEditHistory;
+  const editedAt = item.kind === TRANSCRIPT_ITEM.SAID ? item.editedAt : undefined;
+
+  if (editedAt === undefined) return undefined;
+
+  const edited = { messageId: item.place.row, by, text: item.words, editedAt };
+
+  return {
+    words: CHAT_EDIT_WORDS.EDITED,
+    heard: CHAT_EDIT_WORDS.HISTORY_SHOW,
+    onPress: open === undefined ? undefined : () => open(edited),
+  };
 }
 
 export type MessageItem = Extract<

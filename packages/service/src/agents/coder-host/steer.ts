@@ -20,7 +20,9 @@ import {
   taskNamesOf,
   unarchiveAgentFrom,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { type LineFileRead, lineRead } from "@repo/database/models/attached-file-parts";
+import { readConversationStoredFile } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageOfLine,
@@ -46,7 +48,8 @@ import {
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
@@ -102,7 +105,7 @@ import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
 export interface SteerLine {
   readonly text: string;
   readonly clientKey: string;
-  readonly attachments?: readonly AgentAttachment[] | undefined;
+  readonly attachments?: readonly HandedFile[] | undefined;
   readonly sender: LineSender;
   readonly metadata?: AwaitingLineMetadata | undefined;
   readonly serverWords?: string | undefined;
@@ -709,6 +712,15 @@ const handedFileOf = (conversationId: string, file: LineFileRead) =>
     if (file.data !== undefined) return [{ name, mediaType, data: file.data, kept }];
 
     if (kept === undefined || !("id" in kept)) return [];
+
+    if (isPlayedType(mediaType)) {
+      const stored = yield* readConversationStoredFile(conversationId, kept.id);
+
+      return Option.isNone(stored)
+        ? []
+        : [{ name, mediaType, data: "", kept, stored: stored.value }];
+    }
+
     const picture = yield* readConversationPictureBytes(conversationId, kept.id);
 
     return Option.isNone(picture)

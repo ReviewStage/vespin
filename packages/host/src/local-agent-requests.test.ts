@@ -217,4 +217,54 @@ describe("answeredLocalAgentRequest", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(NODE)),
   );
+
+  it.effect(
+    "fetches a stored file from its presigned address into the agent's attachments, and keeps nothing past its stated size or outside them",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { root, layout } = yield* staged;
+        const asked: string[] = [];
+        const url = "https://store.blob.example/attachments/recording.mp4?signature=fixture";
+
+        const client = HttpClient.make((request) =>
+          Effect.sync(() => {
+            asked.push(request.url);
+
+            return HttpClientResponse.fromWeb(request, new Response("the recording's bytes"));
+          }),
+        );
+
+        const fetched = (path: string, byteCount = 21) =>
+          answeredLocalAgentRequest(layout, anchorsUnder(root), BOX, {
+            kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+            args: { path, url, mode: 0o600, byteCount },
+          }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+
+        const own = yield* fetched(`${layout.attachments}/line/0-recording.mp4`);
+        const outside = yield* fetched(`${layout.checkoutPath}/recording.mp4`);
+        const overlong = yield* fetched(`${layout.attachments}/line/1-recording.mp4`, 8);
+
+        assert.deepStrictEqual(
+          [
+            own,
+            outside,
+            overlong,
+            asked,
+            yield* fileSystem.readFileString(`${layout.attachments}/line/0-recording.mp4`),
+            yield* fileSystem.readDirectory(`${layout.attachments}/line`),
+            yield* fileSystem.exists(`${layout.checkoutPath}/recording.mp4`),
+          ],
+          [
+            { kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE, fetched: true },
+            { kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE, fetched: false },
+            { kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE, fetched: false },
+            [url, url],
+            "the recording's bytes",
+            ["0-recording.mp4"],
+            false,
+          ],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
 });

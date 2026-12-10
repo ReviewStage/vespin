@@ -36,6 +36,7 @@ import {
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -156,6 +157,27 @@ const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PA
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
+  it.effect("a picture keeps the place in the words it was written at", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.` }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.equal(line?.text, "Before.\n\n\n\nAfter.");
+
+      assert.deepEqual(
+        line?.attachments.map((file) => ("at" in file ? file.at : undefined)),
+        [9],
+      );
+    }),
+  );
+
   it.effect("a picture in a reply on a Slack-mirrored thread is shared in that Slack thread", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
@@ -186,7 +208,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         }
       };
 
-      const transfer = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+      const transfer = slackFileTransferFake();
       yield* linkSlackInstallation({
         organizationId: manager.organizationId,
         teamId: "T0001",

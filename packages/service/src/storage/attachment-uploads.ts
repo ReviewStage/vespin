@@ -189,6 +189,58 @@ export function readLandedUpload(
   });
 }
 
+export interface StreamedBody {
+  readonly stream: ReadableStream<Uint8Array>;
+  readonly byteCount: number;
+}
+
+export function landStream(
+  pathname: string,
+  body: StreamedBody,
+  terms: { readonly contentType: string; readonly maxBytes: number },
+): Effect.Effect<Option.Option<LandedUpload>, BlobStoreFailure> {
+  return Effect.gen(function* () {
+    if (body.byteCount > terms.maxBytes) {
+      yield* Effect.promise(() => body.stream.cancel().catch(() => undefined));
+
+      return Option.none();
+    }
+
+    const hash = createHash("sha256");
+    const sampler = mediaSampler();
+    let byteCount = 0;
+
+    const counted = body.stream.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, controller) => {
+          byteCount += chunk.byteLength;
+
+          if (byteCount > body.byteCount) {
+            controller.error(new Error("landStream: the body ran past its stated size."));
+
+            return;
+          }
+
+          hash.update(chunk);
+          sampler.take(chunk);
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+
+    const store = yield* BlobStore;
+    yield* store.putStream(pathname, counted, terms.contentType);
+
+    if (byteCount !== body.byteCount) {
+      yield* store.delete([pathname]);
+
+      return Option.none();
+    }
+
+    return Option.some({ byteCount, sha256: hash.digest("hex"), sample: sampler.sample() });
+  });
+}
+
 export function copiedUpload(
   blobKey: string,
   contentType: string,
