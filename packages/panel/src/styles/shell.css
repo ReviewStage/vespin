@@ -291,6 +291,7 @@
   .desktop-task
   > .side-panel[data-full-screen="true"] {
   margin-left: 0;
+  background: var(--side-panel-ground);
 }
 
 :where(:root):not([data-ui-room="narrow"])
