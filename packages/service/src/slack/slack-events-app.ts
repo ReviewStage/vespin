@@ -108,6 +108,7 @@ const SLACK_RETRY_HEADER = "x-slack-retry-num";
 
 const BlockActionsSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.BLOCK_ACTIONS),
+  trigger_id: Schema.optionalKey(Schema.String),
   user: Schema.Struct({ id: Schema.String, team_id: Schema.optionalKey(Schema.String) }),
   team: Schema.optionalKey(Schema.NullOr(Schema.Struct({ id: Schema.String }))),
   container: Schema.optionalKey(
@@ -410,7 +411,7 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     choice.item,
     {
       text: "",
-      clientKey: actionId,
+      clientKey: press.trigger_id ?? actionId,
       attachments: [],
       answers,
       heardFrom,
