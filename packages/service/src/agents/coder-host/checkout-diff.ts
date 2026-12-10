@@ -105,7 +105,7 @@ export function checkoutDiffFiles(output: string): CheckoutDiffFiles {
 
   const partial = room
     .map((section) => (finished ? section : section.slice(0, -1)))
-    .filter((section) => section.length > 0);
+    .filter((section) => section.length > 1);
 
   return {
     files: [...kept, ...partial.map((section) => fileOf(section, false))],

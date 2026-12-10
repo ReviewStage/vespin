@@ -221,6 +221,11 @@ test.each([
     ],
     listed: { path: "data/fixture.json", previousPath: null, additions: 1 },
   },
+  {
+    cut: "right after its header line, which alone cannot name a renamed file",
+    next: ["diff --git a/fixture.json b/data/moved/fixture.json", ""],
+    listed: null,
+  },
 ])("a diff cut $cut lists the cut file by its whole lines", ({ next, listed }) => {
   const tail = next.join("\n");
   const length = CHECKOUT_DIFF_BOUNDS.MAX_BYTES - CUT_AFTER_BIG_FILE.length - tail.length - 1;
@@ -235,7 +240,7 @@ test.each([
     })),
     [
       { path: "data/big.json", previousPath: null, additions: 1, omitted: PATCH_OMITTED.TOO_LARGE },
-      { ...listed, omitted: PATCH_OMITTED.TOO_LARGE },
+      ...(listed === null ? [] : [{ ...listed, omitted: PATCH_OMITTED.TOO_LARGE }]),
     ],
   );
 });
