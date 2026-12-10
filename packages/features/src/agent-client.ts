@@ -31,6 +31,7 @@ import {
   AGENT_INBOX_WRITE_RENAMES,
   AGENT_NOT_FOUND_RENAMES,
   AGENT_RENAMES,
+  AGENT_REWIND_RENAMES,
   AGENT_START_RENAMES,
   type AgentAgentAnswer,
   type AgentApprovalAnswerView,
@@ -1605,7 +1606,7 @@ export class HostedAgentClient {
         body: { messageId, ...(restoreFiles ? { restoreFiles: true } : undefined) },
       },
       {
-        as: AGENT_NOT_FOUND_RENAMES,
+        as: AGENT_REWIND_RENAMES,
         deadline: restoreFiles ? HOSTED_DEADLINE.REWIND_FILES : HOSTED_DEADLINE.STEER,
       },
     );
