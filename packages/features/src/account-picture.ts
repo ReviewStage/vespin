@@ -8,6 +8,8 @@ const GOOGLE_PICTURE_SIZE = /=s\d+(-c)?$/u;
 
 const GITHUB_AVATAR_REVISION = "4";
 
+export const PERSON_PICTURE_PIXELS = 96;
+
 function httpsUrl(value: string | null | undefined): URL | undefined {
   if (value === null || value === undefined || value === "") return undefined;
   const url = parsedUrl(value);
