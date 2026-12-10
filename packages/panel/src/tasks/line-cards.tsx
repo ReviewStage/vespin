@@ -36,9 +36,9 @@ import type {
 } from "@repo/wire";
 import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
-import { CheckList, CheckRow } from "./agent-pull-request-tab.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
+import { CheckList, CheckRow } from "./pull-request-check-rows.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
 import { useMentionDoors } from "./task-mentions.js";
