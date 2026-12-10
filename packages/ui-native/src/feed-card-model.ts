@@ -51,19 +51,35 @@ interface KeyedRow {
   readonly key: string;
 }
 
+function landedAfter<Row extends KeyedRow>(kept: readonly Row[], next: readonly Row[]): Row[] {
+  const rows = [...kept];
+  const placed = new Set(kept.map((row) => row.key));
+
+  next.forEach((row, at) => {
+    if (placed.has(row.key)) return;
+    const before = next[at - 1]?.key;
+    rows.splice(rows.findIndex((each) => each.key === before) + 1, 0, row);
+    placed.add(row.key);
+  });
+
+  return rows;
+}
+
 export function rowsHoldingField<Row extends KeyedRow>(
   drawn: readonly Row[],
   next: readonly Row[],
   holding: string | undefined,
 ): readonly Row[] {
-  if (holding === undefined || next.some((row) => row.key === holding)) return next;
-  const at = drawn.findIndex((row) => row.key === holding);
-  const held = drawn[at];
+  if (holding === undefined || !drawn.some((row) => row.key === holding)) return next;
+  const nextOf = new Map(next.map((row) => [row.key, row]));
 
-  if (held === undefined) return next;
-  const staying = new Set(next.map((row) => row.key));
-  const before = drawn.slice(0, at).findLast((row) => staying.has(row.key));
-  const place = before === undefined ? 0 : next.findIndex((row) => row.key === before.key) + 1;
+  const kept = drawn.flatMap((row) => {
+    const now = nextOf.get(row.key);
 
-  return [...next.slice(0, place), held, ...next.slice(place)];
+    if (now !== undefined) return [now];
+
+    return row.key === holding ? [row] : [];
+  });
+
+  return landedAfter(kept, next);
 }
