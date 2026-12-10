@@ -1638,7 +1638,7 @@ function PaletteFilters({
           items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
           value={filter}
           onChange={onFilter}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           focus={CHOICE_BAR_FOCUS.NONE}
         />

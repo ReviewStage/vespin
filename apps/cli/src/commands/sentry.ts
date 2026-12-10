@@ -7,7 +7,7 @@ import { resolveWorkspace } from "../workspace.js";
 
 const DISCONNECT_REFUSAL = {
   [HOSTED_API_ERROR.NOT_FOUND]:
-    "The workspace holds no such Sentry installation. vespin sentry list names its installations.",
+    "Sentry installation not found in this workspace. vespin sentry list shows its installations.",
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only an owner or an admin of the workspace may disconnect its Sentry.",
 } as const;
@@ -51,7 +51,7 @@ const disconnectCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required where stdin is no terminal"),
+      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
     ),
   },
   ({ installation, yes }) =>

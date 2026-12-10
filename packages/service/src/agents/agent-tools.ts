@@ -411,7 +411,7 @@ export const START_AGENT_REFUSAL = {
     "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
   BILLING_REQUIRED: `Not started: the workspace has used its free cloud usage for the month and has no billing set up, or its last payment failed; an owner or admin sets up or manages billing in Settings › Billing, or start it on a member's Mac.`,
   DEVICE_REMOVED: `Not started: the machine it would run on was removed. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add the machine again.`,
-  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Machines.`,
+  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Your machines.`,
   NO_SOURCE:
     "Not started: no agent of your workspace has that id to start from; " +
     `${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -470,7 +470,7 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.SETUP_FAILED]: `Not started: the device it would run on couldn't set up local agents, since its download of Claude Code, Codex, or GitHub's CLI failed. It tries again by itself, so try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
-  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
   Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
   string
@@ -1287,9 +1287,7 @@ const LIST_TASKS_INPUT = Schema.Struct({
       "Only the tasks whose name holds these words, whatever their case; leave it out for all.",
     ),
   ),
-  status: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the tasks that stand here; leave it out for all."),
-  ),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
   assignee: Schema.optionalKey(
     describeWire(
       taskAssigneeWrittenSchema,

@@ -18,7 +18,7 @@ export const COMMAND_LINK_OUTCOME = {
   LEFT: "left",
 } as const;
 
-export const APP_RUNS_HOST_WORDS = `This Mac's host is run by the ${PRODUCT_NAME} app. Manage it in ${PRODUCT_NAME} › Settings › Machines.`;
+export const APP_RUNS_HOST_WORDS = `This Mac's host is run by the ${PRODUCT_NAME} app. Manage it in ${PRODUCT_NAME} › Settings › Your machines.`;
 
 export function appRefusesCommand(hostFolder: string, command: string | undefined): boolean {
   return APP_HOST_FOLDER.test(hostFolder) && !APP_COMMANDS.has(command);

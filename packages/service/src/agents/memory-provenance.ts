@@ -31,7 +31,7 @@ const MEMORY_PROVENANCE_REFUSAL = {
     "Not remembered: someone with no account in this workspace wrote on this turn from Slack, " +
     "so no member settled what it holds. Keep a fact on a turn a member's own words open.",
   UNREADABLE:
-    "Not remembered: where this turn's words came from could not be read. Carry on without it.",
+    "Not remembered: couldn't verify who wrote this turn. Carry on without it.",
 } as const;
 
 const FORGET_PROVENANCE_REFUSAL = {
@@ -45,7 +45,7 @@ const FORGET_PROVENANCE_REFUSAL = {
     "Not forgotten: someone with no account in this workspace wrote on this turn from Slack, " +
     "so no member asked for it. Forget a memory on a turn a member's own words open.",
   UNREADABLE:
-    "Not forgotten: where this turn's words came from could not be read. Carry on without it.",
+    "Not forgotten: couldn't verify who wrote this turn. Carry on without it.",
 } as const;
 
 type ProvenanceRefusals = typeof MEMORY_PROVENANCE_REFUSAL | typeof FORGET_PROVENANCE_REFUSAL;

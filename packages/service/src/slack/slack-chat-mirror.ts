@@ -193,7 +193,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (item) => chatAskBlocks(item, link),
+            onSome: (chatAsk) => chatAskBlocks(chatAsk, link),
           })
         : [];
 

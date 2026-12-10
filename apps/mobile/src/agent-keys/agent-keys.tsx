@@ -107,7 +107,7 @@ export function useAgentKeys(followed = true): AgentKeysRead {
     failed: held?.failed === true,
     retry: () =>
       void acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
-        console.error("Reading the agent keys again did not go.", cause),
+        console.error("Failed to refetch agent keys.", cause),
       ),
   };
 }

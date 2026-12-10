@@ -452,6 +452,13 @@ function followUp(input: {
   ];
 }
 
+const DIGEST_AGENT = {
+  id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
+  title: "Send the weekly digest",
+};
+
+const DIGEST_MESSAGE_ID = "fixture-digest-message-line";
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -588,6 +595,19 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
           `- The invite email is only written to the log, never sent. [Wire up the invite email](${buttonLink(FIXTURE_BUTTON.EMAIL)})\n` +
           `- The digest still counts a pending invite as a member. [Tell the digest agent](${buttonLink(FIXTURE_BUTTON.DIGEST)})`,
       },
+      toolPart(
+        "message_agent",
+        "fixture-digest-message",
+        {
+          agentId: DIGEST_AGENT.id,
+          text: "A pending invite is a `memberships` row with `state = pending`; count only `state = active` as members.",
+        },
+        {
+          status: "accepted",
+          messageId: DIGEST_MESSAGE_ID,
+          agent: { ...DIGEST_AGENT, onYourTask: false },
+        },
+      ),
     ],
   }),
 ];
@@ -600,6 +620,16 @@ const TRANSCRIPT: AppTranscript = {
     runStartedAt: STARTED_AT,
     title: "Add teammate invitations",
     caughtUp: true,
+    reactions: [
+      {
+        messageId: DIGEST_MESSAGE_ID,
+        kind: "thumbsup",
+        emoji: "👍",
+        agentId: DIGEST_AGENT.id,
+        name: DIGEST_AGENT.title,
+        model: "anthropic/claude-opus-5.5",
+      },
+    ],
   },
   pages: 1,
 };

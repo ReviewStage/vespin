@@ -26,7 +26,7 @@ export function useAgentOrigin(agentId: string, automated: boolean): AgentOrigin
     if (!failed || followed === undefined) return;
 
     void acts[ACT_KIND.AGENTS_ORIGIN_RETRY]({ agentId: followed }).catch((cause: unknown) =>
-      console.error("Reading the run that started the agent again did not go.", cause),
+      console.error("Failed to refetch the agent's origin run.", cause),
     );
   });
 

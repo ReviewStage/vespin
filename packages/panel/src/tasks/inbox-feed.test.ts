@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -12,6 +12,8 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
@@ -54,6 +56,13 @@ const AGENT: ListedAgent = {
   turnId: null,
 };
 
+const MANAGER: ListedAgent = {
+  ...AGENT,
+  id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
+  title: "Release manager",
+  kind: AGENT_KIND.MANAGER,
+};
+
 const TASKS: ListedTasksView = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -69,7 +78,7 @@ const TASKS: ListedTasksView = {
       agents: { total: 1, working: 0, pullRequestTotal: 0 },
     },
   ],
-  taskAgents: [AGENT],
+  taskAgents: [AGENT, MANAGER],
 };
 
 function note(id: string, title: string, said: readonly number[]): InboxItem {
@@ -120,6 +129,56 @@ const SENDER: InboxItem = {
   updatedAt: 6_000,
 };
 
+const SLACK_THREAD = "https://slack.com/archives/C0123/p1700000000000100";
+
+const IN_SLACK = { slackMirrored: true, slackThreadUrl: SLACK_THREAD } as const;
+
+const APART = {} as const;
+
+function managerThread(
+  seq: number,
+  text: string,
+  slack: typeof IN_SLACK | typeof APART,
+): ManagerThreadView {
+  const id = `chat-${String(seq)}`;
+
+  return {
+    agentId: MANAGER.id,
+    rootId: id,
+    rootSeq: seq,
+    latestSeq: seq,
+    replyCount: 0,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: 7_000,
+    unread: true,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: {
+      agentId: MANAGER.id,
+      id,
+      seq,
+      clientKey: id,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text,
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 7_000,
+      editedAt: null,
+      ...slack,
+    },
+    replies: [],
+    askedEarlier: [],
+  };
+}
+
 function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
@@ -148,7 +207,7 @@ function foldOf(card: HTMLElement): HTMLElement {
   return fold;
 }
 
-function handInbox(items: readonly InboxItem[]): void {
+function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
   handState(
@@ -168,7 +227,7 @@ function handInbox(items: readonly InboxItem[]): void {
         failedRuns: [],
       },
       [LIVE_READ.INBOX_ITEMS]: itemsRead(items),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
     },
   );
 }
@@ -288,4 +347,29 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
     ),
     "the mention stands as a chip that opens the agent",
   );
+});
+
+test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
+  handInbox(
+    [SUBJECT],
+    [
+      managerThread(1, "Cut the release tonight?", IN_SLACK),
+      managerThread(2, "Hold the digest a day?", APART),
+    ],
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const slackLinks = (title: string) =>
+    [...cardTitled(title).querySelectorAll<HTMLAnchorElement>("a")].filter(
+      (link) => link.textContent === "Slack",
+    );
+
+  assert.deepEqual(
+    slackLinks("Cut the release tonight?").map((link) => link.href),
+    [SLACK_THREAD],
+  );
+  assert.deepEqual(slackLinks("Hold the digest a day?"), []);
 });

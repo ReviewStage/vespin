@@ -254,6 +254,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
+  MACHINES: "machines",
   INTEGRATIONS: "integrations",
   MCP: "mcp",
   CLI: "cli",

@@ -218,13 +218,6 @@ export {
   type FeedSwipes,
 } from "./feed-card.js";
 
-export {
-  FEED_REPLIES_SHOWN,
-  type FeedCardBody,
-  type FeedThread,
-  feedCardBody,
-} from "./feed-card-model.js";
-
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";

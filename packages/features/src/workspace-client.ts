@@ -342,21 +342,6 @@ export class HostedWorkspaceClient {
     );
   }
 
-  slackBotConnect(
-    workspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.connect, admitted),
-      (answer) => answer,
-    );
-  }
-
   slackBotInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {

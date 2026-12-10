@@ -5085,6 +5085,24 @@ const findItemWaitsOn = SqlSchema.findOneOption({
     ),
 });
 
+const findItemWaitsOnOf = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ waitsOn: Schema.String, owner: Schema.String }),
+  execute: (itemId) =>
+    Database.use((db) =>
+      db
+        .select({ waitsOn: WAITS_ON, owner: inboxItem.userId })
+        .from(inboxItem)
+        .where(eq(inboxItem.id, itemId)),
+    ),
+});
+
+export function inboxItemWaitsOnOf(
+  itemId: string,
+): InboxStoreEffect<Option.Option<{ readonly waitsOn: string; readonly owner: string }>> {
+  return findItemWaitsOnOf(itemId);
+}
+
 export function inboxItemWaitsOn(itemId: string): InboxStoreEffect<Option.Option<string>> {
   return Effect.map(
     findItemWaitsOn(itemId),

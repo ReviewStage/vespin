@@ -19,6 +19,7 @@ import { cn } from "../../cn.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
+import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { type CountPart, CountParts } from "../choice/count-part.js";
 import {
   ROVING_ORIENTATION,
@@ -38,7 +39,6 @@ const CHOICE_ROLE = {
 type ChoiceRole = (typeof CHOICE_ROLE)[keyof typeof CHOICE_ROLE];
 
 export const CHOICE_BAR_LOOK = {
-  FILL: "fill",
   SEGMENTED: "segmented",
   UNDERLINE: "underline",
 } as const;
@@ -121,9 +121,8 @@ const WORDS_MORE =
   "ui-choice-bar-more absolute inset-y-0 end-0 flex items-center pointer-events-none text-muted-foreground [&>svg]:size-control-icon";
 
 const BAR_LOOK = {
-  fill: "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch @container/ui-choice-bar",
   underline:
-    "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch items-stretch @container/ui-choice-bar",
+    "flex flex-auto [.ui-collection-page-filters>&]:basis-full self-stretch items-stretch @container/ui-choice-bar",
   segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
@@ -132,11 +131,6 @@ const SEGMENTED_REACH = {
     "pointer-coarse:py-choice-reach pointer-coarse:-my-choice-reach pointer-coarse:rounded-choice-trough",
   compact:
     "pointer-coarse:py-choice-reach-compact pointer-coarse:-my-choice-reach-compact pointer-coarse:rounded-choice-trough-compact",
-} as const satisfies Record<ChoiceBarSize, string>;
-
-const FILL_GAP = {
-  regular: "gap-0.5",
-  compact: "gap-0",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 const UNDERLINE_GAP = {
@@ -149,8 +143,8 @@ const SEGMENTED_WIDTH = {
   stretch: "flex-auto w-auto",
 } as const;
 
-const FILL_TIGHT_BAR = "fold-tight:data-[fold]:gap-0";
-const FILL_TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1 fold-tight:[[data-fold]_&]:px-1.5";
+const TIGHT_BAR = "fold-tight:data-[fold]:gap-ui-12";
+const TIGHT_OPTION = "fold-tight:[[data-fold]_&]:gap-1";
 
 const OPTION = cn(
   "ui-choice-bar-option relative inline-flex items-center justify-center m-0 [border:0] [background:none]",
@@ -162,10 +156,6 @@ const OPTION = cn(
 );
 
 const OPTION_LOOK = {
-  fill: {
-    regular: "h-control py-0 px-2 gap-icon-gap-regular text-label",
-    compact: "h-choice-fill-compact py-0 px-1.5 gap-icon-gap-compact text-caption",
-  },
   segmented: {
     regular: "h-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
     compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
@@ -178,7 +168,6 @@ const OPTION_LOOK = {
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
 const OPTION_LOOK_STATE = {
-  fill: "rounded-control hover:not-disabled:not-aria-selected:not-aria-checked:bg-muted",
   segmented:
     "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
   underline: "rounded-none",
@@ -193,9 +182,7 @@ const THUMB_BOX =
   "ui-choice-bar-thumb absolute top-0 left-0 hidden [[data-thumb]_&]:block origin-top-left pointer-events-none motion-safe:[[data-thumb=sliding]_&]:[transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast)]";
 
 const THUMB_LOOK = {
-  fill: "rounded-control bg-fill-strong",
-  underline:
-    "after:absolute after:inset-x-0 after:bottom-0 after:h-ui-2 after:rounded-ui-full after:bg-foreground after:content-['']",
+  underline: UNDERLINE_BAR,
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
@@ -612,9 +599,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
 
   const step = useMeasuredFold(measured, inSteps, thumb.bar, named);
 
-  const ownFolds =
-    fold === CHOICE_BAR_FOLD.OWN &&
-    (look === CHOICE_BAR_LOOK.FILL || look === CHOICE_BAR_LOOK.UNDERLINE);
+  const ownFolds = fold === CHOICE_BAR_FOLD.OWN && look === CHOICE_BAR_LOOK.UNDERLINE;
 
   const ownFold = useOwnFold(ownFolds);
 
@@ -655,7 +640,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
     OPTION_LOOK[look][size],
     OPTION_LOOK_STATE[look],
     segmented && stretch ? OPTION_FLEX.shared : OPTION_FLEX.own,
-    tight && FILL_TIGHT_OPTION,
+    tight && TIGHT_OPTION,
   );
 
   const words = fold === CHOICE_BAR_FOLD.WORDS;
@@ -675,10 +660,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
         BAR_LOOK[look],
         segmented
           ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
-          : [
-              look === CHOICE_BAR_LOOK.UNDERLINE ? UNDERLINE_GAP[size] : FILL_GAP[size],
-              tight && FILL_TIGHT_BAR,
-            ],
+          : [UNDERLINE_GAP[size], tight && TIGHT_BAR],
         words && WORDS_BAR,
       )}
       data-look={look}

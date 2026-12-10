@@ -45,7 +45,7 @@ export const SANDBOX_CALL = {
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];
 
 function asked(call: SandboxCall | undefined): string {
-  return call === undefined ? "the sandbox" : `the sandbox's ${call}`;
+  return call === undefined ? "Sandbox call" : `Sandbox ${call} call`;
 }
 
 export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
@@ -54,7 +54,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly detail?: string;
 }> {
   override get message(): string {
-    const answer = `${asked(this.call)} was unavailable`;
+    const answer = `${asked(this.call)} failed: sandbox unavailable`;
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
@@ -64,7 +64,7 @@ export class SandboxGone extends Data.TaggedError("SandboxGone")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} found what it named gone`;
+    return `${asked(this.call)} failed: sandbox not found`;
   }
 }
 
@@ -72,7 +72,7 @@ export class SnapshotGone extends Data.TaggedError("SnapshotGone")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} found the snapshot it opens from gone`;
+    return `${asked(this.call)} failed: snapshot not found`;
   }
 }
 
@@ -80,7 +80,7 @@ export class SandboxEnding extends Data.TaggedError("SandboxEnding")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} met the sandbox stopping`;
+    return `${asked(this.call)} failed: sandbox is stopping`;
   }
 }
 
@@ -88,7 +88,7 @@ export class ImageNotReady extends Data.TaggedError("ImageNotReady")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} met an image not yet ready`;
+    return `${asked(this.call)} failed: image not ready`;
   }
 }
 
@@ -96,7 +96,7 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} found the name taken`;
+    return `${asked(this.call)} failed: sandbox name already taken`;
   }
 }
 

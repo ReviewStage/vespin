@@ -1065,6 +1065,10 @@ export function sentWords(tool: string, input: WireValue | undefined): SentWords
   return { words, note };
 }
 
+export function sentMessageIdOf(tool: string, output: WireValue | undefined): string | undefined {
+  return tool === AGENT_TOOL.MESSAGE_AGENT ? stringAt(output, "messageId") : undefined;
+}
+
 export type WorkerJobs = ReadonlyMap<string, string>;
 
 function stoppedTask(input: WireValue | undefined, jobs: WorkerJobs | undefined): string {
@@ -1569,6 +1573,8 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+  [AGENT_TOOL.REACT_TO_AGENT]: ({ input, output }) =>
+    namedCall(CALL_KIND.AGENT_REACT, input, output, "name"),
   [AGENT_TOOL.EDIT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>

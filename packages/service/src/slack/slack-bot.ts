@@ -49,6 +49,7 @@ const SLACK_METHOD = {
   USERS_LOOKUP_BY_EMAIL: "users.lookupByEmail",
   CHAT_POST_MESSAGE: "chat.postMessage",
   CHAT_UPDATE: "chat.update",
+  CHAT_POST_EPHEMERAL: "chat.postEphemeral",
   CHAT_GET_PERMALINK: "chat.getPermalink",
   CONVERSATIONS_REPLIES: "conversations.replies",
   CONVERSATIONS_HISTORY: "conversations.history",
@@ -207,6 +208,12 @@ export interface SlackWorkspaceBot {
   readonly leave: (channel: string) => Effect.Effect<boolean>;
   readonly react: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
   readonly unreact: (channel: string, ts: string, emoji: string) => Effect.Effect<boolean>;
+  readonly whisper: (
+    channel: string,
+    user: string,
+    threadTs: string | undefined,
+    text: string,
+  ) => Effect.Effect<boolean>;
   readonly download: (url: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
 }
 
@@ -773,6 +780,7 @@ function slackWorkspaceBotOver(
       leave: () => Effect.succeed(false),
       react: () => Effect.succeed(false),
       unreact: () => Effect.succeed(false),
+      whisper: () => Effect.succeed(false),
       download: () => Effect.succeedNone,
     };
   }
@@ -980,6 +988,15 @@ function slackWorkspaceBotOver(
     unreact: (channel, ts, emoji) =>
       succeeded("take a reaction off a message")(
         api(SLACK_METHOD.REACTIONS_REMOVE, { channel, timestamp: ts, name: emoji }),
+      ),
+    whisper: (channel, user, threadTs, text) =>
+      succeeded("post a note only one member sees")(
+        api(SLACK_METHOD.CHAT_POST_EPHEMERAL, {
+          channel,
+          user,
+          text,
+          ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
+        }),
       ),
     download: (url, maxBytes) =>
       transfer === undefined

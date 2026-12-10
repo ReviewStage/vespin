@@ -1,4 +1,16 @@
-import { and, asc, eq, exists, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  asc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -262,33 +274,49 @@ function sourceReachedBy(userId: string): SQL {
   return sql`${workspaceReachableBy(userId, origin.organizationId)} and ${or(isNull(origin.agentId), agentReached)}`;
 }
 
-function trailNamesRequester(agent: typeof trailCandidate): SQL {
+function trailNamesRequester(agentId: AnyColumn): SQL {
   return exists(
     queryBuilder
       .select({ one: originLink.id })
       .from(originLink)
       .innerJoin(origin, eq(origin.id, originLink.originId))
-      .where(and(eq(originLink.agentId, agent.id), isNotNull(origin.requesterUserId))),
+      .where(and(eq(originLink.agentId, agentId), isNotNull(origin.requesterUserId))),
   );
 }
 
-function agentsWorkingFor(userId: string) {
+function requestersSeenBy(readerId: string): SQL<readonly string[]> {
+  const named = queryBuilder
+    .selectDistinct({ userId: origin.requesterUserId })
+    .from(originLink)
+    .innerJoin(origin, eq(origin.id, originLink.originId))
+    .where(
+      and(
+        eq(originLink.agentId, agentTable.id),
+        isNotNull(origin.requesterUserId),
+        sourceReachedBy(readerId),
+      ),
+    );
+
+  return sql<readonly string[]>`array(${named})`;
+}
+
+function agentsWorkingFor(userId: string, readerId: string) {
   const ownedUnasked = queryBuilder
     .select({ id: trailCandidate.id })
     .from(trailCandidate)
-    .where(
-      and(
-        eq(trailCandidate.userId, userId),
-        isNull(trailCandidate.archivedAt),
-        not(trailNamesRequester(trailCandidate)),
-      ),
-    );
+    .where(and(eq(trailCandidate.userId, userId), not(trailNamesRequester(trailCandidate.id))));
 
   const asked = queryBuilder
     .select({ id: originLink.agentId })
     .from(origin)
     .innerJoin(originLink, eq(originLink.originId, origin.id))
-    .where(and(eq(origin.requesterUserId, userId), isNotNull(originLink.agentId)));
+    .where(
+      and(
+        eq(origin.requesterUserId, userId),
+        isNotNull(originLink.agentId),
+        sourceReachedBy(readerId),
+      ),
+    );
 
   return sql`(${ownedUnasked} union ${asked})`;
 }
@@ -491,8 +519,14 @@ export function readOriginRunAutomation(
   return findRunAutomation(runId);
 }
 
-export function agentWorksFor(userId: string): SQL {
-  return sql`${agentTable.id} in ${agentsWorkingFor(userId)}`;
+export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {
+  return sql<
+    readonly string[]
+  >`case when ${trailNamesRequester(agentTable.id)} then ${requestersSeenBy(readerId)} else array[${agentTable.userId}] end`;
+}
+
+export function agentWorksFor(userId: string, readerId: string): SQL {
+  return sql`${agentTable.id} in ${agentsWorkingFor(userId, readerId)}`;
 }
 
 export function listAgentRequesters(conversationId: string): OriginsEffect<readonly string[]> {

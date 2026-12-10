@@ -680,10 +680,10 @@ function AddKeyPress({
       ref={press}
       variant={BUTTON_VARIANT.OUTLINE}
       icon={<PlusIcon />}
-      label={`${WORDS.ADD_KEY} to ${HARNESS[provider].name}`}
+      label={`${WORDS.ADD} to ${HARNESS[provider].name}`}
       onClick={() => onOpen(STEPS.KEY)}
     >
-      {WORDS.ADD_KEY}
+      {WORDS.ADD}
     </Button>
   );
 }
