@@ -747,6 +747,12 @@ function lineHeard(runs: readonly MarkdownRun[], drawing: Drawing): string | und
   );
 }
 
+interface MarkdownAfter {
+  readonly words: string;
+  readonly heard?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
+}
+
 type LineOpening = {
   readonly name: string;
   readonly label: string;
@@ -917,7 +923,7 @@ function Line({
   readonly style?: TextStyle | undefined;
   readonly heading?: boolean | undefined;
   readonly onFirstLine?: OnFirstLine;
-  readonly after?: string | undefined;
+  readonly after?: MarkdownAfter | undefined;
 }) {
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
@@ -935,7 +941,9 @@ function Line({
 
   return (
     <Text
-      accessibilityLabel={heard === undefined || after === undefined ? heard : `${heard} ${after}`}
+      accessibilityLabel={
+        heard === undefined || after === undefined ? heard : `${heard} ${after.words}`
+      }
       {...(heading === true ? { accessibilityRole: "header" as const } : {})}
       {...actions}
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
@@ -943,8 +951,12 @@ function Line({
     >
       <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
-        <Text style={{ fontSize: ROLE_SIZE.TIME, color: drawing.colors.TEXT_MUTED }}>
-          {` ${after}`}
+        <Text
+          onPress={after.onPress}
+          accessibilityRole={after.onPress === undefined ? "text" : "button"}
+          style={{ fontSize: ROLE_SIZE.TIME, color: drawing.colors.TEXT_MUTED }}
+        >
+          {` ${after.words}`}
         </Text>
       )}
     </Text>
@@ -1662,7 +1674,7 @@ function BlockView({
   readonly block: MarkdownBlock;
   readonly drawing: Drawing;
   readonly onFirstLine?: OnFirstLine;
-  readonly after?: string | undefined;
+  readonly after?: MarkdownAfter | undefined;
 }) {
   const { colors } = drawing;
 
@@ -1763,7 +1775,7 @@ function Blocks({
   readonly drawing: Drawing;
   readonly gap?: number;
   readonly onFirstLine?: OnFirstLine;
-  readonly after?: string | undefined;
+  readonly after?: MarkdownAfter | undefined;
 }): ReactNode {
   return blocks.map((block, at) => (
     <View
@@ -1835,7 +1847,7 @@ type MarkdownProps = {
   readonly diagrams?: boolean | undefined;
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
-  readonly after?: string | undefined;
+  readonly after?: MarkdownAfter | undefined;
   readonly marked?: readonly MarkedWords[] | undefined;
   readonly onOpenMarked?: ((id: string) => void) | undefined;
   readonly linkCards?: boolean | undefined;
@@ -2007,7 +2019,14 @@ export function Markdown({
           <Blocks key={row} blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
         )}
         {after === undefined || runsOn ? null : (
-          <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{after}</Text>
+          <Text
+            onPress={after.onPress}
+            accessibilityRole={after.onPress === undefined ? "text" : "button"}
+            accessibilityLabel={after.onPress === undefined ? undefined : after.heard}
+            style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}
+          >
+            {after.words}
+          </Text>
         )}
       </View>
     </PictureSetProvider>
