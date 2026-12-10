@@ -4,6 +4,7 @@ import { type FindSource, type FindStep, type FindTally, useFindSource } from ".
 import {
   FIND_DETAILS_LEFT_OUT,
   findRanges,
+  measured,
   NO_PAINTING,
   releaseFolds,
   repaint,
@@ -11,6 +12,8 @@ import {
   selectedWords,
   watchText,
 } from "./find-matches.js";
+
+export type FindRowsHandle = Pick<VirtualRowsHandle, "bringIn" | "rowElement" | "drawnKeys">;
 
 export interface FindRow {
   readonly key: string;
@@ -32,9 +35,9 @@ interface RowMatch {
 }
 
 interface Grouped {
-  readonly before: Range[];
-  readonly rows: Map<string, Range[]>;
-  readonly after: Range[];
+  readonly before: StaticRange[];
+  readonly rows: Map<string, StaticRange[]>;
+  readonly after: StaticRange[];
 }
 
 function noRanges(): Grouped {
@@ -61,7 +64,7 @@ function parentAcross(node: Node): Element | null {
   return root instanceof ShadowRoot ? root.host : null;
 }
 
-function rowOf(range: Range): Element | undefined {
+function rowOf(range: StaticRange): Element | undefined {
   const start = range.startContainer;
 
   for (
@@ -75,7 +78,7 @@ function rowOf(range: Range): Element | undefined {
   return undefined;
 }
 
-function lightOf(range: Range): Node {
+function lightOf(range: StaticRange): Node {
   let at: Node = range.startContainer;
 
   for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) {
@@ -85,7 +88,7 @@ function lightOf(range: Range): Node {
   return at;
 }
 
-function byRow(ranges: readonly Range[], first: HTMLElement | undefined): Grouped {
+function byRow(ranges: readonly StaticRange[], first: HTMLElement | undefined): Grouped {
   const grouped = noRanges();
 
   for (const range of ranges) {
@@ -106,7 +109,7 @@ function byRow(ranges: readonly Range[], first: HTMLElement | undefined): Groupe
   return grouped;
 }
 
-function rangesOf(grouped: Grouped, match: RowMatch): readonly Range[] | undefined {
+function rangesOf(grouped: Grouped, match: RowMatch): readonly StaticRange[] | undefined {
   if (!match.outside) return grouped.rows.get(match.row);
 
   return match.row === OUTSIDE.BEFORE ? grouped.before : grouped.after;
@@ -123,7 +126,7 @@ function matchesAt(row: string | Outside, outside: boolean, count: number): RowM
 export function useVirtualFind(input: {
   root: RefObject<HTMLElement | null>;
   rows: readonly FindRow[];
-  handle: RefObject<VirtualRowsHandle | null>;
+  handle: RefObject<FindRowsHandle | null>;
   findable: boolean;
   details?: boolean | undefined;
 }): void {
@@ -220,9 +223,9 @@ export function useVirtualFind(input: {
       if (state.matches.length === 0) return -1;
       const top = root.current?.getBoundingClientRect().top ?? 0;
 
-      const places: [RowMatch["row"], boolean, readonly Range[]][] = [
+      const places: [RowMatch["row"], boolean, readonly StaticRange[]][] = [
         [OUTSIDE.BEFORE, true, grouped.before],
-        ...[...grouped.rows].map(([row, ranges]): [string, boolean, Range[]] => [
+        ...[...grouped.rows].map(([row, ranges]): [string, boolean, StaticRange[]] => [
           row,
           false,
           ranges,
@@ -231,7 +234,9 @@ export function useVirtualFind(input: {
       ];
 
       for (const [row, outside, ranges] of places) {
-        const nth = ranges.findIndex((range) => range.getBoundingClientRect().bottom >= top);
+        const nth = ranges.findIndex(
+          (range) => measured(range).getBoundingClientRect().bottom >= top,
+        );
 
         if (nth === -1) continue;
         const at = state.matches.findIndex((match) => sameMatch(match, { row, outside, nth }));

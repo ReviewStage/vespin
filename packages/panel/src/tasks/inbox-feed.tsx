@@ -140,7 +140,6 @@ import {
   useNewAbove,
   usePlaceKept,
 } from "@repo/ui";
-import { afterPaint } from "@repo/ui/after-paint";
 import {
   Conversation,
   ConversationContent,
@@ -156,6 +155,7 @@ import {
   TAB_WORDS,
   type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
+import { VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
 import { absurd } from "effect";
@@ -164,7 +164,7 @@ import {
   Fragment,
   memo,
   type ReactNode,
-  startTransition,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -185,7 +185,7 @@ import {
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
-import { useFindOpen, useFindWait } from "../find-in-tab.js";
+import { useFindOpen } from "../find-in-tab.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -198,6 +198,7 @@ import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
+import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
@@ -2160,7 +2161,9 @@ function cardHeld(card: HTMLElement): boolean {
   return card.contains(document.activeElement) || card.querySelector(OPEN_WITHIN) !== null;
 }
 
-const FeedFindAllContext = createContext(false);
+const FeedFoundContext = createContext<Store<string | undefined>>(
+  new Store<string | undefined>(undefined),
+);
 
 const FeedSlot = memo(function FeedSlot({
   entry,
@@ -2181,8 +2184,8 @@ const FeedSlot = memo(function FeedSlot({
   const viewed = useViewedCard(entry.key);
   const placed = useMemo(() => joinRefs(place, viewed), [place, viewed]);
   const current = useCurrentCard(entry.key);
-  const findAll = useContext(FeedFindAllContext);
-  const drawn = near || height === undefined || kept || current || findAll;
+  const found = useSelector(useContext(FeedFoundContext), (key) => key === entry.key);
+  const drawn = near || height === undefined || kept || current || found;
 
   useEffect(() => {
     if (near) onNear?.();
@@ -2194,7 +2197,12 @@ const FeedSlot = memo(function FeedSlot({
   }, [near, height, farHeights, entry.key]);
 
   return (
-    <div ref={placed} data-place-key={entry.key} style={drawn ? undefined : { height }}>
+    <div
+      ref={placed}
+      data-place-key={entry.key}
+      {...{ [VIRTUAL_ROW_KEY_ATTRIBUTE]: entry.key }}
+      style={drawn ? undefined : { height }}
+    >
       {drawn ? <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} /> : null}
     </div>
   );
@@ -2246,10 +2254,12 @@ function InboxSections({
 }): React.JSX.Element {
   const { needsYou, fresh, earlier } = laidOut;
 
-  const drawnIn = (section: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[]) => {
-    const keys = new Set(section.map((entry) => entry.key));
+  const found = useSelector(useContext(FeedFoundContext));
 
-    return drawn.filter((entry) => keys.has(entry.key));
+  const drawnIn = (section: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[]) => {
+    const keys = new Set(drawn.map((entry) => entry.key));
+
+    return section.filter((entry) => keys.has(entry.key) || entry.key === found);
   };
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
@@ -2267,7 +2277,7 @@ function InboxSections({
   const shownIn = (
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
-  ) => (finding ? entries : sections.open[section] ? drawnIn(entries) : []);
+  ) => (finding || sections.open[section] ? drawnIn(entries) : []);
 
   const cardsIn = (
     section: FeedSection,
@@ -2734,6 +2744,76 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
+const ALL_SECTIONS_OPEN: FeedSectionsOpen = {
+  [FEED_SECTION.NEEDS_YOU]: true,
+  [FEED_SECTION.NEW]: true,
+  [FEED_SECTION.EARLIER]: true,
+  [FEED_SECTION.HANDLED]: true,
+};
+
+const NO_FIND_ROWS: readonly FindRow[] = [];
+
+function messageWords(messages: readonly { readonly text: string }[]): string[] {
+  return messages.map((message) => message.text);
+}
+
+function feedEntryWords(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  whole: ReadonlyMap<string, InboxItem>,
+): readonly string[] {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD: {
+      const { tail, openAsks } = entry.item.digest;
+      const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
+
+      return [entry.item.title, ...messageWords(thread)];
+    }
+
+    case FEED_ENTRY.MANAGER_THREAD: {
+      const { root, replies, askedEarlier } = entry.thread;
+
+      return [
+        ...messageWords([...askedEarlier, root, ...replies]),
+        ...entry.asks.flatMap(({ item }) => [item.title, ...messageWords(item.digest.tail)]),
+      ];
+    }
+
+    case FEED_ENTRY.AGENT_FAILED:
+      return [entry.agent.title ?? ""];
+    default:
+      return absurd<readonly string[]>(entry);
+  }
+}
+
+function feedFindRow(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  whole: ReadonlyMap<string, InboxItem>,
+): FindRow {
+  return { key: entry.key, words: feedEntryWords(entry, whole).join("\n") };
+}
+
+function feedFindRows(
+  stream: RefObject<HTMLElement | null>,
+  found: Store<string | undefined>,
+): FindRowsHandle {
+  const slots = () => [
+    ...(stream.current?.querySelectorAll<HTMLElement>(`[${VIRTUAL_ROW_KEY_ATTRIBUTE}]`) ?? []),
+  ];
+
+  const keyOf = (slot: HTMLElement) => slot.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE) ?? "";
+
+  return {
+    bringIn: (key) => {
+      found.setState(() => key);
+
+      return true;
+    },
+    rowElement: (key) => slots().find((slot) => keyOf(slot) === key),
+    drawnKeys: () =>
+      slots().flatMap((slot) => (slot.firstElementChild === null ? [] : [keyOf(slot)])),
+  };
+}
+
 function openCards<Entry>(laidOut: FeedLaidOut<Entry>, open: FeedSectionsOpen): readonly Entry[] {
   return [
     ...(open[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
@@ -3006,18 +3086,22 @@ function OpenedFeed({
 
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
-  const [findAll, setFindAll] = useState(false);
-  useFindWait(finding && !findAll);
+  const [found] = useState(() => new Store<string | undefined>(undefined));
+  const [findHandle] = useState(() => ({ current: feedFindRows(stream, found) }));
+
+  const findRows = useMemo(
+    () =>
+      finding
+        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) => feedFindRow(entry, whole))
+        : NO_FIND_ROWS,
+    [finding, laidOut, whole],
+  );
+
+  useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable: true });
 
   useEffect(() => {
-    if (!finding) {
-      startTransition(() => setFindAll(false));
-
-      return undefined;
-    }
-
-    return afterPaint(() => startTransition(() => setFindAll(true)));
-  }, [finding]);
+    if (!finding) found.setState(() => undefined);
+  }, [finding, found]);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -3204,12 +3288,59 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey, focused]);
 
+  const foundKey = useSelector(found);
+
+  useLayoutEffect(() => {
+    const lines = stream.current;
+    const ear = feedFrame.current;
+    const content = lines?.firstElementChild;
+
+    if (foundKey === undefined || lines === null || ear === null || !content) return undefined;
+
+    const topOf = () =>
+      [...lines.querySelectorAll<HTMLElement>("[data-place-key]")]
+        .find((each) => each.dataset.placeKey === foundKey)
+        ?.getBoundingClientRect().top;
+
+    let held = topOf();
+
+    const mark = () => {
+      held = topOf();
+    };
+
+    const hold = () => {
+      const now = topOf();
+
+      if (now !== undefined && held !== undefined) lines.scrollTop += now - held;
+      mark();
+    };
+
+    centering.current = true;
+    lines.addEventListener("scroll", mark, { passive: true });
+    const heard = new ResizeObserver(hold);
+    heard.observe(content, { box: "border-box" });
+
+    const letGo = () => {
+      centering.current = false;
+      heard.disconnect();
+      lines.removeEventListener("scroll", mark);
+
+      for (const kind of READER_SCROLLS) ear.removeEventListener(kind, letGo);
+    };
+
+    for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
+
+    return letGo;
+  }, [foundKey]);
+
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
       <OlderThreadsReach onNear={olderThreads} />
     ) : null;
 
   const lastDrawn = drawn.at(-1)?.key;
+  const foundAside = foundKey !== undefined && !drawn.some((entry) => entry.key === foundKey);
+  const morePage = foundAside ? undefined : nextPage;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
     <FeedSlot
@@ -3220,7 +3351,7 @@ function OpenedFeed({
       kept={entry.key === focusKey}
       farHeights={session.farHeights}
       onNear={
-        entry.key !== lastDrawn ? undefined : drawn.length < cards.length ? nextPage : olderThreads
+        entry.key !== lastDrawn ? undefined : drawn.length < cards.length ? morePage : olderThreads
       }
     />
   );
@@ -3279,7 +3410,7 @@ function OpenedFeed({
                 <NewLinesContext.Provider value={laying.newLines}>
                   <ShownRepliesContext.Provider value={laying.shownReplies}>
                     <EarlierOpenContext.Provider value={earlierOpened}>
-                      <FeedFindAllContext.Provider value={findAll}>
+                      <FeedFoundContext.Provider value={found}>
                         <CurrentCardContext.Provider value={triage.current}>
                           <KeysAsideContext.Provider value={keysAside}>
                             <FreshRepliesContext.Provider value={fresh}>
@@ -3296,7 +3427,7 @@ function OpenedFeed({
                             </FreshRepliesContext.Provider>
                           </KeysAsideContext.Provider>
                         </CurrentCardContext.Provider>
-                      </FeedFindAllContext.Provider>
+                      </FeedFoundContext.Provider>
                     </EarlierOpenContext.Provider>
                   </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>

@@ -12,8 +12,10 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act } from "react";
 import { afterEach, beforeEach, test, vi } from "vitest";
+import { runAppCommand } from "../app-commands.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
@@ -94,6 +96,14 @@ const SUBJECT = note("a1b2c3d4-0000-4000-8000-000000000001", "Subject line draft
 
 const BUTTON = note("a1b2c3d4-0000-4000-8000-000000000002", "Button wording picked", [4_000]);
 
+function settled(item: InboxItem): InboxItem {
+  return { ...item, status: INBOX_STATUS.CLOSED, unread: false };
+}
+
+const ROLLOUT = settled(note("a1b2c3d4-0000-4000-8000-000000000003", "Rollout planned", [1_000]));
+
+const RENAME = settled(note("a1b2c3d4-0000-4000-8000-000000000004", "Rename finished", [2_000]));
+
 function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
@@ -110,8 +120,20 @@ function cardTitled(title: string): HTMLElement {
 
 function drawnTitles(): readonly string[] {
   return [...document.querySelectorAll<HTMLElement>("[data-place-key]")].flatMap((card) =>
-    [SUBJECT.title, BUTTON.title].filter((title) => card.textContent?.includes(title)),
+    [SUBJECT.title, BUTTON.title, ROLLOUT.title, RENAME.title].filter((title) =>
+      card.textContent?.includes(title),
+    ),
   );
+}
+
+function findWords(words: string): void {
+  const field = document.querySelector<HTMLInputElement>('[role="search"] input');
+  assert.ok(field, "the find bar is open");
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(field, words);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 function foldOf(card: HTMLElement): HTMLElement {
@@ -140,6 +162,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   window.localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 test("a window return lays new activity afresh in place, keeping a card the reader folded folded", async () => {
@@ -187,4 +210,39 @@ test("a window return lays new activity afresh in place, keeping a card the read
 
   assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
   assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
+});
+
+test("find draws only the card holding a match in the folded Handled section", async () => {
+  vi.stubGlobal("Highlight", class extends Set<AbstractRange> {});
+  vi.stubGlobal("CSS", { highlights: new Map() });
+  const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
+
+  handState(
+    {},
+    {
+      account,
+      tasks: TASKS,
+      inbox: {
+        waiting: [],
+        tasks: [{ taskId: TASK_ID, items: 2, updatedAt: 2_000 }],
+        failedRuns: [],
+      },
+      [LIVE_READ.INBOX_ITEMS]: itemsRead([ROLLOUT, RENAME]),
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+
+  assert.deepEqual(drawnTitles(), []);
+
+  act(() => {
+    runAppCommand(APP_COMMAND.FIND);
+  });
+  await settleWindow();
+  findWords("rename");
+  await settleWindow();
+
+  assert.deepEqual(drawnTitles(), [RENAME.title]);
 });
