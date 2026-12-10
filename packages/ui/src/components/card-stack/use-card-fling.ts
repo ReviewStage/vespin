@@ -6,7 +6,7 @@ const FLING = {
   WALK_SHARE: 0.3,
   PROJECT_MS: 160,
   SPEED_WINDOW_MS: 80,
-  OUT_MS: 200,
+  OUT_GRACE_MS: 50,
 } as const;
 
 export const CARD_FLING = {
@@ -48,7 +48,8 @@ interface Drag {
 export interface CardFlingOptions {
   readonly enabled: boolean;
   readonly card: RefObject<HTMLElement | null>;
-  readonly onFling: (fling: CardFling) => void;
+  readonly cardKey: string;
+  readonly onFling: (fling: CardFling) => (() => void) | undefined;
 }
 
 function speed(samples: readonly Sample[]): number {
@@ -75,6 +76,21 @@ function unlean(card: HTMLElement): void {
   card.style.removeProperty(LEAN_PROPERTY);
 }
 
+function exitMs(card: HTMLElement): number {
+  const longest = getComputedStyle(card)
+    .transitionDuration.split(",")
+    .map((each) => Number.parseFloat(each) * (each.trim().endsWith("ms") ? 1 : 1000))
+    .filter(Number.isFinite);
+
+  return Math.max(0, ...longest);
+}
+
+function ownsWords(target: Element): boolean {
+  return [...target.childNodes].some(
+    (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+  );
+}
+
 export function flingCardOut(card: HTMLElement | null, fling: CardFling, then: () => void): void {
   if (card === null) {
     then();
@@ -82,12 +98,13 @@ export function flingCardOut(card: HTMLElement | null, fling: CardFling, then: (
     return;
   }
 
+  if (card.hasAttribute(FLUNG_ATTRIBUTE)) return;
   card.setAttribute(FLUNG_ATTRIBUTE, fling);
   window.setTimeout(() => {
     card.removeAttribute(FLUNG_ATTRIBUTE);
     unlean(card);
     then();
-  }, FLING.OUT_MS);
+  }, exitMs(card) + FLING.OUT_GRACE_MS);
 }
 
 export function useCardFling(options: CardFlingOptions): void {
@@ -95,7 +112,7 @@ export function useCardFling(options: CardFlingOptions): void {
   latest.current = options;
   const drag = useRef<Drag | undefined>(undefined);
   const dragged = useRef(false);
-  const { enabled, card } = options;
+  const { enabled, card, cardKey } = options;
 
   useEffect(() => {
     const box = card.current;
@@ -114,6 +131,8 @@ export function useCardFling(options: CardFlingOptions): void {
       if (!event.isPrimary || event.button !== 0) return;
 
       if (!(target instanceof Element) || target.closest(KEEPS_POINTER) !== null) return;
+
+      if (event.pointerType === "mouse" && ownsWords(target)) return;
       drag.current = {
         pointerId: event.pointerId,
         x: event.clientX,
@@ -173,7 +192,10 @@ export function useCardFling(options: CardFlingOptions): void {
         return;
       }
 
-      flingCardOut(box, fling, () => latest.current.onFling(fling));
+      const act = latest.current.onFling(fling);
+
+      if (act === undefined) unlean(box);
+      else flingCardOut(box, fling, act);
     };
 
     const click = (event: MouseEvent) => {
@@ -204,5 +226,5 @@ export function useCardFling(options: CardFlingOptions): void {
       settle();
       unlean(box);
     };
-  }, [enabled, card]);
+  }, [enabled, card, cardKey]);
 }

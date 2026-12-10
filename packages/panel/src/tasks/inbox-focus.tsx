@@ -34,6 +34,8 @@ const FOCUS_WORDS = {
   ZERO_TITLE: "Inbox zero",
   ZERO_BODY: "You went through every card. New asks land here as agents send them.",
   ZERO_BACK: "Back to the feed",
+  FAILED_TITLE: "Couldn't load your Inbox",
+  RETRY: "Try again",
 } as const;
 
 const LATER_TIME = REMIND_TIMES[1];
@@ -72,10 +74,14 @@ function grownDeck(deck: FocusDeck, cards: ReadonlyMap<string, FocusCard>, now: 
   const held = new Set(deck.order);
   const fresh = [...cards.values()].filter(({ row }) => !held.has(row.id) && actionable(row, now));
 
-  if (fresh.length === 0) return deck;
+  const asking = [...cards.values()].filter(
+    ({ row }) => held.has(row.id) && openAsksOf(row) > (deck.asksAt.get(row.id) ?? 0),
+  );
+
+  if (fresh.length === 0 && asking.length === 0) return deck;
   const asksAt = new Map(deck.asksAt);
 
-  for (const { row } of fresh) asksAt.set(row.id, openAsksOf(row));
+  for (const { row } of [...fresh, ...asking]) asksAt.set(row.id, openAsksOf(row));
 
   return { order: [...deck.order, ...fresh.map(({ row }) => row.id)], asksAt };
 }
@@ -88,12 +94,24 @@ function remainingCards(
   deck: FocusDeck,
   cards: ReadonlyMap<string, FocusCard>,
   handled: ReadonlySet<string>,
+  now: number,
 ): readonly FocusCard[] {
   return deck.order.flatMap((id) => {
     const card = cards.get(id);
 
-    return card === undefined || handled.has(id) || answered(card, deck) ? [] : [card];
+    if (card === undefined || handled.has(id) || answered(card, deck)) return [];
+
+    return inboxItemPutOff(card.row, now) ? [] : [card];
   });
+}
+
+function placeIn(
+  remaining: readonly FocusCard[],
+  place: { readonly id: string | undefined; readonly index: number },
+): number {
+  const pinned = remaining.findIndex(({ row }) => row.id === place.id);
+
+  return pinned === -1 ? Math.min(place.index, Math.max(0, remaining.length - 1)) : pinned;
 }
 
 function stackHolds(frame: HTMLElement | null): boolean {
@@ -112,6 +130,8 @@ export function InboxFocus({
   agents,
   marks,
   reading,
+  failed,
+  onRetry,
   shown,
   head,
   onLeave,
@@ -122,6 +142,8 @@ export function InboxFocus({
   agents: AgentsControl;
   marks: InboxReadMarks;
   reading: boolean;
+  failed: boolean;
+  onRetry: () => void;
   shown: boolean;
   head: ReactNode;
   onLeave: () => void;
@@ -131,31 +153,57 @@ export function InboxFocus({
   const cards = listedCards(groups);
   const [deck, setDeck] = useState(EMPTY_DECK);
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
-  const [index, setIndex] = useState(0);
-  const grown = grownDeck(deck, cards, Date.now());
+
+  const [place, setPlace] = useState<{ readonly id: string | undefined; readonly index: number }>({
+    id: undefined,
+    index: 0,
+  });
+
+  const now = Date.now();
+  const grown = grownDeck(deck, cards, now);
 
   if (grown !== deck) setDeck(grown);
 
-  const remaining = remainingCards(grown, cards, handled);
-  const at = Math.min(index, Math.max(0, remaining.length - 1));
+  const remaining = remainingCards(grown, cards, handled, now);
+  const at = placeIn(remaining, place);
   const current = remaining[at];
   const settled = grown.order.length - remaining.length;
 
   const handle = (card: FocusCard) => setHandled((was) => new Set(was).add(card.row.id));
 
+  const unhandle = (card: FocusCard) =>
+    setHandled((was) => {
+      const kept = new Set(was);
+      kept.delete(card.row.id);
+
+      return kept;
+    });
+
   const done = (card: FocusCard) => {
-    if (isUnread(card.row)) marks.onMarkEach([card.row]);
+    if (isUnread(card.row)) marks.onMarkEach([card.row], () => unhandle(card));
     handle(card);
   };
 
-  const later = (card: FocusCard) => {
-    laters(card.row)?.onLater(LATER_TIME?.at(Date.now()) ?? null);
-    handle(card);
+  const laterOf = (card: FocusCard) => {
+    const held = laters(card.row);
+
+    return held === undefined
+      ? undefined
+      : () => {
+          held.onLater(LATER_TIME?.at(Date.now()) ?? null);
+          handle(card);
+        };
+  };
+
+  const stepTo = (next: number) => {
+    const card = remaining[next];
+
+    if (card !== undefined) setPlace({ id: card.row.id, index: next });
   };
 
   const step = (by: 1 | -1) => {
     if (remaining.length === 0) return;
-    setIndex((at + by + remaining.length) % remaining.length);
+    stepTo((at + by + remaining.length) % remaining.length);
   };
 
   const holds = () => stackHolds(frame.current);
@@ -171,13 +219,27 @@ export function InboxFocus({
     holds,
   );
   useAppCommand(APP_COMMAND.RESOLVE, on(done), holds);
-  useAppCommand(APP_COMMAND.REMIND_ME, on(later), holds);
+  const currentLater = current === undefined ? undefined : laterOf(current);
+  useAppCommand(
+    APP_COMMAND.REMIND_ME,
+    live && currentLater !== undefined ? () => holds() && currentLater() : undefined,
+    holds,
+  );
 
   if (current === undefined) {
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
-        {reading ? null : (
+        {failed ? (
+          <EmptyState
+            icon={<GLYPH.FAILED />}
+            title={FOCUS_WORDS.FAILED_TITLE}
+            replayUnmasked
+            alert
+            action={{ label: FOCUS_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
+          />
+        ) : null}
+        {reading || failed ? null : (
           <EmptyState
             icon={<GLYPH.DONE />}
             title={FOCUS_WORDS.ZERO_TITLE}
@@ -204,12 +266,16 @@ export function InboxFocus({
       fling: CARD_FLING.BACK,
       onAct: () => step(1),
     },
-    {
-      label: FOCUS_WORDS.LATER,
-      icon: <GLYPH.TIME />,
-      command: APP_COMMAND.REMIND_ME,
-      onAct: () => later(current),
-    },
+    ...(currentLater === undefined
+      ? []
+      : [
+          {
+            label: FOCUS_WORDS.LATER,
+            icon: <GLYPH.TIME />,
+            command: APP_COMMAND.REMIND_ME,
+            onAct: currentLater,
+          },
+        ]),
     {
       label: FOCUS_WORDS.DONE,
       icon: <GLYPH.DONE />,
@@ -227,7 +293,10 @@ export function InboxFocus({
         label={FOCUS_WORDS.STACK}
         cardKey={current.row.id}
         place={{ at: at + 1, total: remaining.length, settled, whole: grown.order.length }}
-        previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: at > 0 ? () => step(-1) : undefined }}
+        previous={{
+          label: FOCUS_WORDS.PREVIOUS,
+          onStep: at > 0 ? () => stepTo(at - 1) : undefined,
+        }}
         next={{
           label: FOCUS_WORDS.NEXT,
           onStep: remaining.length > 1 ? () => step(1) : undefined,

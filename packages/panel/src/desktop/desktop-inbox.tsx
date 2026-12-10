@@ -328,6 +328,8 @@ const DrawnInbox = memo(function DrawnInbox({
                     agents={named}
                     marks={marks}
                     reading={reading}
+                    failed={failed}
+                    onRetry={onRetry}
                     shown={tasks.shown && !sideFocused}
                     head={head}
                     onLeave={() => setView(INBOX_VIEW.FEED)}

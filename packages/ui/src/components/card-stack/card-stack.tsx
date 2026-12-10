@@ -138,13 +138,27 @@ export function CardStack({
   useCardFling({
     enabled: true,
     card,
-    onFling: (fling) => flingsHeld.current[fling].onFling(),
+    cardKey,
+    onFling: (fling) => flingsHeld.current[fling].onFling,
   });
+
+  const stack = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const scroller = stack.current;
+
+    if (scroller !== null && cardKey !== "") scroller.scrollTop = 0;
+  }, [cardKey]);
 
   useStackKeys(holdsKeys, { previous, next });
 
   return (
-    <section className="ui-card-stack" aria-label={label} aria-roledescription="card stack">
+    <section
+      ref={stack}
+      className="ui-card-stack"
+      aria-label={label}
+      aria-roledescription="card stack"
+    >
       <div className="ui-card-stack-bar">
         <span className="ui-card-stack-meter">
           <Progress
