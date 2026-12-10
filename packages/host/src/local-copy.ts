@@ -234,6 +234,8 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,
       loaded: (name) => opened?.rows.loaded(name) ?? Effect.undefined,
+      held: (name) => opened?.rows.held?.(name) ?? Effect.undefined,
+      keyed: (name, keys) => opened?.rows.keyed?.(name, keys) ?? Effect.undefined,
     },
     collections: () => opened?.collections,
     settled: Effect.suspend(() => opened?.settled ?? Effect.void),

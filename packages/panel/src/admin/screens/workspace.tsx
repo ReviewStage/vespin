@@ -381,19 +381,19 @@ export function WorkspaceScreen({
       ),
     missing: () =>
       frame(
-        <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
+        <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
           <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>
       frame(
-        <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
+        <AdminPage title={WORKSPACE_TITLE} back={back} subject={id} controls={null}>
           {error}
         </AdminPage>,
       ),
     ready: (detail, refreshed) =>
       frame(
-        <AdminPage title={detail.workspace.name} back={back} controls={null}>
+        <AdminPage title={detail.workspace.name} back={back} subject={id} controls={null}>
           {refreshed(<WorkspaceSections detail={detail} onOpenAccount={onOpenAccount} />)}
         </AdminPage>,
       ),

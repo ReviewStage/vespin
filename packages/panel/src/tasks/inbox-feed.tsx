@@ -27,7 +27,6 @@ import {
   feedEntryRead,
   feedEntryTitle,
   feedFresh,
-  feedLaidAlike,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -79,7 +78,9 @@ import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
+  type ChatSendingMark,
   chatRunOpens,
+  chatSendingPlaces,
   inboxRunMark,
 } from "@repo/features/manager-chat-view";
 import {
@@ -119,6 +120,7 @@ import {
   GroupSectionBody,
   IconButton,
   joinRefs,
+  KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
@@ -139,6 +141,7 @@ import {
   useMinute,
   useNearView,
   useNewAbove,
+  usePlaceKept,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
@@ -253,6 +256,7 @@ import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { ThreadOpening } from "./manager-chat-tab.js";
+import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -609,7 +613,11 @@ function useNewLine(key: string, ready: boolean, fresh: NewLine) {
   const [own] = useState(newLineHolds);
   const holds = feed ?? own;
 
-  return { line: holds.line(key, ready, fresh), move: (line: NewLine) => holds.move(key, line) };
+  return {
+    line: holds.line(key, ready, fresh),
+    move: (line: NewLine) => holds.move(key, line),
+    holds,
+  };
 }
 
 function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
@@ -647,12 +655,32 @@ interface RunEntry {
 
 const RUN_BREAK = undefined;
 
-function continuingKeys(drawn: readonly (RunEntry | undefined)[]): ReadonlySet<string> {
-  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+function pendingSendingMark(
+  reply: PendingInboxReply,
+  readerId: string | undefined,
+): ChatSendingMark {
+  return {
+    clientKey: reply.key,
+    sentAt: reply.at,
+    ...(readerId === undefined ? undefined : { sentBy: readerId }),
+  };
+}
 
-  return new Set(
-    drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
-  );
+function runEnd(drawn: readonly (RunEntry | undefined)[]): ChatRunMark | undefined {
+  return drawn.at(-1)?.mark;
+}
+
+function continuingKeys(
+  drawn: readonly (RunEntry | undefined)[],
+  sending: readonly ChatSendingMark[] = [],
+): ReadonlySet<string> {
+  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+  const placed = chatSendingPlaces(runEnd(drawn), sending);
+
+  return new Set([
+    ...drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+    ...[...placed].flatMap(([key, place]) => (place.opens ? [] : [key])),
+  ]);
 }
 
 const ITEM_LINE = {
@@ -1181,7 +1209,11 @@ function TaskThreadBody({
   const lineRoot = root === undefined ? undefined : itemLineMessage(root, readerId);
   const lineReplies = replies.map((each) => itemLineMessage(each, readerId));
 
-  const { line, move: moveLine } = useNewLine(
+  const {
+    line,
+    move: moveLine,
+    holds: lineHolds,
+  } = useNewLine(
     row.id,
     item !== undefined && boxed,
     newLineOf({
@@ -1196,10 +1228,20 @@ function TaskThreadBody({
   );
 
   const fresh = useFreshReplies(row.id);
-  const [markedLine, setMarkedLine] = useState<{ readonly line: NewLine } | undefined>(undefined);
+
+  const [marked, setMarked] = useState<
+    { readonly line: NewLine; readonly holds: NewLineHolds } | undefined
+  >(undefined);
+
+  const markedLine = marked?.holds === lineHolds ? marked : undefined;
 
   const marking = useRef<
-    { unmarked: NewLine; accepted: { readonly line: NewLine } | undefined } | undefined
+    | {
+        unmarked: NewLine;
+        accepted: { readonly line: NewLine } | undefined;
+        readonly holds: NewLineHolds;
+      }
+    | undefined
   >(undefined);
 
   const picks = useRef(0);
@@ -1218,12 +1260,16 @@ function TaskThreadBody({
   const markUnreadFrom = (message: InboxMessage) => {
     const moved = message.id === root?.id ? null : { id: message.id, at: message.createdAt };
     setMarkingUnread(true);
-    marking.current ??= { unmarked: line, accepted: undefined };
+
+    if (marking.current?.holds !== lineHolds) {
+      marking.current = { unmarked: line, accepted: undefined, holds: lineHolds };
+    }
+
     const standing = marking.current;
     picks.current += 1;
     const pick = picks.current;
     moveLine(moved);
-    setMarkedLine({ line: moved });
+    setMarked({ line: moved, holds: lineHolds });
     void marks
       .onMarkUnreadFrom(row, { messageId: message.id, sentAt: message.createdAt })
       .then((kept) => {
@@ -1236,7 +1282,9 @@ function TaskThreadBody({
         if (pick !== picks.current) return;
         setMarkingUnread(false);
         moveLine(standing.accepted === undefined ? standing.unmarked : standing.accepted.line);
-        setMarkedLine(standing.accepted);
+        setMarked(
+          standing.accepted === undefined ? undefined : { ...standing.accepted, holds: lineHolds },
+        );
       });
   };
 
@@ -1271,26 +1319,21 @@ function TaskThreadBody({
       ? [RUN_BREAK]
       : [];
 
-  const continuing = continuingKeys([
-    ...(root === undefined
-      ? []
-      : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
-    ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
-    ...shown.flatMap((each) => [
-      ...(each.id === newId ? [RUN_BREAK] : []),
-      { key: each.id, mark: inboxRunMark(each) },
-      ...afterwards(each),
-    ]),
-    ...undelivered.map(() => RUN_BREAK),
-    ...pending.map((reply) => ({
-      key: reply.key,
-      mark: {
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: readerId ?? null,
-        createdAt: reply.at,
-      },
-    })),
-  ]);
+  const continuing = continuingKeys(
+    [
+      ...(root === undefined
+        ? []
+        : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
+      ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
+      ...shown.flatMap((each) => [
+        ...(each.id === newId ? [RUN_BREAK] : []),
+        { key: each.id, mark: inboxRunMark(each) },
+        ...afterwards(each),
+      ]),
+      ...undelivered.map(() => RUN_BREAK),
+    ],
+    pending.map((reply) => pendingSendingMark(reply, readerId)),
+  );
 
   const lineOf = (key: string, line: ItemLine) =>
     answering === undefined ? null : (
@@ -1558,6 +1601,7 @@ function ThreadMessageLine({
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
   const resolve = useMessageResolve(message.id);
+  const removeThread = useChatThreadDelete(thread.agentId);
 
   const actions = useChatMessageActions({
     message,
@@ -1568,6 +1612,7 @@ function ThreadMessageLine({
     onMarkUnread,
     resolve,
     later,
+    deleteThread: threadDeleteOffer(message, readerId, thread.replyCount, removeThread),
   });
 
   const writer: FeedWriter = byManager
@@ -1890,19 +1935,19 @@ function ManagerThreadCard({
   const landed = useMemo(() => threadClientKeys(read), [read]);
   const cardLines = managerCardLines(thread, asks);
 
-  const continuing = continuingKeys(
-    cardLines.flatMap((each) => {
-      if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
-      const at = replyAt.get(each.message.id);
-      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+  const cardRun = cardLines.flatMap((each) => {
+    if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
+    const at = replyAt.get(each.message.id);
+    const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      return [
-        ...(broken ? [RUN_BREAK] : []),
-        { key: each.message.id, mark: each.message },
-        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
-      ];
-    }),
-  );
+    return [
+      ...(broken ? [RUN_BREAK] : []),
+      { key: each.message.id, mark: each.message },
+      ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+    ];
+  });
+
+  const continuing = continuingKeys(cardRun);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -1981,6 +2026,7 @@ function ManagerThreadCard({
             messages={messages}
             replyScope={scope}
             landed={landed}
+            runBefore={runEnd(cardRun)}
           />
         </LazyBoundary>
       )}
@@ -2555,6 +2601,7 @@ function useFeedTriage({
   viewReads,
   folds,
   onFeedKeys,
+  laying,
 }: {
   readerId: string | undefined;
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
@@ -2566,15 +2613,17 @@ function useFeedTriage({
   viewReads: FeedViewReads;
   folds: CardFolds;
   onFeedKeys: (() => void) | undefined;
+  laying: unknown;
 }): FeedTriage {
-  const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
+  const [stood, setStood] = useState<{ readonly key: string; readonly laying: unknown }>();
+  const currentKey = stood !== undefined && stood.laying === laying ? stood.key : undefined;
   const [sheet, setSheet] = useState(false);
   const current = useCurrentCardStore(currentKey, frame);
   const at = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
   const stoodOn = cards[at];
 
   const standOn = (key: string | undefined) => {
-    setCurrentKey(key);
+    setStood(key === undefined ? undefined : { key, laying });
 
     if (key === undefined) return;
     onFeedKeys?.();
@@ -2718,6 +2767,45 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
+function openCards<Entry>(laidOut: FeedLaidOut<Entry>, open: FeedSectionsOpen): readonly Entry[] {
+  return [
+    ...(open[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
+    ...(open[FEED_SECTION.NEW] ? laidOut.fresh : []),
+    ...(open[FEED_SECTION.EARLIER] ? laidOut.earlier : []),
+    ...(open[FEED_SECTION.HANDLED] ? laidOut.handled : []),
+  ];
+}
+
+interface FeedLaying {
+  readonly layings: number;
+  readonly opened: KeptPlace | undefined;
+  readonly newLines: NewLineHolds;
+  readonly shownReplies: ShownHolds;
+  readonly landedKeys: { current: readonly string[] | undefined };
+  readonly focused: { current: string | undefined };
+}
+
+const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
+
+function feedLaying(
+  layings: number,
+  session: FeedSession,
+  focus: string | undefined,
+  from: KeptPlace | undefined,
+): FeedLaying {
+  return {
+    layings,
+    opened: focus === undefined ? from : undefined,
+    newLines: newLineHolds(),
+    shownReplies: shownHolds(),
+    landedKeys: {
+      current:
+        session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
+    },
+    focused: { current: undefined },
+  };
+}
+
 interface FeedSession {
   place: KeptPlace | undefined;
   order: FeedOrder | undefined;
@@ -2792,16 +2880,14 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
 
 type OpenedFeedProps = InboxFeedProps & {
   session: FeedSession;
+  layings: number;
   onLayAfresh: (laid: FeedLaid, kept?: KeptPlace) => void;
 };
 
-function InboxOpening({
-  layings,
-  ...props
-}: OpenedFeedProps & { layings: number }): React.JSX.Element {
+function InboxOpening(props: OpenedFeedProps): React.JSX.Element {
   const [slot] = useState(inboxOpenSlot);
 
-  return <OpenedFeed key={layings} {...props} openSlot={slot} />;
+  return <OpenedFeed {...props} openSlot={slot} />;
 }
 
 function OpenedFeed({
@@ -2822,11 +2908,18 @@ function OpenedFeed({
   keysAside = false,
   onFeedKeys,
   session,
+  layings,
   onLayAfresh,
   openSlot,
 }: OpenedFeedProps & { openSlot: InboxOpenSlot }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
+
+  const [laying, setLaying] = useState(() => feedLaying(layings, session, focus, session.place));
+
+  if (laying.layings !== layings) {
+    setLaying(feedLaying(layings, session, focus, { ...FEED_TOP, ...session.place }));
+  }
 
   const {
     threads,
@@ -2865,7 +2958,7 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session]);
+  const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session, laying]);
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
@@ -2884,10 +2977,14 @@ function OpenedFeed({
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
-  const [revealed, setRevealed] = useState<string | undefined>(undefined);
 
-  if (revealed !== focusKey) {
-    setRevealed(focusKey);
+  const [revealed, setRevealed] = useState<{ key: string | undefined; laying: FeedLaying }>(() => ({
+    key: undefined,
+    laying,
+  }));
+
+  if (revealed.key !== focusKey || revealed.laying !== laying) {
+    setRevealed({ key: focusKey, laying });
     const holding = focusKey === undefined ? undefined : sectionHolding(laidOut, focusKey);
 
     if (holding !== undefined && !sectionsOpen[holding]) {
@@ -2901,20 +2998,11 @@ function OpenedFeed({
     [],
   );
 
-  const cards = useMemo(
-    () => [
-      ...(sectionsOpen[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
-      ...(sectionsOpen[FEED_SECTION.NEW] ? laidOut.fresh : []),
-      ...(sectionsOpen[FEED_SECTION.EARLIER] ? laidOut.earlier : []),
-      ...(sectionsOpen[FEED_SECTION.HANDLED] ? laidOut.handled : []),
-    ],
-    [laidOut, sectionsOpen],
-  );
+  const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
-  const [opened] = useState(() => (focus === undefined ? session.place : undefined));
-  const from = landed && focusKey === undefined ? opened : undefined;
+  const from = landed && focusKey === undefined ? laying.opened : undefined;
   const fromKey = from?.held?.key;
   const fromAt = fromKey === undefined ? -1 : cards.findIndex((entry) => entry.key === fromKey);
   const reach = Math.max(focusAt, fromAt) + 1;
@@ -2942,14 +3030,13 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
     () => new Map(ordered.entries.map((entry) => [entry.key, entry] as const)),
     [ordered.entries],
   );
 
-  const [newLines, setNewLines] = useState(newLineHolds);
-  const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
   const [findAll, setFindAll] = useState(false);
@@ -3003,7 +3090,7 @@ function OpenedFeed({
       changed: unseen.filter((key) => drawing.has(key)),
       undrawn: unseen.filter((key) => !drawing.has(key)),
     };
-  }, [cards, drawn, fresh, session, seenTick]);
+  }, [cards, drawn, fresh, session, seenTick, laying]);
 
   const onSeen = useCallback(
     (key: string) => {
@@ -3051,24 +3138,22 @@ function OpenedFeed({
   };
 
   const feedFrame = useRef<HTMLDivElement>(null);
-  const focused = useRef<string | undefined>(undefined);
   const centering = useRef(false);
   const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
 
-  const landedKeys = useRef<readonly string[] | undefined>(
-    session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid),
-  );
-
+  const { landedKeys, focused } = laying;
   const countedKeys = landed ? drawnKeys : (landedKeys.current ?? drawnKeys);
 
   useLayoutEffect(() => {
     if (landed) landedKeys.current = drawnKeys;
   });
 
+  const narrowing = useMemo(() => ({ sectionsOpen, laying }), [sectionsOpen, laying]);
+
   const newAbove = useNewAbove({
     scroller: stream,
     keys: countedKeys,
-    narrowing: sectionsOpen,
+    narrowing,
     holding: centering,
     anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
@@ -3086,20 +3171,10 @@ function OpenedFeed({
       feedEntryHandled(entry, readerId, now),
     );
 
-    const still =
-      landed &&
-      newAbove.count === 0 &&
-      feedLaidAlike(
-        { entries: ordered.entries, out: laidOut },
-        { entries: afresh, out: laidAfresh },
-      );
-
-    if (still) {
-      setNewLines(newLineHolds);
-    } else {
-      const after = [...laidAfresh.needsYou, ...laidAfresh.fresh, ...laidAfresh.earlier];
-      onLayAfresh(FEED_NOTHING_LAID, placeAfresh(session.place, cards, after));
-    }
+    onLayAfresh(
+      FEED_NOTHING_LAID,
+      placeAfresh(session.place, cards, openCards(laidAfresh, sectionsOpen)),
+    );
   };
 
   useWindowReturned(shown ? comeBack : undefined);
@@ -3115,6 +3190,7 @@ function OpenedFeed({
     viewReads,
     folds,
     onFeedKeys,
+    laying,
   });
 
   useLayoutEffect(() => {
@@ -3159,7 +3235,7 @@ function OpenedFeed({
     for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
-  }, [landed, focusKey]);
+  }, [landed, focusKey, focused]);
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
@@ -3233,8 +3309,8 @@ function OpenedFeed({
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>
-                <NewLinesContext.Provider value={newLines}>
-                  <ShownRepliesContext.Provider value={shownReplies}>
+                <NewLinesContext.Provider value={laying.newLines}>
+                  <ShownRepliesContext.Provider value={laying.shownReplies}>
                     <EarlierOpenContext.Provider value={earlierOpened}>
                       <FeedFindAllContext.Provider value={findAll}>
                         <CurrentCardContext.Provider value={triage.current}>

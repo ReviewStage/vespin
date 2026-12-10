@@ -1,3 +1,5 @@
+import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
+
 const CELL = 3;
 
 const PITCH = 5;
@@ -32,9 +34,12 @@ function cellInk(column: number, row: number): number {
 }
 
 export function WorkingMark(): React.JSX.Element {
+  const framesLoaded = useLoopFramesLoaded(LOOP_FRAMES.WORKING_BREATH);
+
   return (
     <span
       className="ui-working-mark relative inline-block size-working-mark flex-none align-middle"
+      data-frames-loaded={framesLoaded || undefined}
       aria-hidden="true"
     >
       {GRID.map(([column, row], index) => (

@@ -1,4 +1,4 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -23,6 +23,7 @@ export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly clientSecret: Redacted.Redacted<string>;
   readonly signingSecret: Redacted.Redacted<string>;
   readonly createdByUserId: string;
+  readonly handle?: string;
 }
 
 export interface SlackManagerAppInstall extends SlackManagerAppOwner {
@@ -41,7 +42,9 @@ interface SlackManagerBot {
 
 export interface SlackManagerAppStanding {
   readonly agentId: string;
+  readonly userId: string;
   readonly title: string | null;
+  readonly managerRole: ManagerRole | null;
   readonly state: SlackManagerAppState | null;
 }
 
@@ -53,6 +56,7 @@ export interface SlackManagerApp extends SlackManagerAppOwner {
   readonly state: SlackManagerAppState;
   readonly bot: Option.Option<SlackManagerBot>;
   readonly createdByUserId: string | null;
+  readonly handle: string | null;
 }
 
 const SlackManagerAppRowSchema = Schema.Struct({
@@ -69,6 +73,7 @@ const SlackManagerAppRowSchema = Schema.Struct({
   botScopes: Schema.NullOr(Schema.Array(Schema.String)),
   state: Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE)),
   createdByUserId: Schema.NullOr(Schema.String),
+  handle: Schema.NullOr(Schema.String),
 });
 
 type SlackManagerAppRow = typeof SlackManagerAppRowSchema.Type;
@@ -87,6 +92,7 @@ const ROW_COLUMNS = {
   botScopes: slackManagerApp.botScopes,
   state: slackManagerApp.state,
   createdByUserId: slackManagerApp.createdByUserId,
+  handle: slackManagerApp.handle,
 } as const;
 
 const insertApp = SqlSchema.findAll({
@@ -99,6 +105,7 @@ const insertApp = SqlSchema.findAll({
     sealedClientSecret: Schema.String,
     sealedSigningSecret: Schema.String,
     createdByUserId: Schema.String,
+    handle: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
@@ -120,6 +127,7 @@ const insertApp = SqlSchema.findAll({
               ),
               state: sql<SlackManagerAppState>`${SLACK_MANAGER_APP_STATE.CREATED}`.as("state"),
               createdByUserId: sql<string>`${row.createdByUserId}`.as("created_by_user_id"),
+              handle: sql<string | null>`${row.handle}`.as("handle"),
               createdAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("created_at"),
               updatedAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("updated_at"),
             })
@@ -193,13 +201,21 @@ const findStandings = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
   Result: Schema.Struct({
     agentId: Schema.String,
+    userId: Schema.String,
     title: Schema.NullOr(Schema.String),
+    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
   }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db
-        .select({ agentId: agentTable.id, title: agentTable.title, state: slackManagerApp.state })
+        .select({
+          agentId: agentTable.id,
+          userId: agentTable.userId,
+          title: agentTable.title,
+          managerRole: agentTable.managerRole,
+          state: slackManagerApp.state,
+        })
         .from(agentTable)
         .leftJoin(
           slackManagerApp,
@@ -335,6 +351,7 @@ function openRow(
       state: row.state,
       bot: Option.flatMap(bot, Result.getSuccess),
       createdByUserId: row.createdByUserId,
+      handle: row.handle,
     });
   });
 }
@@ -364,6 +381,7 @@ export function createSlackManagerApp(
         app.signingSecret,
       ),
       createdByUserId: app.createdByUserId,
+      handle: app.handle ?? null,
       now,
     });
 

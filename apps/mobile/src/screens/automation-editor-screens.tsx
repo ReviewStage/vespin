@@ -91,6 +91,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
+import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -599,13 +600,18 @@ function SentrySections({
         problem={filterAdmitted(filters.project) ? undefined : problem}
         onValues={(project) => filter({ project })}
       />
-      <FilterSection
-        title={SENTRY_WORDS.ENVIRONMENTS}
-        detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters.environment ?? []}
-        problem={filterAdmitted(filters.environment) ? undefined : problem}
-        onValues={(environment) => filter({ environment })}
-      />
+      {triggerEventFilters(
+        draft.integrationTrigger.provider,
+        draft.integrationTrigger.event,
+      ).includes(INTEGRATION_TRIGGER_FILTER.ENVIRONMENT) ? (
+        <FilterSection
+          title={SENTRY_WORDS.ENVIRONMENTS}
+          detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
+          values={filters.environment ?? []}
+          problem={filterAdmitted(filters.environment) ? undefined : problem}
+          onValues={(environment) => filter({ environment })}
+        />
+      ) : null}
       <ListSection title={SENTRY_WORDS.LEVELS} footer={SENTRY_WORDS.LEVELS_DETAIL}>
         {SENTRY_LEVELS.map((choice) => (
           <ToggleRow

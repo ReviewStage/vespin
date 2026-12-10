@@ -122,6 +122,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly row: (key: Key) => Row | undefined;
   readonly accepted: () => Effect.Effect<void>;
   readonly adopt: (rows: readonly Row[]) => readonly Key[];
+  readonly deleted: (key: Key) => boolean;
   readonly read: (options: LoadSubsetOptions) => Effect.Effect<ReadonlyMap<Key, Row> | undefined>;
 }
 
@@ -333,6 +334,7 @@ export function syncedCollection<Row extends object, Key extends string>(
 
           return [key];
         }),
+      deleted: (key) => gone.has(key),
       read,
     };
   });

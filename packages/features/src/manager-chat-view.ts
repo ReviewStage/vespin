@@ -14,7 +14,7 @@ import {
 } from "./manager-chat-live.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
-import { andList, countWords } from "./words.js";
+import { andList, countWords, IRREVERSIBLE_WORDS, TERM } from "./words.js";
 
 const CHAT_RUN_GAP_MS = 10 * 60 * 1000;
 
@@ -52,6 +52,7 @@ export interface ChatSendingMark {
   readonly sentAt: number;
   readonly sentBy?: string;
   readonly threadRoot?: string;
+  readonly refused?: unknown;
 }
 
 interface ChatSendingPlaces {
@@ -123,7 +124,9 @@ function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-function sendingMark(message: ChatSendingMark): ChatRunMark {
+function sendingMark(message: ChatSendingMark): ChatRunMark | undefined {
+  if (message.refused !== undefined) return undefined;
+
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -149,16 +152,33 @@ export function chatRunOpens(drawn: readonly (ChatRunMark | undefined)[]): reado
   });
 }
 
-function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
+function placesOf(run: readonly (ChatRunMark | undefined)[]): readonly ChatRunPlace[] {
   return run.map((mark, index) => {
     const before = run[index - 1];
     const after = run[index + 1];
+
+    if (mark === undefined) return CHAT_RUN_ALONE;
 
     return {
       opens: before === undefined || !continuesRun(before, mark),
       closes: after === undefined || !continuesRun(mark, after),
     };
   });
+}
+
+export function chatSendingPlaces(
+  before: ChatRunMark | undefined,
+  sending: readonly ChatSendingMark[],
+): ReadonlyMap<string, ChatRunPlace> {
+  const held = before === undefined ? [] : [before];
+  const places = placesOf([...held, ...sending.map(sendingMark)]);
+
+  return new Map(
+    sending.map((message, index) => [
+      message.clientKey,
+      places[held.length + index] ?? CHAT_RUN_ALONE,
+    ]),
+  );
 }
 
 function turnWork(
@@ -201,6 +221,25 @@ export const CHAT_PIN_WORDS = {
   PIN_REFUSED: "Could not pin the message.",
   UNPIN_REFUSED: "Could not unpin the message.",
 } as const;
+
+export const CHAT_THREAD_DELETE_WORDS = {
+  THREAD: "Delete thread",
+  MESSAGE: "Delete message",
+  THREAD_TITLE: "Delete this thread?",
+  MESSAGE_TITLE: "Delete this message?",
+  RUNNING: "Deleting",
+  REFUSED: "Could not delete the thread.",
+  AGENT_KEEPS: "The agent keeps what it already read, and is told it was deleted.",
+} as const;
+
+export function chatThreadDeleteBody(replies: number): string {
+  const gone =
+    replies === 0
+      ? "The message is deleted for everyone."
+      : `The opening message and its ${countWords(replies, TERM.REPLY)} are deleted for everyone.`;
+
+  return `${gone} ${CHAT_THREAD_DELETE_WORDS.AGENT_KEEPS} ${IRREVERSIBLE_WORDS}`;
+}
 
 export const CHAT_PINS_TAB_WORDS = {
   TAB: "Pinned",
@@ -368,9 +407,7 @@ export function managerChatView(
   ): readonly ManagerChatLine[] => {
     const places = placesOf([...run, ...after.map(sendingMark)]);
 
-    for (const [index, message] of after.entries()) {
-      placed.set(message.clientKey, places[run.length + index] ?? CHAT_RUN_ALONE);
-    }
+    for (const [key, place] of chatSendingPlaces(run.at(-1), after)) placed.set(key, place);
 
     return run.map((message, index): ManagerChatLine => {
       const place = places[index] ?? CHAT_RUN_ALONE;

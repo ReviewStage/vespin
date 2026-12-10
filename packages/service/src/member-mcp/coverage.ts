@@ -295,6 +295,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatReact: SCREEN_ONLY,
     chatPin: SCREEN_ONLY,
     chatEdit: SCREEN_ONLY,
+    chatThreadDelete: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
   automations: {
@@ -469,6 +470,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaces: {
     machines: SCREEN_ONLY,
     setExperiment: INTERNAL,
+    setPullRequestFooter: INTERNAL,
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,

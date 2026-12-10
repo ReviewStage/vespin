@@ -1,0 +1,52 @@
+{
+  "description": "Google AI Pro",
+  "groups": [
+    {
+      "name": "Gemini",
+      "buckets": [
+        {
+          "id": "gemini-5h",
+          "name": "5-hour limit",
+          "window": "5h",
+          "remaining_fraction": 0.625,
+          "reset_time": "2026-12-10T02:00:00Z"
+        },
+        {
+          "id": "gemini-weekly",
+          "name": "Weekly limit",
+          "window": "weekly",
+          "remaining_fraction": 0.875,
+          "reset_time": "2026-12-14T08:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "Claude/GPT",
+      "description": "Claude and GPT models",
+      "buckets": [
+        {
+          "id": "third-party-5h",
+          "name": "5-hour limit",
+          "window": "5h",
+          "remaining_fraction": 0,
+          "reset_time": "2026-12-10T01:00:00Z"
+        },
+        {
+          "id": "third-party-weekly",
+          "name": "Weekly limit",
+          "remaining_fraction": 0.5,
+          "reset_time": "2026-12-14T08:00:00Z"
+        },
+        { "id": "third-party-images", "name": "Images", "remaining_amount": 12 },
+        {
+          "id": "third-party-daily",
+          "name": "Daily limit",
+          "window": "1d",
+          "disabled": true,
+          "remaining_fraction": 1
+        },
+        { "id": "third-party-pro", "name": "Gemini 3 Pro 1M", "remaining_fraction": 0.5 }
+      ]
+    }
+  ]
+}

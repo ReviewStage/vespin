@@ -59,6 +59,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import { workspacePreference } from "../schemas/workspace-preference.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -825,6 +826,11 @@ export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
   ],
 });
 
+export const workspacePreferenceSync = defineSyncTable(workspacePreference, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
+  log: LOG.EVERY,
+});
+
 export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceSandboxSize.organizationId }],
   log: LOG.EVERY,
@@ -858,6 +864,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   personalWorkspaceSync,
   workspaceFormerSlugSync,
   workspaceExperimentSync,
+  workspacePreferenceSync,
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,

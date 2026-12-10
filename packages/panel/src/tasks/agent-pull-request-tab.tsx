@@ -1,4 +1,3 @@
-import { githubAvatarAt, githubAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -52,14 +51,10 @@ import {
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { workingTime } from "@repo/features/time-format";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  AVATAR_OUTLINE,
-  AVATAR_SIZE,
-  Avatar,
   BUTTON_VARIANT,
   ButtonLink,
   CARD_CORNER,
@@ -70,7 +65,6 @@ import {
   CHIP_LOOK,
   CHOICE_BAR_FOLD,
   CHOICE_BAR_LOOK,
-  CheckGlyph,
   Chip,
   ChipCount,
   ChipName,
@@ -125,10 +119,9 @@ import {
   useMenu,
   useMinute,
   useNearView,
-  VisuallyHidden,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
-import { renderedAddresses, renderingText } from "@repo/ui/github-html";
+import { renderedAddresses, renderingText } from "@repo/ui/github-rendering";
 import {
   ExternalLinkIcon,
   GLYPH,
@@ -141,7 +134,6 @@ import {
 } from "@repo/ui/icons";
 import { landedMark } from "@repo/ui/landed";
 import { LazyBoundary } from "@repo/ui/lazy-boundary";
-import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import {
   VIRTUAL_ROWS_ANCHOR,
@@ -176,7 +168,7 @@ import {
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
-import { failureShown, pictureUnread, unreadShown } from "../failure-report.js";
+import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
   repositoryPullRequestChecksQuery,
@@ -245,6 +237,7 @@ import {
 } from "./pending-comments.js";
 import { ANCHOR_KIND, anchorIn } from "./pull-request-anchors.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
+import { CheckLead, CheckList, CheckRow } from "./pull-request-check-rows.js";
 import {
   type PullRequestComment,
   PullRequestCommentBox,
@@ -264,7 +257,6 @@ import {
 import {
   EntryPictures,
   type GitHubPictureScope,
-  githubPictureQuery,
   usePictureDrawer,
 } from "./pull-request-pictures.js";
 import { Reactions } from "./pull-request-reactions.js";
@@ -462,18 +454,6 @@ const CHECK_ORDER: readonly CheckState[] = [
   CHECK_STATE.SKIPPED,
 ];
 
-const CHECK_AVATAR_PIXELS = 16;
-const CHECK_AVATAR_DENSITY = 2;
-
-const RAN_AT_LEAST_MS = 1_000;
-
-function durationOf(check: PullRequestCheck): string | undefined {
-  if (check.startedAt === null || check.completedAt === null) return undefined;
-  const ran = check.completedAt - check.startedAt;
-
-  return ran < RAN_AT_LEAST_MS ? undefined : workingTime(ran);
-}
-
 const PULL_REQUEST_TAB_KEYS: readonly KeyedCommand[] = [APP_COMMAND.OPEN_ON_GITHUB];
 
 function pullRequestTabSubject(url: string): ShortcutSubject {
@@ -533,118 +513,6 @@ function headerQueuedOf(
   return published?.number === number && published.queued === true ? {} : undefined;
 }
 
-function CheckSquare({ name, src }: { name: string; src: string | undefined }): React.JSX.Element {
-  return (
-    <Avatar
-      name={name}
-      {...(src === undefined ? {} : { src })}
-      glyph={<GLYPH.AGENT />}
-      outline={AVATAR_OUTLINE.SQUARE}
-      size={AVATAR_SIZE.INLINE}
-      tiled
-      decorative
-    />
-  );
-}
-
-function ProxiedCheckAvatar({
-  pictures,
-  name,
-  src,
-}: {
-  pictures: GitHubPictureScope;
-  name: string;
-  src: string;
-}): React.JSX.Element {
-  const state = usePicture(githubPictureQuery(pictures, src), pictureUnread);
-
-  return (
-    <CheckSquare name={name} src={state.kind === PICTURE_STATE.READY ? state.url : undefined} />
-  );
-}
-
-function CheckAvatar({
-  pictures,
-  name,
-  src,
-}: {
-  pictures: GitHubPictureScope;
-  name: string;
-  src: string;
-}): React.JSX.Element {
-  const hosted = githubAvatarUrl(src);
-
-  if (hosted === undefined) return <ProxiedCheckAvatar pictures={pictures} name={name} src={src} />;
-
-  return (
-    <CheckSquare
-      name={name}
-      src={githubAvatarAt(hosted, CHECK_AVATAR_PIXELS * CHECK_AVATAR_DENSITY)}
-    />
-  );
-}
-
-function CheckLead({
-  tone,
-  pictures,
-  name,
-  avatarUrl,
-}: {
-  tone: CheckState;
-  pictures: GitHubPictureScope;
-  name: string;
-  avatarUrl: string | undefined;
-}): React.JSX.Element {
-  return (
-    <span className="inline-flex items-center gap-control-gap">
-      <CheckGlyph state={tone} />
-      {avatarUrl === undefined ? null : (
-        <CheckAvatar pictures={pictures} name={name} src={avatarUrl} />
-      )}
-    </span>
-  );
-}
-
-export function CheckRow({
-  pictures,
-  check,
-  live,
-  says,
-}: {
-  pictures: GitHubPictureScope;
-  check: PullRequestCheck;
-  live: boolean;
-  says?: string | undefined;
-}): React.JSX.Element {
-  const openLink = useOpenLink();
-  const duration = durationOf(check);
-  const { url, avatarUrl, startedAt } = check;
-  const running = check.state === CHECK_STATE.PENDING && startedAt !== null;
-
-  return (
-    <ListRow
-      leading={
-        <CheckLead
-          tone={check.state}
-          pictures={pictures}
-          name={check.app ?? check.name}
-          avatarUrl={avatarUrl}
-        />
-      }
-      title={
-        <>
-          {check.name}
-          <VisuallyHidden>, {CHECK_WORDS[check.state]}</VisuallyHidden>
-        </>
-      }
-      description={says ?? check.app ?? undefined}
-      meta={running ? live ? <Time at={startedAt} look={TIME_LOOK.DURATION} /> : null : duration}
-      onPress={url === null ? undefined : () => openLink(url)}
-      linkHref={url ?? undefined}
-    />
-  );
-}
-
 function Checks({
   pictures,
   checks,
@@ -676,14 +544,6 @@ function Checks({
         </CheckList>
       )}
     </Section>
-  );
-}
-
-export function CheckList({ children }: { children: ReactNode }): React.JSX.Element {
-  return (
-    <List label="Check list" variant={LIST_VARIANT.CARD} density={LIST_DENSITY.DENSE}>
-      {children}
-    </List>
   );
 }
 
@@ -3223,6 +3083,7 @@ function PullRequestTabBody({
                   <DetailPage
                     frame={PAGE_FRAME.TOOLBAR}
                     label="Pull request checks"
+                    subject={url}
                     inset={DETAIL_PAGE_INSET.READING}
                   >
                     <ChecksPart

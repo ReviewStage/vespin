@@ -65,6 +65,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           clientSecret: Redacted.make(CLIENT_SECRET),
           signingSecret: Redacted.make(SIGNING_SECRET),
           createdByUserId: userId,
+          handle: "release-bot",
         };
 
         assert.equal(yield* createSlackManagerApp(ring, app), true);
@@ -79,6 +80,7 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
           state: SLACK_MANAGER_APP_STATE.CREATED,
           bot: Option.none(),
           createdByUserId: userId,
+          handle: "release-bot",
         };
 
         assert.deepEqual(

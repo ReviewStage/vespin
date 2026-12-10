@@ -42,6 +42,7 @@ import {
   slackConfigTokenParamsSchema,
   slackConfigTokenSaveParamsSchema,
   slackManagerAppCreateAnswerViewSchema,
+  slackManagerAppCreateParamsSchema,
   slackManagerAppInstallUrlAnswerViewSchema,
   slackManagerAppListAnswerViewSchema,
   slackManagerAppListParamsSchema,
@@ -239,7 +240,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   SLACK_MANAGER_APP_CREATE: hostAct({
-    input: slackManagerAppParamsSchema,
+    input: slackManagerAppCreateParamsSchema,
     output: slackManagerAppCreateAnswerViewSchema,
     refusal: "Could not create this Manager's Slack app on this system.",
     panelOnly: true,

@@ -1,4 +1,5 @@
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { BOOT_MARK } from "./boot-marks";
 import { EARLY_SESSION } from "./early-session";
 
 interface BootRead {
@@ -39,30 +40,25 @@ interface BootAsset {
   readonly selector: string;
   readonly start: string;
   readonly end: string;
+  readonly cached: string;
 }
 
 const BOOT_ASSETS: readonly BootAsset[] = [
   {
-    selector: 'head > script[src="/app-theme.js"]',
-    start: "boot.theme.start_ms",
-    end: "boot.theme.end_ms",
-  },
-  {
     selector: 'head > script[type="module"][src]',
     start: "boot.entry.start_ms",
     end: "boot.entry.end_ms",
+    cached: "boot.entry.cached",
   },
   {
     selector: 'head > link[rel="stylesheet"][href]',
     start: "boot.style.start_ms",
     end: "boot.style.end_ms",
-  },
-  {
-    selector: 'body > script[src="/app/boot/boot-mark.js"]',
-    start: "boot.mark.start_ms",
-    end: "boot.mark.end_ms",
+    cached: "boot.style.cached",
   },
 ];
+
+const BOOT_MARKS = [{ mark: BOOT_MARK.PANEL_LOADED, name: "boot.panel.end_ms" }] as const;
 
 const READ_INITIATORS: ReadonlySet<string> = new Set(["fetch", "xmlhttprequest"]);
 
@@ -95,14 +91,33 @@ function spanOf(
       ];
 }
 
+function cachedOf(
+  entry: PerformanceResourceTiming | undefined,
+  cached: string,
+): readonly (readonly [string, number])[] {
+  return entry === undefined ? [] : [[cached, entry.transferSize === 0 ? 1 : 0]];
+}
+
 function assetTimes(
   entries: readonly PerformanceResourceTiming[],
   usableAt: number,
 ): readonly (readonly [string, number])[] {
-  return BOOT_ASSETS.flatMap(({ selector, start, end }) => {
+  return BOOT_ASSETS.flatMap(({ selector, start, end, cached }) => {
     const path = pathOf(document.querySelector(selector));
+    const entry = path === undefined ? undefined : firstReadOf(entries, path);
+    const span = spanOf(entry, usableAt, start, end);
 
-    return path === undefined ? [] : spanOf(firstReadOf(entries, path), usableAt, start, end);
+    return span.length === 0 ? [] : [...span, ...cachedOf(entry, cached)];
+  });
+}
+
+function markTimes(usableAt: number): readonly (readonly [string, number])[] {
+  return BOOT_MARKS.flatMap(({ mark, name }) => {
+    const [first] = performance.getEntriesByName(mark, "mark");
+
+    return first === undefined || first.startTime > usableAt
+      ? []
+      : [[name, Math.round(first.startTime)] as const];
   });
 }
 
@@ -130,6 +145,7 @@ export function bootReadTimes(usableAt: number): Readonly<Record<string, number>
   return Object.fromEntries([
     ...documentTimes(usableAt),
     ...assetTimes(entries, usableAt),
+    ...markTimes(usableAt),
     ...BOOT_READS.flatMap(({ path, start, end }) =>
       spanOf(firstReadOf(reads, path), usableAt, start, end),
     ),

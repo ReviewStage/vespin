@@ -620,6 +620,7 @@
     auto-fill,
     minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
   );
+  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -860,6 +861,7 @@
   );
   --shadow-floating-edge: inset 0 0 0 1px var(--ui-color-border), var(--ui-menu-shadow);
   --color-button-ground: var(--ui-button-ground);
+  --color-sticky-ground: var(--ui-sticky-ground, var(--ui-color-ground));
   --color-inert-link: color-mix(in srgb, currentColor 40%, transparent);
   --spacing-file-tree: min(var(--file-tree-width, 264px), 40%);
   --spacing-crumb-tree: min(

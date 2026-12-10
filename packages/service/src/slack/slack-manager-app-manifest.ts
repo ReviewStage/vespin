@@ -1,6 +1,11 @@
+import { MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { SLACK_BOT_SCOPES } from "./slack-app.js";
 import { slackShownName } from "./slack-sender.js";
+
+const UNTITLED_MANAGER = "Manager";
+
+const CHIEF_OF_STAFF_TITLE = "Chief of Staff";
 
 const SLACK_MANIFEST_LIMIT = {
   NAME: 35,
@@ -54,6 +59,7 @@ type SlackManagerBotEvent = (typeof SLACK_MANAGER_BOT_EVENT)[keyof typeof SLACK_
 export interface SlackManagerAppManifestInput {
   readonly agentId: string;
   readonly title: string;
+  readonly handle: string | null;
   readonly memberNames: readonly string[];
   readonly origin: string;
 }
@@ -114,11 +120,49 @@ export function slackManagerOAuthPath(agentId: string): string {
   return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.OAUTH);
 }
 
+interface SlackManagerNamed {
+  readonly title: string | null;
+  readonly userId: string;
+  readonly managerRole?: ManagerRole | null | undefined;
+}
+
+interface SlackManagerMember {
+  readonly userId: string;
+  readonly name: string;
+}
+
+function firstNameOf(name: string): string {
+  return name.trim().split(/\s+/u)[0] ?? "";
+}
+
+export function slackManagerTitle(
+  manager: SlackManagerNamed,
+  members: readonly SlackManagerMember[],
+): string {
+  const title = manager.title?.trim() || UNTITLED_MANAGER;
+
+  if (manager.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF) return title;
+  const served = members.find((member) => member.userId === manager.userId);
+
+  if (served === undefined || served.name.trim() === "") return title;
+  const firstName = firstNameOf(served.name);
+
+  const shared = members.some(
+    (member) => member.userId !== served.userId && firstNameOf(member.name) === firstName,
+  );
+
+  return `${shared ? served.name.trim() : firstName}'s ${CHIEF_OF_STAFF_TITLE}`;
+}
+
+export function slackManagerBotName(title: string, memberNames: readonly string[]): string {
+  return slackShownName(title.trim(), memberNames, SLACK_MANIFEST_LIMIT.NAME);
+}
+
 export function slackManagerAppManifest(
   input: SlackManagerAppManifestInput,
 ): SlackManagerAppManifest {
   const title = input.title.trim();
-  const name = slackShownName(title, input.memberNames, SLACK_MANIFEST_LIMIT.NAME);
+  const name = slackManagerBotName(title, input.memberNames);
   const about = `${title}, a ${PRODUCT_NAME} Manager.`;
 
   return {
@@ -127,7 +171,7 @@ export function slackManagerAppManifest(
       description: about.slice(0, SLACK_MANIFEST_LIMIT.DESCRIPTION),
     },
     features: {
-      bot_user: { display_name: name, always_online: true },
+      bot_user: { display_name: input.handle ?? name, always_online: true },
       agent_view: { agent_description: about.slice(0, SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION) },
       app_home: {
         home_tab_enabled: false,

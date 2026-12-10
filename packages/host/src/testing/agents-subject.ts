@@ -751,6 +751,12 @@ function fakeService() {
 
         return editAnswer;
       }),
+    chatThreadDelete: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatThreadDelete:${agentId}:${messageId}`);
+
+        return { deleted: true };
+      }),
     chatSend: (agentId, request) =>
       Effect.andThen(
         Effect.suspend(() => chatSendGate),

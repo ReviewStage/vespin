@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
 import {
   type ListNewAbove,
   NEW_ITEMS_TOWARD,
@@ -33,11 +34,38 @@ export type DetailSecondary = {
   content: ReactNode;
 };
 
+function DetailSecondaryColumn({
+  side,
+  label,
+  subject,
+  children,
+}: {
+  side: RefObject<HTMLElement | null>;
+  label: string;
+  subject: string | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  usePlaceKept(side, KEPT_SCROLL.DETAIL_SIDE, subject);
+
+  return (
+    <aside
+      ref={side}
+      className={`ui-detail-page-secondary ${COLUMN_CLASS}`}
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls on its own, as the main column does.
+      tabIndex={0}
+    >
+      {children}
+    </aside>
+  );
+}
+
 export function DetailPage({
   secondary,
   inset = DETAIL_PAGE_INSET.PAGE,
   onPickUp,
   newAbove,
+  subject,
   children,
   ...heading
 }: PageHeading & {
@@ -45,6 +73,7 @@ export function DetailPage({
   onPickUp?: ((pickUp: ToolbarPickUp) => void) | undefined;
   inset?: DetailPageInset | undefined;
   newAbove?: ListNewAbove | undefined;
+  subject?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
@@ -55,6 +84,8 @@ export function DetailPage({
   const side = useRef<HTMLElement>(null);
   const mainContent = useRef<HTMLDivElement>(null);
   const sideContent = useRef<HTMLDivElement>(null);
+  usePlaceKept(main, KEPT_SCROLL.DETAIL_MAIN, subject);
+  usePlaceKept(body, KEPT_SCROLL.DETAIL_BODY, subject);
   const [mainScroll] = useState((): PageScroll => ({ scroller: main, shiftedBy: mainContent }));
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
@@ -125,17 +156,11 @@ export function DetailPage({
           </div>
         </div>
         {secondary === undefined ? null : (
-          <aside
-            ref={side}
-            className={`ui-detail-page-secondary ${COLUMN_CLASS}`}
-            aria-label={secondary.label}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls on its own, as the main column does.
-            tabIndex={0}
-          >
+          <DetailSecondaryColumn side={side} label={secondary.label} subject={subject}>
             <div ref={sideContent} className={`ui-detail-page-content ${CONTENT_CLASS}`}>
               <PageScrollContext value={sideScroll}>{secondary.content}</PageScrollContext>
             </div>
-          </aside>
+          </DetailSecondaryColumn>
         )}
       </div>
     </section>

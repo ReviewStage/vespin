@@ -287,6 +287,21 @@ const findRunWorkspace = SqlSchema.findOneOption({
     ),
 });
 
+const RunAutomationSchema = Schema.Struct({ automationId: Schema.String, name: Schema.String });
+
+const findRunAutomation = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: RunAutomationSchema,
+  execute: (runId) =>
+    Database.use((db) =>
+      db
+        .select({ automationId: automation.id, name: automation.name })
+        .from(automationRun)
+        .innerJoin(automation, eq(automation.id, automationRun.automationId))
+        .where(eq(automationRun.id, runId)),
+    ),
+});
+
 function workspaceOf(source: OriginSource): OriginsEffect<Option.Option<string>> {
   const found = (row: Option.Option<typeof WorkspaceRowSchema.Type>) =>
     Option.map(row, ({ workspaceId }) => workspaceId);
@@ -342,7 +357,7 @@ const insertLinks = (subject: OriginSubject, named: readonly OriginNamed[]) =>
       .onConflictDoNothing(linkedOnce(subject)),
   );
 
-const findSubjectOrigins = (subject: ReadableSubject, seen: SQL | undefined) =>
+const findSubjectOrigins = (subject: OriginSubject, seen: SQL | undefined) =>
   SqlSchema.findAll({
     Request: Schema.Void,
     Result: SubjectOriginRowSchema,
@@ -396,7 +411,7 @@ export function linkOrigins(
 }
 
 function subjectOriginsWhere(
-  subject: ReadableSubject,
+  subject: OriginSubject,
   seen: SQL | undefined,
 ): OriginsEffect<readonly SubjectOrigin[]> {
   return Effect.map(findSubjectOrigins(subject, seen), (rows) =>
@@ -413,4 +428,14 @@ export function readSubjectOrigins(
 
 export function readAgentOriginsUngated(agentId: string): OriginsEffect<readonly SubjectOrigin[]> {
   return subjectOriginsWhere({ kind: ORIGIN_SUBJECT.AGENT, agentId }, undefined);
+}
+
+export function readRunOriginsUngated(runId: string): OriginsEffect<readonly SubjectOrigin[]> {
+  return subjectOriginsWhere({ kind: ORIGIN_SUBJECT.RUN, runId }, undefined);
+}
+
+export function readOriginRunAutomation(
+  runId: string,
+): OriginsEffect<Option.Option<typeof RunAutomationSchema.Type>> {
+  return findRunAutomation(runId);
 }

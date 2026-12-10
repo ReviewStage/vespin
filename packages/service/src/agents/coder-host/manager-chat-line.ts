@@ -132,6 +132,33 @@ export function chatEditLine(
   };
 }
 
+const THREAD_PREVIEW_CHARS = 80;
+
+function threadPreview(text: string): string {
+  const [first = ""] = text.trim().split("\n");
+
+  return first.length > THREAD_PREVIEW_CHARS
+    ? `${first.slice(0, THREAD_PREVIEW_CHARS).trimEnd()}…`
+    : first;
+}
+
+function chatThreadDeleteWords(root: ManagerChatMessage): string {
+  return `${root.authorName} deleted the thread "${threadPreview(root.text)}".`;
+}
+
+export function chatThreadDeleteLine(
+  root: ManagerChatMessage,
+  clientKey: string,
+): Omit<SteerLine, "sender"> {
+  return {
+    text: chatThreadDeleteWords(root),
+    clientKey,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
+    serverWords: "",
+    mentionWords: "",
+  };
+}
+
 function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): boolean {
   return (
     line.sender.kind === MESSAGE_SENDER.MEMBER &&

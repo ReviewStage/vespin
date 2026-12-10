@@ -135,7 +135,7 @@ component, or add the component or variant there.
   a fixture still never carry it where that can be avoided. And an integration's
   MCP tool calls and results, a credential its provider answers among them, may
   reach the conversation, the model, an agent's transcript, and its traces. The
-  same holds for a member's own MCP server. And
+  same holds for a member's own MCP server. A Gmail, Google Drive or Google Calendar account's results are deleted from its member's transcripts, the pictures those calls returned, and its harness sessions when that account is disconnected (`packages/service/src/integrations/integration-result-purge.ts`), as Google's Workspace AI Tools Addendum requires. And
   a Terminal tab's bytes go only to the tab that opened them: through the
   terminal relay (`apps/web/server/terminal/`) and the host to that panel's
   window, never into a trace, a counted event, a fixture, or app state. And a
@@ -156,7 +156,13 @@ component, or add the component or variant there.
   open to anyone who can open its task, and never a trace, a counted event,
   or a fixture beyond that. And a Slack message that fires an automation's
   Slack trigger may reach that run's agent, transcript and traces, and is kept
-  as the run's summary, as a Sentry trigger's event is. And an automation webhook secret may be shown once, in the window that
+  as the run's summary, as a Sentry trigger's event is. And a Slack message a
+  full member of the Slack workspace writes to a Manager's own Slack app (a
+  mention, a DM, or a reply in a thread it speaks in), with or without a Vespin
+  account, may reach that Manager: its transcript, traces and chat, with the
+  writer's Slack name, user id and avatar address kept in the line's metadata;
+  the work runs as the Manager's owner, and none of it goes into a counted event
+  or a fixture. And an automation webhook secret may be shown once, in the window that
   minted it, at creation or rotation; never anywhere else. And a voice call's audio goes only between the caller's panel and the GPT-Live session the service opens on the caller's own OpenAI key, which never leaves the service, and is never stored. What the caller and the voice said is kept as text in the agent's conversation, one message to each utterance: the caller's words reach the agent as its messages, transcript, and traces, as a typed line does, and the voice's words stand in that transcript but are never handed to the agent's model. Nothing else of a call is kept past its end but its seconds on the member's day: while a call stands, the service keeps one row of who is calling which agent and the state of its session, deleted when the call closes; a counted event carries only its length, and none of it goes into a fixture. And an agent's cloud
   browser, a
   Chromium in that agent's own Vercel Sandbox, shows its pages, their live-view

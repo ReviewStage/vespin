@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
@@ -46,9 +47,11 @@ import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
+  type ChatRunMark,
   type ChatRunPlace,
   chatMessageLanding,
   chatPinnedWords,
+  chatSendingPlaces,
   type ManagerChatLine,
   managerChatView,
   managerWorkingLine,
@@ -80,7 +83,7 @@ import {
   TIME_LOOK,
   Time,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import {
   CONVERSATION_ALIGN,
   Conversation,
@@ -189,6 +192,11 @@ import {
   useManagerChatReads,
 } from "./manager-chat-reads.js";
 import {
+  type ChatThreadDelete,
+  threadDeleteOffer,
+  useChatThreadDelete,
+} from "./manager-chat-thread-delete.js";
+import {
   ChatSlackMark,
   THREAD_WORDS,
   ThreadAskRule,
@@ -243,6 +251,7 @@ interface ChatDoors {
   readonly react: ChatReact;
   readonly pin: ChatPin;
   readonly edit: ChatEdit;
+  readonly deleteThread: ChatThreadDelete;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly later: MessageLaters;
   readonly made: MessagesMade;
@@ -382,6 +391,7 @@ function ManagerMessage({
             later={later?.mark}
             contextMenu={actions.contextMenu}
             held={actions.held}
+            edited={message.editedAt !== null}
             actions={actions.bar}
             under={
               <>
@@ -416,16 +426,29 @@ function ManagerMessage({
   );
 }
 
+function slackTeammateActor(message: ManagerChatLiveMessage): Actor | undefined {
+  if (message.authorUserId !== null || message.slackAuthorPicture === undefined) return undefined;
+  const pictureUrl = slackAvatarUrl(message.slackAuthorPicture);
+
+  return {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name: message.authorName,
+    ...(pictureUrl === undefined ? undefined : { pictureUrl }),
+  };
+}
+
 function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoors }): ReactNode {
   const { message, place } = line;
   const own = message.authorUserId !== null && message.authorUserId === doors.readerId;
 
-  const sender = usePerson(
+  const person = usePerson(
     message.authorUserId === null
       ? undefined
       : { userId: message.authorUserId, name: message.authorName },
   );
 
+  const sender = slackTeammateActor(message) ?? person;
   const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
@@ -519,6 +542,14 @@ function PersonMessageRow({
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
     later,
+    deleteThread: own
+      ? threadDeleteOffer(
+          message,
+          message.authorUserId ?? undefined,
+          Math.max(message.thread?.count ?? 0, doors.thread?.replies.get(message.id)?.length ?? 0),
+          doors.deleteThread,
+        )
+      : undefined,
   });
 
   return (
@@ -1218,6 +1249,7 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
+  const deleteThread = useChatThreadDelete(agent.id);
   const later = useMessageLaters();
   const made = useMessagesMade(agent.id);
 
@@ -1230,10 +1262,11 @@ function useManagerChatBox({
       react,
       pin,
       edit,
+      deleteThread,
       later,
       made,
     }),
-    [agent.id, manager, control.me, delegation, react, pin, edit, later, made],
+    [agent.id, manager, control.me, delegation, react, pin, edit, deleteThread, later, made],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>
@@ -1290,6 +1323,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    sending,
     threadRead,
     failure,
     threadPage,
@@ -2155,6 +2189,7 @@ export function ManagerThreadBox({
   messages,
   replyScope,
   landed,
+  runBefore,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -2163,6 +2198,7 @@ export function ManagerThreadBox({
   messages: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   landed: ReadonlySet<string>;
+  runBefore: ChatRunMark | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -2173,21 +2209,25 @@ export function ManagerThreadBox({
     cards: undefined,
   });
 
+  const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
+  const goingKeys = new Set(going.map((line) => line.clientKey));
+
+  const places = chatSendingPlaces(
+    runBefore,
+    chatBox.sending.filter((message) => goingKeys.has(message.clientKey)),
+  );
+
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
-        {chatBox.composer.sent.flatMap((line) =>
-          landed.has(line.clientKey)
-            ? []
-            : [
-                <SendingLine
-                  key={line.clientKey}
-                  line={line}
-                  place={CHAT_RUN_ALONE}
-                  readerId={control.me}
-                />,
-              ],
-        )}
+        {going.map((line) => (
+          <SendingLine
+            key={line.clientKey}
+            line={line}
+            place={places.get(line.clientKey) ?? CHAT_RUN_ALONE}
+            readerId={control.me}
+          />
+        ))}
         <div data-place-part="box">
           <ChatThreadBox
             messages={messages}

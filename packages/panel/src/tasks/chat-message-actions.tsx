@@ -1,9 +1,25 @@
 import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { chatWorkWords } from "@repo/features/manager-chat-view";
-import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
-import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
+import {
+  CHAT_THREAD_DELETE_WORDS,
+  chatThreadDeleteBody,
+  chatWorkWords,
+} from "@repo/features/manager-chat-view";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import type { ContextMenuProps, DialogQuestion, MenuPlacement } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  CONFIRM_LOSS,
+  ConfirmDialog,
+  CopyIcon,
+  HeldMessageAction,
+  MoreButton,
+  moreLabel,
+  useConfirmDialog,
+  useMenu,
+} from "@repo/ui";
+import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
@@ -11,6 +27,7 @@ import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
@@ -38,6 +55,25 @@ function BarItem({ item }: { item: MenuAction }): ReactNode {
   );
 }
 
+export interface ThreadDeleteOffer {
+  readonly replies: number;
+  readonly onDelete: () => void;
+}
+
+function threadDeleteQuestion({ replies }: ThreadDeleteOffer): DialogQuestion {
+  return {
+    title:
+      replies === 0
+        ? CHAT_THREAD_DELETE_WORDS.MESSAGE_TITLE
+        : CHAT_THREAD_DELETE_WORDS.THREAD_TITLE,
+    body: chatThreadDeleteBody(replies),
+    verb: replies === 0 ? CHAT_THREAD_DELETE_WORDS.MESSAGE : CHAT_THREAD_DELETE_WORDS.THREAD,
+    running: CHAT_THREAD_DELETE_WORDS.RUNNING,
+    loss: CONFIRM_LOSS.IRREVERSIBLE,
+    replayUnmasked: true,
+  };
+}
+
 interface MessageReactions {
   readonly bar: ReactNode;
   readonly items: ReturnType<typeof useChatReactionMenu>;
@@ -57,6 +93,7 @@ export interface MessageOffers {
   readonly resolve?: MenuAction | undefined;
   readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
+  readonly deleteThread?: ThreadDeleteOffer | undefined;
 }
 
 export interface ChatMessageOffers
@@ -86,6 +123,7 @@ export function useMessageActions({
   resolve,
   later,
   removeDue,
+  deleteThread,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -133,6 +171,25 @@ export function useMessageActions({
           onSelect: work.onToggle,
         };
 
+  const deleting = useConfirmDialog(
+    { subject: deleteThread !== undefined, surfaceOpen: true },
+    neverBusyAct(() => deleteThread?.onDelete()),
+    confirmFailure(FAILURE_SURFACE.ACT),
+  );
+
+  const deleteItem: MenuAction | undefined =
+    deleteThread === undefined
+      ? undefined
+      : {
+          label:
+            deleteThread.replies === 0
+              ? CHAT_THREAD_DELETE_WORDS.MESSAGE
+              : CHAT_THREAD_DELETE_WORDS.THREAD,
+          icon: <GLYPH.DELETE aria-hidden="true" />,
+          danger: true,
+          onSelect: deleting.ask,
+        };
+
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
 
@@ -161,6 +218,7 @@ export function useMessageActions({
         ? removeDueEntries(removeDue)
         : [laterEntry(later, pickFrom(menu.open?.placement))],
       present(workItem),
+      present(deleteItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
@@ -168,20 +226,23 @@ export function useMessageActions({
       present(copyItem, pin),
       later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
       [...linkItems, ...present(readItem)],
+      present(deleteItem),
     ].filter((group) => group.length > 0);
 
   const offered =
     leading.some((group) => group.length > 0) ||
     later !== undefined ||
     removeDue !== undefined ||
-    workItem !== undefined;
+    workItem !== undefined ||
+    deleteItem !== undefined;
 
   const moreOffered =
     copyItem !== undefined ||
     pin !== undefined ||
     later !== undefined ||
     linkItems.length > 0 ||
-    readItem !== undefined;
+    readItem !== undefined ||
+    deleteItem !== undefined;
 
   const barItems = (
     [
@@ -214,6 +275,9 @@ export function useMessageActions({
     menu: (
       <>
         {picker.popover}
+        {deleteThread === undefined ? null : (
+          <ConfirmDialog open confirm={deleting} question={threadDeleteQuestion(deleteThread)} />
+        )}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}

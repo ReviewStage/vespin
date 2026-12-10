@@ -72,6 +72,7 @@ import {
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import {
   MEMORY_QUERY,
@@ -114,6 +115,7 @@ import {
 import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
+  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   soundAddRequestSchema,
@@ -544,9 +546,13 @@ export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
 export type SlackManagerAppInstallUrlAnswerView =
   typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
 
-export const slackManagerAppParamsSchema = slackManagerAppCreateRequestSchema;
+export const slackManagerAppParamsSchema = slackManagerAppRequestSchema;
 
 export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
+
+export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
+
+export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
 
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 
@@ -782,6 +788,20 @@ export type ManagerChatEditParams = typeof managerChatEditParamsSchema.Type;
 export const managerChatEditAnswerViewSchema = answerView(messagesContract.chatEdit);
 
 export type ManagerChatEditAnswerView = typeof managerChatEditAnswerViewSchema.Type;
+
+export const managerChatThreadDeleteParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatThreadDeleteRequestSchema.fields,
+});
+
+export type ManagerChatThreadDeleteParams = typeof managerChatThreadDeleteParamsSchema.Type;
+
+export const managerChatThreadDeleteAnswerViewSchema = answerView(
+  messagesContract.chatThreadDelete,
+);
+
+export type ManagerChatThreadDeleteAnswerView = typeof managerChatThreadDeleteAnswerViewSchema.Type;
 
 export const agentQueueParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

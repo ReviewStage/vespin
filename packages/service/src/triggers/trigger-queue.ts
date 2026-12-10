@@ -1,6 +1,10 @@
 import { integrationAutomationsOn } from "@repo/database/models/automation-store";
 import { AUTOMATION_FIRING, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
-import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import {
+  type TriggerEvent,
+  type TriggerProvider,
+  triggerEventFilters,
+} from "@repo/features/trigger-catalog";
 import { Effect } from "effect";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { integrationFiltersMatch, type NormalizedEvent } from "./trigger-source.js";
@@ -31,6 +35,7 @@ export const queueIntegrationEvent = Effect.fnUntraced(function* (
   );
 
   const cadence = yield* AutomationCadence;
+  const applied = triggerEventFilters(provider, event.event);
   let queued = 0;
 
   for (const automation of listening) {
@@ -38,7 +43,7 @@ export const queueIntegrationEvent = Effect.fnUntraced(function* (
 
     if (trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION) continue;
 
-    if (!integrationFiltersMatch(trigger.filters, event.attributes)) continue;
+    if (!integrationFiltersMatch(trigger.filters, event.attributes, applied)) continue;
     yield* cadence.publish({
       automationId: automation.id,
       dedupeKey: event.dedupeKey,

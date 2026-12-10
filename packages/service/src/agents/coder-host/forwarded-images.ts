@@ -3,7 +3,9 @@ import { readConversationPicture } from "@repo/database/models/conversation-pict
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, type AgentAttachment } from "@repo/features/agent-wire";
 import { isPlayedType, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
-import { Effect, Option, Result } from "effect";
+import { describeWire } from "@repo/wire/effect";
+import { Effect, Option, Result, Schema } from "effect";
+import { wireUuidSchema } from "../../core.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 
@@ -31,6 +33,16 @@ export interface ImageForwarder {
 
 function megabytes(bytes: number): string {
   return `${Math.ceil(bytes / 100_000) / 10} MB`;
+}
+
+export function forwardedImagesInput(handedWith: string) {
+  return describeWire(
+    Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
+    `Pictures handed to the agent ${handedWith}: at most ` +
+      `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
+      `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytes(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
+      `${megabytes(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
+  );
 }
 
 function pictureOf(forwarder: ImageForwarder, id: string) {

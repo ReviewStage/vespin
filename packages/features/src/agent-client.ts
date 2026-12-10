@@ -93,6 +93,7 @@ import {
   type ManagerChatEditAnswerView,
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
+  type ManagerChatThreadDeleteAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
@@ -117,6 +118,7 @@ import {
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
   type SlackManagerAppCreateAnswerView,
+  type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
@@ -233,9 +235,11 @@ import {
   type ManagerChatEditRequest,
   type ManagerChatPinRequest,
   type ManagerChatReactRequest,
+  type ManagerChatThreadDeleteRequest,
   managerChatEditRequestSchema,
   managerChatPinRequestSchema,
   managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
@@ -284,6 +288,7 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
+  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -974,7 +979,7 @@ export class HostedAgentClient {
   }
 
   createSlackManagerApp(
-    params: SlackManagerAppParams,
+    params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
     const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
 
@@ -986,7 +991,7 @@ export class HostedAgentClient {
   slackManagerAppInstallUrl(
     params: SlackManagerAppParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
@@ -1217,6 +1222,24 @@ export class HostedAgentClient {
 
     return hostedCall(
       this.#hosted.messages.chatEdit,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
+  chatThreadDelete(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatThreadDeleteRequest,
+  ): Effect.Effect<ManagerChatThreadDeleteAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(managerChatThreadDeleteRequestSchema)(request),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatThreadDelete,
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );

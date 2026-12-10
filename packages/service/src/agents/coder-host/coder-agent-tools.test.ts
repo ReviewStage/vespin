@@ -126,7 +126,9 @@ import {
   type OfferedModel,
 } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -1287,7 +1289,7 @@ test("a Manager's message_agent carries the member's message it acts on, so the 
   );
 });
 
-test("a Chief of Staff acting on its own relays its member as the requester, so the task a teammate's Manager makes from it names that member", async () => {
+test("a Chief of Staff acting on its own relays its initiative, so the task a teammate's Manager makes from it names no requester", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const served = agents.teammates.userId;
   const owner = agents.caller.userId;
@@ -1343,8 +1345,63 @@ test("a Chief of Staff acting on its own relays its member as the requester, so 
   );
 
   assert.deepEqual(
-    linked.map((each) => each.requesterUserId),
-    [served],
+    linked.map((each) => [each.source.kind, each.requesterUserId]),
+    [[ORIGIN_KIND.INITIATIVE, null]],
+  );
+});
+
+test("a Manager running an automation on a member's message hands the run's agent that member as its requester", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const asker = agents.teammates.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const turnId = await database.run(openRunningTurn(manager, []));
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  await database.run(
+    takeChatLine({ ...manager, id: managerId }, { member: asker, chatId: "b2b2b2b2", turnId }),
+  );
+
+  const created = await call(
+    AGENT_TOOL.CREATE_AUTOMATION,
+    {
+      name: "Agent audit",
+      prompt: "Audit our agents' tool sets.",
+      trigger: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/London" },
+      repositories: [RELAY_FULL_NAME],
+      model: OPUS,
+      effort: "high",
+      scope: "personal",
+      archiveSuccessful: false,
+      slackDelivery: false,
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+    },
+    "make",
+  );
+
+  assert.ok(
+    isRecord(created.automation) && isWireString(created.automation.id),
+    JSON.stringify(created),
+  );
+
+  const ran = await call(AGENT_TOOL.RUN_AUTOMATION, { automationId: created.automation.id }, "run");
+  assert.ok(isRecord(ran.run) && isRecord(ran.run.agent), JSON.stringify(ran));
+
+  const linked = await database.run(
+    readSubjectOrigins(owner, { kind: ORIGIN_SUBJECT.AGENT, agentId: String(ran.run.agent.id) }),
+  );
+
+  assert.deepEqual(
+    linked.map((each) => [each.source.kind, each.requesterUserId]),
+    [
+      [ORIGIN_KIND.AUTOMATION_RUN, null],
+      [ORIGIN_KIND.MEMBER_MESSAGE, asker],
+    ],
   );
 });
 
@@ -1502,7 +1559,7 @@ test("start_agent naming a device by its name runs on the caller's member's own 
 
   assert.deepEqual(await start("Laptop", "call-ambiguous"), {
     status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId. ${listed}`,
+    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Ada's MacBook Pro", or its deviceId. ${listed}`,
   });
   assert.equal(agentSessions.sent.length, 0, "nothing was started");
 
@@ -2386,6 +2443,56 @@ test("message_agent hands another agent of the workspace the words under the sen
     );
   }
 
+  assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+async function keptPicture(agent: StartedAgent): Promise<string> {
+  const note = await database.run(
+    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, SIZED_PNG).pipe(
+      Effect.provide(blobs.layer),
+    ),
+  );
+
+  assert.ok("picture" in note, JSON.stringify(note));
+
+  return note.picture.id;
+}
+
+test("message_agent hands on a picture of the sender's own conversation as an image, and refuses one of another agent's", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const own = await keptPicture(agents.caller);
+  const theirs = await keptPicture(agents.teammates);
+
+  const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: agents.teammates.id,
+    text: NOTE,
+    images: [own],
+  });
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  const message: unknown = JSON.parse(agentSessions.sent.at(-1)?.body ?? "").message;
+  assert.ok(Array.isArray(message), JSON.stringify(message));
+  assert.ok(
+    message.some(
+      (part) =>
+        isRecord(part) &&
+        part.type === "file" &&
+        part.data === `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`,
+    ),
+    JSON.stringify(message),
+  );
+
+  const sentBefore = agentSessions.sent.length;
+
+  const refused = await call(
+    AGENT_TOOL.MESSAGE_AGENT,
+    { agentId: agents.teammates.id, text: NOTE, images: [theirs] },
+    "call-2",
+  );
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 

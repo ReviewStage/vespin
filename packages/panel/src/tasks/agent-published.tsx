@@ -24,6 +24,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { LINK_COPY } from "../copy-feedback.js";
 import { type MenuAction, rowMenu } from "../desktop/action-menu.js";
+import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import {
   checkoutCommand,
@@ -88,6 +89,7 @@ function branchActions(
 type PullRequestPlacesResult = {
   readonly press: () => void;
   readonly other: MenuAction | undefined;
+  readonly inApp: boolean;
 };
 
 function pullRequestPlaces(
@@ -104,12 +106,17 @@ function pullRequestPlaces(
       ? undefined
       : () => openPullRequest(address);
 
-  if (inApp === undefined) return { press: openGitHub, other: undefined };
+  if (inApp === undefined) return { press: openGitHub, other: undefined, inApp: false };
 
   return onGitHub
-    ? { press: openGitHub, other: commandAction(PANEL_COMMAND.OPEN_IN_APP, inApp, undefined) }
+    ? {
+        press: openGitHub,
+        other: commandAction(PANEL_COMMAND.OPEN_IN_APP, inApp, undefined),
+        inApp: false,
+      }
     : {
         press: inApp,
+        inApp: true,
         other: commandAction(
           PANEL_COMMAND.OPEN_ON_GITHUB,
           openGitHub,
@@ -170,6 +177,7 @@ function PublishedRow({
   const coarse = useCoarsePointer();
 
   const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
+  usePullRequestTabAsked(places.inApp);
 
   const actions = branchActions(branch, doors, pullRequest.url, places.other);
   const card = usePullRequestCard(pullRequest);
@@ -218,6 +226,7 @@ function PublishedSegment({
 }): ReactNode {
   const { pullRequest, branch } = docked;
   const places = dockedPlaces(docked, doors, usePullRequestsOnGitHub());
+  usePullRequestTabAsked(places.inApp);
   const actions = branchActions(branch, doors, pullRequest.url, places.other);
   const card = usePullRequestCard(pullRequest);
 

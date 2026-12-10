@@ -302,15 +302,42 @@ async function everyHeldWritten(
   return [...was.keys()].filter((key) => !now.has(key));
 }
 
+async function aheadWritten(
+  held: IDBObjectStore,
+  range: IDBKeyRange,
+  answer: KeptAnswer,
+  ahead: readonly string[],
+): Promise<void> {
+  const workspace = answer.workspace ?? NO_WORKSPACE;
+  const first = await requested(held.index(HELD_INDEX.ORDER).openCursor(range, "next"));
+  // SAFETY: `held` holds only the records this module puts.
+  const before = (first === null ? 0 : (first.value as HeldRecord).position) - ahead.length;
+
+  for (const [at, key] of ahead.entries()) {
+    const record: HeldRecord = {
+      read: answer.read,
+      workspace,
+      kind: answer.kind,
+      key,
+      position: before + at,
+    };
+
+    held.put(record);
+  }
+}
+
 async function appendedWritten(
   held: IDBObjectStore,
   range: IDBKeyRange,
   answer: KeptAnswer,
   appended: readonly string[],
+  ahead: readonly string[],
 ): Promise<readonly string[]> {
   const workspace = answer.workspace ?? NO_WORKSPACE;
 
   for (const key of answer.deleted) held.delete([answer.read, workspace, key]);
+
+  if (ahead.length > 0) await aheadWritten(held, range, answer, ahead);
 
   const last = await requested(held.index(HELD_INDEX.ORDER).openCursor(range, "prev"));
   // SAFETY: `held` holds only the records this module puts.
@@ -351,7 +378,7 @@ function written(
     const left =
       "every" in answer.held
         ? await everyHeldWritten(held, range, answer, answer.held.every)
-        : await appendedWritten(held, range, answer, answer.held.appended);
+        : await appendedWritten(held, range, answer, answer.held.appended, answer.held.ahead ?? []);
 
     for (const record of rows) row.put(record);
 

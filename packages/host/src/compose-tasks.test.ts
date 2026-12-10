@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -35,7 +36,7 @@ import {
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { ExperimentChoices } from "@repo/settings";
-import { entityPool } from "@repo/sync";
+import { type EntityPool, entityPool } from "@repo/sync";
 import {
   Deferred,
   Duration,
@@ -44,7 +45,10 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   PlatformError,
+  Predicate,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -60,6 +64,7 @@ import {
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { DESCRIPTION_DRAFT } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
 import {
   DESKTOP_COLLECTIONS_BUDGET_BYTES,
   keptCollectionsOver,
@@ -67,7 +72,11 @@ import {
   type SqlitePrimitives,
 } from "./kept-sqlite.js";
 import { localCopy } from "./local-copy.js";
-import { LocalDatabaseDriver } from "./local-database.js";
+import {
+  type LocalDatabaseConnection,
+  LocalDatabaseDriver,
+  type LocalDatabaseValue,
+} from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "./node/index.js";
 import {
@@ -177,6 +186,54 @@ const RESTORES_HELD_PLATFORM = Layer.mergeAll(
     },
   }),
 );
+
+interface ArchivedGate {
+  reads?: Promise<void> | undefined;
+}
+
+const ARCHIVED_ID = "4a7e0c3d-2b1f-4e5a-9c8d-";
+
+const KEYED_READ = Schema.fromJsonString(
+  Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+const archivedAlone = (parameter: LocalDatabaseValue): boolean => {
+  const keyed = Schema.decodeUnknownOption(KEYED_READ)(parameter);
+
+  return (
+    Option.isSome(keyed) &&
+    keyed.value.length > 0 &&
+    keyed.value.every(([, key]) => key.startsWith(ARCHIVED_ID))
+  );
+};
+
+const archivedHeld = (
+  connection: LocalDatabaseConnection,
+  gate: ArchivedGate,
+): LocalDatabaseConnection => ({
+  ...connection,
+  allAsync: async (sql, parameters) => {
+    const held = gate.reads;
+
+    if (held !== undefined && parameters.some(archivedAlone)) await held;
+
+    return connection.prepare(sql).all(...parameters);
+  },
+});
+
+const archivedHeldPlatform = (gate: ArchivedGate) =>
+  Layer.mergeAll(
+    NodeFileSystem.layer,
+    NodePath.layer,
+    Layer.effect(
+      LocalDatabaseDriver,
+      Effect.gen(function* () {
+        const driver = yield* LocalDatabaseDriver;
+
+        return { ...driver, open: (file: string) => archivedHeld(driver.open(file), gate) };
+      }),
+    ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+  );
 
 const PLATFORMS = [
   ["on the local store", LOCAL_PLATFORM, false],
@@ -306,6 +363,148 @@ it.effect.each(PLATFORMS)(
         "by the list's follow from the kept cursor, with no whole read",
       );
     }).pipe(Effect.provide(platform)),
+);
+
+it.effect(
+  "at a relaunch over a large kept store, the kept list is said drawn with its unarchived agent before the archived agents behind it are read",
+  () => {
+    const gate: ArchivedGate = {};
+
+    return Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-archived-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const working = agentListRow(INVITES, 20);
+
+      const archived = Array.from({ length: 300 }, (_, at) => ({
+        ...agentListRow(INVITES, 30 + at),
+        id: `${ARCHIVED_ID}${at.toString(16).padStart(12, "0")}`,
+        brief: AGENT_BRIEF.BLANK,
+        archivedAt: 1_000 + at,
+      }));
+
+      const launched = launchedOver(directory, "archived-key");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([working, ...archived]);
+      yield* Scope.close(quit, Exit.void);
+
+      const released = Promise.withResolvers<void>();
+      gate.reads = released.promise;
+
+      const { pool } = yield* launched;
+
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+      const said = relaunched.told.find((view) => view.listed === true);
+      const saidAgents = said?.taskAgents?.map((each) => each.id) ?? [];
+      gate.reads = undefined;
+      released.resolve();
+
+      assert.ok(
+        saidAgents.includes(working.id),
+        "the list is said drawn with its unarchived agent",
+      );
+      assert.ok(
+        saidAgents.length < archived.length,
+        "while the archived agents behind it are still unread",
+      );
+    }).pipe(Effect.provide(archivedHeldPlatform(gate)));
+  },
+);
+
+it.effect(
+  "at a relaunch over a kept list with a row that no longer reads, the list is read whole at once and kept whole again, so the next launch reads it clean",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-corrupt-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const working = agentListRow(INVITES, 20);
+
+      const archived = Array.from({ length: 300 }, (_, at) => ({
+        ...agentListRow(INVITES, 30 + at),
+        id: `${ARCHIVED_ID}${at.toString(16).padStart(12, "0")}`,
+        brief: AGENT_BRIEF.BLANK,
+        archivedAt: 1_000 + at,
+      }));
+
+      const corrupt = archived[250]?.id ?? "";
+      const fresh = { ...agentListRow(INVITES, 400), id: `${ARCHIVED_ID}fresh0000000` };
+
+      const launch = (steps: (pool: EntityPool) => Effect.Effect<void, never, Scope.Scope>) =>
+        Effect.gen(function* () {
+          const quit = yield* Scope.make();
+          const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "corrupt-key"));
+          yield* Scope.provide(quit)(steps(pool));
+          yield* Scope.close(quit, Exit.void);
+        });
+
+      yield* launch((pool) =>
+        Effect.gen(function* () {
+          const first = yield* subject(service, { pool });
+          yield* first.call("TASKS_REFRESH", undefined);
+          yield* first.listed([working, ...archived]);
+        }),
+      );
+
+      const keptAgents = Effect.scoped(
+        Effect.gen(function* () {
+          const copy = yield* localCopy(yield* sqliteBackend(directory));
+          yield* copy.open("user-dana", {
+            kept: () => [],
+            moves: Stream.empty,
+            restored: () => Effect.void,
+          });
+          const { name, kind } = KEPT_LIST.TASK_LIST_AGENTS;
+
+          return yield* copy.store.rows?.loaded({ read: name, kind, workspace: undefined }) ??
+            Effect.undefined;
+        }),
+      );
+
+      const firstCursor = (yield* keptAgents)?.cursor;
+      const database = new DatabaseSync(join(directory, "accounts", "user-dana", "local.sqlite"));
+      database.prepare("UPDATE row SET row = '{' WHERE key = ?").run(corrupt);
+      database.close();
+
+      const syncs: (string | undefined)[] = [];
+      const { listLive } = service;
+
+      service.listLive = (userId, sync) => {
+        syncs.push(sync);
+
+        return listLive(userId, sync);
+      };
+
+      yield* launch((pool) =>
+        Effect.gen(function* () {
+          const relaunched = yield* subject(service, { pool });
+          yield* relaunched.settled;
+          yield* relaunched.open;
+          yield* relaunched.listed([working, ...archived, fresh]);
+          yield* relaunched.settled;
+        }),
+      );
+
+      const kept = yield* keptAgents;
+
+      const keptIds = new Set(
+        (kept?.rows ?? []).flatMap((row) =>
+          Predicate.hasProperty(row, "id") && Predicate.isString(row.id) ? [row.id] : [],
+        ),
+      );
+
+      assert.ok(
+        syncs.some((sync) => sync === undefined || sync === ""),
+        "the relaunch reads the list whole",
+      );
+      assert.ok(keptIds.has(corrupt), "the row that no longer read is kept whole again");
+      assert.ok(keptIds.has(fresh.id), "a row the whole read brought is kept");
+      assert.ok(firstCursor !== undefined, "the first launch keeps a cursor");
+      assert.notDeepEqual(kept?.cursor, firstCursor, "the whole read keeps its own cursor");
+      assert.ok(kept?.cursor !== undefined, "and keeps one");
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect("with nothing kept, a list the service answers empty is said drawn", () =>

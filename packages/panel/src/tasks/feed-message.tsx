@@ -167,7 +167,9 @@ export function FeedMessage({
         pinned={pinned}
         pinnedBy={pinnedBy}
       >
-        {children}
+        <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+          {children}
+        </div>
       </ChannelMessage>
       {actions.menu}
     </>
@@ -532,18 +534,7 @@ export function ChatThreadMessage({
           actions={actions}
           under={under}
         >
-          <ChatRowAnswered
-            line={{ ...answer, message }}
-            body={{
-              files: body.files,
-              words:
-                body.words === null ? null : (
-                  <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                    {body.words}
-                  </div>
-                ),
-            }}
-          />
+          <ChatRowAnswered line={{ ...answer, message }} body={body} />
         </FeedMessage>
       )}
     </ChatMessageBody>

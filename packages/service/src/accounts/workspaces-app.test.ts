@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
@@ -642,6 +643,41 @@ it.effect("an installation connected to one workspace is refused for a second", 
       assert.equal(githubOf(workspaces, second.id), null);
     }).pipe(Effect.provide(database));
   }),
+);
+
+it.effect(
+  "a workspace's first installation keeps only its most recently pushed repository checked",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+
+        const github = githubReaching([
+          {
+            ...ACME,
+            repositories: [
+              { owner: "acme", name: "ledger", pushedAt: "2026-11-01T00:00:00Z" },
+              { owner: "acme", name: "relay", pushedAt: "2026-12-01T00:00:00Z" },
+              { owner: "acme", name: "atlas", pushedAt: "2026-10-01T00:00:00Z" },
+            ],
+          },
+        ]);
+
+        const workspace = yield* createAs(seams, github, ada, "Acme");
+        const state = yield* connectState(seams, github, ada, workspace.id);
+
+        const linked = yield* landedAt(seams, github, {
+          installation_id: String(ACME.id),
+          setup_action: "install",
+          state,
+        });
+
+        assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
+        const unchecked = yield* uncheckedAppRepositoryNames(workspace.id);
+        assert.deepEqual([...unchecked].sort(), ["acme/atlas", "acme/ledger"]);
+      }).pipe(Effect.provide(database));
+    }),
 );
 
 type WorkspacePluginApi = Effect.Success<typeof openWorkspacePlugin>["api"];

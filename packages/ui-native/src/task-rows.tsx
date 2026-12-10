@@ -32,7 +32,8 @@ import {
   VERSION_CHANGE_HEARD,
   VERSION_HISTORY_WORDS,
 } from "@repo/features/description-history-words";
-import { VERSION_CHANGE, type VersionUnit } from "@repo/features/description-version-diff";
+import { VERSION_CHANGE } from "@repo/features/description-version-change";
+import type { VersionUnit } from "@repo/features/description-version-diff";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { needsYouWords } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";

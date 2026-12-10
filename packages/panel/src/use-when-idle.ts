@@ -6,13 +6,15 @@ export const IDLE_TIMEOUT_MS = {
   PREFETCH: 5000,
 } as const;
 
-export function useWhenIdle(work: () => void, timeoutMs: number): void {
+export function useWhenIdle(work: (() => void) | undefined, timeoutMs: number): void {
   const latest = useRef(work);
+  const offered = work !== undefined;
   useEffect(() => {
     latest.current = work;
   }, [work]);
   useEffect(() => {
-    const run = () => latest.current();
+    if (!offered) return;
+    const run = () => latest.current?.();
 
     if ("requestIdleCallback" in globalThis) {
       const handle = globalThis.requestIdleCallback(run, { timeout: timeoutMs });
@@ -21,5 +23,5 @@ export function useWhenIdle(work: () => void, timeoutMs: number): void {
     }
 
     return afterPaint(run);
-  }, [timeoutMs]);
+  }, [timeoutMs, offered]);
 }

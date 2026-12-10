@@ -184,8 +184,16 @@ not they are in that channel. An automation your workspace sets to fire on a
 new Slack message is handed each new message in a channel the bot is in that
 it watches, with its writer's name and its link: its run's agent reads it, it
 lands in that agent's transcript and traces, and it is kept as the run's
-summary in the automation's history. If you allow an app such as Claude Code or Cursor to connect to our MCP
-server, we store a record of the app, your consent, and hashed tokens.
+summary in the automation's history. If a Vespin Manager has its own Slack app, full
+members of that Slack workspace who have no Vespin account can message it. Their
+messages, Slack name, Slack user id and profile picture address are kept in the
+Manager's conversation, run as the Manager's owner, and are shown to the members
+who can open that Manager. Your app loads their profile picture directly from
+Slack. When a Slack message that reaches an agent tags someone with no Vespin
+account, their Slack name, Slack user id and profile picture address are written
+into that message, and your app loads the picture directly from Slack. If you
+allow an app such as Claude Code or Cursor to connect to our MCP server, we
+store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac
 
@@ -272,6 +280,17 @@ We keep **where you last chose to run an agent**, the cloud or which of your
 machines, with your account, so New task starts there in each of your
 signed-in apps; only apps signed in to your account read it, and it is
 deleted with your account.
+
+A machine running Vespin's host may also send us, as it checks in, how much of
+its CPU and memory is in use, as two whole percentages of the whole machine,
+never which processes use them, their names, or any path. We keep only the
+latest reading, replaced at its next check-in (and cleared by one that carries
+none), and it is deleted with your account. The Machines page shows each
+machine of a workspace's members to that workspace's members, yours to your
+teammates and theirs to you: its name, its kind, whether it is online, its
+latest reading while it is, and the agents at work on it in that workspace
+that the reader can already see. It never shows an agent of another workspace
+or of your personal account.
 
 When such an agent starts, it runs on the Claude Code or Codex login already
 set up on that machine, never on a credential you saved in Vespin: we send that
@@ -825,8 +844,7 @@ below, become unreachable at once and are purged from storage within about a
 minute. Deleting an agent deletes its transcript at once. Deleting an agent asks Vercel to delete
 its sandbox and the drive holding its checkout; where that fails or does not
 finish in time, the delete goes ahead anyway, and the sandbox and drive may
-remain. Archiving an agent deletes neither: its sandbox and drive are deleted once
-they have gone seven days unused, as any agent's are. A sandbox keeps no snapshot; the snapshots of one made
+remain. Sandboxes and drives are deleted shortly after an agent is archived, or after 7 days of inactivity. A sandbox keeps no snapshot; the snapshots of one made
 before that changed otherwise expire and are removed seven days after they
 were last used. The workspace's drive of every
 repository it connects is kept for the workspace's agents until the workspace

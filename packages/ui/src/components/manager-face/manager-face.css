@@ -77,11 +77,11 @@
   }
 
   @container style(--ui-loop-motion: running) {
-    .ui-manager-face-typing > span {
+    .ui-manager-face-typing[data-frames-loaded] > span {
       visibility: hidden;
     }
 
-    .ui-manager-face-typing::after {
+    .ui-manager-face-typing[data-frames-loaded]::after {
       content: "";
       position: absolute;
       inset-inline-start: calc(var(--ui-manager-face-side) * 0.14);

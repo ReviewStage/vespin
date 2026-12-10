@@ -17,6 +17,7 @@ export const slackManagerApp = pgTable(
     teamId: text("team_id").notNull(),
     appId: text("app_id").notNull(),
     clientId: text("client_id").notNull(),
+    handle: text("handle"),
     sealedClientSecret: text("sealed_client_secret").notNull(),
     sealedSigningSecret: text("sealed_signing_secret").notNull(),
     sealedBotToken: text("sealed_bot_token"),

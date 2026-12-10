@@ -6,6 +6,7 @@ export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
+  QUIET_TASK_NUDGES: "quiet-task-nudges",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -67,7 +68,7 @@ export const EXPERIMENTS = [
     key: SYNC_FAMILY.TASKS.switch,
     flags: SYNC_SWITCHES,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
+    listed: false,
     name: "Instant sync",
     detail:
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
@@ -91,6 +92,16 @@ export const EXPERIMENTS = [
     detail: "Agents suggest a new agent or a message to send, which you can edit before sending.",
     owner: "Dean",
     since: "2026-11-10",
+  },
+  {
+    key: EXPERIMENT.QUIET_TASK_NUDGES,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: true,
+    name: "Nudge quiet tasks",
+    detail:
+      "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
+    owner: "Dean",
+    since: "2026-12-10",
   },
   {
     key: EXPERIMENT.REWIND_FILES,

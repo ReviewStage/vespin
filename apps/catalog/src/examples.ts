@@ -90,6 +90,7 @@ import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
 import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
+import { MACHINE_CARDS_EXAMPLE } from "./examples/machine-cards";
 import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
 import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
@@ -265,6 +266,7 @@ export const EXAMPLES: readonly Example[] = [
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
+  MACHINE_CARDS_EXAMPLE,
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
