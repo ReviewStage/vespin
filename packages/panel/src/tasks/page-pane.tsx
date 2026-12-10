@@ -44,6 +44,7 @@ import {
   Fill,
   IconButton,
   PaneBar,
+  PaneBarActions,
   PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
@@ -80,6 +81,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { appPlatform } from "../app-platform.js";
 import {
   type DescriptionCommentPlace,
@@ -755,12 +757,14 @@ function PagePaneBody({
   page,
   findActive,
   beside,
+  bar,
   comments,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
   beside?: ReactNode;
+  bar?: HTMLElement | null | undefined;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -929,6 +933,103 @@ function PagePaneBody({
         ),
   );
 
+  const barMenu = linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] };
+
+  const tools = (
+    <>
+      {page.version > 1 ? (
+        <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
+          <VersionStep
+            label="Earlier version"
+            to={version > 1 ? version - 1 : undefined}
+            icon={<ChevronLeftIcon aria-hidden="true" />}
+            onStep={step}
+          />
+          <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+            <span className="page-view-version-words">
+              Version {version} of {page.version}
+            </span>
+            <span className="page-view-version-count">
+              {version}/{page.version}
+            </span>
+          </span>
+          <VersionStep
+            label="Later version"
+            to={version < page.version ? version + 1 : undefined}
+            icon={<ChevronRightIcon aria-hidden="true" />}
+            onStep={step}
+          />
+        </div>
+      ) : null}
+      {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
+        <Tooltip label="Actual size">
+          <Button
+            variant={BUTTON_VARIANT.QUIET}
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget) sourceToggle.current?.focus();
+              pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL);
+            }}
+          >
+            {pageZoomWords(pageZoom.zoom)}
+          </Button>
+        </Tooltip>
+      )}
+      <Tooltip label={toggleLabel}>
+        <IconButton
+          ref={sourceToggle}
+          icon={<CodeXmlIcon aria-hidden="true" />}
+          label={toggleLabel}
+          onClick={toggleView}
+        />
+      </Tooltip>
+      <Tooltip label="Reload page">
+        <IconButton
+          icon={<RotateCwIcon aria-hidden="true" />}
+          label="Reload page"
+          turns
+          onClick={reload}
+        />
+      </Tooltip>
+      {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
+      {comments === undefined ? null : (
+        <>
+          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
+            <IconButton
+              icon={<MessageSquarePlusIcon aria-hidden="true" />}
+              label={PAGE_COMMENT_WORDS.COMMENT}
+              pressed={commenting.picking}
+              onClick={comment}
+            />
+          </Tooltip>
+          <CommentReviewPress
+            review={review}
+            lead={PAGE_REVIEW_LEAD}
+            pendingOf={(held, busy) => (
+              <PENDING_PAGE_COMMENT
+                comment={held}
+                review={review}
+                busy={busy}
+                title={page.title}
+                onShow={(path) => {
+                  setView(PAGE_VIEW.PAGE);
+                  setShowing(path);
+                }}
+              />
+            )}
+          />
+          <Tooltip label={commentsLabel}>
+            <IconButton
+              icon={<SidePanelIcon />}
+              label={commentsLabel}
+              aria-expanded={commenting.column}
+              onClick={commenting.toggleColumn}
+            />
+          </Tooltip>
+        </>
+      )}
+    </>
+  );
+
   return (
     <FindScope
       className="page-view-find"
@@ -938,108 +1039,19 @@ function PagePaneBody({
       <Fill className="page-view file-view">
         {phone ? (
           settings.sheet
-        ) : (
+        ) : bar === undefined ? (
           <PaneBar
             {...("agentId" in place ? { title: page.title } : { path: beside })}
-            menu={linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] }}
-            actions={
-              <>
-                {page.version > 1 ? (
-                  <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
-                    <VersionStep
-                      label="Earlier version"
-                      to={version > 1 ? version - 1 : undefined}
-                      icon={<ChevronLeftIcon aria-hidden="true" />}
-                      onStep={step}
-                    />
-                    <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                      <span className="page-view-version-words">
-                        Version {version} of {page.version}
-                      </span>
-                      <span className="page-view-version-count">
-                        {version}/{page.version}
-                      </span>
-                    </span>
-                    <VersionStep
-                      label="Later version"
-                      to={version < page.version ? version + 1 : undefined}
-                      icon={<ChevronRightIcon aria-hidden="true" />}
-                      onStep={step}
-                    />
-                  </div>
-                ) : null}
-                {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
-                  <Tooltip label="Actual size">
-                    <Button
-                      variant={BUTTON_VARIANT.QUIET}
-                      onClick={(event) => {
-                        if (document.activeElement === event.currentTarget)
-                          sourceToggle.current?.focus();
-                        pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL);
-                      }}
-                    >
-                      {pageZoomWords(pageZoom.zoom)}
-                    </Button>
-                  </Tooltip>
-                )}
-                <Tooltip label={toggleLabel}>
-                  <IconButton
-                    ref={sourceToggle}
-                    icon={<CodeXmlIcon aria-hidden="true" />}
-                    label={toggleLabel}
-                    onClick={toggleView}
-                  />
-                </Tooltip>
-                <Tooltip label="Reload page">
-                  <IconButton
-                    icon={<RotateCwIcon aria-hidden="true" />}
-                    label="Reload page"
-                    turns
-                    onClick={reload}
-                  />
-                </Tooltip>
-                {showingSource ? (
-                  <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} />
-                ) : null}
-                {comments === undefined ? null : (
-                  <>
-                    <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
-                      <IconButton
-                        icon={<MessageSquarePlusIcon aria-hidden="true" />}
-                        label={PAGE_COMMENT_WORDS.COMMENT}
-                        pressed={commenting.picking}
-                        onClick={comment}
-                      />
-                    </Tooltip>
-                    <CommentReviewPress
-                      review={review}
-                      lead={PAGE_REVIEW_LEAD}
-                      pendingOf={(held, busy) => (
-                        <PENDING_PAGE_COMMENT
-                          comment={held}
-                          review={review}
-                          busy={busy}
-                          title={page.title}
-                          onShow={(path) => {
-                            setView(PAGE_VIEW.PAGE);
-                            setShowing(path);
-                          }}
-                        />
-                      )}
-                    />
-                    <Tooltip label={commentsLabel}>
-                      <IconButton
-                        icon={<SidePanelIcon />}
-                        label={commentsLabel}
-                        aria-expanded={commenting.column}
-                        onClick={commenting.toggleColumn}
-                      />
-                    </Tooltip>
-                  </>
-                )}
-              </>
-            }
+            menu={barMenu}
+            actions={tools}
           />
+        ) : (
+          <>
+            {beside === undefined || beside === null ? null : <PaneBar path={beside} />}
+            {bar === null
+              ? null
+              : createPortal(<PaneBarActions actions={tools} menu={barMenu} />, bar)}
+          </>
         )}
         <div className="page-view-row relative flex min-h-0 flex-1">
           {showingSource ? (

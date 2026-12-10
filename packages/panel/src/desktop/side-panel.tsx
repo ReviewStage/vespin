@@ -111,10 +111,12 @@ import { absurd, Predicate } from "effect";
 import {
   Activity,
   type ComponentProps,
+  createContext,
   Fragment,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -1626,6 +1628,8 @@ export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
   return useCallback((room: HTMLElement | null) => panelToggleRoomStore.setState(() => room), []);
 }
 
+const PanelBarRoomContext = createContext<HTMLElement | null | undefined>(undefined);
+
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
 
 const setFullScreenRoom = (room: HTMLElement | null) => fullScreenRoomStore.setState(() => room);
@@ -1972,6 +1976,8 @@ function KeptPageTabs({
   onOpenTarget: (target: ToolTarget) => void;
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element {
+  const barRoom = useContext(PanelBarRoomContext);
+
   return (
     <>
       {pages.map(({ tab: pageTab, line: page, place }) => {
@@ -1984,6 +1990,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
+                bar={shown ? barRoom : null}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
@@ -3007,6 +3014,7 @@ function PanelFrame({
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
   const beside = useKeptShownNow() ? room : null;
+  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3039,15 +3047,18 @@ function PanelFrame({
       >
         <div className="side-panel-bar">
           {tabs}
+          <div ref={setBarRoom} className="contents" />
           {beside === null ? fullScreenToggle : null}
         </div>
         {head}
         {panel.fullScreen ? banner : null}
-        {onLeavingHere === undefined ? (
-          children
-        ) : (
-          <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
-        )}
+        <PanelBarRoomContext value={barRoom}>
+          {onLeavingHere === undefined ? (
+            children
+          ) : (
+            <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
+          )}
+        </PanelBarRoomContext>
         {panel.fullScreen ? null : <ResizeEdge edge={edge} />}
       </aside>
       {beside === null || fullScreenToggle === null ? null : createPortal(fullScreenToggle, beside)}

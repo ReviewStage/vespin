@@ -1027,6 +1027,7 @@ body,
 .side-panel-bar {
   --ui-button-hover-fill: var(--ui-color-fill-hover);
 
+  container: side-panel / inline-size;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
