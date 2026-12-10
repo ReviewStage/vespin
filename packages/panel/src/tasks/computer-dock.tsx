@@ -9,7 +9,12 @@ import { useMutation } from "@tanstack/react-query";
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { useThisMac } from "../machine-name.js";
-import { useKeptPicture, useKeptPictures, useKeptPictureViewer } from "./agent-pictures.js";
+import {
+  type PictureViewer,
+  useKeptPicture,
+  useKeptPictures,
+  useKeptPictureViewer,
+} from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
 import { useShared } from "./kept-draws.js";
 import { MacAppChipCard } from "./mac-app-card.js";
@@ -55,11 +60,17 @@ export const ComputerDock = memo(function ComputerDock({
   inUse: AppsInUse | undefined;
   onRoom: (room: number) => void;
 }): ReactNode {
+  const { open, viewer } = useKeptPictureViewer();
   const top = inUse?.apps[0];
 
-  if (inUse === undefined || top === undefined) return null;
-
-  return <AppsFloat agentId={agentId} inUse={inUse} top={top} onRoom={onRoom} />;
+  return (
+    <>
+      {inUse === undefined || top === undefined ? null : (
+        <AppsFloat agentId={agentId} inUse={inUse} top={top} onOpen={open} onRoom={onRoom} />
+      )}
+      {viewer}
+    </>
+  );
 });
 
 function useRoomTaken(onRoom: (room: number) => void) {
@@ -94,15 +105,16 @@ function AppsFloat({
   agentId,
   inUse,
   top,
+  onOpen,
   onRoom,
 }: {
   agentId: string;
   inUse: AppsInUse;
   top: ComputerApp;
+  onOpen: PictureViewer["open"];
   onRoom: (room: number) => void;
 }): ReactNode {
   const float = useRoomTaken(onRoom);
-  const { open, viewer } = useKeptPictureViewer();
   const onThatMac = useOnThatMac(agentId);
   const thisMac = useThisMac();
   const { mutate: showApp } = useMutation(pressMutation(ACT_KIND.MAC_APP_SHOW));
@@ -201,7 +213,7 @@ function AppsFloat({
             onOpen={() => {
               const first = front.window ?? windows[0]?.picture;
 
-              if (first !== undefined) open(windows, first.id);
+              if (first !== undefined) onOpen(windows, first.id);
             }}
             onShowApp={
               onThatMac === true && front.bundleId !== undefined
@@ -215,7 +227,6 @@ function AppsFloat({
           />
         )}
       </div>
-      {viewer}
     </div>
   );
 }
