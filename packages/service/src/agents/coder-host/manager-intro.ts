@@ -3,12 +3,13 @@ import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { latestTurnsOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import { payerOpensNow } from "./agent-runtime-choice.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -75,6 +76,12 @@ function managerKickoff(
   ].join("\n");
 }
 
+function paidFor(agent: Pick<Agent, "userId" | "model" | "machine">) {
+  if (agent.machine === AGENT_MACHINE.DEVICE) return Effect.succeed(true);
+
+  return payerOpensNow(agent.userId, agent.model);
+}
+
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
     AgentSessions<TypedTurn>,
@@ -97,6 +104,12 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   const turns = yield* hostedStoreOrUnavailable(latestTurnsOf(userId, [agent.conversationId]));
 
   if (turns.size > 0) return false;
+
+  if (!(yield* hostedStoreOrUnavailable(paidFor(agent)))) {
+    yield* Effect.logInfo("a new Manager's kickoff waits on a credential that pays for it");
+
+    return false;
+  }
 
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {

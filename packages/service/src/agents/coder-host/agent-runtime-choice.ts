@@ -483,6 +483,20 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
 });
 
+export const payerOpensNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  model: string,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  const provider = yield* providerOfModel(model);
+  const { rows, ordered, environment, now } = yield* payersOf(userId, provider);
+
+  if (firstPayerRow(ordered, now) !== undefined) return true;
+
+  if (keysOf(provider, rows).length > 0) return false;
+
+  return yield* keepsApiKey(userId, provider, rows, environment);
+});
+
 const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,

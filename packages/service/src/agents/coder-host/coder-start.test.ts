@@ -3,25 +3,35 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { saveProviderKey, setPlanStatus } from "@repo/database/models/provider-key-store";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Result } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HOSTED_REFUSAL, repositoryNotReachable } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
-import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -36,7 +46,7 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { MANAGER_MAKER } from "./manager-intro.js";
+import { introduceMadeManager, MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -372,6 +382,88 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(
           opened.some((each) => each.conversationId === agent.conversationId),
           "its kickoff opened its first turn",
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager whose owner's only credential is a plan at its limit is sent no kickoff, and is sent it once a key connects",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+
+        const made = yield* ensureChiefOfStaff(
+          { userId: owner, workspaceId },
+          {
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: AGENT_DEFAULT_CHOICE.effort,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+          },
+        );
+
+        const ring = parseKeyRing(AGENT_KEY_RING);
+        assert.ok(Result.isSuccess(ring));
+
+        const planOwner = {
+          userId: owner,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        };
+
+        const planId = yield* saveProviderKey(
+          owner,
+          planOwner.provider,
+          planOwner.kind,
+          sealProviderKey(ring.success, planOwner, Redacted.make("sk-ant-oat01-fixture")),
+          "sk-ant-oat01-…",
+          null,
+          new Date(0),
+        );
+
+        yield* setPlanStatus(
+          owner,
+          planOwner.provider,
+          planOwner.kind,
+          PROVIDER_KEY_STATUS.LIMIT_REACHED,
+          new Date(Duration.toMillis(Duration.hours(2))),
+          new Date(0),
+          new Date(0),
+          planId,
+        );
+
+        const agentId = Option.getOrThrow(made);
+        const agent = Option.getOrThrow(yield* readAgent(owner, agentId));
+        const { opened, agentSessions } = fakeAgentSessions();
+        const db = yield* Database;
+
+        const introduced = introduceMadeManager(
+          agentSessions,
+          agentId,
+          owner,
+          MANAGER_MAKER.MEMBER,
+        ).pipe(Effect.provide(services));
+
+        yield* introduced;
+
+        const unpaid = yield* db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
+
+        assert.deepEqual(
+          [opened.length, unpaid],
+          [0, []],
+          "no line is written and no session opened while the plan is at its limit",
+        );
+
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
+        yield* introduced;
+
+        assert.ok(
+          opened.some((each) => each.conversationId === agent.conversationId),
+          "its kickoff opened its first turn once a key paid",
         );
       }),
   );
