@@ -700,3 +700,83 @@ it.effect.each([
     );
   }),
 );
+
+it.effect("a caller that gives up keeps its slot until the provider answers", () =>
+  Effect.gen(function* () {
+    const held = Promise.withResolvers<void>();
+    const reached: string[] = [];
+
+    const memory = memorySandbox(
+      {
+        run: async (command) => {
+          if (command.ask.command !== "work") return undefined;
+          reached.push(command.ask.args[0] ?? "");
+
+          if (command.ask.args[0] === "slow") await held.promise;
+
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      { callBound: 1, classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const slow = yield* Effect.forkChild(
+      memory.service.run(NAME, { command: "work", args: ["slow"] }),
+    );
+
+    yield* promisesSettled;
+    yield* Fiber.interrupt(slow);
+
+    const next = yield* Effect.forkChild(
+      memory.service.run(NAME, { command: "work", args: ["next"] }),
+    );
+
+    yield* promisesSettled;
+    const reachedWhileHeld = [...reached];
+    held.resolve();
+    const ran = yield* Fiber.join(next);
+
+    assert.deepEqual(reachedWhileHeld, ["slow"]);
+    assert.deepEqual(reached, ["slow", "next"]);
+    assert.equal(ran.exitCode, 0);
+  }),
+);
+
+it.effect("a retry whose wait would end past a minute is not taken", () =>
+  Effect.gen(function* () {
+    const counted = { attempts: 0 };
+
+    const memory = memorySandbox(
+      {
+        run: async (command) => {
+          if (command.ask.command !== "work") return undefined;
+          counted.attempts += 1;
+
+          throw new InstaboxQuotaError("too many starts", {
+            status: 429,
+            code: "rate_limited",
+            retryable: true,
+            retryAfterSeconds: 40,
+          });
+        },
+      },
+      { classify: instaboxRefusal },
+    );
+
+    memory.stand({ name: NAME });
+
+    const run = yield* Effect.forkChild(
+      Effect.flip(memory.service.run(NAME, { command: "work", args: [] })),
+    );
+
+    yield* promisesSettled;
+    yield* TestClock.adjust(Duration.seconds(41));
+    yield* promisesSettled;
+    const failure = yield* Fiber.join(run);
+
+    assert.equal(counted.attempts, 2);
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
+);

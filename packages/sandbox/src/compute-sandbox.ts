@@ -15,6 +15,7 @@ import {
   Data,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   Predicate,
@@ -104,6 +105,8 @@ const BOUND_PASSED_EXIT = 124;
 
 const WAIT_SLICE = Duration.seconds(30);
 
+const POLL_SHARE = 0.5;
+
 const WAITED_OUT = {
   FIRST: Duration.millis(250),
   RETRIES: 4,
@@ -164,22 +167,24 @@ function waitOf({ refusal }: Refused): RefusalWait | undefined {
   return refusal.code === REFUSAL.UNSUPPORTED ? undefined : refusal.wait;
 }
 
-function waitedOutWithin(refusal: Refused): boolean {
+function retriedWithin(refusal: Refused, elapsed: number, backoff: Duration.Duration): boolean {
   const wait = waitOf(refusal);
 
   return (
     wait !== undefined &&
-    (wait.after === undefined || Duration.isLessThanOrEqualTo(wait.after, WAITED_OUT.LONGEST))
+    Duration.isLessThanOrEqualTo(
+      Duration.sum(Duration.millis(elapsed), wait.after ?? backoff),
+      WAITED_OUT.LONGEST,
+    )
   );
 }
 
 const WAITED_OUT_RETRY = Schedule.max([
   Schedule.jittered(Schedule.exponential(WAITED_OUT.FIRST)),
   Schedule.recurs(WAITED_OUT.RETRIES),
-  Schedule.during(WAITED_OUT.LONGEST),
 ]).pipe(
   Schedule.setInputType<Refused>(),
-  Schedule.while(({ input }) => waitedOutWithin(input)),
+  Schedule.while(({ input, elapsed, duration }) => retriedWithin(input, elapsed, duration)),
   Schedule.modifyDelay(({ input, duration }) => Effect.succeed(waitOf(input)?.after ?? duration)),
 );
 
@@ -407,8 +412,25 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
 
+  const pollBound =
+    config.callBound === undefined
+      ? undefined
+      : Semaphore.makeUnsafe(Math.max(1, Math.floor(config.callBound * POLL_SHARE)));
+
   const heldToBound = <A>(effect: Effect.Effect<A, Refused>) =>
-    bound === undefined ? effect : bound.withPermit(effect);
+    bound === undefined
+      ? effect
+      : Effect.uninterruptibleMask((restore) =>
+          Effect.andThen(
+            restore(bound.take(1)),
+            Effect.flatMap(Effect.forkDetach(Effect.ensuring(effect, bound.release(1))), (sent) =>
+              restore(Fiber.join(sent)),
+            ),
+          ),
+        );
+
+  const polled = <A>(effect: Effect.Effect<A, Refused>) =>
+    pollBound === undefined ? effect : pollBound.withPermit(effect);
 
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     heldToBound(
@@ -607,7 +629,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const endedInSlice = (handle: ProcessHandle, within: Duration.Duration) =>
-    called(SANDBOX_CALL.CMD, () => handle.wait({ timeout: Duration.toMillis(within) })).pipe(
+    polled(
+      called(SANDBOX_CALL.CMD, () => handle.wait({ timeout: Duration.toMillis(within) })),
+    ).pipe(
       Effect.map(({ exitCode, stdout, stderr }) => Option.some({ exitCode, stdout, stderr })),
       Effect.catch(() =>
         Effect.map(
