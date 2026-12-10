@@ -7,23 +7,20 @@ import { isThisMac, THIS_MAC, type ThisMac } from "@repo/features/machine-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { countWords, loadingWords, REFRESH_FAILED_WORDS, TERM } from "@repo/features/words";
-import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import type { Workspace, WorkspaceMachine } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   COLLECTION_STATE,
-  CollectionPage,
   type CollectionState,
   EmptyState,
-  ERROR_STATE_PLACEMENT,
   ErrorState,
   MachineCard,
   MachineCardGrid,
   MachineCardGridSkeleton,
-  PAGE_FRAME,
   PROGRESS_TONE,
+  SkeletonRegion,
   TaskRowSkeleton,
   TaskRows,
-  Toolbar,
   type UsageMeterRow,
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
@@ -33,13 +30,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { AGENT_ROW_CELLS, AgentListRow } from "../desktop/agent-list-row.js";
+import { PersonSectionFrame } from "../desktop/person-frame.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { MACHINES_WORDS } from "../history-titles.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
-import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import {
   useAgentsPending,
   useTaskListCollections,
@@ -51,9 +48,6 @@ import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWorkspaceMachines } from "../tasks/workspace-machines.js";
-import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
-import { PersonSectionFrame } from "./person-frame.js";
-import { PhoneHead } from "./phone-head.js";
 
 const MACHINES_PAGE_WORDS = {
   YOURS: "Your machines",
@@ -87,7 +81,9 @@ interface MachineGroup {
   readonly machines: readonly WorkspaceMachine[];
 }
 
-function pageState(read: ReturnType<typeof useWorkspaceMachines>): CollectionState {
+type WorkspaceMachinesRead = ReturnType<typeof useWorkspaceMachines>;
+
+function pageState(read: WorkspaceMachinesRead): CollectionState {
   if (read.reading) return COLLECTION_STATE.LOADING;
 
   if (read.failed && read.machines.length === 0) return COLLECTION_STATE.ERROR;
@@ -278,39 +274,25 @@ function MachineEntry({
   );
 }
 
-function MachinesHead({
-  room,
-  phoneStart,
-}: {
-  room: ShellRoom;
-  phoneStart: React.ReactNode;
-}): React.JSX.Element {
-  return room === SHELL_ROOM.NARROW ? (
-    <PhoneHead
-      place="machines"
-      start={phoneStart}
-      title={MACHINES_WORDS}
-      titleReplayUnmasked
-      end={null}
-    />
-  ) : (
-    <Toolbar title={MACHINES_WORDS} titleReplayUnmasked />
+function WorkspaceMachinesSkeleton(): React.JSX.Element {
+  return (
+    <SkeletonRegion label={loadingWords(TERM.MACHINE.many)}>
+      <MachineCardGridSkeleton count={SKELETON_CARDS} />
+    </SkeletonRegion>
   );
 }
 
-export function MachinesPage({
+function MachineGroups({
+  read,
+  workspace,
   tasks,
-  room,
-  phoneStart,
 }: {
+  read: WorkspaceMachinesRead;
+  workspace: Workspace;
   tasks: TasksControl;
-  room: ShellRoom;
-  phoneStart: React.ReactNode;
 }): React.JSX.Element {
-  const read = useWorkspaceMachines(tasks.workspace?.id);
-  const directory = useWorkspaceDirectory(tasks.workspace);
+  const directory = useWorkspaceDirectory(workspace);
   const thisMac = useThisMac();
-  const openSettings = useOpenSettings();
   const queryClient = useQueryClient();
 
   const agents: AgentsControl = {
@@ -327,34 +309,7 @@ export function MachinesPage({
   const groups = machineGroups(read.machines, readerId, nameOf);
 
   return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label={MACHINES_WORDS}
-      toolbar={<MachinesHead room={room} phoneStart={phoneStart} />}
-      state={pageState(read)}
-      loadingLabel={loadingWords(TERM.MACHINE.many)}
-      skeleton={<MachineCardGridSkeleton count={SKELETON_CARDS} />}
-      error={
-        <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
-          onRetry={read.retry}
-          placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {MACHINES_PAGE_WORDS.UNREAD}
-        </ErrorState>
-      }
-      empty={
-        <EmptyState
-          icon={<EntityGlyph kind={ENTITY_KIND.MACHINE} />}
-          action={{
-            label: MACHINES_PAGE_WORDS.ADD,
-            onClick: () => openSettings({ page: SETTINGS_VIEW.HOSTS }),
-          }}
-        >
-          {MACHINES_PAGE_WORDS.EMPTY}
-        </EmptyState>
-      }
-    >
+    <>
       {read.failed ? (
         <ErrorState
           failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
@@ -393,6 +348,47 @@ export function MachinesPage({
           </MachineCardGrid>
         </PersonSectionFrame>
       ))}
-    </CollectionPage>
+    </>
   );
+}
+
+export function WorkspaceMachinesPage({
+  workspace,
+  tasks,
+}: {
+  workspace: Workspace;
+  tasks: TasksControl;
+}): React.JSX.Element {
+  const read = useWorkspaceMachines(workspace.id);
+  const openSettings = useOpenSettings();
+  const state = pageState(read);
+
+  if (state === COLLECTION_STATE.LOADING) return <WorkspaceMachinesSkeleton />;
+
+  if (state === COLLECTION_STATE.ERROR) {
+    return (
+      <ErrorState
+        failure={unreadShown(FAILURE_SURFACE.WORKSPACE_MACHINES_READ)}
+        onRetry={read.retry}
+      >
+        {MACHINES_PAGE_WORDS.UNREAD}
+      </ErrorState>
+    );
+  }
+
+  if (state === COLLECTION_STATE.EMPTY) {
+    return (
+      <EmptyState
+        icon={<EntityGlyph kind={ENTITY_KIND.MACHINE} />}
+        action={{
+          label: MACHINES_PAGE_WORDS.ADD,
+          onClick: () => openSettings({ page: SETTINGS_VIEW.HOSTS }),
+        }}
+      >
+        {MACHINES_PAGE_WORDS.EMPTY}
+      </EmptyState>
+    );
+  }
+
+  return <MachineGroups read={read} workspace={workspace} tasks={tasks} />;
 }
