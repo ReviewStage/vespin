@@ -17,48 +17,18 @@ appId: dev.vespin.ios
     env:
       ELEMENT: "Merge #128 now\\?"
       TIMES: "60"
-- repeat:
-    while:
-      notVisible: "space|[Dd]elete"
-    times: 5
-    commands:
-      - runFlow:
-          when:
-            notVisible: "Merge #128 now\\?"
-          commands:
-            - scrollUntilVisible:
-                element: "Merge #128 now\\?"
-                direction: DOWN
-                timeout: 30000
-                centerElement: true
-                optional: true
-      - runFlow:
-          when:
-            notVisible: "Merge #128 now\\?"
-          commands:
-            - scrollUntilVisible:
-                element: "Merge #128 now\\?"
-                direction: UP
-                timeout: 30000
-                centerElement: true
-                optional: true
-      - scrollUntilVisible:
-          element:
-            id: "feed-card-composer-field"
-            below: "Merge #128 now\\?"
-          direction: DOWN
-          timeout: 30000
-          centerElement: true
-          optional: true
-      - tapOn:
-          id: "feed-card-composer-field"
-          below: "Merge #128 now\\?"
-          index: 0
-          optional: true
-      - extendedWaitUntil:
-          visible: "space|[Dd]elete"
-          timeout: 5000
-          optional: true
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Merge #128 now\\?"
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "Merge #128 now\\?"
+    index: 0
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
 - assertVisible: "space|[Dd]elete"
 - inputText: "Holding my place"
 - extendedWaitUntil:

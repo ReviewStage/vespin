@@ -57,6 +57,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-answered
+- startRecording: inbox-feed-inline-walk
 - runFlow:
     file: subflows/slow-search.yaml
     env:
@@ -67,6 +68,7 @@ appId: dev.vespin.ios
     env:
       ELEMENT: "Reply-to address.*"
       TIMES: "10"
+- stopRecording
 - runFlow:
     file: subflows/slow-reveal.yaml
     env:

@@ -58,6 +58,7 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: inbox-feed-handled
+- startRecording: inbox-feed-walk
 - runFlow:
     file: subflows/slow-search.yaml
     env:
@@ -107,6 +108,7 @@ env:
     env:
       ELEMENT: "Cut the release\\?"
       TIMES: "30"
+- stopRecording
 - runFlow:
     file: subflows/slow-reveal.yaml
     env:
