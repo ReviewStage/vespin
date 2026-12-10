@@ -51,7 +51,9 @@ export function threadStanding(reads: ThreadFeedReads, lookup: ThreadLookup): In
 
   if (home === HOME_READ.FAILED) return INBOX_FEED.FAILED;
 
-  if (home.taskId === null) return answered;
+  if (home.taskId === null || homeInbox === INBOX_FEED.ANSWERED) {
+    return afterTasks(reads.tasks, INBOX_FEED.READING);
+  }
 
-  return homeInbox === INBOX_FEED.ANSWERED ? afterTasks(reads.tasks, answered) : homeInbox;
+  return homeInbox;
 }
