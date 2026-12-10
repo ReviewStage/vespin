@@ -627,6 +627,8 @@ export function VirtualRows({
     queueMicrotask(() => placeBlock((at) => flushSync(() => setMargin(at))));
   }, [sized, placeBlock, fromEnd]);
   useLayoutEffect(() => {
+    if (!firstFrame) leftUnseen.current = false;
+
     if (!leftUnseen.current) return;
     placeBlock(setMargin);
     recheck(setScrolledEarly);
