@@ -46,10 +46,6 @@
       transform var(--ui-duration-fast) var(--ui-spring-fast);
   }
 
-  [data-ui-profile="desktop"] .ui-tab {
-    -webkit-app-region: no-drag;
-  }
-
   @media (hover: hover) {
     .ui-tab:hover {
       background: var(--ui-color-fill-hover);

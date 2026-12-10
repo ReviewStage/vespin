@@ -279,10 +279,6 @@ body,
   }
 }
 
-[data-ui-profile="desktop"] .offline-mark {
-  -webkit-app-region: no-drag;
-}
-
 .desktop-shell .title-bar-controls .offline-mark {
   width: var(--ui-control-height);
   height: var(--ui-control-height);
@@ -420,7 +416,6 @@ body,
   min-height: var(--ui-pane-bar-height);
   padding: var(--ui-tight-gap) var(--column-inset);
   border-bottom: 1px solid var(--ui-color-border);
-  -webkit-app-region: no-drag;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -692,10 +687,6 @@ body,
   display: none;
 }
 
-[data-ui-profile="desktop"] .agent-threads .ui-toolbar {
-  -webkit-app-region: no-drag;
-}
-
 .agent-threads {
   --ui-toolbar-start-at: var(--ui-space-8);
 }
@@ -885,12 +876,6 @@ body,
   height: var(--desktop-bar-height);
 }
 
-[data-ui-profile="desktop"]
-  .desktop-shell[data-room="wide"][data-sidebar-collapsed="true"]
-  .automation-runs-screen::before {
-  -webkit-app-region: drag;
-}
-
 .desktop-shell
   > :is(.desktop-settings, .desktop-version-history)[data-single="true"]
   > :is(.settings-page, .version-page) {
@@ -935,10 +920,6 @@ body,
 
 .page-find > .find-bar {
   top: calc(var(--desktop-bar-height) + var(--ui-space-8));
-}
-
-[data-ui-profile="desktop"] .find-bar {
-  -webkit-app-region: no-drag;
 }
 
 .find-scope:has(> .file-view) > .find-bar {
@@ -1063,10 +1044,6 @@ body,
   .desktop-shell[data-panel-toggle="false"]
   .side-panel-bar {
   padding-right: 0;
-}
-
-[data-ui-profile="desktop"] .side-panel-bar {
-  -webkit-app-region: drag;
 }
 
 .desktop-shell[data-sidebar-collapsed="true"] .side-panel[data-full-screen="true"] .side-panel-bar {

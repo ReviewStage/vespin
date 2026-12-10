@@ -212,10 +212,6 @@
   height: var(--ui-control-icon);
 }
 
-[data-ui-profile="desktop"] .file-crumb-tree {
-  -webkit-app-region: no-drag;
-}
-
 .file-crumb-tree:focus {
   outline: none;
 }
