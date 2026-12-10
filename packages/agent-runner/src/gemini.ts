@@ -10,28 +10,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  Data,
-  Duration,
-  Effect,
-  Option,
-  Queue,
-  Redacted,
-  Result,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { Data, Duration, Effect, Option, Queue, Result, Schema, type Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
-  AGY_RELAY_BEARER,
-  AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
   agyToolPlanFor,
   agyTrimNoteOf,
+  clearAgyRelayAccess,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
 import { readAgyUsage } from "./agy-usage.js";
@@ -450,8 +438,6 @@ function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   login: Login,
   bashEnv: string,
-  bearer: Redacted.Redacted,
-  listed: string,
 ) {
   return {
     ...env,
@@ -462,8 +448,6 @@ function agyEnvironment(
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
-    [AGY_RELAY_BEARER]: Redacted.value(bearer),
-    [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
   };
 }
@@ -475,7 +459,7 @@ function usageEnvironment(env: Readonly<Record<string, string | undefined>>, hom
 function writeBashEnv(): string {
   const folder = mkdtempSync(join(tmpdir(), "vespin-agy-"));
   const path = join(folder, "bash-env.sh");
-  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${AGY_RELAY_BEARER} ${BASH_ENV}\n`, {
+  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${BASH_ENV}\n`, {
     mode: 0o644,
   });
 
@@ -1280,20 +1264,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
       });
 
-      yield* Effect.try({
-        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY),
-        catch: (cause) =>
-          new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
-      });
-
-      yield* Effect.try({
-        try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
-        catch: (cause) =>
-          new GeminiFailed({
-            detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
-          }),
-      });
-
       const bashEnv = yield* Effect.try({
         try: writeBashEnv,
         catch: (cause) =>
@@ -1312,12 +1282,30 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           new GeminiFailed({ detail: `agy's relay folder could not be made: ${detailOf(cause)}` }),
       });
 
+      yield* Effect.try({
+        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY, { bearer, listed }),
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
+      });
+
+      yield* Effect.addFinalizer(() =>
+        Effect.try(() => clearAgyRelayAccess(home)).pipe(Effect.ignore),
+      );
+
+      yield* Effect.try({
+        try: () => writeAgyContext(home, config.cwd, AGY_RELAY),
+        catch: (cause) =>
+          new GeminiFailed({
+            detail: `agy's AGENTS.md rules could not be written: ${detailOf(cause)}`,
+          }),
+      });
+
       const agent = yield* spawnAcpAgent(
         {
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv, bearer, listed),
+          env: agyEnvironment(env, login, bashEnv),
         },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
