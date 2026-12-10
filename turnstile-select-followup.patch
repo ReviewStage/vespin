@@ -1,0 +1,53 @@
+From 4da2201d28c4f6e5515ee34d0077474de19b163e Mon Sep 17 00:00:00 2001
+From: Dean Stratakos <29683763+dastratakos@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:01:27 +0000
+Subject: [PATCH] ci: fail Select's slice plan open and leave the host image
+ build ungated
+
+Co-authored-by: vespin-agent[bot] <339870089+vespin-agent[bot]@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .github/workflows/ci.yml | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index dc50857f94..eea5fdeac2 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -30,7 +30,6 @@ jobs:
+       tests: ${{ steps.plan.outputs.tests }}
+       postgres: ${{ steps.plan.outputs.postgres }}
+       agent_image: ${{ steps.plan.outputs.agent_image }}
+-      agent_image_host: ${{ steps.plan.outputs.agent_image_host }}
+       slices: ${{ steps.plan.outputs.slices }}
+     steps:
+       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+@@ -43,6 +42,7 @@ jobs:
+       - run: pnpm install --frozen-lockfile --ignore-scripts --filter vespin
+       - id: plan
+         name: Ask Turnstile Select which jobs and test slices this change can affect
++        shell: bash
+         run: |
+           plan=$(pnpm exec tu-select-js jobs) || plan=
+           printf '%s\n' "$plan"
+@@ -58,7 +58,7 @@ jobs:
+             slices='{}'
+           fi
+           echo "apply=$APPLY_PLAN" >> "$GITHUB_OUTPUT"
+-          for job in portable tests postgres agent-image agent-image-host; do
++          for job in portable tests postgres agent-image; do
+             value=$(sed -n "s/^run_$job=//p" <<< "$plan")
+             echo "${job//-/_}=$(test "$value" = false && echo false || echo true)" >> "$GITHUB_OUTPUT"
+           done
+@@ -281,8 +281,6 @@ jobs:
+           DIGEST: ${{ steps.optimized.outputs.digest }}
+ 
+   agent-image-host:
+-    needs: [select-jobs]
+-    if: ${{ !cancelled() && needs.select-jobs.outputs.agent_image_host != 'false' }}
+     name: Agent image (host, ${{ matrix.arch }})
+     runs-on: ${{ matrix.runner }}
+     timeout-minutes: 45
+-- 
+2.53.0
+
