@@ -1,4 +1,8 @@
-import { githubAvatarAt, githubAvatarUrl } from "@repo/features/account-picture";
+import {
+  githubAvatarAt,
+  githubAvatarUrl,
+  PERSON_PICTURE_PIXELS,
+} from "@repo/features/account-picture";
 import { CHECK_STATE, type CheckState, type PullRequestCheck } from "@repo/features/agent-wire";
 import { CHECK_WORDS } from "@repo/features/pull-request-model";
 import { workingTime } from "@repo/features/time-format";
@@ -21,9 +25,6 @@ import type { ReactNode } from "react";
 import { pictureUnread } from "../failure-report.js";
 import { type GitHubPictureScope, githubPictureQuery } from "./pull-request-pictures.js";
 import { useOpenLink } from "./use-open-link.js";
-
-const CHECK_AVATAR_PIXELS = 16;
-const CHECK_AVATAR_DENSITY = 2;
 
 const RAN_AT_LEAST_MS = 1_000;
 
@@ -77,12 +78,7 @@ function CheckAvatar({
 
   if (hosted === undefined) return <ProxiedCheckAvatar pictures={pictures} name={name} src={src} />;
 
-  return (
-    <CheckSquare
-      name={name}
-      src={githubAvatarAt(hosted, CHECK_AVATAR_PIXELS * CHECK_AVATAR_DENSITY)}
-    />
-  );
+  return <CheckSquare name={name} src={githubAvatarAt(hosted, PERSON_PICTURE_PIXELS)} />;
 }
 
 export function CheckLead({
