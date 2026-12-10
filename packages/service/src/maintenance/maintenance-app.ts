@@ -20,7 +20,6 @@ import { refreshLiveActivities } from "../push/live-activities.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
-import { moveSessionEntriesToBlob } from "../storage/session-entry-blob-backfill.js";
 import { type LateCatches, lateAmong } from "./late-catch.js";
 import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
@@ -80,8 +79,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
-    moveSessionEntriesToBlob: () =>
-      Effect.provideService(moveSessionEntriesToBlob(), BlobStore, blobs),
   });
 });
 
