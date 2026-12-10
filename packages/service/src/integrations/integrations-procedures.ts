@@ -47,8 +47,9 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
-import { purgeConnectionResults } from "./integration-result-purge.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
+import { expiredAfterPurge } from "./integration-token.js";
 import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import {
   type IntegrationAccountSeams,
@@ -316,7 +317,14 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (ACCOUNT_NAME !== undefined && held !== undefined && held.connectedAt === grant) return row;
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: false }));
 
-  if (Result.isFailure(issued)) return row;
+  if (Result.isFailure(issued)) {
+    if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(row.userId, row.connectionName));
+    }
+
+    return row;
+  }
+
   const { accountName, token } = issued.success;
 
   const named =
@@ -525,6 +533,10 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(issued)) return Result.succeed(issued.success.token);
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+    if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(userId, row.connectionName));
+    }
+
     return Result.fail(GRANT_REFUSED);
   }
 
@@ -666,10 +678,15 @@ function purgedDisconnect(
   HostedRefusal,
   DatabaseServices
 > {
-  return Effect.as(hostedStoreOrUnavailable(purgeConnectionResults(userId, connectionName)), {
-    status: INTEGRATION_STATUS.DISCONNECTED,
-    ...(txid === undefined ? undefined : { txid }),
-  });
+  return Effect.as(
+    hostedStoreOrUnavailable(
+      purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.DISCONNECT),
+    ),
+    {
+      status: INTEGRATION_STATUS.DISCONNECTED,
+      ...(txid === undefined ? undefined : { txid }),
+    },
+  );
 }
 
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
