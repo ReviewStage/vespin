@@ -60,6 +60,14 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   cloudPlaceable: true,
 };
 
+const INSTABOX_MACHINE_PREFIX = "m_";
+
+function instaboxHostId(machineId: string): string {
+  return machineId.startsWith(INSTABOX_MACHINE_PREFIX)
+    ? machineId.slice(INSTABOX_MACHINE_PREFIX.length)
+    : machineId;
+}
+
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
   open: () => instabox({}),
@@ -79,7 +87,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
     route.username === "" &&
     route.password === "" &&
     route.port === "" &&
-    route.hostname.startsWith(`${port}-${id}.`.toLowerCase()),
+    route.hostname.startsWith(`${port}-${instaboxHostId(id)}.`.toLowerCase()),
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
