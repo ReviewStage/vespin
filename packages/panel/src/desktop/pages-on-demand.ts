@@ -133,6 +133,10 @@ export const SETUP_STEPS: ComponentType<SetupStepsProps> = drawnOnDemand(
 
 export const setupStepsLoaded = setupSteps.loaded;
 
+export function prefetchSetupSteps(): void {
+  void setupSteps.prefetch().catch(() => undefined);
+}
+
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 
 export const agentPageLoaded = agentPage.loaded;

@@ -8,6 +8,7 @@ import {
 import { Schema } from "effect";
 import { useEffect, useState } from "react";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
+import { prefetchSetupSteps } from "../desktop/pages-on-demand.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   selectAppSettingsView,
@@ -20,6 +21,29 @@ export const SETUP_FINISHED = keptKey(
   "app.setupFinished",
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
+
+const SETUP_NOT_OWED = keptKey(
+  "app.setupNotOwed",
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+function useSetupLoadedAhead(
+  gate: SetupGate,
+  accountId: string | undefined,
+  settledNone: boolean,
+): void {
+  const [notOwedOnDevice, , keepNotOwed] = useKept(SETUP_NOT_OWED, []);
+  const knownNotOwed = accountId !== undefined && notOwedOnDevice.includes(accountId);
+
+  useEffect(() => {
+    if (gate === SETUP_GATE.WAIT && accountId !== undefined && !knownNotOwed) prefetchSetupSteps();
+  }, [gate, accountId, knownNotOwed]);
+
+  useEffect(() => {
+    if (!settledNone || accountId === undefined || knownNotOwed) return;
+    keepNotOwed((kept) => [...kept, accountId]);
+  }, [settledNone, accountId, knownNotOwed, keepNotOwed]);
+}
 
 export function useSetupGate(
   tasks: TasksControl,
@@ -73,6 +97,15 @@ export function useSetupGate(
   useEffect(() => {
     if (gate === SETUP_GATE.OWED && accountId !== undefined) setStartedHere(accountId);
   }, [gate, accountId]);
+
+  useSetupLoadedAhead(
+    gate,
+    accountId,
+    gate === SETUP_GATE.NONE &&
+      settings?.accountRead === true &&
+      fresh !== undefined &&
+      agent !== undefined,
+  );
 
   return gate;
 }
