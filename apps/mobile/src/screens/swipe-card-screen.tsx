@@ -81,6 +81,10 @@ export function SwipeCardScreen() {
   const undo = async () =>
     setStatus((await card.current?.bringBack()) ? "Back" : "Nothing to undo");
 
+  const press = async (side: SwipeSide) => {
+    if (!(await card.current?.commit(side))) setStatus(told("Refused", side, "press"));
+  };
+
   return (
     <View
       style={[
@@ -93,6 +97,7 @@ export function SwipeCardScreen() {
       </Text>
       <SwipeCard
         ref={card}
+        label={WORDS.ASK}
         right={{ title: WORDS.SEND, detail: WORDS.SEND_DETAIL, glyph: GLYPH.CHECK }}
         left={{ title: WORDS.SKIP, detail: WORDS.SKIP_DETAIL, glyph: GLYPH.SKIP }}
         rightBlocked={blocked ? { title: WORDS.BLOCKED, detail: WORDS.BLOCKED_DETAIL } : undefined}
@@ -117,7 +122,7 @@ export function SwipeCardScreen() {
             label={WORDS.SKIP}
             look={BUTTON_LOOK.BORDERED}
             size={BUTTON_SIZE.SMALL}
-            onPress={() => void card.current?.commit(SWIPE_SIDE.LEFT)}
+            onPress={() => void press(SWIPE_SIDE.LEFT)}
           />
         </InlineHost>
         <InlineHost matchContents>
@@ -141,7 +146,7 @@ export function SwipeCardScreen() {
             label={WORDS.SEND}
             look={BUTTON_LOOK.BORDERED}
             size={BUTTON_SIZE.SMALL}
-            onPress={() => void card.current?.commit(SWIPE_SIDE.RIGHT)}
+            onPress={() => void press(SWIPE_SIDE.RIGHT)}
           />
         </InlineHost>
       </View>

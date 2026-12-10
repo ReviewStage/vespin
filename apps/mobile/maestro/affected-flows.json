@@ -199,7 +199,8 @@
         "sidebar",
         "setup",
         "share-page",
-        "sign-in"
+        "sign-in",
+        "swipe-card"
       ]
     },
     {
@@ -239,7 +240,8 @@
         "transcript-open",
         "portrait-detail",
         "sidebar",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "swipe-card"
       ]
     },
     {

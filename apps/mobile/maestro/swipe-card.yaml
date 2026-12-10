@@ -42,7 +42,9 @@ appId: dev.vespin.ios
     end: 95%, 45%
 - assertVisible: "Canceled right blocked"
 - tapOn: "Send"
-- assertVisible: "Canceled right blocked"
+- assertVisible: "Refused right press"
+- assertVisible:
+    id: "swipe-card-thread"
 - tapOn: "Allow Send"
 - tapOn: "Send"
 - assertVisible: "Gone right off"

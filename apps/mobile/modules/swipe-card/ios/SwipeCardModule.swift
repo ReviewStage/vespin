@@ -2,41 +2,6 @@ import ExpoModulesCore
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-public final class SwipeCardModule: Module {
-  public func definition() -> ModuleDefinition {
-    Name("SwipeCard")
-
-    View(SwipeCardView.self) {
-      Events("onCommit", "onCancel", "onGone")
-
-      Prop("right") { (view: SwipeCardView, side: SideRecord) in
-        view.take(Side(side), on: .right)
-      }
-
-      Prop("left") { (view: SwipeCardView, side: SideRecord) in
-        view.take(Side(side), on: .left)
-      }
-
-      Prop("blocked") { (view: SwipeCardView, side: SideRecord?) in
-        view.blocked = side.map(Side.init)
-      }
-
-      Prop("corner") { (view: SwipeCardView, corner: Double?) in
-        view.corner = CGFloat(corner ?? 0)
-      }
-
-      AsyncFunction("commit") { (view: SwipeCardView, side: String) -> Bool in
-        guard let direction = Direction(rawValue: side) else { return false }
-        return view.commit(toward: direction, by: .press)
-      }
-
-      AsyncFunction("bringBack") { (view: SwipeCardView, promise: Promise) in
-        view.bringBack { landed in promise.resolve(landed) }
-      }
-    }
-  }
-}
-
 struct SideRecord: Record {
   @Field var title: String = ""
   @Field var detail: String? = nil
@@ -230,7 +195,9 @@ final class AxisPan: UIGestureRecognizer {
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
     super.touchesEnded(touches, with: event)
     guard let touch = tracked, touches.contains(touch) else { return }
-    note(touch.timestamp, touch.location(in: view).x)
+    let point = touch.location(in: view)
+    note(touch.timestamp, point.x)
+    translation = point.x - start.x
     state = moved ? .ended : .failed
   }
 
@@ -399,9 +366,19 @@ final class SwipeCardView: ExpoView {
   private var heldFull: Direction?
   private var quiet = false
   private var filled: Direction?
+  private var leaned: Direction?
+  private var returned: ((Bool) -> Void)?
+  private let cardElement: UIAccessibilityElement
+
+  var label = "" {
+    didSet { cardElement.accessibilityLabel = label }
+  }
 
   required init(appContext: AppContext? = nil) {
+    cardElement = UIAccessibilityElement(accessibilityContainer: NSNull())
     super.init(appContext: appContext)
+    cardElement.accessibilityContainer = self
+    accessibilityElements = [cardElement, content]
     card.layer.shadowColor = UIColor.black.cgColor
     card.layer.shadowOpacity = Look.shadowOpacity
     card.layer.shadowRadius = Look.shadowRadius
@@ -460,6 +437,7 @@ final class SwipeCardView: ExpoView {
     }
     frozen.subviews.forEach { $0.frame = frozen.bounds }
     card.layer.shadowPath = UIBezierPath(roundedRect: card.bounds, cornerRadius: corner).cgPath
+    cardElement.accessibilityFrameInContainerSpace = bounds
     let markWidth = max(size.width / 2 - Look.inset, 0)
     let markHeight = max(size.height - 2 * Look.inset, 0)
     marks[.right]?.frame = CGRect(x: Look.inset, y: Look.inset, width: markWidth, height: markHeight)
@@ -470,7 +448,7 @@ final class SwipeCardView: ExpoView {
   func take(_ side: Side, on direction: Direction) {
     sides[direction] = side
     showSides()
-    accessibilityCustomActions = customActions()
+    cardElement.accessibilityCustomActions = customActions()
   }
 
   func commit(toward direction: Direction, by way: CommitWay) -> Bool {
@@ -485,6 +463,7 @@ final class SwipeCardView: ExpoView {
       landed(false)
       return
     }
+    returned = landed
     thaw()
     heldFull = nil
     filled = nil
@@ -512,7 +491,6 @@ final class SwipeCardView: ExpoView {
         && abs(now.velocity) * (calm ? width : 1) < Double(Feel.restSpeed)
       guard settled else { return false }
       self.land()
-      landed(true)
       return true
     }
   }
@@ -522,7 +500,11 @@ final class SwipeCardView: ExpoView {
     quiet = false
     card.alpha = 1
     phase = .resting
+    accessibilityElements = [cardElement, content]
     render()
+    let landed = returned
+    returned = nil
+    landed?(true)
   }
 
   private func showSides() {
@@ -563,6 +545,7 @@ final class SwipeCardView: ExpoView {
     case .began:
       clock.stop()
       grabbedAt = offset
+      leaned = nil
       phase = .dragging
       haptic.prepare()
       cancelReactTouches()
@@ -570,6 +553,7 @@ final class SwipeCardView: ExpoView {
     case .changed:
       follow(recognizer.translation)
     case .ended:
+      follow(recognizer.translation)
       release(velocity: recognizer.velocity)
     case .failed, .cancelled:
       if phase == .dragging { settle(velocity: 0) }
@@ -580,6 +564,7 @@ final class SwipeCardView: ExpoView {
 
   private func follow(_ translation: CGFloat) {
     offset = grabbedAt + translation
+    leaned = Direction(sign: offset) ?? leaned
     render()
   }
 
@@ -595,7 +580,7 @@ final class SwipeCardView: ExpoView {
       return nil
     }()
     guard let direction, canCommit(direction) else {
-      if let side = direction ?? Direction(sign: offset) {
+      if let side = direction ?? Direction(sign: offset) ?? leaned {
         onCancel(["side": side.rawValue, "blocked": direction != nil])
       }
       settle(velocity: velocity)
@@ -649,6 +634,7 @@ final class SwipeCardView: ExpoView {
 
   private func vanish(_ direction: Direction) {
     card.alpha = 0
+    accessibilityElements = []
     phase = .gone(direction)
     onGone(["side": direction.rawValue])
   }
@@ -724,5 +710,44 @@ final class SwipeCardView: ExpoView {
     guard phase == .dragging else { return }
     if nowFilled != filled, nowFilled != nil { haptic.impactOccurred() }
     filled = nowFilled
+  }
+}
+
+public final class SwipeCardModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("SwipeCard")
+
+    View(SwipeCardView.self) {
+      Events("onCommit", "onCancel", "onGone")
+
+      Prop("right") { (view: SwipeCardView, side: SideRecord) in
+        view.take(Side(side), on: .right)
+      }
+
+      Prop("left") { (view: SwipeCardView, side: SideRecord) in
+        view.take(Side(side), on: .left)
+      }
+
+      Prop("blocked") { (view: SwipeCardView, side: SideRecord?) in
+        view.blocked = side.map(Side.init)
+      }
+
+      Prop("corner") { (view: SwipeCardView, corner: Double?) in
+        view.corner = CGFloat(corner ?? 0)
+      }
+
+      Prop("label") { (view: SwipeCardView, label: String?) in
+        view.label = label ?? ""
+      }
+
+      AsyncFunction("commit") { (view: SwipeCardView, side: String) -> Bool in
+        guard let direction = Direction(rawValue: side) else { return false }
+        return view.commit(toward: direction, by: .press)
+      }
+
+      AsyncFunction("bringBack") { (view: SwipeCardView, promise: Promise) in
+        view.bringBack { landed in promise.resolve(landed) }
+      }
+    }
   }
 }

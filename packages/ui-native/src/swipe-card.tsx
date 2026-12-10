@@ -46,6 +46,7 @@ interface NativeSwipeCardProps {
   readonly left: NativeFace;
   readonly blocked?: NativeFace | undefined;
   readonly corner: number;
+  readonly label: string;
   readonly onCommit: (
     event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly by: SwipeWay }>,
   ) => void;
@@ -65,6 +66,7 @@ const NativeSwipeCard: ComponentType<NativeSwipeCardProps> =
 
 export function SwipeCard({
   ref,
+  label,
   right,
   left,
   rightBlocked,
@@ -76,6 +78,7 @@ export function SwipeCard({
   children,
 }: {
   readonly ref?: Ref<SwipeCardHandle> | undefined;
+  readonly label: string;
   readonly right: SwipeCardFace;
   readonly left: SwipeCardFace;
   readonly rightBlocked?: SwipeCardFace | undefined;
@@ -109,6 +112,7 @@ export function SwipeCard({
           : { ...rightBlocked, tint: colors.CHIP_EDGE_STRONG, ink: colors.TEXT_BODY }
       }
       corner={RADIUS_OFF_GRID.CARD}
+      label={label}
       onCommit={(event) => onCommit(event.nativeEvent.side, event.nativeEvent.by)}
       onCancel={(event) => onCancel?.(event.nativeEvent.side, event.nativeEvent.blocked)}
       onGone={(event) => onGone?.(event.nativeEvent.side)}
