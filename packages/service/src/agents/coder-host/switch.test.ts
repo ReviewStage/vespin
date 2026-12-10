@@ -397,7 +397,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             assert.ok("sessionId" in opened, JSON.stringify(opened));
             yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
             const command = harnesses.api.commands.at(-1) ?? assert.fail("nothing launched");
-            const launched = yield* sandboxLaunch(harnesses.api, userId, command);
+            const launched = yield* sandboxLaunch(userId, command);
 
             const lines = yield* runnerLinesPast(userId, agent.id, {
               launch: launched.firstSequence,

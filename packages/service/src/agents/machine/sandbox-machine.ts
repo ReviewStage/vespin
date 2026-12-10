@@ -1174,9 +1174,12 @@ function machineOver(
             { concurrency: "unbounded" },
           );
 
+          const copyContext = yield* Effect.context<DatabaseServices | SandboxRegistry>();
+
           const copyStarted = created
             ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
                 launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+                Effect.provideContext(copyContext),
               )
             : Effect.void;
 
