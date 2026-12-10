@@ -295,6 +295,7 @@
     "./manager-of-agent": "./src/manager-of-agent.js",
     "./sidebar-agents-model": "./src/sidebar-agents-model.js",
     "./person-page-model": "./src/person-page-model.js",
+    "./dms-model": "./src/dms-model.js",
     "./person-page-words": "./src/person-page-words.js",
     "./link-menu-words": "./src/link-menu-words.js",
     "./pin-order": "./src/pin-order.js",
