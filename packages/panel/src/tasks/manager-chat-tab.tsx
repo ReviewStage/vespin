@@ -1796,12 +1796,7 @@ function ManagerChatTabBody({
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
             <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock
-                agentId={agent.id}
-                inUse={appsDocked}
-                working={standing.working}
-                onRoom={setAppsRoom}
-              />
+              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             <div className="manager-chat-box contents" ref={boxRef}>

@@ -3379,12 +3379,7 @@ function AgentTabView({
         )}
         <AgentPicturesProvider value={pictures}>
           <CallPlaceProvider owner={macOwner} route={callRoute}>
-            <ComputerDock
-              agentId={agent.id}
-              inUse={appsDocked}
-              working={standing.working}
-              onRoom={setAppsRoom}
-            />
+            <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
           <AgentQueueDock
             messages={queue.messages}
