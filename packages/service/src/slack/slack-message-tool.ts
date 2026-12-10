@@ -39,12 +39,13 @@ import {
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
+import { agentLink } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../storage/attachment-uploads.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
-import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
+import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -201,7 +202,17 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 ) {
   const { bot, agent } = reach;
   const unsent = new Set<SlackUpload>();
-  const said = { text: slackClipped(text, NOTIFICATION_CHARS), blocks: [slackMarkdownBlock(text)] };
+
+  const opener = yield* agentLink(agent.userId, agent.organizationId, agent.id).pipe(
+    Effect.map((link) => [slackOpenInBlock(link)]),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => []),
+  );
+
+  const said = {
+    text: slackClipped(text, NOTIFICATION_CHARS),
+    blocks: [slackMarkdownBlock(text), ...opener],
+  };
 
   const content = {
     ...said,
