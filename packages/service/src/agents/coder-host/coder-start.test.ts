@@ -345,7 +345,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(
           String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
           [
-            "Before you write anything, read what this workspace did over the last 30 days with the tools you already have: `list_agents` and `list_tasks` for the work its members ran, `gh` in its repositories for pull requests and CI runs, and the tools of each integration it connected.",
+            "Before you write anything, read what this workspace did over the last 30 days with the tools you already have: `gh` in its repositories for pull requests and CI runs in that window, filtered by date, skipping any repository it cannot read; `list_agents` and `list_tasks` for what its members are working on, which carry no dates, so count nothing from them as recent; and the workspace's issue trackers and error monitors among its integrations, such as Linear or Sentry.",
+            "Never read a member's own mail, files, calendar, or notes for this, and quote nothing private: this chat is read by the workspace.",
             "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
             "Keep each job within what your instructions have you own.",
             "Where the workspace has no history to read, choose the jobs your instructions describe.",
@@ -379,6 +380,26 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Call `chat_send` once per line, in this order, each with no ask.",
           ].join("\n"),
           "a Manager another Manager made introduces itself and asks the member nothing",
+        );
+
+        yield* writeAccountPreferences(owner, { inbox: false });
+
+        const unasking = yield* startManager(
+          agentSessions,
+          owner,
+          { ...request, idempotencyKey: randomUUID(), name: "Ledger" },
+          MANAGER_MAKER.MEMBER,
+        ).pipe(Effect.provide(services));
+
+        const unaskingAgent = Option.getOrThrow(yield* readAgent(owner, unasking.agent.id));
+
+        assert.ok(
+          String(
+            opened.find((each) => each.conversationId === unaskingAgent.conversationId)?.message,
+          ).includes(
+            "Call `chat_send` once per line, in this order. Send each with no ask, the last followed on its own lines by the three jobs",
+          ),
+          "with the Inbox off, which refuses an ask, the kickoff writes its jobs out rather than asking",
         );
       }),
   );
