@@ -1210,6 +1210,8 @@ test("a run left above the view in its first frame draws its rows once a later s
     height: 400,
   });
 
+  expect(drawn("run-above")).toEqual([]);
+
   for (const top of [850, 780]) {
     view.top = top;
     act(() => scroller.current?.dispatchEvent(new Event("scroll")));
@@ -1218,14 +1220,24 @@ test("a run left above the view in its first frame draws its rows once a later s
   expect(drawn("run-above")).toContain("above 19");
 });
 
-test("a run left below the view in its first frame draws its row once the view grows over it, with no scroll", () => {
+test("a run left below the view in its first frame draws every row the view grows over, with no scroll", () => {
   const resized = standInResizeObserver();
-  const { drawn, view } = drawTwoRuns(nameRows("above", 20), ["below 0"], { top: 0, height: 400 });
+
+  const { drawn, view } = drawTwoRuns(nameRows("above", 20), nameRows("below", 20), {
+    top: 0,
+    height: 400,
+  });
+
+  expect(drawn("run-below")).toEqual([]);
 
   view.height = 1000;
-  act(() => resized());
+  let inFrame: (string | null)[] = [];
+  act(() => {
+    resized();
+    inFrame = drawn("run-below");
+  });
 
-  expect(drawn("run-below")).toEqual(["below 0"]);
+  expect(inFrame).toEqual(nameRows("below", 5));
 });
 
 test("a run left below the view in its first frame draws its row in the next frame once a redraw above moves it into view, before the frame paints", () => {
@@ -1237,6 +1249,8 @@ test("a run left below the view in its first frame draws its row in the next fra
     top: 0,
     height: 400,
   });
+
+  expect(drawn("run-below")).toEqual([]);
 
   view.belowAt = 200;
   act(() => redraw());
