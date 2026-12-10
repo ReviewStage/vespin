@@ -1,6 +1,7 @@
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import type { Element, ElementContent, Root } from "hast";
 import type { Root as MarkdownRoot, PhrasingContent, RootContent } from "mdast";
+import { newlineToBreak } from "mdast-util-newline-to-break";
 import { type ReactNode, useMemo, useRef } from "react";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -65,7 +66,19 @@ function hardenStep(): MarkdownStep {
   return [harden, { ...options, linkBlockPolicy: REFUSED_LINK_LOOK.TEXT_ONLY }] as MarkdownStep;
 }
 
-const TRANSCRIPT_REMARK_STEPS: MarkdownSteps = Object.values(defaultRemarkPlugins);
+function quoteLinesBroken(node: MarkdownRoot | RootContent): void {
+  if (node.type === "blockquote") newlineToBreak(node);
+  else if ("children" in node) for (const child of node.children) quoteLinesBroken(child);
+}
+
+const quoteLineBreaks = () => (tree: MarkdownRoot) => {
+  quoteLinesBroken(tree);
+};
+
+const TRANSCRIPT_REMARK_STEPS: MarkdownSteps = [
+  ...Object.values(defaultRemarkPlugins),
+  quoteLineBreaks,
+];
 
 interface MarkdownHtmlSteps {
   readonly PARSE: MarkdownStep;
@@ -355,7 +368,7 @@ function ParsedMarkdown({
 
   if (look === MARKDOWN_LOOK.TRANSCRIPT || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
     const line = look === MARKDOWN_LOOK.TRANSCRIPT_LINE;
-    const steps = line ? lineSteps : remarkPlugins;
+    const steps = line ? lineSteps : (remarkPlugins ?? TRANSCRIPT_REMARK_STEPS);
     const root = line ? cn(className, "whitespace-nowrap") : cn(MARKDOWN_CLASS.FLOW, className);
 
     return (
@@ -364,7 +377,7 @@ function ParsedMarkdown({
           mode={streaming ? "streaming" : "static"}
           className={root}
           components={transcriptComponents}
-          {...(steps === undefined ? {} : { remarkPlugins: steps })}
+          remarkPlugins={steps}
           {...(line ? { parseMarkdownIntoBlocksFn: oneBlock } : {})}
           rehypePlugins={transcriptSteps}
           {...(allowedTags === undefined ? {} : { allowedTags })}

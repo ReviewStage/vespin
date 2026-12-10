@@ -738,7 +738,8 @@ function tableBlock(node: Table, reader: Reader): MarkdownBlock {
   };
 }
 
-function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
+function quoteBlock(node: Blockquote, outside: Reader): MarkdownBlock {
+  const reader = { ...outside, reading: { ...outside.reading, typed: true } };
   const [first, ...rest] = node.children;
   const words = first?.type === "paragraph" ? first.children[0] : undefined;
   const marker = words?.type === "text" ? alertMarkerOf(words.value) : undefined;

@@ -47,3 +47,17 @@ describe("markdownPlain", () => {
     expect(markdownPlain(words, null)).toBe(plain);
   });
 });
+
+describe("markdownBlocks", () => {
+  it("keeps a quote's lines apart where a paragraph's run on", () => {
+    const [words, quote] = markdownBlocks("Changes\nbelow:\n\n> Merged it:\n> • pinned", READING);
+    const [quoted] = quote?.kind === MARKDOWN_BLOCK.QUOTE ? quote.blocks : [];
+
+    const textOf = (block: typeof words) =>
+      block?.kind === MARKDOWN_BLOCK.PARAGRAPH
+        ? block.runs.map((run) => ("text" in run ? run.text : "")).join("")
+        : undefined;
+
+    expect([textOf(words), textOf(quoted)]).toEqual(["Changes below:", "Merged it:\n• pinned"]);
+  });
+});
