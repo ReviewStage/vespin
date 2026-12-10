@@ -13,6 +13,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IconButton } from "../button/button.js";
+import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
 import {
   useVirtualRuns,
@@ -977,6 +978,34 @@ test("an app hears whether a row's title is cut short, whenever its box resizes"
   width = 320;
   act(() => resized());
   expect(heard).toEqual([false, true]);
+});
+
+test("a title whose own one-line fades its words is not also cut short by the row, so it fades once", () => {
+  const heard: boolean[] = [];
+  const resized = standInResizeObserver();
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("ui-one-line") ? 400 : 203;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+  const name = "Find why the rounding test flakes on the nightly run";
+
+  const container = draw(
+    createElement(List, {
+      label: "Agents",
+      children: createElement(ListRow, {
+        title: createElement(OneLine, { words: name, children: name }),
+        onPress: () => undefined,
+        onTitleClipped: (clipped: boolean) => heard.push(clipped),
+      }),
+    }),
+  );
+
+  act(() => resized());
+  expect(container.querySelector(".ui-one-line")?.getAttribute("data-overflow")).toBe("true");
+  expect(heard).toEqual([false]);
 });
 
 test("a regular row's description says it is cut short once its words run past its box", () => {
