@@ -1583,10 +1583,23 @@ it.layer(SUITE)("our Slack route", (it) => {
           [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
+        const longStep =
+          "Check that the settled post keeps the to-do's layout, with nothing after Waiting on.";
+
+        const postedDo = calls.length;
         yield* ask("call-do", "Turn on the Enterprise flag.", {
           type: INBOX_ASK.DO,
-          steps: ["Flip the flag"],
+          steps: ["Flip the flag", longStep],
         });
+
+        const [mirroredDo = ""] = calls
+          .slice(postedDo)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(
+          ["Flip the flag", longStep].map((step) => mirroredDo.split(step).length - 1),
+          [1, 1],
+        );
         yield* answer(
           bot,
           threadReply(slackUserId, "Sent before the ask.", "1700000007.000050", thread),

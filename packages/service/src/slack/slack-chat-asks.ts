@@ -56,6 +56,8 @@ const ZERO_WIDTH = "\u200B";
 
 const UNPICKED_PAD = "\u2002\u2002";
 
+const STEP_TICK_LABEL = "Done";
+
 type TickOption = {
   readonly text: { readonly type: "plain_text"; readonly text: string };
   readonly value: string;
@@ -128,6 +130,22 @@ function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   }));
 }
 
+function stepTick(step: string, at: number): TickOption {
+  return { text: { type: "plain_text", text: step }, value: String(at) };
+}
+
+function stepSection(step: string, at: number): SlackBlock {
+  return {
+    type: "section",
+    text: { type: "mrkdwn", text: slackClipped(slackMrkdwnLiteral(step), DETAIL_CHARS) },
+    accessory: {
+      type: "checkboxes",
+      action_id: SLACK_PICKS_ACTION,
+      options: [stepTick(STEP_TICK_LABEL, at)],
+    },
+  };
+}
+
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
   const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
     type: "button",
@@ -137,15 +155,8 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
     ...(primary ? { style: "primary" } : undefined),
   });
 
-  const options = steps.map(
-    (step, at): TickOption => ({
-      text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
-      value: String(at),
-    }),
-  );
-
   return {
-    blocks: tickBlocks(options),
+    blocks: steps.every(fitsATick) ? tickBlocks(steps.map(stepTick)) : steps.map(stepSection),
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
@@ -648,12 +659,10 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const known = knownAsk(asked.ask);
-
-  const ticks = known?.type === INBOX_ASK.DO && known.steps.every(fitsATick);
+  const drawsSteps = knownAsk(asked.ask)?.type === INBOX_ASK.DO;
 
   return [
-    ...(ticks ? [] : details),
+    ...(drawsSteps ? [] : details),
     ...controls.blocks,
     ...actions,
     ...contextBlock(waitingLine(item), link),
