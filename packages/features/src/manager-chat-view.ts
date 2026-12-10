@@ -123,7 +123,7 @@ function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-function sendingMark(message: ChatSendingMark): ChatRunMark {
+export function chatSendingMark(message: ChatSendingMark): ChatRunMark {
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -159,6 +159,21 @@ function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
       closes: after === undefined || !continuesRun(mark, after),
     };
   });
+}
+
+export function chatSendingPlaces(
+  before: ChatRunMark | undefined,
+  sending: readonly ChatSendingMark[],
+): ReadonlyMap<string, ChatRunPlace> {
+  const held = before === undefined ? [] : [before];
+  const places = placesOf([...held, ...sending.map(chatSendingMark)]);
+
+  return new Map(
+    sending.map((message, index) => [
+      message.clientKey,
+      places[held.length + index] ?? CHAT_RUN_ALONE,
+    ]),
+  );
 }
 
 function turnWork(
@@ -385,11 +400,9 @@ export function managerChatView(
     placed: Map<string, ChatRunPlace>,
     after: readonly ChatSendingMark[] = [],
   ): readonly ManagerChatLine[] => {
-    const places = placesOf([...run, ...after.map(sendingMark)]);
+    const places = placesOf([...run, ...after.map(chatSendingMark)]);
 
-    for (const [index, message] of after.entries()) {
-      placed.set(message.clientKey, places[run.length + index] ?? CHAT_RUN_ALONE);
-    }
+    for (const [key, place] of chatSendingPlaces(run.at(-1), after)) placed.set(key, place);
 
     return run.map((message, index): ManagerChatLine => {
       const place = places[index] ?? CHAT_RUN_ALONE;
