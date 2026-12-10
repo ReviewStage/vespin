@@ -10,7 +10,6 @@ import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/re
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
-import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
@@ -77,7 +76,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
         Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
       ),
     pruneMachineAsks,
-    releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
     nudgeQuietTasks: (now) =>

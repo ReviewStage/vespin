@@ -29,7 +29,6 @@ interface Recorded {
   awayHosts: number[];
   commandsAway: number[];
   machineAsks: number[];
-  sandboxReleases: number[];
   attachmentBlobs: number[];
   quietTasks: number[];
 }
@@ -46,7 +45,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     awayHosts: [],
     commandsAway: [],
     machineAsks: [],
-    sandboxReleases: [],
     attachmentBlobs: [],
     quietTasks: [],
   };
@@ -115,12 +113,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
-    releaseSandboxes: (now) =>
-      Effect.sync(() => {
-        recorded.sandboxReleases.push(now);
-
-        return { due: 0, published: 0 };
-      }),
     purgeAttachmentBlobs: (now) =>
       Effect.sync(() => {
         recorded.attachmentBlobs.push(now);
@@ -165,7 +157,6 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
       awayHosts: [],
       commandsAway: [],
       machineAsks: [],
-      sandboxReleases: [],
       attachmentBlobs: [],
       quietTasks: [],
     });
@@ -193,7 +184,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       awayHosts: [],
       commandsAway: [],
       machineAsks: [],
-      sandboxReleases: [],
       attachmentBlobs: [],
       quietTasks: [],
     });
@@ -208,7 +198,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       awayHosts: [],
       commandsAway: [],
       machineAsks: [],
-      sandboxReleases: [],
       attachmentBlobs: [],
       quietTasks: [],
     });
