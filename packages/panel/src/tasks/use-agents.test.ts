@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_BRIEF, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { Failure } from "@repo/features/failure-remedy";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -358,11 +358,25 @@ test("a plan's Start stands its agent's tab at once under the press's key, which
     byteCount: 52_428_800,
   } as const;
 
-  tab.answer(ACT_KIND.AGENTS_START, { failure: AGENT_CALL_FAILURE.INVALID_CHOICE });
-  await act(async () => {
-    refused = await tab.control().startPrompt("draft-video", "Watch it.", undefined, [video], []);
-  });
-  assert.equal(refused?.text, "Screen Recording.mov couldn't be uploaded.", "by the file it lost");
+  const startedWith = async (failure: AgentCallFailure) => {
+    tab.answer(ACT_KIND.AGENTS_START, { failure });
+    await act(async () => {
+      refused = await tab.control().startPrompt("draft-video", "Watch it.", undefined, [video], []);
+    });
+
+    return refused?.text;
+  };
+
+  assert.equal(
+    await startedWith(AGENT_CALL_FAILURE.INVALID_CHOICE),
+    "That model isn't offered any more. Choose another.",
+    "a refused model is named as the model, a video beside it or not",
+  );
+  assert.equal(
+    await startedWith(AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT),
+    "Screen Recording.mov couldn't be uploaded.",
+    "by the file it lost",
+  );
 });
 
 test("continuing an agent starts on the task from its whole transcript under the agent's own key, a press asked again after no answer carrying the same key, and the new agent's tab opens as a Start's does", async () => {

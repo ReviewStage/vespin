@@ -345,16 +345,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             }),
           );
 
-        const invalid = refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+        const unkept = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT);
         const gone = yield* uploaded;
         blobs.objects.delete(gone.stored);
 
-        assert.deepEqual(yield* sendWith(gone.presigned.upload), invalid);
+        assert.deepEqual(yield* sendWith(gone.presigned.upload), unkept);
 
         const lapsed = yield* uploaded;
         yield* TestClock.adjust(Duration.seconds(CLIENT_UPLOAD_LANDING_SECONDS + 1));
 
-        assert.deepEqual(yield* sendWith(lapsed.presigned.upload), invalid);
+        assert.deepEqual(yield* sendWith(lapsed.presigned.upload), unkept);
         assert.equal(agentSessions.sent.length, 0);
       }),
   );
@@ -424,7 +424,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         assert.deepEqual(
           yield* startWith(gone.upload),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
         );
         assert.equal(agentSessions.opened.length, handedBefore);
       }),

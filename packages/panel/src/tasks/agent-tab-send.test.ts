@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_CALL_FAILURE, type AgentAgentAnswer } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentAgentAnswer,
+  type AgentCallFailure,
+} from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_STATUS,
@@ -315,7 +319,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
 });
 
-test("a refused message carrying a video sent by upload sends the same upload again on Try again, and one whose upload was not kept says so by the file's name", async () => {
+test("a refused message carrying a video sent by upload sends the same upload again on Try again, and names the file only where its upload was not kept", async () => {
   const tab = await drawnTab([]);
   const video = new Uint8Array(4_000_000);
   video.set(mp4Bytes(4, 3));
@@ -344,15 +348,27 @@ test("a refused message carrying a video sent by upload sends the same upload ag
     [[upload], [upload]],
   );
 
-  await tab.answer(1, { failure: AGENT_CALL_FAILURE.INVALID_CHOICE });
-  const line = tab.lines("Watch the recording")[0];
-  const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
-  await act(async () => mark?.click());
+  const why = async (at: number, failure: AgentCallFailure) => {
+    await tab.answer(at, { failure });
+    const line = tab.lines("Watch the recording")[0];
+    const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
+    await act(async () => mark?.click());
+    const words = document.body.textContent ?? "";
+    await act(async () => mark?.click());
 
+    return words;
+  };
+
+  const refusedChoice = await why(1, AGENT_CALL_FAILURE.INVALID_CHOICE);
+  assert.ok(refusedChoice.includes("The message could not be sent."), refusedChoice);
   assert.ok(
-    document.body.textContent?.includes("Screen Recording.mov couldn't be uploaded."),
-    document.body.textContent ?? "",
+    !refusedChoice.includes("couldn't be uploaded"),
+    "a refused choice never blames the upload",
   );
+
+  await tab.pick("Watch the recording", "Try again");
+  const lostUpload = await why(2, AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT);
+  assert.ok(lostUpload.includes("Screen Recording.mov couldn't be uploaded."), lostUpload);
 });
 
 test("Edit takes a message that did not go back into the box, ahead of the words written since, and lets its line go", async () => {

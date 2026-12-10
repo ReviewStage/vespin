@@ -78,7 +78,7 @@ export function handedFilesOf(
     if (Option.isNone(kept)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
     const handed = kept.value.flatMap((file) => (Option.isSome(file) ? [file.value] : []));
 
-    if (handed.length < files.length) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    if (handed.length < files.length) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
 
     return handed;
   });

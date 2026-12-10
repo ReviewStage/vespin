@@ -323,8 +323,10 @@ export function useAgentComposer(input: {
 
     const invalidWords =
       refused.failure === AGENT_CALL_FAILURE.INVALID_CHOICE
-        ? (goalRefusalWords(at.runtime, message.text) ?? unkeptUploadWords(message))
-        : undefined;
+        ? goalRefusalWords(at.runtime, message.text)
+        : refused.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
+          ? unkeptUploadWords(message)
+          : undefined;
 
     return invalidWords === undefined
       ? { ...messageRefusalNote(refused, at.taskId, at.payer, at.starter), cause: refused }

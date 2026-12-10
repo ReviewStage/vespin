@@ -147,7 +147,7 @@ function startRefusalOf(
 ): StartFailure {
   const uploads = attachments.filter(isUploadedAttachment);
 
-  if (refused.failure !== AGENT_CALL_FAILURE.INVALID_CHOICE || uploads.length === 0) {
+  if (refused.failure !== AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT || uploads.length === 0) {
     return { ...startRefusalNote(refused, taskId), cause: refused };
   }
 
