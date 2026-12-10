@@ -77,6 +77,7 @@ import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
+import { lowerKeyboard } from "../native-interactions-module.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
@@ -639,6 +640,8 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
         return {
           ...action,
           onPress: () => {
+            lowerKeyboard();
+
             if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
             void write(send, {
               refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
@@ -654,8 +657,12 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
 
       return {
         ...action,
-        onPress: () =>
-          items.length === 1 && only !== undefined ? acts.resolve(only) : acts.resolveMany(items),
+        onPress: () => {
+          lowerKeyboard();
+
+          if (items.length === 1 && only !== undefined) acts.resolve(only);
+          else acts.resolveMany(items);
+        },
       };
     },
     [readerId, acts, hostActs, write, markAgent],
@@ -785,7 +792,15 @@ export function InboxFeedList({
   const settle = useFeedSettle(readerId);
   const swipesOf = useFeedSwipes(settle);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
-  const { inView, opened } = useFeedViewReads(entries);
+  const { inView, opened: read } = useFeedViewReads(entries);
+
+  const opened = useCallback(
+    (key: string) => {
+      lowerKeyboard();
+      read(key);
+    },
+    [read],
+  );
 
   const remind = useMemo(
     () => ({ removeDue: laterRemoveDue(removeDue, later) }),
