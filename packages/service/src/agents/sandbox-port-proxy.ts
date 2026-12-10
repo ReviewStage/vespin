@@ -1,13 +1,16 @@
-import { createHash, hkdfSync, randomUUID } from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
+import { posix } from "node:path";
 import {
   type CommandAsk,
   type CommandRun,
+  SANDBOX_PORT_AUTH,
   SANDBOX_ROUTED_PORT,
   type SandboxError,
+  type SandboxRoute,
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
-import { Context, Data, Duration, Effect, Redacted, type Scope } from "effect";
+import { Context, Data, Duration, Effect, Option, Redacted, Ref, Schema, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { authSecrets } from "../auth/auth-deployment.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -18,6 +21,8 @@ export const SANDBOX_SERVICE_PORT = {
   PREVIEW_RELAY: 9402,
 } as const;
 
+const ROUTE_TOKEN_NAME = "route-token";
+
 const SERVICE_PORTS: ReadonlySet<number> = new Set(Object.values(SANDBOX_SERVICE_PORT));
 
 export const PORT_PROXY = {
@@ -25,8 +30,12 @@ export const PORT_PROXY = {
   TARGET_HEADER: "x-vespin-port",
   MARK_HEADER: "x-vespin-port-proxy",
   AUTH_HEADER: "x-vespin-proxy-auth",
+  APP_AUTH_HEADER: "x-vespin-app-authorization",
+  ROUTE_AUTH_MARK_HEADER: "x-vespin-route-auth",
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
   BEARER_FILE: `${SANDBOX_STATE_FOLDER}/port-proxy/bearer`,
+  ROUTE_TOKEN_FILE: `${SANDBOX_STATE_FOLDER}/port-proxy/${ROUTE_TOKEN_NAME}`,
+  ROUTE_SEAL_INFO: "vespin port-proxy route seal v1",
   BEARER_MODE: 0o600,
   BEARER_INFO: "vespin port-proxy bearer v1",
   WAIT_TENTHS: 50,
@@ -35,6 +44,23 @@ export const PORT_PROXY = {
 } as const;
 
 const PORT_PROXY_START_EXIT = { NOT_STARTED: 6 } as const;
+
+const ROUTE_REFUSED: ReadonlySet<number> = new Set([401, 403]);
+
+const UNDECLARED_ROUTE_ORIGIN = "the provider's route did not have the origin its entry declares";
+
+export const UndeclaredRouteOrigins = Context.Reference<Ref.Ref<ReadonlySet<string>>>(
+  "@repo/service/UndeclaredRouteOrigins",
+  { defaultValue: () => Ref.makeUnsafe<ReadonlySet<string>>(new Set()) },
+);
+
+const KeptRoute = Schema.fromJsonString(
+  Schema.Struct({ url: Schema.String, token: Schema.String, seal: Schema.String }),
+);
+
+const keptRouteOf = Schema.decodeUnknownOption(KeptRoute);
+
+const keptRouteText = Schema.encodeSync(KeptRoute);
 
 export const PORT_PROXY_SOURCE = `"use strict";
 const http = require("node:http");
@@ -63,6 +89,12 @@ const targetOf = (headers) => {
 };
 const forwarded = (headers, port) => {
   const out = { ...headers, host: "127.0.0.1:" + port };
+  if (out["${PORT_PROXY.ROUTE_AUTH_MARK_HEADER}"] !== undefined) {
+    delete out.authorization;
+    if (out["${PORT_PROXY.APP_AUTH_HEADER}"] !== undefined) out.authorization = out["${PORT_PROXY.APP_AUTH_HEADER}"];
+  }
+  delete out["${PORT_PROXY.APP_AUTH_HEADER}"];
+  delete out["${PORT_PROXY.ROUTE_AUTH_MARK_HEADER}"];
   delete out["${PORT_PROXY.AUTH_HEADER}"];
   delete out["${PORT_PROXY.TARGET_HEADER}"];
   return out;
@@ -173,7 +205,12 @@ export const PortProxyKey = Context.Reference<Redacted.Redacted | undefined>(
 export interface PortProxy {
   readonly url: string;
   readonly bearer: Redacted.Redacted<string>;
+  readonly routeToken: Redacted.Redacted<string> | undefined;
 }
+
+export type PortRouteLock = <A, E>(
+  rotation: Effect.Effect<A, E>,
+) => Effect.Effect<A, E | PortProxyRefused>;
 
 function startPortProxy(): CommandAsk {
   return {
@@ -213,37 +250,186 @@ function portProxyBearer(
   return Redacted.make(Buffer.from(derived).toString("base64url"));
 }
 
-function bearerPlaced(staged: string, bearerFile: string): CommandAsk {
-  return { command: "mv", args: ["-f", "--", staged, bearerFile] };
+function secretPlaced(staged: string, file: string): CommandAsk {
+  return { command: "mv", args: ["-f", "--", staged, file] };
 }
 
 function stagedDropped(staged: string): CommandAsk {
   return { command: "rm", args: ["-f", "--", staged] };
 }
 
-function bearerWritten(
+function secretWritten(
   api: SandboxService,
   running: SandboxRunning,
-  bearerFile: string,
-  bearer: Redacted.Redacted<string>,
+  file: string,
+  secret: string,
 ): Effect.Effect<void, SandboxError | PortProxyRefused> {
-  const staged = `${bearerFile}.staged-${randomUUID()}`;
+  const staged = `${file}.staged-${randomUUID()}`;
 
   return Effect.gen(function* () {
     yield* api.writeFiles(running, [
       {
         path: staged,
-        contents: new TextEncoder().encode(Redacted.value(bearer)),
+        contents: new TextEncoder().encode(secret),
         mode: PORT_PROXY.BEARER_MODE,
       },
     ]);
 
-    const placed = yield* api.run(running, bearerPlaced(staged, bearerFile));
+    const placed = yield* api.run(running, secretPlaced(staged, file));
 
     if (placed.exitCode !== 0) {
-      return yield* new PortProxyRefused({ detail: "the bearer was not put in place" });
+      return yield* new PortProxyRefused({ detail: "a secret was not put in place" });
     }
   }).pipe(Effect.onError(() => Effect.ignore(api.run(running, stagedDropped(staged)))));
+}
+
+function routeSeal(
+  key: Redacted.Redacted,
+  running: SandboxRunning,
+  url: string,
+  token: string,
+): Buffer {
+  const sealKey = hkdfSync(
+    "sha256",
+    Redacted.value(key),
+    JSON.stringify([running.name, running.running]),
+    PORT_PROXY.ROUTE_SEAL_INFO,
+    PORT_PROXY.BEARER_BYTES,
+  );
+
+  return createHmac("sha256", Buffer.from(sealKey))
+    .update(JSON.stringify([PORT_PROXY.PORT, url, token]))
+    .digest();
+}
+
+function sealHolds(expected: Buffer, offered: string): boolean {
+  const given = Buffer.from(offered, "base64url");
+
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function keptRoute(
+  api: SandboxService,
+  running: SandboxRunning,
+  routeFile: string,
+  key: Redacted.Redacted,
+): Effect.Effect<Option.Option<SandboxRoute>, SandboxError> {
+  return Effect.map(api.run(running, { command: "cat", args: ["--", routeFile] }), (read) =>
+    read.exitCode !== 0
+      ? Option.none()
+      : Option.flatMap(keptRouteOf(read.stdout.trim()), ({ url, token, seal }) =>
+          api.routeHolds(running, PORT_PROXY.PORT, url) &&
+          sealHolds(routeSeal(key, running, url, token), seal)
+            ? Option.some({ port: PORT_PROXY.PORT, url, token: Redacted.make(token) })
+            : Option.none(),
+        ),
+  );
+}
+
+export function isRouteRefusal(answered: Response): boolean {
+  return ROUTE_REFUSED.has(answered.status) && !answered.headers.has(PORT_PROXY.MARK_HEADER);
+}
+
+function routeRefused(
+  route: SandboxRoute,
+  bearer: Redacted.Redacted<string>,
+): Effect.Effect<boolean> {
+  return Effect.tryPromise((signal) =>
+    fetch(route.url, {
+      headers: portProxyHeaders({ url: route.url, bearer, routeToken: route.token }),
+      redirect: "manual",
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(Duration.toMillis(PORT_PROXY.OPEN_TIMEOUT)),
+      ]),
+    }),
+  ).pipe(
+    Effect.map((answered) => {
+      void answered.body?.cancel();
+
+      return isRouteRefusal(answered);
+    }),
+    Effect.orElseSucceed(() => false),
+  );
+}
+
+function tokenOf(route: Option.Option<SandboxRoute>): string | undefined {
+  const token = Option.getOrUndefined(route)?.token;
+
+  return token === undefined ? undefined : Redacted.value(token);
+}
+
+function admittedRoute(
+  route: Option.Option<SandboxRoute>,
+  bearer: Redacted.Redacted<string>,
+): Effect.Effect<Option.Option<SandboxRoute>> {
+  return Option.match(route, {
+    onNone: () => Effect.succeedNone,
+    onSome: (kept) =>
+      Effect.map(routeRefused(kept, bearer), (refused) =>
+        refused ? Option.none() : Option.some(kept),
+      ),
+  });
+}
+
+function tokenRoute(
+  api: SandboxService,
+  running: SandboxRunning,
+  routeFile: string,
+  key: Redacted.Redacted,
+  bearer: Redacted.Redacted<string>,
+  routeLocked: PortRouteLock,
+): Effect.Effect<SandboxRoute, SandboxError | PortProxyRefused> {
+  return Effect.gen(function* () {
+    const seen = yield* keptRoute(api, running, routeFile, key);
+    const admitted = yield* admittedRoute(seen, bearer);
+
+    if (Option.isSome(admitted)) return admitted.value;
+
+    return yield* routeLocked(
+      Effect.gen(function* () {
+        const now = yield* keptRoute(api, running, routeFile, key);
+        const rotatedElsewhere = tokenOf(now) === tokenOf(seen) ? Option.none() : now;
+        const standing = yield* admittedRoute(rotatedElsewhere, bearer);
+
+        if (Option.isSome(standing)) return standing.value;
+
+        const undeclared = yield* UndeclaredRouteOrigins;
+
+        if ((yield* Ref.get(undeclared)).has(api.provider)) {
+          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
+        }
+
+        const minted = yield* api.route(running, PORT_PROXY.PORT);
+
+        if (minted.token === undefined) {
+          return yield* new PortProxyRefused({ detail: "the private route came without a token" });
+        }
+
+        if (!api.routeHolds(running, PORT_PROXY.PORT, minted.url)) {
+          yield* Ref.update(undeclared, (providers) => new Set([...providers, api.provider]));
+          yield* Effect.logError(UNDECLARED_ROUTE_ORIGIN, { provider: api.provider });
+
+          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
+        }
+
+        yield* secretWritten(
+          api,
+          running,
+          routeFile,
+          keptRouteText({
+            url: minted.url,
+            token: Redacted.value(minted.token),
+            seal: routeSeal(key, running, minted.url, Redacted.value(minted.token)).toString(
+              "base64url",
+            ),
+          }),
+        );
+
+        return minted;
+      }),
+    );
+  });
 }
 
 export function isSandboxServicePort(port: number): boolean {
@@ -253,6 +439,7 @@ export function isSandboxServicePort(port: number): boolean {
 export function openPortProxy(
   api: SandboxService,
   running: SandboxRunning,
+  routeLocked: PortRouteLock,
 ): Effect.Effect<PortProxy, SandboxError | PortProxyRefused> {
   return Effect.gen(function* () {
     const key = yield* PortProxyKey;
@@ -268,19 +455,55 @@ export function openPortProxy(
     }
 
     const bearer = portProxyBearer(key, running);
-    yield* bearerWritten(api, running, bearerFile, bearer);
+    yield* secretWritten(api, running, bearerFile, Redacted.value(bearer));
 
-    const route = yield* api.route(running, PORT_PROXY.PORT);
+    const route =
+      api.portAuth === SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE
+        ? yield* tokenRoute(
+            api,
+            running,
+            posix.join(posix.dirname(bearerFile), ROUTE_TOKEN_NAME),
+            key,
+            bearer,
+            routeLocked,
+          )
+        : yield* api.route(running, PORT_PROXY.PORT);
 
-    return { url: route.url, bearer };
+    return { url: route.url, bearer, routeToken: route.token };
   });
 }
 
-export function portProxyHeaders(proxy: PortProxy, port: number) {
+export function portProxyHeaders(proxy: PortProxy, port?: number) {
   return {
     [PORT_PROXY.AUTH_HEADER]: Redacted.value(proxy.bearer),
-    [PORT_PROXY.TARGET_HEADER]: String(port),
+    ...(port === undefined ? undefined : { [PORT_PROXY.TARGET_HEADER]: String(port) }),
+    ...(proxy.routeToken === undefined
+      ? undefined
+      : {
+          authorization: `Bearer ${Redacted.value(proxy.routeToken)}`,
+          [PORT_PROXY.ROUTE_AUTH_MARK_HEADER]: "1",
+        }),
   };
+}
+
+export function proxiedOver<V>(
+  caller: Readonly<Record<string, V>>,
+  proxied: Readonly<Record<string, string>>,
+) {
+  const {
+    [PORT_PROXY.APP_AUTH_HEADER]: _sent,
+    [PORT_PROXY.ROUTE_AUTH_MARK_HEADER]: _marked,
+    ...kept
+  } = caller;
+
+  const appAuthorization = caller.authorization;
+
+  const moved =
+    PORT_PROXY.ROUTE_AUTH_MARK_HEADER in proxied && appAuthorization !== undefined
+      ? { [PORT_PROXY.APP_AUTH_HEADER]: appAuthorization }
+      : undefined;
+
+  return { ...kept, ...moved, ...proxied };
 }
 
 function proxyAddress(
@@ -372,10 +595,9 @@ export function proxyRequest(
   init: RequestInit & { readonly duplex?: "half" },
 ): Effect.Effect<Response, PortProxyRefused> {
   return Effect.flatMap(proxyAddress(proxy, path, "http"), (address) => {
-    const headers = new Headers(init.headers);
-
-    for (const [name, value] of Object.entries(portProxyHeaders(proxy, port)))
-      headers.set(name, value);
+    const headers = new Headers(
+      proxiedOver(Object.fromEntries(new Headers(init.headers)), portProxyHeaders(proxy, port)),
+    );
 
     return Effect.tryPromise({
       try: (signal) => fetch(address, { ...init, headers, redirect: "manual", signal }),

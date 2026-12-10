@@ -27,6 +27,7 @@ import {
   type SandboxCapability,
   type SandboxIds,
   type SandboxPortAuth,
+  type SandboxRouteHolds,
   SandboxUnavailable,
   SandboxUnsupported,
 } from "./vocabulary.js";
@@ -73,6 +74,7 @@ export interface SandboxProviderEntry {
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly createOptions: SandboxCreateOptions;
   readonly declared: SandboxProviderDeclared;
+  readonly routeHolds?: SandboxRouteHolds;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
@@ -137,6 +139,8 @@ function openedOver(
     activity: entry.activity,
     commands: entry.commands,
     callBound: entry.callBound,
+    portAuth: entry.declared.portAuth,
+    routeHolds: entry.routeHolds,
   });
 }
 

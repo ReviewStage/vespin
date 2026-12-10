@@ -1,4 +1,4 @@
-import { Data, type Duration, type Effect } from "effect";
+import { Data, type Duration, type Effect, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -256,7 +256,10 @@ export function isSandboxError(failure: { readonly _tag: string }): failure is S
 export interface SandboxRoute {
   readonly port: number;
   readonly url: string;
+  readonly token: Redacted.Redacted<string> | undefined;
 }
+
+export type SandboxRouteHolds = (route: URL, id: string, port: number) => boolean;
 
 export interface ListedSandbox {
   readonly name: string;

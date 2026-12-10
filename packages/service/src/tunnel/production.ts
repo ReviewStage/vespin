@@ -3,7 +3,7 @@ import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sa
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
-import { throughPortProxy } from "../agents/held-port-proxy.js";
+import { sessionRouteLock, throughPortProxy } from "../agents/held-port-proxy.js";
 import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
@@ -57,8 +57,11 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
             });
           }
 
-          const socket = yield* throughPortProxy(sandboxes, running, (proxy) =>
-            proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridge)),
+          const socket = yield* throughPortProxy(
+            sandboxes,
+            running,
+            sessionRouteLock(sessionId, context),
+            (proxy) => proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridge)),
           );
 
           const voiced = yield* voiceSocket(socket);

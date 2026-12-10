@@ -49,7 +49,7 @@ import {
 } from "../../storage/blob-store.js";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
+import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -593,7 +593,11 @@ export function agentBrowserOver(
               ? first
               : yield* ensured(sessionId);
 
-            const proxy = yield* heldPortProxy(api, running).pipe(
+            const proxy = yield* heldPortProxy(
+              api,
+              running,
+              sessionRouteLock(sessionId, context),
+            ).pipe(
               Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
               Effect.mapError((failure) =>
                 Predicate.isTagged(failure, "BrowserUnreachable") ? failure : sandboxUnavailable(),

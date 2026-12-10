@@ -18,6 +18,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Redacted,
   Schedule,
   Schema,
   Semaphore,
@@ -53,6 +54,7 @@ import {
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
   type SandboxActivity,
   type SandboxCall,
@@ -69,6 +71,9 @@ import {
   SandboxLeftBehind,
   SandboxNameTaken,
   SandboxPlanLimit,
+  type SandboxPortAuth,
+  type SandboxRoute,
+  type SandboxRouteHolds,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -426,6 +431,28 @@ export interface ComputeSandboxConfig {
   readonly activity?: ProviderActivity | undefined;
   readonly commands: NativeCommands;
   readonly callBound?: number | undefined;
+  readonly portAuth?: SandboxPortAuth;
+  readonly routeHolds?: SandboxRouteHolds | undefined;
+}
+
+const ROUTE_TOKEN_PARAMETER = "_token";
+
+function tokenedRoute(port: number, tokened: string): Effect.Effect<SandboxRoute, SandboxError> {
+  const url = new URL(tokened);
+  const token = url.searchParams.get(ROUTE_TOKEN_PARAMETER);
+
+  if (token === null || token === "") {
+    return Effect.fail(
+      new SandboxUnavailable({
+        call: SANDBOX_CALL.ROUTE,
+        detail: "the private route came back without its token",
+      }),
+    );
+  }
+
+  url.searchParams.delete(ROUTE_TOKEN_PARAMETER);
+
+  return Effect.succeed({ port, url: url.href, token: Redacted.make(token) });
 }
 
 function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never> {
@@ -443,6 +470,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const offered = capabilitiesOf(provider, config.commands.stdin);
   const capabilities = { ...offered, sizes: taken.sizes && offered.sizes };
   const putAway = putAwayOf(capabilities, config.putAway);
+  const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
   const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
 
@@ -900,6 +928,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     ids: config.ids ?? SANDBOX_IDS.LABELED,
     defaultVcpus: config.vcpus,
     capabilities,
+    portAuth,
+    routeHolds: (target, port, url) =>
+      URL.canParse(url) && (config.routeHolds?.(new URL(url), nameOf(target), port) ?? false),
     putAway:
       putAway === undefined
         ? Effect.fail(
@@ -924,14 +955,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     delete: (name) => neutral(deleted(name)),
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>
-      neutral(
-        Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
-          Effect.map(
-            called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
-            (url) => ({ port, url }),
+      portAuth === SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE
+        ? Effect.flatMap(
+            neutral(
+              Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+                called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port, newToken: true })),
+              ),
+            ),
+            (tokened) => tokenedRoute(port, tokened),
+          )
+        : neutral(
+            Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+              Effect.map(
+                called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
+                (url) => ({ port, url, token: undefined }),
+              ),
+            ),
           ),
-        ),
-      ),
     run: (target, ask) =>
       neutral(
         Effect.gen(function* () {

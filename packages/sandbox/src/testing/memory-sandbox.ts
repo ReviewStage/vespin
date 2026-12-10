@@ -113,6 +113,7 @@ export function memorySandbox(
     started: { last: 0 },
     sessions: { opened: 0 },
     shellTierJobs: [],
+    published: [],
   };
 
   const clock = { now: () => Date.now() };
