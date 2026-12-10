@@ -155,18 +155,16 @@ function useBubble(
   return { clip, shown: first !== undefined };
 }
 
-function Bubble({ bubble }: { bubble: BubbleState }): React.JSX.Element {
+function Bubble({ bubble }: { bubble: BubbleState }): React.JSX.Element | null {
   const { clip } = bubble;
+
+  if (clip === undefined) return null;
 
   return (
     <span
       aria-hidden
-      className={cn(BUBBLE, bubble.shown && clip !== undefined ? "opacity-100" : "opacity-0")}
-      style={
-        clip === undefined
-          ? undefined
-          : { clipPath: `inset(${clip.top}px 0 ${clip.bottom}px 0 round var(--radius-ui-6))` }
-      }
+      className={cn(BUBBLE, bubble.shown ? "opacity-100" : "opacity-0")}
+      style={{ clipPath: `inset(${clip.top}px 0 ${clip.bottom}px 0 round var(--radius-ui-6))` }}
     />
   );
 }

@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ACTOR_SIZE, ActorMark, BotBadge } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -86,7 +86,7 @@ function useLinesInView(
     };
 
     box.addEventListener("scroll", soon, { passive: true });
-    const sized = new ResizeObserver(soon);
+    const sized = new ResizeObserver(() => flushSync(read));
     sized.observe(box);
 
     for (const held of box.children) sized.observe(held);
