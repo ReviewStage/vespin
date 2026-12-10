@@ -1,7 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { slackAvatarUrl } from "@repo/features/account-picture";
-import { MENTION_KIND } from "@repo/features/mention-link";
+import { MENTION_KIND, slackUserMention } from "@repo/features/mention-link";
 import { Effect, Option } from "effect";
 import { writtenMention } from "../agents/written-mentions.js";
 import type { SlackTeammate } from "./slack-bot.js";
@@ -32,13 +31,6 @@ function oneLine(name: string): string {
 
 function plainName(name: string): string {
   return oneLine(name).replace(MARKDOWN_PUNCTUATION, "\\$&");
-}
-
-function slackUserMention(slackUserId: string, avatar: string | undefined) {
-  const picture = slackAvatarUrl(avatar);
-  const mention = { kind: MENTION_KIND.SLACK_USER, slackUserId } as const;
-
-  return picture === undefined ? mention : { ...mention, avatar: picture };
 }
 
 const writtenPerson = Effect.fnUntraced(function* (

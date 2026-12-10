@@ -747,6 +747,15 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
   }
 }
 
+export function slackUserMention(slackUserId: string, avatar: string | undefined): Mention {
+  const mention = { kind: MENTION_KIND.SLACK_USER, slackUserId } as const;
+  const picture = slackAvatarUrl(avatar);
+
+  return picture !== undefined && EffectSchema.is(slackAvatarSchema)(picture)
+    ? { ...mention, avatar: picture }
+    : mention;
+}
+
 export function decodeMention(target: string, repository: string | null): Mention | undefined {
   if (target.length > MENTION_BOUNDS.MAX_TARGET_CHARS) return undefined;
 
