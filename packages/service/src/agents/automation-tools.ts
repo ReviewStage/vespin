@@ -278,8 +278,9 @@ const TRIGGER = describeWire(
     "prerelease fires it. moments (pull-request-updated only) left out is every moment; tags " +
     "match a release's tag exactly. " +
     "Sentry: prefer alert-triggered, fired by an alert rule whose action is " +
-    `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue. A ` +
-    "filter matches any of its values, and every filter given must. Slack: message-posted " +
+    `"Send a notification via ${PRODUCT_NAME}"; issue-created fires on every new issue and ` +
+    "ignores environment, which Sentry leaves off it. A filter matches any of its values, and " +
+    "every filter given must. Slack: message-posted " +
     "fires on each new top-level message, a person's or another app's, in a channel the " +
     "workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on " +
     "the automations page.",
