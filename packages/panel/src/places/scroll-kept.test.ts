@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { ScrollPlacesContext, usePlaceKept } from "@repo/ui";
+import { KEPT_SCROLL, type KeptScrollName, ScrollPlacesContext, usePlaceKept } from "@repo/ui";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { createMemoryHistory, type RouterHistory } from "@tanstack/react-router";
 import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { DocumentPlaces, PANEL_SCROLL } from "./scroll-kept.js";
-
-const atTop = () => 0;
+import { DocumentPlaces } from "./scroll-kept.js";
 
 const noRenders = () => () => {};
 
@@ -32,6 +30,14 @@ class Scroller {
     this.box.dispatchEvent(new Event("scroll"));
   }
 
+  shrink(room: number): void {
+    this.room = room;
+
+    if (this.top <= room) return;
+    this.top = room;
+    this.box.dispatchEvent(new Event("scroll"));
+  }
+
   grow(room: number): void {
     this.room = room;
     act(() => relayout());
@@ -50,7 +56,7 @@ function Kept({
   document,
   onBox,
 }: {
-  name: string;
+  name: KeptScrollName;
   document: string;
   onBox: (box: HTMLElement) => void;
 }): React.JSX.Element {
@@ -84,7 +90,7 @@ function drawn(history: RouterHistory) {
   roots.push(root);
   let scroller: Scroller | undefined;
 
-  const show = (shown: boolean) =>
+  const show = (shown: boolean, document = "task-7") =>
     act(() =>
       root.render(
         createElement(
@@ -92,8 +98,8 @@ function drawn(history: RouterHistory) {
           { value: places },
           shown
             ? createElement(Kept, {
-                name: PANEL_SCROLL.DESCRIPTION,
-                document: "task-7",
+                name: KEPT_SCROLL.DESCRIPTION,
+                document,
                 onBox: (box) => {
                   if (scroller?.box !== box) scroller = new Scroller(box);
                 },
@@ -122,32 +128,32 @@ function drawn(history: RouterHistory) {
 test("a document opened again by Back stands where it was left on that entry, and a new entry starts at its top", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/task/7"] });
   const places = new DocumentPlaces(history);
-  places.here(PANEL_SCROLL.DESCRIPTION, "task-7", atTop).top = 480;
+  places.here(KEPT_SCROLL.DESCRIPTION, "task-7").top = 480;
 
   history.push("/acme/inbox");
   history.push("/acme/task/7");
-  assert.equal(places.here(PANEL_SCROLL.DESCRIPTION, "task-7", atTop).top, 0);
+  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7").top, 0);
 
-  places.here(PANEL_SCROLL.DESCRIPTION, "task-7", atTop).top = 120;
+  places.here(KEPT_SCROLL.DESCRIPTION, "task-7").top = 120;
   history.back();
   history.back();
-  assert.equal(places.here(PANEL_SCROLL.DESCRIPTION, "task-7", atTop).top, 480);
+  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7").top, 480);
 
   history.forward();
   history.forward();
-  assert.equal(places.here(PANEL_SCROLL.DESCRIPTION, "task-7", atTop).top, 120);
+  assert.equal(places.here(KEPT_SCROLL.DESCRIPTION, "task-7").top, 120);
 });
 
 test("a place kept on an entry stands when the entry is replaced", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/inbox"] });
   const places = new DocumentPlaces(history);
   const stop = places.follow(noRenders);
-  places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top = 2843;
+  places.here(KEPT_SCROLL.INBOX_FEED, undefined).top = 2843;
 
   history.replace("/acme/inbox/item-1");
   history.push("/acme/settings");
   history.back();
-  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 2843);
+  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined).top, 2843);
   stop();
 });
 
@@ -160,13 +166,13 @@ test("a place kept on an entry stands when the entry pushed after it is replaced
 
   const places = new DocumentPlaces(history);
   const stop = places.follow(noRenders);
-  places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top = 5010;
+  places.here(KEPT_SCROLL.INBOX_FEED, undefined).top = 5010;
 
   history.push("/acme/automations");
-  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 0);
+  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined).top, 0);
 
   history.back();
-  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 5010);
+  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined).top, 5010);
   stop();
   stamp();
 });
@@ -174,13 +180,13 @@ test("a place kept on an entry stands when the entry pushed after it is replaced
 test("a place kept on the landing entry stands when the landing is replaced before places are followed", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/tasks"] });
   const places = new DocumentPlaces(history);
-  places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top = 4010;
+  places.here(KEPT_SCROLL.INBOX_FEED, undefined).top = 4010;
 
   history.replace("/acme/tasks", { stamped: true });
   const stop = places.follow(noRenders);
   history.push("/acme/task/201");
   history.back();
-  assert.equal(places.here(PANEL_SCROLL.INBOX_FEED, undefined, atTop).top, 4010);
+  assert.equal(places.here(KEPT_SCROLL.INBOX_FEED, undefined).top, 4010);
   stop();
 });
 
@@ -219,21 +225,55 @@ test.each([
   },
 );
 
-test("a document that stays on screen across a push keeps its place on each entry", () => {
+test("a document that stays on screen across pushes keeps the offset it shows on each new entry, and Back finds each entry's own", () => {
   const history = createMemoryHistory({ initialEntries: ["/acme/task/7"] });
   const { shown, render, stop } = drawn(history);
   const scroller = shown();
+  scroller.grow(3000);
+
+  history.push("/acme/task/7");
+  render();
   scroller.grow(3000);
   scroller.scrollBy(480);
 
   history.push("/acme/task/7");
   render();
   scroller.grow(3000);
-  scroller.scrollBy(120);
+  assert.equal(scroller.top, 480);
 
+  history.back();
   history.back();
   render();
   scroller.grow(3000);
-  assert.equal(scroller.top, 480);
+  assert.equal(scroller.top, 0);
+  stop();
+});
+
+test("a scroll the page makes as a document's second box lands stands, when the first box only landed", () => {
+  const { shown, show, stop } = drawn(createMemoryHistory({ initialEntries: ["/acme/task/7"] }));
+  shown().grow(3000);
+  show(false);
+
+  show(true);
+  const scroller = shown();
+  scroller.room = 3000;
+  scroller.scrollBy(1500);
+  scroller.grow(3000);
+  assert.equal(scroller.top, 1500);
+  stop();
+});
+
+test("a box handed another document opens it at its top, though the old offset is clamped as it lands", () => {
+  const history = createMemoryHistory({ initialEntries: ["/acme/task/7"] });
+  const { shown, show, stop } = drawn(history);
+  const scroller = shown();
+  scroller.grow(3000);
+  scroller.scrollBy(2400);
+
+  history.push("/acme/task/8");
+  show(true, "task-8");
+  scroller.shrink(900);
+  scroller.grow(900);
+  assert.equal(scroller.top, 0);
   stop();
 });

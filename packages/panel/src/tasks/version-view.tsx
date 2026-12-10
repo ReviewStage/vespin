@@ -14,6 +14,7 @@ import {
   Button,
   ErrorState,
   Fill,
+  KEPT_SCROLL,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -34,7 +35,6 @@ import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { type ToastNotice, useToast } from "../toast.js";
 import { TOAST_ONLY_UNDO, toastOnlyUndo, type UndoWrite } from "../undo-stack.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
@@ -296,12 +296,14 @@ export function sayRestored(
 }
 
 function VersionPageFrame({
+  version,
   lead,
   title,
   actions,
   phoneGroups,
   children,
 }: {
+  version?: number | undefined;
   lead?: React.ReactNode;
   title: React.ReactNode;
   actions: React.ReactNode;
@@ -309,7 +311,11 @@ function VersionPageFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
-  usePlaceKept(scroller, PANEL_SCROLL.VERSION_DOCUMENT);
+  usePlaceKept(
+    scroller,
+    KEPT_SCROLL.VERSION_DOCUMENT,
+    version === undefined ? undefined : String(version),
+  );
 
   const titled = (
     <Text
@@ -368,6 +374,7 @@ export function VersionView({
 
   return (
     <VersionPageFrame
+      version={line.seq}
       lead={lead}
       title={
         <Tooltip label={momentText(line.lastEdit.at)}>

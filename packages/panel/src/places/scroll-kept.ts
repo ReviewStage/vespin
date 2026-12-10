@@ -1,20 +1,9 @@
-import { ScrollPlace, type ScrollPlaces } from "@repo/ui";
+import { type KeptScrollName, ScrollPlace, type ScrollPlaces } from "@repo/ui";
 import type { HistoryLocation, RouterHistory } from "@tanstack/react-router";
 
 const ENTRIES_KEPT = 50;
 
-export const PANEL_SCROLL = {
-  DESCRIPTION: "description",
-  OUTLINE: "description-outline",
-  INBOX_FEED: "inbox-feed",
-  VERSION_LOG: "version-log",
-  VERSION_SECTIONS: "version-sections",
-  VERSION_DOCUMENT: "version-document",
-  BOARD_COLUMN: "board-column",
-  AUTOMATION_RUNS: "automation-runs",
-} as const;
-
-type EntryPlaces = Map<string, Map<string | undefined, ScrollPlace>>;
+type EntryPlaces = Map<KeptScrollName, Map<string | undefined, ScrollPlace>>;
 
 function entryKeyOf({ state, href }: HistoryLocation): string {
   return state.__TSR_key ?? href;
@@ -58,6 +47,16 @@ export class DocumentPlaces implements ScrollPlaces {
     this.#entries.set(standingKey, places);
   }
 
+  #settle(left: HistoryLocation, standing: HistoryLocation): void {
+    const leftKey = entryKeyOf(left);
+
+    if (leftKey === entryKeyOf(standing)) return;
+
+    for (const named of this.#entries.get(leftKey)?.values() ?? []) {
+      for (const place of named.values()) place.settled = true;
+    }
+  }
+
   follow(rendered: (heard: () => void) => () => void): () => void {
     let standing = this.#history.location;
 
@@ -67,6 +66,7 @@ export class DocumentPlaces implements ScrollPlaces {
       const left = standing;
       standing = this.#history.location;
       this.#carry(left, standing);
+      this.#settle(left, standing);
     });
 
     const stopRendered = rendered(() => {
@@ -91,7 +91,7 @@ export class DocumentPlaces implements ScrollPlaces {
     };
   }
 
-  here(name: string, document: string | undefined, first: () => number): ScrollPlace {
+  here(name: KeptScrollName, document: string | undefined): ScrollPlace {
     const entry = this.#entryHere();
     const named = entry.get(name) ?? new Map<string | undefined, ScrollPlace>();
     entry.set(name, named);
@@ -99,7 +99,6 @@ export class DocumentPlaces implements ScrollPlaces {
 
     if (kept !== undefined) return kept;
     const place = new ScrollPlace();
-    place.top = first();
     named.set(document, place);
 
     return place;

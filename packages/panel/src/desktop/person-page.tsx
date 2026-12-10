@@ -1023,6 +1023,7 @@ function PersonColumn({
     <ReplayUnmask>
       <DetailPage
         frame={PAGE_FRAME.PAGE}
+        subject={userId}
         onPickUp={away === undefined ? undefined : setPickUp}
         title={
           unnamed ? (

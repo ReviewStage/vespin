@@ -37,13 +37,15 @@ export type DetailSecondary = {
 function DetailSecondaryColumn({
   side,
   label,
+  subject,
   children,
 }: {
   side: RefObject<HTMLElement | null>;
   label: string;
+  subject: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  usePlaceKept(side, KEPT_SCROLL.DETAIL_SIDE);
+  usePlaceKept(side, KEPT_SCROLL.DETAIL_SIDE, subject);
 
   return (
     <aside
@@ -63,6 +65,7 @@ export function DetailPage({
   inset = DETAIL_PAGE_INSET.PAGE,
   onPickUp,
   newAbove,
+  subject,
   children,
   ...heading
 }: PageHeading & {
@@ -70,6 +73,7 @@ export function DetailPage({
   onPickUp?: ((pickUp: ToolbarPickUp) => void) | undefined;
   inset?: DetailPageInset | undefined;
   newAbove?: ListNewAbove | undefined;
+  subject?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
@@ -80,8 +84,8 @@ export function DetailPage({
   const side = useRef<HTMLElement>(null);
   const mainContent = useRef<HTMLDivElement>(null);
   const sideContent = useRef<HTMLDivElement>(null);
-  usePlaceKept(main, KEPT_SCROLL.DETAIL_MAIN);
-  usePlaceKept(body, KEPT_SCROLL.DETAIL_BODY);
+  usePlaceKept(main, KEPT_SCROLL.DETAIL_MAIN, subject);
+  usePlaceKept(body, KEPT_SCROLL.DETAIL_BODY, subject);
   const [mainScroll] = useState((): PageScroll => ({ scroller: main, shiftedBy: mainContent }));
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
@@ -152,7 +156,7 @@ export function DetailPage({
           </div>
         </div>
         {secondary === undefined ? null : (
-          <DetailSecondaryColumn side={side} label={secondary.label}>
+          <DetailSecondaryColumn side={side} label={secondary.label} subject={subject}>
             <div ref={sideContent} className={`ui-detail-page-content ${CONTENT_CLASS}`}>
               <PageScrollContext value={sideScroll}>{secondary.content}</PageScrollContext>
             </div>

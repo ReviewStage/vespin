@@ -67,6 +67,7 @@ import {
   GroupHeader,
   INSET,
   InlineEdit,
+  KEPT_SCROLL,
   LAYOUT_ELEMENT,
   PAGE_FRAME,
   PAGE_WIDTH,
@@ -122,7 +123,6 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -590,7 +590,7 @@ function ColumnScrollKept({
   scroller: RefObject<HTMLDivElement | null>;
   column: string;
 }): null {
-  usePlaceKept(scroller, PANEL_SCROLL.BOARD_COLUMN, column);
+  usePlaceKept(scroller, KEPT_SCROLL.BOARD_COLUMN, column);
 
   return null;
 }
@@ -938,6 +938,7 @@ export function TasksBoard({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      subject={tasks.workspace?.id}
       label={title}
       toolbar={frame.toolbar}
       filters={filters}

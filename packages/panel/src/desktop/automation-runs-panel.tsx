@@ -20,6 +20,7 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_CURRENT,
   LIST_ROW_LEAD,
   LIST_ROW_META,
@@ -51,7 +52,6 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
@@ -257,7 +257,7 @@ function RunsBody({
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
   const runsScroll = useRef<HTMLDivElement>(null);
-  usePlaceKept(runsScroll, PANEL_SCROLL.AUTOMATION_RUNS, automationId);
+  usePlaceKept(runsScroll, KEPT_SCROLL.AUTOMATION_RUNS, automationId);
   const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
 
   const linkedDrawn =

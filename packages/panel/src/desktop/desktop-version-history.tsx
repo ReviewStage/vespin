@@ -25,6 +25,7 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  KEPT_SCROLL,
   LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
   List,
@@ -74,7 +75,6 @@ import { linkItems, openInTabOf } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { workspaceMembersQuery } from "../live-reads.js";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { centerWithin } from "../scroll-within.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -667,8 +667,8 @@ function DesktopVersionHistoryBody({
   const sectionRows = useRef(new Map<number, HTMLElement>()).current;
   const log = useRef<HTMLDivElement>(null);
   const sectionsScroll = useRef<HTMLDivElement>(null);
-  usePlaceKept(log, PANEL_SCROLL.VERSION_LOG);
-  usePlaceKept(sectionsScroll, PANEL_SCROLL.VERSION_SECTIONS);
+  usePlaceKept(log, KEPT_SCROLL.VERSION_LOG, subject.task?.taskId);
+  usePlaceKept(sectionsScroll, KEPT_SCROLL.VERSION_SECTIONS, subject.task?.taskId);
   const run = useRef<VirtualRowsHandle>(null);
   const keys = useMemo(() => revisions.map((line) => String(line.seq)), [revisions]);
 

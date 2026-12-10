@@ -120,6 +120,7 @@ export function SettingsPage({
   look = TOOLBAR_LOOK.WINDOW,
   width = SETTINGS_PAGE_WIDTH.MEASURE,
   titleReplayUnmasked = false,
+  subject,
   children,
 }: {
   title: ReactNode;
@@ -129,13 +130,14 @@ export function SettingsPage({
   lead?: ReactNode;
   look?: ToolbarLook | undefined;
   width?: SettingsPageWidth | undefined;
+  subject?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const page = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const named = useHeadingAway(page, head);
   const phone = look === TOOLBAR_LOOK.PHONE;
-  usePlaceKept(page, KEPT_SCROLL.SETTINGS);
+  usePlaceKept(page, KEPT_SCROLL.SETTINGS, subject);
 
   return (
     <div className="ui-settings-page-frame flex h-full min-h-0 min-w-0 grow basis-0 flex-col">

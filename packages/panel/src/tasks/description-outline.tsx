@@ -2,6 +2,7 @@ import {
   cssCustomProperties,
   DocumentOutline,
   DocumentOutlineButton,
+  KEPT_SCROLL,
   motionHeld,
   type OutlineHeading,
   usePlaceKept,
@@ -10,7 +11,6 @@ import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 
 const OUTLINE_ROOM = {
@@ -299,7 +299,7 @@ function OutlineMarginScroll({
   children: React.ReactNode;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
-  usePlaceKept(scroller, PANEL_SCROLL.OUTLINE, documentId);
+  usePlaceKept(scroller, KEPT_SCROLL.OUTLINE, documentId);
 
   return (
     <div

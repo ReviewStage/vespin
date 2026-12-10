@@ -118,6 +118,7 @@ import {
   GroupSectionBody,
   IconButton,
   joinRefs,
+  KEPT_SCROLL,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
@@ -186,7 +187,6 @@ import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen, useFindWait } from "../find-in-tab.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import { PANEL_SCROLL } from "../places/scroll-kept.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -2942,7 +2942,7 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
-  usePlaceKept(stream, PANEL_SCROLL.INBOX_FEED);
+  usePlaceKept(stream, KEPT_SCROLL.INBOX_FEED, managerId ?? workspaceId);
 
   const byKey = useMemo(
     () => new Map(ordered.entries.map((entry) => [entry.key, entry] as const)),

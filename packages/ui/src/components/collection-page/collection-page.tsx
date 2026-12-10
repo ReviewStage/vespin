@@ -86,6 +86,7 @@ export function CollectionPage({
   children,
   scrollRef,
   newAbove,
+  subject,
   ...heading
 }: PageHeading & {
   filters?: ReactNode;
@@ -98,6 +99,7 @@ export function CollectionPage({
   children?: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
   newAbove?: ListNewAbove | undefined;
+  subject?: string | undefined;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
   const scroll = useRef<HTMLDivElement | null>(null);
@@ -112,7 +114,7 @@ export function CollectionPage({
     [scrollRef],
   );
 
-  usePlaceKept(scroll, KEPT_SCROLL.COLLECTION);
+  usePlaceKept(scroll, KEPT_SCROLL.COLLECTION, subject);
   const content = useRef<HTMLDivElement>(null);
   const [pageScroll] = useState((): PageScroll => ({ scroller: scroll, shiftedBy: content }));
 
