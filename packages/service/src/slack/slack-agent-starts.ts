@@ -1001,7 +1001,12 @@ const postDmReply = Effect.fnUntraced(function* (
 ) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
   const said = { text: words, clientKey: addressed.eventId, attachments };
-  const plain = Effect.as(messageAsMember(writer, userId, itemId, said), undefined);
+
+  const plain = Effect.as(
+    messageAsMember(writer, userId, itemId, { ...said, answersNothing: true }),
+    undefined,
+  );
+
   const answering = yield* dmReplyAnswers(addressed, userId, itemId, attachments);
 
   if (answering === undefined) return yield* plain;

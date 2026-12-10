@@ -3847,6 +3847,7 @@ interface AnswerWrite {
   readonly askId: string;
   readonly answers: InboxAnswers;
   readonly now: Date;
+  readonly id?: string | undefined;
 }
 
 interface MemberMessageWrite {
@@ -3976,6 +3977,7 @@ export function answerInboxAsk(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
@@ -3997,6 +3999,18 @@ const findAskAlias = SqlSchema.findOneOption({
     ),
 });
 
+export function readOpenAsk(
+  userId: string,
+  itemId: string,
+): InboxStoreEffect<Option.Option<{ readonly id: string; readonly ask: InboxAsk }>> {
+  return Effect.map(
+    findOpenAsk({ userId, itemId }),
+    Option.flatMap(({ id, ask }) =>
+      Option.map(Option.fromUndefinedOr(knownAsk(ask)), (known) => ({ id, ask: known })),
+    ),
+  );
+}
+
 export function askOfAlias(ask: string): InboxStoreEffect<string> {
   if (!isUuid(ask)) return Effect.succeed(ask);
 
@@ -4014,6 +4028,7 @@ function answerAsk(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
   files: readonly MessageFile[],
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
@@ -4090,6 +4105,7 @@ function answerAsk(
           askId: asking.value.id,
           answers: sent.answers,
           now,
+          id: sent.id,
         });
         const item = yield* itemAsWritten(userId, itemId, userId);
 
@@ -4154,6 +4170,16 @@ const findKeyedMessage = SqlSchema.findOneOption({
         .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.clientKey, clientKey))),
     ),
 });
+
+export function readKeyedAnswers(
+  itemId: string,
+  clientKey: string,
+): InboxStoreEffect<Option.Option<InboxAnswers>> {
+  return Effect.map(
+    findKeyedMessage({ itemId, clientKey }),
+    Option.flatMap(({ answers }) => Option.fromNullishOr(answers)),
+  );
+}
 
 function sameList<T>(
   standing: readonly T[] | undefined,
