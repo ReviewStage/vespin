@@ -129,6 +129,8 @@ const SESSION_NOT_FOUND = -32002;
 
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
+const COMMAND_KIND = "execute";
+
 const STOP_CANCELED = "cancelled";
 
 const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
@@ -279,9 +281,12 @@ const SessionUpdateSchema = Schema.Struct({
 const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
   toolCallId: Schema.optionalKey(Schema.String),
+  kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  content: Schema.optionalKey(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+  content: Schema.optionalKey(Schema.Unknown),
 });
+
+const ChunkTextSchema = Schema.Struct({ text: Schema.String });
 
 const decodeSettings = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
@@ -295,6 +300,7 @@ const decodePromptResult = Schema.decodeUnknownOption(PromptResultSchema);
 const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSchema);
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
+const decodeChunkText = Schema.decodeUnknownOption(ChunkTextSchema);
 
 interface ConfigOption {
   readonly id: string;
@@ -304,6 +310,7 @@ interface ConfigOption {
 }
 
 interface Heard extends LoopHeard {
+  readonly commands: Set<string>;
   said: string;
 }
 
@@ -524,21 +531,30 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const read = decodeHeardUpdate(update);
 
   if (Option.isNone(read)) return;
-  const { sessionUpdate, toolCallId, status, content } = read.value;
+  const { sessionUpdate, toolCallId, kind, status, content } = read.value;
 
   if (
     sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK ||
     sessionUpdate === GEMINI_UPDATE.AGENT_THOUGHT_CHUNK
   ) {
-    heard.calls.clear();
+    for (const call of heard.calls) if (!heard.commands.has(call)) heard.calls.delete(call);
   }
 
-  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
+  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) {
+    heard.said += Option.match(decodeChunkText(content), {
+      onSome: ({ text }) => text,
+      onNone: () => "",
+    });
+  }
 
   const isCall =
     sessionUpdate === GEMINI_UPDATE.TOOL_CALL || sessionUpdate === GEMINI_UPDATE.TOOL_CALL_UPDATE;
 
-  if (!isCall || toolCallId === undefined || status === undefined || status === null) return;
+  if (!isCall || toolCallId === undefined) return;
+
+  if (kind === COMMAND_KIND) heard.commands.add(toolCallId);
+
+  if (status === undefined || status === null) return;
 
   if (CALL_UNDER_WAY.has(status)) heard.calls.add(toolCallId);
   else heard.calls.delete(toolCallId);
@@ -812,7 +828,14 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   launch.instructionsDue = compact;
   launch.toolNoteDue = compact && launch.toolNoteDue;
   launch.conversed = true;
-  const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
+
+  const heard: Heard = {
+    at: yield* monotonicMillis,
+    calls: new Set(),
+    commands: new Set(),
+    said: "",
+  };
+
   const prompt: Prompt = { heard, compact };
   launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
