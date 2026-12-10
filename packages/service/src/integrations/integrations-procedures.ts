@@ -47,6 +47,7 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
+import { purgeConnectionResults } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
 import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import {
@@ -656,6 +657,21 @@ export const beginConnect = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+function purgedDisconnect(
+  userId: string,
+  connectionName: string,
+  txid: string | undefined,
+): Effect.Effect<
+  { readonly status: IntegrationStatus; readonly txid?: string },
+  HostedRefusal,
+  DatabaseServices
+> {
+  return Effect.as(hostedStoreOrUnavailable(purgeConnectionResults(userId, connectionName)), {
+    status: INTEGRATION_STATUS.DISCONNECTED,
+    ...(txid === undefined ? undefined : { txid }),
+  });
+}
+
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   userId: string,
@@ -672,7 +688,7 @@ export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   const rows = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
   const row = rows.find((each) => each.connectionName === connectionName);
 
-  if (row === undefined) return { status: INTEGRATION_STATUS.DISCONNECTED };
+  if (row === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
   const txid = yield* hostedStoreOrUnavailable(seams.deleteAccount(row));
 
   if (txid !== undefined) {
@@ -685,16 +701,16 @@ export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
       },
     );
 
-    return { status: INTEGRATION_STATUS.DISCONNECTED, txid };
+    return yield* purgedDisconnect(userId, connectionName, txid);
   }
 
   const standing = (yield* hostedStoreOrUnavailable(seams.readConnections(userId))).find(
     (each) => each.connectionName === connectionName,
   );
 
-  return {
-    status: standing === undefined ? INTEGRATION_STATUS.DISCONNECTED : rowStatus(standing),
-  };
+  if (standing === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
+
+  return { status: rowStatus(standing) };
 });
 
 export const renameAccount = /* @__PURE__ */ Effect.fnUntraced(function* (

@@ -18,6 +18,7 @@
     "./origin-vocabulary": "./src/origin-vocabulary.js",
     "./models/abandoned-turns": "./src/models/abandoned-turns.js",
     "./models/turn-state": "./src/models/turn-state.js",
+    "./models/tool-result-purge": "./src/models/tool-result-purge.js",
     "./models/conversation-usage": "./src/models/conversation-usage.js",
     "./models/turn-asker": "./src/models/turn-asker.js",
     "./models/from-message": "./src/models/from-message.js",

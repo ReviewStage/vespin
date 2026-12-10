@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { MESSAGE_ROLE } from "@repo/wire";
+import { eq, sql } from "drizzle-orm";
+import { Effect } from "effect";
+import { Database } from "../../core/query.js";
+import { attachment } from "../../schemas/attachment.js";
+import { claudeSessionEntries } from "../../schemas/claude-session-entry.js";
+import { conversations, messages } from "../../schemas/storage.js";
+import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
+import { getTestDB, openAccounts } from "../../testing/index.js";
+import { purgeToolResults } from "../tool-result-purge.js";
+
+const MAIL_PART = {
+  type: "tool-gmail_remote",
+  toolCallId: "call-1",
+  state: "output-available",
+  input: { remoteTool: "get_thread", parentCallId: "call-1", input: {} },
+  output: "Subject: offer letter",
+} as const;
+
+const PURGED = "Deleted.";
+
+const PURGE = {
+  partTypes: [MAIL_PART.type],
+  purgedPart: () => ({ ...MAIL_PART, output: PURGED }),
+  sessionMarks: ["mcp__gmail__"],
+} as const;
+
+const conversationWithMail = (userId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [conversation] = yield* db
+      .insert(conversations)
+      .values({ userId, kind: CONVERSATION_KIND.AGENT })
+      .returning({ id: conversations.id });
+
+    const conversationId = conversation?.id ?? assert.fail("no conversation");
+
+    const [picture] = yield* db
+      .insert(attachment)
+      .values({
+        conversationId,
+        contentType: CONVERSATION_MEDIA_TYPE.PNG,
+        sha256: randomUUID(),
+        width: 1,
+        height: 1,
+        byteCount: 1,
+        blobKey: randomUUID(),
+        createdAt: new Date(),
+      })
+      .returning({ id: attachment.id });
+
+    const kept = {
+      id: picture?.id ?? assert.fail("no picture"),
+      mediaType: CONVERSATION_MEDIA_TYPE.PNG,
+      width: 1,
+      height: 1,
+      byteCount: 1,
+    };
+
+    yield* db.insert(messages).values({
+      userId,
+      conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ ...MAIL_PART, resultProviderMetadata: { app: { pictures: [kept] } } }],
+      placedAt: new Date(),
+    });
+    yield* db.insert(claudeSessionEntries).values({
+      conversationId,
+      projectKey: "project",
+      sessionId: randomUUID(),
+      entry: { type: "assistant", name: "mcp__gmail__get_thread" },
+      opens: true,
+    });
+
+    return conversationId;
+  });
+
+const standing = (conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const lines = yield* db
+      .select({ output: sql<string>`${messages.parts} -> 0 ->> 'output'` })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId));
+
+    const entries = yield* db
+      .select({ id: claudeSessionEntries.id })
+      .from(claudeSessionEntries)
+      .where(eq(claudeSessionEntries.conversationId, conversationId));
+
+    const pictures = yield* db
+      .select({ id: attachment.id })
+      .from(attachment)
+      .where(eq(attachment.conversationId, conversationId));
+
+    return {
+      outputs: lines.map((line) => line.output),
+      entries: entries.length,
+      pictures: pictures.length,
+    };
+  });
+
+it.layer(getTestDB())("purging an integration's tool results", (it) => {
+  it.effect(
+    "one account's purge rewrites its own results and drops its own harness log, never another account's",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const owned = yield* conversationWithMail(owner);
+        const others = yield* conversationWithMail(other);
+
+        const purged = yield* purgeToolResults(owner, PURGE);
+
+        assert.deepEqual(purged, { parts: 1, pictures: 1, sessions: 1 });
+        assert.deepEqual(yield* standing(owned), { outputs: [PURGED], entries: 0, pictures: 0 });
+        assert.deepEqual(yield* standing(others), {
+          outputs: [MAIL_PART.output],
+          entries: 1,
+          pictures: 1,
+        });
+      }),
+  );
+});
