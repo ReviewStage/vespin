@@ -32,7 +32,7 @@ env:
     visible: "Which pull request is it?"
     timeout: 3000
 - assertNotVisible: "Loading the thread"
-- assertVisible: "#128, Invite a teammate by email.*"
+- assertVisible: "Merge #128 now, or wait for the audit log line\\?.*"
 - takeScreenshot: manager-thread-kept
 - runFlow:
     file: subflows/leave-thread.yaml
