@@ -626,27 +626,47 @@ it.effect("a skill tree of many files is written whole in a few writes", () =>
   }),
 );
 
-it.effect("past the call bound a call waits rather than fails, and a busy 429 is taken again", () =>
+const promisesSettled = Effect.promise(() => Promise.resolve()).pipe(
+  Effect.andThen(TestClock.adjust(Duration.zero)),
+  Effect.repeat({ times: 50 }),
+);
+
+it.effect.each([
+  {
+    said: "a busy quota_exceeded is taken again after a short backoff",
+    refusal: { code: "quota_exceeded" },
+    notBefore: Duration.millis(150),
+    by: Duration.seconds(1),
+  },
+  {
+    said: "a rate_limited start is taken again after the seconds it names",
+    refusal: { code: "rate_limited", retryAfterSeconds: 12 },
+    notBefore: Duration.seconds(11),
+    by: Duration.seconds(13),
+  },
+])("past the call bound a call waits rather than fails, and $said", ({ refusal, notBefore, by }) =>
   Effect.gen(function* () {
     const held = Promise.withResolvers<void>();
-    const counted = { busyLeft: 1, inFlight: 0 };
+    const counted = { busyLeft: 1, inFlight: 0, mostInFlight: 0 };
 
     const memory = memorySandbox(
       {
         run: async (command) => {
           if (command.ask.command !== "work") return undefined;
 
-          if (counted.busyLeft > 0) {
+          if (command.ask.args[0] === "refused" && counted.busyLeft > 0) {
             counted.busyLeft -= 1;
-            throw new InstaboxQuotaError("too many requests at once", {
+            throw new InstaboxQuotaError("too many at once", {
               status: 429,
-              code: "quota_exceeded",
               retryable: true,
+              ...refusal,
             });
           }
 
           counted.inFlight += 1;
+          counted.mostInFlight = Math.max(counted.mostInFlight, counted.inFlight);
           await held.promise;
+          counted.inFlight -= 1;
 
           return { exitCode: 0, stdout: "", stderr: "" };
         },
@@ -656,19 +676,27 @@ it.effect("past the call bound a call waits rather than fails, and a busy 429 is
 
     memory.stand({ name: NAME });
 
-    const runs = yield* Effect.forEach([1, 2, 3], () =>
-      Effect.forkChild(memory.service.run(NAME, { command: "work", args: [] })),
+    const [refused, ...holding] = yield* Effect.forEach(
+      ["refused", "held", "held", "held"],
+      (arg) => Effect.forkChild(memory.service.run(NAME, { command: "work", args: [arg] })),
     );
 
-    yield* TestClock.adjust(Duration.seconds(5));
+    yield* promisesSettled;
     const inFlightAtBound = counted.inFlight;
     held.resolve();
-    const exits = yield* Effect.forEach(runs, (run) => Fiber.join(run));
+    const heldExits = yield* Effect.forEach(holding, (run) => Fiber.join(run));
+    yield* promisesSettled;
+    yield* TestClock.adjust(Duration.subtract(notBefore, Duration.millis(1)));
+    const waitedOut = refused?.pollUnsafe() === undefined;
+    yield* TestClock.adjust(Duration.subtract(by, notBefore));
+    const retried = refused === undefined ? undefined : yield* Fiber.join(refused);
 
     assert.equal(inFlightAtBound, 2);
+    assert.equal(counted.mostInFlight, 2);
+    assert.ok(waitedOut);
     assert.deepEqual(
-      exits.map((ran) => ran.exitCode),
-      [0, 0, 0],
+      [...heldExits, retried].map((ran) => ran?.exitCode),
+      [0, 0, 0, 0],
     );
   }),
 );
