@@ -6,7 +6,7 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { wireUuidSchema } from "@repo/features";
-import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
 import {
   HTTP_METHOD,
@@ -46,26 +46,22 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { answerAsMember } from "../inbox/inbox-procedures.js";
-import { askOfAlias, INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
+import { askOfAlias, readInboxItem } from "../inbox/inbox-store.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
-import { SlackBot, type SlackMessage } from "./slack-bot.js";
-import { slackAnswerer } from "./slack-chat-asks.js";
-import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { slackReactionInbound } from "./slack-reactions.js";
+import { SlackBot } from "./slack-bot.js";
 import {
-  chosenLine,
-  doneLine,
   itemWorkspace,
-  rewriteThreadDm,
   SLACK_PICKS_ACTION,
   type SlackChoice,
   SlackChoiceSchema,
-  settledLine,
-} from "./thread-dms.js";
+  slackAnswerer,
+} from "./slack-chat-asks.js";
+import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
+import { slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
 
@@ -257,14 +253,11 @@ const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     const steps = ask?.type === INBOX_ASK.DO ? ask.steps : [];
     const ticked = reply === INBOX_REPLY.DONE ? steps.map((_, at) => at) : [];
 
-    return { answers: { ask: choice.ask, reply, steps: ticked }, line: doneLine(reply) };
+    return { ask: choice.ask, reply, steps: ticked };
   }
 
   if (choice.choice !== undefined) {
-    const choices = [choice.choice];
-    const answers = { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices };
-
-    return { answers, line: chosenLine(choices) };
+    return { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices: [choice.choice] };
   }
 
   const ask = yield* pressedAsk(member, choice);
@@ -276,18 +269,8 @@ const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     return option === undefined ? [] : [option.label];
   });
 
-  return {
-    answers: { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices },
-    line: chosenLine(choices),
-  };
+  return { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices };
 });
-
-function pressedDm(press: BlockActions): SlackMessage | undefined {
-  const channel = press.container?.channel_id;
-  const ts = press.container?.message_ts;
-
-  return channel === undefined || ts === undefined ? undefined : { channel, ts };
-}
 
 interface PressScope {
   readonly agentId: string;
@@ -320,48 +303,18 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   const member = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, linked));
 
   if (Option.isNone(member)) return;
-  const { answers, line } = yield* pressedAnswer(member.value, choice, press);
+  const answers = yield* pressedAnswer(member.value, choice, press);
 
-  const answered = yield* answerAsMember(
-    storeWriter({ tools: CODER_TOOL_SET }),
-    member.value,
-    choice.item,
-    {
-      text: "",
-      clientKey: actionId,
-      attachments: [],
-      answers,
-    },
-  ).pipe(
-    Effect.map(Option.some),
+  yield* answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), member.value, choice.item, {
+    text: "",
+    clientKey: actionId,
+    attachments: [],
+    answers,
+  }).pipe(
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.NOT_FOUND.error,
-      () => Effect.succeedNone,
+      () => Effect.void,
     ),
-  );
-
-  const dm = pressedDm(press);
-
-  if (Option.isNone(answered) || dm === undefined) return;
-  const { item, outcome } = answered.value;
-
-  const message = (item.thread ?? []).find((each) => each.id === choice.ask);
-
-  if (message === undefined) return;
-  const status = message.ask?.status;
-
-  if (outcome === INBOX_ASK_ANSWER.REFUSED && status === INBOX_ASK_STATUS.OPEN) return;
-
-  const said =
-    outcome === INBOX_ASK_ANSWER.TAKEN || outcome === INBOX_ASK_ANSWER.REPEATED
-      ? line
-      : settledLine(status);
-
-  yield* rewriteThreadDm(
-    dm,
-    choice.item,
-    { id: choice.ask, text: message.text, ask: message.ask },
-    said,
   );
 });
 

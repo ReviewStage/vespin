@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -9,6 +10,7 @@ import {
   INBOX_ASK_STATUS,
   INBOX_REPLY,
   INBOX_STATUS,
+  type InboxAskStatus,
   type InboxField,
   type InboxItem,
   type InboxMessage,
@@ -16,13 +18,13 @@ import {
   knownAsk,
   threadAnswered,
 } from "@repo/features/inbox-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { agentInboxItemOfKey, inboxItemWaitsOn } from "../inbox/inbox-store.js";
 import type { SlackBlock } from "./slack-bot.js";
-import { slackMarkdownBlock } from "./slack-markdown.js";
-import { askControls, settledLine } from "./thread-dms.js";
+import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
 
@@ -30,7 +32,139 @@ const UNNAMED_ANSWERER = "A former member";
 
 const REPLY_TO_ANSWER = "Reply in this thread to answer.";
 
-const CHAT_ASK_DO_REPLIES = [INBOX_REPLY.DONE] as const;
+const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
+
+const RECOMMENDED_NOTE = " (Recommended)";
+
+const SUBMIT_LABEL = "Submit";
+
+export const SLACK_PICKS_ACTION = "picks";
+
+const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE] as const;
+
+const DONE_BUTTON = "Mark done";
+
+const SETTLED_LINE = {
+  [INBOX_ASK_STATUS.ANSWERED]: `Answered in ${PRODUCT_NAME}`,
+  [INBOX_ASK_STATUS.WITHDRAWN]: "Withdrawn",
+  [INBOX_ASK_STATUS.REPLACED]: "Replaced by a newer ask",
+} as const;
+
+export const SlackChoiceSchema = Schema.fromJsonString(
+  Schema.Struct({
+    item: Schema.String,
+    ask: Schema.String,
+    choice: Schema.optionalKey(Schema.String),
+    reply: Schema.optionalKey(Schema.Literals(SLACK_DO_REPLIES)),
+  }),
+);
+
+export type SlackChoice = typeof SlackChoiceSchema.Type;
+
+interface AskControls {
+  readonly blocks: readonly SlackBlock[];
+  readonly buttons: readonly SlackBlock[];
+}
+
+const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
+
+function askControls(
+  itemId: string,
+  message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
+): AskControls {
+  if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
+    return NO_CONTROLS;
+  }
+
+  const ask = knownAsk(message.ask);
+
+  if (ask?.type === INBOX_ASK.DO) {
+    const reply = INBOX_REPLY.DONE;
+
+    const button = {
+      type: "button",
+      text: { type: "plain_text", text: DONE_BUTTON },
+      action_id: randomUUID(),
+      value: Schema.encodeSync(SlackChoiceSchema)({ item: itemId, ask: message.id, reply }),
+      style: "primary",
+    };
+
+    return { blocks: [], buttons: [button] };
+  }
+
+  if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
+
+  const recommended = new Set([
+    ...(ask.recommended === undefined ? [] : [ask.recommended]),
+    ...(ask.recommendations ?? []),
+  ]);
+
+  const value = (choice?: string) =>
+    Schema.encodeSync(SlackChoiceSchema)({
+      item: itemId,
+      ask: message.id,
+      ...(choice === undefined ? undefined : { choice }),
+    });
+
+  if (ask.multiple !== true) {
+    const buttons = ask.options.map(({ label }) => ({
+      type: "button",
+      text: { type: "plain_text", text: slackClipped(label, SLACK_TEXT_BOUND.BUTTON) },
+      action_id: randomUUID(),
+      value: value(label),
+      ...(recommended.has(label) ? { style: "primary" } : undefined),
+    }));
+
+    return { blocks: [], buttons };
+  }
+
+  const options = ask.options.map(({ label }, index) => {
+    const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
+    const text = `${slackClipped(label, SLACK_TEXT_BOUND.OPTION - note.length)}${note}`;
+
+    return { text: { type: "plain_text", text }, value: String(index) };
+  });
+
+  return {
+    blocks: [
+      {
+        type: "actions",
+        elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options }],
+      },
+    ],
+    buttons: [
+      {
+        type: "button",
+        text: { type: "plain_text", text: SUBMIT_LABEL },
+        action_id: randomUUID(),
+        value: value(),
+        style: "primary",
+      },
+    ],
+  };
+}
+
+const findItemPlace = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
+  execute: (itemId) =>
+    Database.use((db) =>
+      db
+        .select({ agentId: inboxItem.agentId, organizationId: inboxItem.organizationId })
+        .from(inboxItem)
+        .where(eq(inboxItem.id, itemId)),
+    ),
+});
+
+export function itemWorkspace(
+  itemId: string,
+): Effect.Effect<
+  Option.Option<{ readonly agentId: string; readonly organizationId: string }>,
+  StoreFailure,
+  DatabaseServices
+> {
+  return findItemPlace(itemId);
+}
 
 const findOpenChatAskInThread = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -69,6 +203,12 @@ const findOpenChatAskInThread = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
+
+function settledLine(status: InboxAskStatus | undefined): string {
+  return status === undefined || status === INBOX_ASK_STATUS.OPEN
+    ? `No longer open in ${PRODUCT_NAME}`
+    : SETTLED_LINE[status];
+}
 
 function contextBlock(line: string): SlackBlock {
   return { type: "context", elements: [{ type: "plain_text", text: line }] };
@@ -160,7 +300,7 @@ export function chatAskBlocks(item: InboxItem): readonly SlackBlock[] {
   }
 
   if (status !== INBOX_ASK_STATUS.OPEN) return [...details, contextBlock(settledLine(status))];
-  const controls = askControls(item.id, asked, CHAT_ASK_DO_REPLIES);
+  const controls = askControls(item.id, asked);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
