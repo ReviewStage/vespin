@@ -1565,18 +1565,22 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
-        assert.deepEqual(
-          rewritten.map(([channel, ts, blocks]) => {
-            const drawn = blocksOf(blocks);
 
-            return [
-              channel,
-              ts,
-              blocks.includes("✓ **Team**\u2003~~Enterprise~~") && blocks.includes("Answered by "),
-              drawn.some((block) => block.type === "actions"),
-            ];
-          }),
-          [["C0001", thread, true, false]],
+        const drawings = rewritten.map(([channel, ts, blocks]) => {
+          const drawn = blocksOf(blocks);
+
+          return JSON.stringify([
+            channel,
+            ts,
+            blocks.includes("✓ *Team*\u2003~Enterprise~") && blocks.includes("Answered by "),
+            drawn.some((block) => block.type === "actions"),
+            blocks.includes("(edited)"),
+          ]);
+        });
+
+        assert.deepEqual(
+          [...new Set(drawings)],
+          [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
         yield* ask("call-do", "Turn on the Enterprise flag.", {

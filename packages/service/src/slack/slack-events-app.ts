@@ -25,6 +25,7 @@ import {
   Context,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Result,
@@ -56,6 +57,7 @@ import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { memberIn, slackEventInbound, slackManagerInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import {
+  answeredAhead,
   chatAskStanding,
   itemWorkspace,
   SLACK_PICKS_ACTION,
@@ -64,6 +66,7 @@ import {
   type SlackPresser,
   slackAnswerer,
 } from "./slack-chat-asks.js";
+import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
 import { slackReactionInbound } from "./slack-reactions.js";
 
@@ -405,23 +408,33 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const answered = yield* answerAsMember(
-    storeWriter({ tools: CODER_TOOL_SET }),
-    userId,
-    choice.item,
-    {
-      text: "",
-      clientKey: press.trigger_id ?? actionId,
-      attachments: [],
-      answers,
-      heardFrom,
-    },
-  ).pipe(
+  const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {
+    text: "",
+    clientKey: press.trigger_id ?? actionId,
+    attachments: [],
+    answers,
+    heardFrom,
+  }).pipe(
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.NOT_FOUND.error,
       () => Effect.void,
     ),
   );
+
+  const [, saved] = yield* Effect.all(
+    [
+      redrawChatAskInSlack(
+        choice.item,
+        answeredAhead(choice.ask, answers, heardFrom && presser.teammate?.card.name),
+      ),
+      Effect.exit(saving),
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  if (Exit.isSuccess(saved) && saved.value?.outcome === INBOX_ASK_ANSWER.TAKEN) return;
+  yield* redrawChatAskInSlack(choice.item);
+  const answered = yield* saved;
 
   if (answered?.outcome !== INBOX_ASK_ANSWER.NOT_OPEN) return;
   const after = yield* hostedStoreOrUnavailable(chatAskStanding(choice.item, choice.ask));
