@@ -1,9 +1,11 @@
+import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { INBOX_REPLY, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
   INTEGRATION_NAME,
   INTEGRATION_STATUS,
+  type IntegrationAccount,
   type IntegrationProvider,
   integrationAccountLabel,
 } from "@repo/features/integration-wire";
@@ -16,7 +18,7 @@ import {
   setupItemAsked,
   setupResultCard,
 } from "@repo/features/setup-card-model";
-import type { SetupResult } from "@repo/features/tool-call-model";
+import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { isPreferenceSettingKey, settingValueLabel } from "@repo/settings/setting-tiers";
 import {
@@ -27,7 +29,6 @@ import {
   type SetupCardMark,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
-import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
@@ -35,7 +36,7 @@ import {
   useIntegrationStatuses,
 } from "../integrations/use-integration-statuses.js";
 import { connectWrite } from "../integrations/use-integrations-page.js";
-import { SETTINGS_ROUTE } from "../settings-button.js";
+import { openInSafari } from "../open-link.js";
 import { useWrite } from "../use-write.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
 import { useInboxThread } from "./use-inbox.js";
@@ -51,17 +52,15 @@ const MUTED: ReadonlySet<SetupCardView["standing"]> = new Set([
 
 const ACCOUNT_PART = " · ";
 
-function accountOf(
+function newestConnected(
   statuses: IntegrationStatuses,
   provider: IntegrationProvider | undefined,
-): string | undefined {
-  if (provider === undefined) return undefined;
-
-  const connected = statuses
-    .accountsOf(provider)
-    .findLast((account) => account.status === INTEGRATION_STATUS.CONNECTED);
-
-  return connected === undefined ? undefined : integrationAccountLabel(connected);
+): IntegrationAccount | undefined {
+  return provider === undefined
+    ? undefined
+    : statuses
+        .accountsOf(provider)
+        .findLast((account) => account.status === INTEGRATION_STATUS.CONNECTED);
 }
 
 function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
@@ -73,12 +72,13 @@ function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
 function useSetupDoors(provider: IntegrationProvider | undefined) {
   const acts = useHostActs();
   const write = useWrite();
-  const router = useRouter();
   const statuses = useIntegrationStatuses(provider !== undefined);
 
   const settingsOf = useSetupSettings(
-    (key) => statuses.statusOf(key) === INTEGRATION_STATUS.CONNECTED,
+    (connected) => newestConnected(statuses, connected)?.connection,
   );
+
+  const account = newestConnected(statuses, provider);
 
   const connect = (connecting: IntegrationProvider) =>
     void connectWrite(
@@ -94,7 +94,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   const undo = (result: SetupResult) => {
     const { key } = result;
 
-    if (result.kind !== "done" || !isPreferenceSettingKey(key)) return undefined;
+    if (result.kind !== SETUP_RESULT.DONE || !isPreferenceSettingKey(key)) return undefined;
 
     return () =>
       void write(() => acts[ACT_KIND.SETTING_UPDATE]({ field: key, value: result.change.from }), {
@@ -103,11 +103,11 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   };
 
   return {
-    account: accountOf(statuses, provider),
+    account: account === undefined ? undefined : integrationAccountLabel(account),
     settingsOf,
     connect,
     undo,
-    openMachines: () => router.push(SETTINGS_ROUTE.MACHINES),
+    openDownload: () => openInSafari(DESKTOP_DOWNLOAD_URL),
   };
 }
 
@@ -171,7 +171,7 @@ export function SetupAskCard({
       case SETUP_ACT.CONNECT:
         return connecting === undefined ? undefined : () => doors.connect(connecting);
       case SETUP_ACT.DOWNLOAD:
-        return doors.openMachines;
+        return doors.openDownload;
       case SETUP_ACT.CHANGE:
         return reply(INBOX_REPLY.APPROVED);
       case SETUP_ACT.OPEN_SETTINGS:
