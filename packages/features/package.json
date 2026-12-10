@@ -474,6 +474,7 @@
     "./skill-word": "./src/skill-word.js",
     "./mention-holder": "./src/mention-holder.js",
     "./tool-call-model": "./src/tool-call-model.js",
+    "./setup-card-model": "./src/setup-card-model.js",
     "./turn-files-wire": "./src/turn-files-wire.js",
     "./agent-goal-model": "./src/agent-goal-model.js",
     "./agent-parts": "./src/agent-parts.js",
