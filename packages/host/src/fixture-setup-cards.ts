@@ -64,7 +64,7 @@ const SETUP_CASES: readonly SetupCase[] = [
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: "environment-sandbox",
-      title: "Change Sandbox size",
+      title: "Sandbox size",
       change: { from: 2, to: 8 },
     },
   },
@@ -129,12 +129,12 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e208",
     n: 8,
-    said: "Agents in this workspace start in Ask before edits. Let them edit without asking?",
+    said: "Agents you start ask for approval before each step. Let them approve for you?",
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: "agentPermissionMode",
-      title: "Change Default permissions",
-      change: { from: "default", to: "acceptEdits" },
+      title: "Default permissions",
+      change: { from: "ask", to: "auto" },
     },
     reply: INBOX_REPLY.APPROVED,
   },
@@ -271,26 +271,9 @@ export function fixtureSetupChat(
     undefined,
   );
 
-  const lines = SETUP_CASES.flatMap((each, at) => {
-    const sent = askedAt(started, each.n);
-    const ask = chatMessage(each.chatId, 20 + at * 2, sent, each.said, undefined);
-
-    if (each.reply === undefined) return [ask];
-
-    const answer = chatMessage(
-      `c0a1e2${(10 + each.n).toString(16)}`,
-      21 + at * 2,
-      sent + MINUTE,
-      "",
-      reader,
-      {
-        inboxMessageId: fixtureId(each.n * 10 + 1),
-        answers: { ask: fixtureId(each.n * 10), reply: each.reply },
-      },
-    );
-
-    return [ask, answer];
-  });
+  const lines = SETUP_CASES.map((each, at) =>
+    chatMessage(each.chatId, 20 + at, askedAt(started, each.n), each.said, undefined),
+  );
 
   return { ...intro, messages: [...[asked, opener, ...lines].toReversed(), ...intro.messages] };
 }
