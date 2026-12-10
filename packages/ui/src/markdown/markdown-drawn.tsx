@@ -39,7 +39,15 @@ import { keepMarkdownTrees } from "./markdown-trees.js";
 
 type MarkdownStep = MarkdownSteps[number];
 
-function streamdownStep(name: "raw" | "sanitize" | "harden"): MarkdownStep {
+const STREAMDOWN_STEP = {
+  RAW: "raw",
+  SANITIZE: "sanitize",
+  HARDEN: "harden",
+} as const;
+
+type StreamdownStep = (typeof STREAMDOWN_STEP)[keyof typeof STREAMDOWN_STEP];
+
+function streamdownStep(name: StreamdownStep): MarkdownStep {
   const step = defaultRehypePlugins[name];
 
   if (step === undefined) throw new Error(`Streamdown holds no ${name} step`);
@@ -51,7 +59,7 @@ const REFUSED_LINK_LOOK = { TEXT_ONLY: "text-only" } as const;
 
 function hardenStep(): MarkdownStep {
   // SAFETY: Streamdown's harden step is the hardening and the options it is attached with.
-  const [harden, options] = streamdownStep("harden") as [unknown, object];
+  const [harden, options] = streamdownStep(STREAMDOWN_STEP.HARDEN) as [unknown, object];
 
   // SAFETY: a step's tuple is the step, then the options it is attached with.
   return [harden, { ...options, linkBlockPolicy: REFUSED_LINK_LOOK.TEXT_ONLY }] as MarkdownStep;
@@ -66,8 +74,8 @@ interface MarkdownHtmlSteps {
 }
 
 const HTML_STEP: MarkdownHtmlSteps = {
-  PARSE: streamdownStep("raw"),
-  SANITIZE: streamdownStep("sanitize"),
+  PARSE: streamdownStep(STREAMDOWN_STEP.RAW),
+  SANITIZE: streamdownStep(STREAMDOWN_STEP.SANITIZE),
   HARDEN: hardenStep(),
 } as const;
 
