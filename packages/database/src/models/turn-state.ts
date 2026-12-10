@@ -797,34 +797,6 @@ const LapsedAgentSchema = Schema.Struct({
   deviceId: Schema.NullOr(Schema.String),
 });
 
-const findLapsedAgents = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: LapsedAgentSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: agentTable.id,
-          userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
-          machine: agentTable.machine,
-          deviceId: agentTable.deviceId,
-        })
-        .from(turns)
-        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
-        .where(lapsedAt(at))
-        .groupBy(
-          agentTable.id,
-          agentTable.userId,
-          agentTable.conversationId,
-          agentTable.machine,
-          agentTable.deviceId,
-        )
-        .orderBy(sql`random()`)
-        .limit(limit),
-    ),
-});
-
 const AGENT_OF_TURN_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -1400,8 +1372,4 @@ export function overdueTurnDeadlines(
   );
 }
 
-export type LapsedAgent = typeof LapsedAgentSchema.Type;
-
-export function lapsedAgents(at: Date, limit: number): TurnStateEffect<readonly LapsedAgent[]> {
-  return findLapsedAgents({ at, limit });
-}
+type LapsedAgent = typeof LapsedAgentSchema.Type;
