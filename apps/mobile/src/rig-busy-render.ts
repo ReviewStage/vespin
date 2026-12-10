@@ -6,9 +6,9 @@ function loadBusyRender(): BusyRender | undefined {
   const busyMs = launchBusyRender();
 
   if (busyMs === undefined) return undefined;
-  const dev: typeof import("./dev/busy-render.js") = require("./dev/busy-render.js");
+  const { busyRenderFor }: typeof import("./dev/busy-render.js") = require("./dev/busy-render.js");
 
-  return dev.busyRenderFor(busyMs);
+  return busyRenderFor(busyMs);
 }
 
 const busyRender = loadBusyRender();
