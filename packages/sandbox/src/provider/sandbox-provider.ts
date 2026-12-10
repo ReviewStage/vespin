@@ -14,20 +14,17 @@ import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
-import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
   open: () =>
-    vercel(
-      Object.assign(deploymentCredential(), {
-        timeout: Duration.toMillis(SANDBOX_UNEXTENDED_LIFETIME),
-        ports: [SANDBOX_ROUTED_PORT],
-        daemonSsePort: false as const,
-      }),
-    ),
+    vercel({
+      timeout: Duration.toMillis(SANDBOX_UNEXTENDED_LIFETIME),
+      ports: [SANDBOX_ROUTED_PORT],
+      daemonSsePort: false,
+    }),
   lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,

@@ -1,8 +1,19 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae79bb03b4 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..da92f1e2dfff1a53c5af120df2c1f60120397435 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -71,6 +71,12 @@ function credentialParams(creds) {
+@@ -37,9 +37,7 @@ function resolveCredentials(config) {
+   const token = config.token || typeof process !== "undefined" && process.env?.VERCEL_TOKEN || "";
+   const teamId = config.teamId || typeof process !== "undefined" && process.env?.VERCEL_TEAM_ID || "";
+   const projectId = config.projectId || typeof process !== "undefined" && process.env?.VERCEL_PROJECT_ID || "";
+-  const hasConfigCredentials = !!(config.token || config.teamId || config.projectId);
+-  const oidcToken = typeof process !== "undefined" && process.env?.VERCEL_OIDC_TOKEN;
+-  const useOidc = !hasConfigCredentials && !!oidcToken;
++  const useOidc = !token;
+   return { useOidc, token, teamId, projectId };
+ }
+ function validateCredentials(creds) {
+@@ -71,6 +69,12 @@ function credentialParams(creds) {
    return creds.useOidc ? {} : { token: creds.token, teamId: creds.teamId, projectId: creds.projectId };
  }
  var handleCredentials = /* @__PURE__ */ new WeakMap();
@@ -15,7 +26,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
  function track(sandbox, creds) {
    handleCredentials.set(sandbox, creds);
    return sandbox;
-@@ -78,36 +84,32 @@ function track(sandbox, creds) {
+@@ -78,36 +82,32 @@ function track(sandbox, creds) {
  var DEADLINE_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else sh -c "$1" & fi; pid=$!; (sleep "$0"; kill -KILL -"$pid" || kill -KILL "$pid") >/dev/null 2>&1 & w=$!; wait "$pid"; rc=$?; kill "$w" 2>/dev/null; exit $rc';
  async function execCommand(sandbox, command, options) {
    const startTime = Date.now();
@@ -76,7 +87,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
    }
  }
  var VERCEL_MAX_VCPUS = 32;
-@@ -193,15 +195,8 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -193,15 +193,8 @@ var vercel = (0, import_provider.defineProvider)({
            const sandbox = track(await import_sandbox.Sandbox.create(params), creds);
            return { instance: sandbox, instanceId: sandbox.name };
          } catch (error) {
@@ -94,7 +105,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
          }
        },
        getById: async (config, sandboxId) => {
-@@ -209,8 +204,9 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -209,8 +202,9 @@ var vercel = (0, import_provider.defineProvider)({
          try {
            const sandbox = creds.useOidc ? await import_sandbox.Sandbox.get({ name: sandboxId }) : await import_sandbox.Sandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
            return { instance: track(sandbox, creds), instanceId: sandboxId };
@@ -106,7 +117,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
          }
        },
        list: async (config) => {
-@@ -229,11 +225,15 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -229,11 +223,15 @@ var vercel = (0, import_provider.defineProvider)({
          let sandbox;
          try {
            sandbox = await import_sandbox.Sandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -126,7 +137,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
          const automatic = [];
          if (sandbox.persistent) {
            try {
-@@ -243,7 +243,8 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -243,7 +241,8 @@ var vercel = (0, import_provider.defineProvider)({
            } catch {
            }
          }
@@ -137,7 +148,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..44d8ebb5b95b86e7bee0af58577420ae
          await Promise.all(automatic.map(async (snapshotId) => {
            try {
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdebb2236873 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..40b4e8a84e977559182d2eb9356bbf84b6b68448 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -147,7 +158,18 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
  import { defineProvider, resolveVolumeRef, isUnifiedVolumeMounts, withVolumeSettle, InstanceSizeError } from "@computesdk/provider";
  import { Writable } from "stream";
  var DEFAULT_DAEMON_SSE_PORT = 38989;
-@@ -47,6 +47,12 @@ function credentialParams(creds) {
+@@ -13,9 +13,7 @@ function resolveCredentials(config) {
+   const token = config.token || typeof process !== "undefined" && process.env?.VERCEL_TOKEN || "";
+   const teamId = config.teamId || typeof process !== "undefined" && process.env?.VERCEL_TEAM_ID || "";
+   const projectId = config.projectId || typeof process !== "undefined" && process.env?.VERCEL_PROJECT_ID || "";
+-  const hasConfigCredentials = !!(config.token || config.teamId || config.projectId);
+-  const oidcToken = typeof process !== "undefined" && process.env?.VERCEL_OIDC_TOKEN;
+-  const useOidc = !hasConfigCredentials && !!oidcToken;
++  const useOidc = !token;
+   return { useOidc, token, teamId, projectId };
+ }
+ function validateCredentials(creds) {
+@@ -47,6 +45,12 @@ function credentialParams(creds) {
    return creds.useOidc ? {} : { token: creds.token, teamId: creds.teamId, projectId: creds.projectId };
  }
  var handleCredentials = /* @__PURE__ */ new WeakMap();
@@ -160,7 +182,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
  function track(sandbox, creds) {
    handleCredentials.set(sandbox, creds);
    return sandbox;
-@@ -54,36 +60,32 @@ function track(sandbox, creds) {
+@@ -54,36 +58,32 @@ function track(sandbox, creds) {
  var DEADLINE_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else sh -c "$1" & fi; pid=$!; (sleep "$0"; kill -KILL -"$pid" || kill -KILL "$pid") >/dev/null 2>&1 & w=$!; wait "$pid"; rc=$?; kill "$w" 2>/dev/null; exit $rc';
  async function execCommand(sandbox, command, options) {
    const startTime = Date.now();
@@ -221,7 +243,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
    }
  }
  var VERCEL_MAX_VCPUS = 32;
-@@ -169,15 +171,8 @@ var vercel = defineProvider({
+@@ -169,15 +169,8 @@ var vercel = defineProvider({
            const sandbox = track(await VercelSandbox.create(params), creds);
            return { instance: sandbox, instanceId: sandbox.name };
          } catch (error) {
@@ -239,7 +261,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
          }
        },
        getById: async (config, sandboxId) => {
-@@ -185,8 +180,9 @@ var vercel = defineProvider({
+@@ -185,8 +178,9 @@ var vercel = defineProvider({
          try {
            const sandbox = creds.useOidc ? await VercelSandbox.get({ name: sandboxId }) : await VercelSandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
            return { instance: track(sandbox, creds), instanceId: sandboxId };
@@ -251,7 +273,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
          }
        },
        list: async (config) => {
-@@ -205,11 +201,15 @@ var vercel = defineProvider({
+@@ -205,11 +199,15 @@ var vercel = defineProvider({
          let sandbox;
          try {
            sandbox = await VercelSandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -271,7 +293,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..d0b06a5af38640b42f777f8c08eebdeb
          const automatic = [];
          if (sandbox.persistent) {
            try {
-@@ -219,7 +219,8 @@ var vercel = defineProvider({
+@@ -219,7 +217,8 @@ var vercel = defineProvider({
            } catch {
            }
          }

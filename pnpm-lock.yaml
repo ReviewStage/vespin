@@ -280,6 +280,7 @@ overrides:
   brace-expansion@>=2.0.0 <2.1.8: 2.1.8
   plist>@xmldom/xmldom@<0.8.15: 0.8.15
   '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
+  '@vercel/sandbox>@vercel/oidc': 4.0.9
   '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
   app-builder-lib>js-yaml: 4.3.2
   builder-util>js-yaml: 4.3.2
@@ -303,7 +304,7 @@ patchedDependencies:
     hash: eaa7f0059e53dac393e688cfd0ab0f7c544d164661d82b45d9f5d490c8a9d556
     path: patches/@computesdk__instabox@1.0.2.patch
   '@computesdk/vercel@1.7.67':
-    hash: d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910
+    hash: 0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc
     path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
@@ -1612,7 +1613,7 @@ importers:
         version: 1.0.35
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67(patch_hash=d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910)
+        version: 1.7.67(patch_hash=0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
         version: 0.11.0(patch_hash=5597ad4499e8f9a0bb0d4b671dbb63ea6baca2e82c6287da5860c47792734d57)
@@ -6860,10 +6861,6 @@ packages:
 
   '@vercel/oidc@3.8.10':
     resolution: {integrity: sha512-sPw1kIfQEA6/2dB+zlAJHnhhNBRJ8t/t4HfFvKO+g0EPBA7NbCKyGovuhgAV6Mnl865ka7HqCEguIy596czdAw==}
-    engines: {node: '>= 20'}
-
-  '@vercel/oidc@4.0.0':
-    resolution: {integrity: sha512-ko6ATeRUlHZMB5hLFdC7+/Q1dI2f3NX3gZHxtpALdkxurwjD5HFHGWYF+4o+4SF0E47jg6KzcHknmRpHcKgJ5A==}
     engines: {node: '>= 20'}
 
   '@vercel/oidc@4.0.9':
@@ -12979,7 +12976,7 @@ snapshots:
       '@sailresearch/sdk': 0.18.3
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
 
-  '@computesdk/vercel@1.7.67(patch_hash=d5dcd31cd9a938e181dcafb96c1b5454ad9f784f1a2e2e49f16600b2d1fda910)':
+  '@computesdk/vercel@1.7.67(patch_hash=0b000788a35a478ae7879e14cb8ff3422395cbca2131330377644b5ab0bc31dc)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0
@@ -16675,12 +16672,6 @@ snapshots:
       '@vercel/cli-exec': 1.0.1
       jose: 5.10.0
 
-  '@vercel/oidc@4.0.0':
-    dependencies:
-      '@vercel/cli-config': 0.3.1
-      '@vercel/cli-exec': 1.0.1
-      jose: 5.10.0
-
   '@vercel/oidc@4.0.9':
     dependencies:
       '@vercel/cli-config': 0.4.0
@@ -16700,7 +16691,7 @@ snapshots:
     dependencies:
       '@vercel/detect-agent': 1.2.5
       '@vercel/drives': 1.0.0
-      '@vercel/oidc': 4.0.0
+      '@vercel/oidc': 4.0.9
       '@workflow/serde': 4.1.0-beta.2
       async-retry: 1.3.3
       jose: 6.2.3
