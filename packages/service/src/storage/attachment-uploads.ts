@@ -9,9 +9,9 @@ import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { mediaSampler } from "@repo/features/media-signature";
 import {
+  MAX_MEDIA_FILE_BYTES,
   MP4_TYPE,
   mp4IsSoundOnly,
-  PHONE_VIDEO_BOUNDS,
   streamableMp4,
 } from "@repo/features/video-signature";
 import { Context, Effect, Option, Schedule } from "effect";
@@ -25,7 +25,7 @@ import {
   type PresignedUpload,
 } from "./blob-store.js";
 
-export const SANDBOX_UPLOAD_SECONDS = 120;
+export const SANDBOX_UPLOAD_SECONDS = 240;
 
 const UPLOAD_LANDING_SECONDS = 2 * SANDBOX_UPLOAD_SECONDS;
 
@@ -276,7 +276,7 @@ export function copyAttachment(
 }
 
 function isPhoneCopy(copyType: string, landed: LandedUpload): boolean {
-  if (landed.byteCount > PHONE_VIDEO_BOUNDS.MAX_BYTES) return false;
+  if (landed.byteCount > MAX_MEDIA_FILE_BYTES) return false;
 
   return copyType === MP4_TYPE ? streamableMp4(landed.sample) : mp4IsSoundOnly(landed.sample);
 }
@@ -293,7 +293,7 @@ export function storeSandboxPhoneCopy(
 
     const presigned = yield* store.presignPut(pathname, {
       contentType: copyType,
-      maxBytes: PHONE_VIDEO_BOUNDS.MAX_BYTES,
+      maxBytes: MAX_MEDIA_FILE_BYTES,
       validForSeconds: SANDBOX_UPLOAD_SECONDS,
     });
 
@@ -302,7 +302,7 @@ export function storeSandboxPhoneCopy(
     const landed = uploaded
       ? yield* readLandedUpload(pathname, {
           contentType: copyType,
-          maxBytes: PHONE_VIDEO_BOUNDS.MAX_BYTES,
+          maxBytes: MAX_MEDIA_FILE_BYTES,
         })
       : Option.none<LandedUpload>();
 

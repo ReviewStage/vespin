@@ -54,8 +54,8 @@ export type HandedFile = AgentAttachment & {
 };
 
 const OMISSION_WORDS = {
-  [PICTURE_OMISSION.LIMIT]: `this transcript already keeps ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION / 1_000_000} MB of pictures`,
-  [PICTURE_OMISSION.TOO_LARGE]: `it is over ${CONVERSATION_PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB`,
+  [PICTURE_OMISSION.LIMIT]: "it could not be kept just now",
+  [PICTURE_OMISSION.TOO_LARGE]: `it is over ${CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB`,
   [PICTURE_OMISSION.UNSUPPORTED]: "it is no PNG, JPEG, or WebP whose header states its size",
 } as const satisfies Record<PictureOmission, string>;
 
