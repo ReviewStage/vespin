@@ -662,6 +662,7 @@ export function KeptFileChips({
   const drawn = new Set(useContext(WordFilesContext)?.names);
   const chips = useKeptChips(files.filter((file) => !drawn.delete(file.name)));
   const addToDescription = useAddToDescription();
+  const [viewing, setViewing] = useState<number | undefined>(undefined);
   const played = chips.filter(playsInLine);
   const rest = chips.filter((chip) => !playsInLine(chip));
 
@@ -673,8 +674,18 @@ export function KeptFileChips({
           state={{ kind: PICTURE_STATE.READY, url: chip.url }}
           alt={chip.name}
           caption={undefined}
+          onOpen={() => setViewing(index)}
         />
       ))}
+      {viewing === undefined ? null : (
+        <AttachmentViewer
+          files={played}
+          at={viewing}
+          onAt={setViewing}
+          onClose={() => setViewing(undefined)}
+          action={addToDescription}
+        />
+      )}
       <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />
     </>
   );

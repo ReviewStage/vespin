@@ -1734,13 +1734,15 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
         yield* kept.run;
 
-        const [asked] = yield* (yield* Database)
+        const lines = yield* (yield* Database)
           .select({ parts: messages.parts })
           .from(messages)
           .where(eq(messages.conversationId, manager.conversationId));
 
-        const handed = (asked?.parts ?? []).flatMap((part) =>
-          part.type === "file" ? [[part.filename, part.mediaType]] : [],
+        const handed = lines.flatMap((line) =>
+          line.parts.flatMap((part) =>
+            part.type === "file" ? [[part.filename, part.mediaType]] : [],
+          ),
         );
 
         assert.deepEqual(handed, [

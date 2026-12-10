@@ -357,6 +357,12 @@ export type AgentAttachmentType =
 
 const AGENT_ATTACHMENT_TYPES: ReadonlySet<string> = new Set(Object.values(AGENT_ATTACHMENT_TYPE));
 
+const PLAYED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
+  AGENT_ATTACHMENT_TYPE.WEBM,
+  AGENT_ATTACHMENT_TYPE.MP4,
+  ...Object.values(AUDIO_TYPE),
+]);
+
 function isAgentAttachmentType(type: string): type is AgentAttachmentType {
   return AGENT_ATTACHMENT_TYPES.has(type);
 }
@@ -457,6 +463,8 @@ function attachmentIsReadable(attachment: {
   }
 
   if (attachment.mediaType === AGENT_ATTACHMENT_TYPE.GIF) return spellsStillGif(attachment.data);
+
+  if (PLAYED_ATTACHMENT_TYPES.has(attachment.mediaType)) return attachment.data.length % 4 === 0;
 
   return attachment.mediaType !== AGENT_ATTACHMENT_TYPE.TEXT || spellsUtf8(attachment.data);
 }
