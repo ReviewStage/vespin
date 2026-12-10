@@ -84,7 +84,9 @@ import {
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
+  STATUS_TONE,
   Stack,
+  StatusWords,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -244,6 +246,15 @@ function State({ ok, children }: { ok: boolean; children: string }): React.JSX.E
   return (
     <SettingsRowStateLine state={ok ? SETTINGS_ROW_STATE.PLAIN : SETTINGS_ROW_STATE.ATTENTION}>
       {children}
+    </SettingsRowStateLine>
+  );
+}
+
+function ConnectedLine({ email }: { email: string | undefined }): React.JSX.Element {
+  return (
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.CONNECTED} block>
+      <StatusWords tone={STATUS_TONE.COMPLETE}>{WORDS.CONNECTED}</StatusWords>
+      {email === undefined ? null : <span>{`· ${email}`}</span>}
     </SettingsRowStateLine>
   );
 }
@@ -680,10 +691,10 @@ function AddKeyPress({
       ref={press}
       variant={BUTTON_VARIANT.OUTLINE}
       icon={<PlusIcon />}
-      label={`${WORDS.ADD_KEY} to ${HARNESS[provider].name}`}
+      label={`${WORDS.ADD} to ${HARNESS[provider].name}`}
       onClick={() => onOpen(STEPS.KEY)}
     >
-      {WORDS.ADD_KEY}
+      {WORDS.ADD}
     </Button>
   );
 }
@@ -892,6 +903,7 @@ function PlanRow({
         }
         description={
           <>
+            {line.ok ? <ConnectedLine email={plan.email} /> : null}
             {line.words === undefined ? null : <State ok={line.ok}>{line.words}</State>}
             {line.usage !== undefined ? (
               <SettingsRowUsage
@@ -1093,7 +1105,12 @@ function HarnessCredentials({
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
-  const names = planNamesOf(provider, plans);
+
+  const names = planNamesOf(
+    provider,
+    plans.map(({ id, label, addedAt }) => ({ id, label, addedAt })),
+  );
+
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
