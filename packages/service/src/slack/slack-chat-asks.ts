@@ -51,12 +51,25 @@ const ASK_HINT = {
     after: "tick your picks, then Submit, or reply in this thread",
     alone: "Tick your picks, then Submit, or reply in this thread.",
   },
+  SEND: {
+    after: "press Send or reply in this thread",
+    alone: "Press Send or reply in this thread.",
+  },
   REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
 } as const;
 
 type AskHint = (typeof ASK_HINT)[keyof typeof ASK_HINT];
 
 const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
+
+const SLACK_CHECKBOXES_PER_GROUP = 10;
+
+const MARKDOWN_SYNTAX = /[*_`~[\]<>]|https?:\/\//;
+
+type TickOption = {
+  readonly text: { readonly type: "plain_text"; readonly text: string };
+  readonly value: string;
+};
 
 const RECOMMENDED_NOTE = " · Recommended";
 
@@ -95,6 +108,19 @@ interface AskControls {
 
 const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
 
+function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
+  const groups = Array.from(
+    { length: Math.ceil(options.length / SLACK_CHECKBOXES_PER_GROUP) },
+    (_, at) =>
+      options.slice(at * SLACK_CHECKBOXES_PER_GROUP, (at + 1) * SLACK_CHECKBOXES_PER_GROUP),
+  );
+
+  return groups.map((group) => ({
+    type: "actions",
+    elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options: group }],
+  }));
+}
+
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
   const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
     type: "button",
@@ -104,28 +130,20 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
     ...(primary ? { style: "primary" } : undefined),
   });
 
-  const options = steps.map((step, at) => ({
-    text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
-    value: String(at),
-  }));
-
-  const ticks =
-    options.length === 0
-      ? []
-      : [
-          {
-            type: "actions",
-            elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options }],
-          },
-        ];
+  const options = steps.map(
+    (step, at): TickOption => ({
+      text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
+      value: String(at),
+    }),
+  );
 
   return {
-    blocks: ticks,
+    blocks: tickBlocks(options),
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
     ],
-    hint: ASK_HINT.DO,
+    hint: steps.length === 0 ? ASK_HINT.SEND : ASK_HINT.DO,
   };
 }
 
@@ -172,7 +190,7 @@ function askControls(
     return { blocks: [], buttons, hint: ASK_HINT.BUTTONS };
   }
 
-  const options = ask.options.map(({ label }, index) => {
+  const options = ask.options.map(({ label }, index): TickOption => {
     const note = recommended.has(label) ? RECOMMENDED_NOTE : "";
     const text = `${slackClipped(label, SLACK_TEXT_BOUND.OPTION - note.length)}${note}`;
 
@@ -180,12 +198,7 @@ function askControls(
   });
 
   return {
-    blocks: [
-      {
-        type: "actions",
-        elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options }],
-      },
-    ],
+    blocks: tickBlocks(options),
     buttons: [
       {
         type: "button",
@@ -298,7 +311,7 @@ function contextBlock(line: string, link: string | undefined): SlackBlock {
 }
 
 function fitsATick(step: string): boolean {
-  return step.length <= SLACK_TEXT_BOUND.OPTION;
+  return step.length <= SLACK_TEXT_BOUND.OPTION && !MARKDOWN_SYNTAX.test(step);
 }
 
 function waitingLine(item: InboxItem, hint: AskHint): string {

@@ -944,7 +944,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "Send on a to-do answers with the steps ticked in Slack, and with none ticked answers nothing",
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack, and with none ticked answers nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -952,18 +952,21 @@ it.layer(SUITE)("our Slack route", (it) => {
       return Effect.gen(function* () {
         const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
           type: INBOX_ASK.DO,
-          steps: ["Turn on branch protection", "Require two reviews", "Lock the main branch"],
+          steps: Array.from({ length: 12 }, (_, at) => `Step ${at + 1}`),
         });
 
         const send = askButton(item.id, askId, { reply: INBOX_REPLY.ANSWERED });
 
-        const ticking = (places: readonly number[]) => ({
-          steps: {
-            picks: {
-              type: "checkboxes",
-              selected_options: places.map((place) => ({ value: String(place) })),
-            },
+        const group = (places: readonly number[]) => ({
+          picks: {
+            type: "checkboxes",
+            selected_options: places.map((place) => ({ value: String(place) })),
           },
+        });
+
+        const ticking = (places: readonly number[]) => ({
+          first: group(places.filter((place) => place < 10)),
+          second: group(places.filter((place) => place >= 10)),
         });
 
         const pressed = (places: readonly number[]) => {
@@ -984,12 +987,12 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         yield* pressed([]);
         const afterNone = yield* answered;
-        yield* pressed([0, 2]);
+        yield* pressed([0, 11]);
 
         assert.deepEqual(afterNone, []);
         assert.deepEqual(
           (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
-          [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 2] }],
+          [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
       });
     },

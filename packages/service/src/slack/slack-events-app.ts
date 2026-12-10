@@ -220,13 +220,11 @@ function pressedChoice(
 }
 
 function tickedPlaces(press: BlockActions): readonly number[] {
-  for (const block of Object.values(press.state?.values ?? {})) {
-    const ticked = block[SLACK_PICKS_ACTION]?.selected_options;
+  const ticked = Object.values(press.state?.values ?? {}).flatMap(
+    (block) => block[SLACK_PICKS_ACTION]?.selected_options ?? [],
+  );
 
-    if (ticked !== undefined) return ticked.map(({ value }) => Number(value));
-  }
-
-  return [];
+  return [...new Set(ticked.map(({ value }) => Number(value)))];
 }
 
 const pressedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
