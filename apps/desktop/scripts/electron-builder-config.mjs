@@ -41,6 +41,7 @@ const electronBuilderMetadataName = "desktop";
 export const ELECTRON_BUILDER_UPDATE_PUBLISH_CONFIG = {
   provider: "generic",
   url: APP_UPDATE_FEED_URL,
+  useMultipleRangeRequest: false,
   updaterCacheDirName: APP_UPDATE_CACHE_DIR_NAME,
 };
 

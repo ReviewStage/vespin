@@ -3,7 +3,7 @@ import { Schema as EffectSchema } from "effect";
 import { DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
-import { machineCommandModeSchema } from "./machine-command-wire.js";
+import { machineCommandModeSchema, machineUsageSchema } from "./machine-command-wire.js";
 import {
   isPlayedPicture,
   PICTURE_TYPE,
@@ -139,6 +139,7 @@ export const workspaceSchema = EffectSchema.Struct({
   personal: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   invitedBy: EffectSchema.optionalKey(EffectSchema.Struct({ name: EffectSchema.String })),
   experiments: EffectSchema.optionalKey(EffectSchema.Array(workspaceExperimentSchema)),
+  pullRequestFooter: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type Workspace = typeof workspaceSchema.Type;
@@ -191,6 +192,11 @@ export const workspaceExperimentSetRequestSchema = EffectSchema.Struct({
   on: EffectSchema.Boolean,
 });
 
+export const workspacePullRequestFooterSetRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  on: EffectSchema.Boolean,
+});
+
 export const workspacePhotoSetRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   photo: EffectSchema.NullOr(workspacePhotoUrlSchema),
@@ -236,6 +242,14 @@ export const workspaceMachinesRequestSchema = EffectSchema.Struct({
   userId: EffectSchema.optionalKey(EffectSchema.String.check(EffectSchema.isNonEmpty())),
 });
 
+export const WORKSPACE_MACHINES_BOUNDS = { MAX_RUNNING_PER_MACHINE: 25 } as const;
+
+const machineRunningAgentSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  name: EffectSchema.String,
+  taskId: EffectSchema.NullOr(EffectSchema.String),
+});
+
 export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
   machines: EffectSchema.Array(
     EffectSchema.Struct({
@@ -246,6 +260,9 @@ export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
       online: EffectSchema.Boolean,
       commandMode: optionalReadingUnknown(machineCommandModeSchema),
       computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
+      running: EffectSchema.optionalKey(EffectSchema.Array(machineRunningAgentSchema)),
+      runningCount: EffectSchema.optionalKey(EffectSchema.Number),
+      usage: EffectSchema.optionalKey(machineUsageSchema),
     }),
   ),
 });

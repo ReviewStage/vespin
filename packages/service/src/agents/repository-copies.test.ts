@@ -8,6 +8,7 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect } from "effect";
 import { expect } from "vitest";
 import {
+  COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
@@ -122,7 +123,7 @@ it.effect(
         { folder: "acme/kept", url: `file://${join(root, "remotes", "kept.git")}`, branch: "main" },
       ];
 
-      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies);
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, COPY_HELD.KEEP);
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
 
@@ -150,5 +151,58 @@ it.effect(
           readFile(join(root, "workspace", "acme", "kept", "mark"), "utf8"),
         ),
       ).toBe("untouched");
+    }),
+);
+
+it.effect(
+  "a drive's refresh moves a held copy to its branch's newest commit, from the address it is handed now",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const first = localSandbox(root);
+      yield* copiesStarted(first.api, first.target, "run-1", copies, COPY_HELD.REFRESH);
+      yield* first.ended;
+
+      const held = join(root, "workspace", "acme", "relay");
+      yield* Effect.promise(() =>
+        run("git", ["-C", held, "remote", "set-url", "origin", "file:///moved"]),
+      );
+      const work = join(root, "sources", "relay");
+      yield* Effect.promise(async () => {
+        await writeFile(join(work, "README.md"), "relay, later\n");
+        await run("git", [
+          "-C",
+          work,
+          "-c",
+          "user.name=Fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "commit",
+          "--quiet",
+          "-am",
+          "later",
+        ]);
+        await run("git", [
+          "-C",
+          work,
+          "push",
+          "--quiet",
+          join(root, "remotes", "relay.git"),
+          "main",
+        ]);
+      });
+
+      const second = localSandbox(root);
+      yield* copiesStarted(second.api, second.target, "run-2", copies, COPY_HELD.REFRESH);
+      yield* second.ended;
+      const progress = yield* copyProgress(second.api, second.target, "run-2");
+
+      expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
+      expect(yield* Effect.promise(() => readFile(join(held, "README.md"), "utf8"))).toBe(
+        "relay, later\n",
+      );
     }),
 );

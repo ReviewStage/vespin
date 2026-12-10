@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import {
@@ -52,14 +53,23 @@ const UNANSWERED = "The service refused this request";
 const decodeConfig = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
-      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     }),
   ),
 );
 
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
+
+const RELAY_ACCESS_KEYS: readonly string[] = [AGY_RELAY_BEARER, AGY_RELAY_LISTED_DIR];
+
 export interface RelayCommand {
   readonly command: string;
   readonly script: string;
+}
+
+export interface RelayAccess {
+  readonly bearer: Redacted.Redacted;
+  readonly listed: string;
 }
 
 function settledWithin(
@@ -274,7 +284,11 @@ export function agyTrimNoteOf(plan: AgyToolPlan): string | undefined {
   ].join("\n");
 }
 
-function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand) {
+function entryOf(
+  { server, eager, enabled }: AgyServerPlan,
+  relay: RelayCommand,
+  access: RelayAccess,
+) {
   const entry = {
     command: relay.command,
     args: [
@@ -284,6 +298,10 @@ function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand)
       server.name,
       String(server.toolTimeoutSeconds),
     ],
+    env: {
+      [AGY_RELAY_BEARER]: Redacted.value(access.bearer),
+      [AGY_RELAY_LISTED_DIR]: access.listed,
+    },
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
@@ -293,30 +311,72 @@ function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand)
   return { ...entry, enabledTools: enabled };
 }
 
-export function writeAgyMcpConfig(home: string, plan: AgyToolPlan, relay: RelayCommand): void {
+function standingServers(path: string): Readonly<Record<string, Schema.Json>> | undefined {
+  try {
+    return Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers;
+  } catch {
+    return undefined;
+  }
+}
+
+function withoutRelayAccess(entry: Schema.Json): Schema.Json {
+  const fields = Option.getOrUndefined(decodeFields(entry));
+  const env = Option.getOrUndefined(decodeFields(fields?.env));
+
+  if (fields === undefined || env === undefined || !RELAY_ACCESS_KEYS.some((key) => key in env)) {
+    return entry;
+  }
+
+  const kept = Object.entries(env).filter(([key]) => !RELAY_ACCESS_KEYS.includes(key));
+  const rest = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== "env"));
+
+  return kept.length === 0 ? rest : { ...rest, env: Object.fromEntries(kept) };
+}
+
+function replaceConfig(path: string, servers: Readonly<Record<string, Schema.Json>>): void {
+  const written = `${path}.${randomUUID()}`;
+
+  try {
+    writeFileSync(written, `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    renameSync(written, path);
+  } finally {
+    rmSync(written, { force: true });
+  }
+}
+
+export function writeAgyMcpConfig(
+  home: string,
+  plan: AgyToolPlan,
+  relay: RelayCommand,
+  access: RelayAccess,
+): void {
   const path = join(home, AGY_MCP_CONFIG);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
-  const standing = (() => {
-    try {
-      return Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers;
-    } catch {
-      return undefined;
-    }
-  })();
-
   const ours = Object.fromEntries(
-    plan.servers.map((each) => [each.server.name, entryOf(each, relay)]),
+    plan.servers.map((each) => [each.server.name, entryOf(each, relay, access)]),
   );
 
-  const kept = Object.entries(standing ?? {}).filter(([name]) => !plan.omitted.includes(name));
+  const kept = Object.entries(standingServers(path) ?? {})
+    .filter(([name]) => !plan.omitted.includes(name))
+    .map(([name, entry]) => [name, withoutRelayAccess(entry)]);
 
-  writeFileSync(
+  replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
+}
+
+export function clearAgyRelayAccess(home: string): void {
+  const path = join(home, AGY_MCP_CONFIG);
+  const standing = standingServers(path);
+
+  if (standing === undefined) return;
+  replaceConfig(
     path,
-    `${JSON.stringify({ mcpServers: { ...Object.fromEntries(kept), ...ours } }, null, 2)}\n`,
-    {
-      mode: 0o600,
-    },
+    Object.fromEntries(
+      Object.entries(standing).map(([name, entry]) => [name, withoutRelayAccess(entry)]),
+    ),
   );
 }
 

@@ -11,6 +11,7 @@ import { agentSandboxName } from "./agent-sandbox-open.js";
 import { launchFirewallSources } from "./coder-host/checkout.js";
 import { firewallSessionOf } from "./machine/sandbox-checkout.js";
 import {
+  COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
@@ -190,7 +191,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   yield* Effect.gen(function* () {
     yield* credentialsKept(agentId, userId, place, credentials);
     yield* firewallWritten(agentId, userId, place);
-    yield* copiesStarted(yield* Sandbox, place, run, copies);
+    yield* copiesStarted(yield* Sandbox, place, run, copies, COPY_HELD.KEEP);
   }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);

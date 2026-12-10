@@ -10,6 +10,14 @@ import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
+import {
+  installPanelSpanRecorder,
+  PANEL_SPAN,
+  PANEL_SPAN_ATTRIBUTE,
+  type PanelSpan,
+  TRANSCRIPT_PATH,
+  TRANSCRIPT_PATH_ATTRIBUTE,
+} from "../panel-spans.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -147,6 +155,31 @@ test.each([
     const { list } = mountTranscript(applied, KEPT_ROWS, KEPT_HEAD, callId);
 
     await vi.waitFor(() => assert.deepEqual(textsIn(list), [drawn]));
+  },
+);
+
+test.each([
+  { applied: false, path: TRANSCRIPT_PATH.HELD },
+  { applied: true, path: TRANSCRIPT_PATH.SYNC },
+])(
+  "a shown transcript says once how long it took to catch up, and which path drew it, whether its turns are kept on the device or read (path: $path)",
+  async ({ applied, path }) => {
+    const spans: PanelSpan[] = [];
+    const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+
+    try {
+      mountTranscript(applied);
+      await vi.waitFor(() =>
+        assert.ok(spans.some((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP)),
+      );
+    } finally {
+      uninstall();
+    }
+
+    const caughtUp = spans.filter((span) => span.name === PANEL_SPAN.TRANSCRIPT_CAUGHT_UP);
+    assert.equal(caughtUp.length, 1);
+    assert.equal(caughtUp[0]?.attributes()[TRANSCRIPT_PATH_ATTRIBUTE], path);
+    assert.equal(caughtUp[0]?.attributes()[PANEL_SPAN_ATTRIBUTE.MESSAGE_COUNT], 1);
   },
 );
 

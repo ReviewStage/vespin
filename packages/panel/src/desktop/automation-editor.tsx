@@ -87,7 +87,11 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { clockText, dateOfText, dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
-import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import {
+  INTEGRATION_TRIGGER_FILTER,
+  TRIGGER_PROVIDER,
+  triggerEventFilters,
+} from "@repo/features/trigger-catalog";
 import {
   andList,
   IRREVERSIBLE_WORDS,
@@ -1285,13 +1289,17 @@ function SentryRows({
         problem={filterAdmitted(filters.project) ? undefined : problems[DRAFT_FIELD.FILTERS]}
         onValues={(project) => filter({ project })}
       />
-      <FilterRow
-        label={SENTRY_WORDS.ENVIRONMENTS}
-        detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
-        values={filters.environment ?? []}
-        problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
-        onValues={(environment) => filter({ environment })}
-      />
+      {triggerEventFilters(trigger.provider, trigger.event).includes(
+        INTEGRATION_TRIGGER_FILTER.ENVIRONMENT,
+      ) ? (
+        <FilterRow
+          label={SENTRY_WORDS.ENVIRONMENTS}
+          detail={SENTRY_WORDS.ENVIRONMENTS_DETAIL}
+          values={filters.environment ?? []}
+          problem={filterAdmitted(filters.environment) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+          onValues={(environment) => filter({ environment })}
+        />
+      ) : null}
       <SettingsRow
         label={<ReplayUnmask>{SENTRY_WORDS.LEVELS}</ReplayUnmask>}
         description={<ReplayUnmask>{SENTRY_WORDS.LEVELS_DETAIL}</ReplayUnmask>}
@@ -2134,6 +2142,7 @@ function AutomationPageFrame({
   screenRef,
   layoutRef,
   hidden,
+  subject,
   title,
   toolbar,
   setup,
@@ -2143,6 +2152,7 @@ function AutomationPageFrame({
   screenRef?: Ref<HTMLDivElement> | undefined;
   layoutRef?: RefObject<HTMLDivElement | null> | undefined;
   hidden?: boolean | undefined;
+  subject?: string | undefined;
   title: ReactNode;
   toolbar: (pickUp: ToolbarPickUp) => ReactNode;
   setup: ReactNode;
@@ -2156,7 +2166,7 @@ function AutomationPageFrame({
       <Fill className="automation-editor-screen [&[hidden]]:hidden" hidden={hidden}>
         {toolbar(pickUp)}
         <div ref={layoutRef} className="automation-editor-layout relative flex min-h-0 flex-1">
-          <DetailPage frame={PAGE_FRAME.PAGE} title={title} onPickUp={setPickUp}>
+          <DetailPage frame={PAGE_FRAME.PAGE} title={title} onPickUp={setPickUp} subject={subject}>
             {setup}
           </DetailPage>
           {beside}
@@ -2546,6 +2556,7 @@ export function AutomationEditor({
       screenRef={screen}
       layoutRef={editorLayout}
       hidden={hidden.list}
+      subject={automation?.id}
       title={
         <EditorTitle
           automation={automation}

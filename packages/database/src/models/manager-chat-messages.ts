@@ -6,6 +6,7 @@ import {
   managerChatAttachmentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
 import {
   and,
@@ -47,6 +48,7 @@ export const MANAGER_SAID_EDIT = {
   ASKED: "asked",
   REPLIED: "replied",
   GROWING: "growing",
+  SPOKEN: "spoken",
 } as const;
 
 export type ManagerSaidEdit =
@@ -431,6 +433,20 @@ const saidRepliedSql = exists(
     ),
 );
 
+const saidSpokenSql = exists(
+  queryBuilder
+    .select({ one: messages.id })
+    .from(messages)
+    .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
+    .where(
+      and(
+        eq(agentTable.id, inboxMessage.agentId),
+        sql`${messages.metadata}->>'line_key' = ${inboxMessage.clientKey}`,
+        sql`${messages.metadata}->>'channel' = ${MESSAGE_CHANNEL.VOICE}`,
+      ),
+    ),
+);
+
 const editSaidText = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -453,6 +469,7 @@ const editSaidText = SqlSchema.findAll({
             isNull(inboxMessage.itemId),
             not(saidAskedSql),
             not(saidRepliedSql),
+            not(saidSpokenSql),
           ),
         )
         .returning(MESSAGE_COLUMNS),
@@ -464,6 +481,7 @@ const SaidStandingSchema = Schema.Struct({
   asked: Schema.Boolean,
   replied: Schema.Boolean,
   growing: Schema.Boolean,
+  spoken: Schema.Boolean,
 });
 
 const findSaidStanding = SqlSchema.findOneOption({
@@ -477,6 +495,7 @@ const findSaidStanding = SqlSchema.findOneOption({
           asked: sql<boolean>`${inboxMessage.itemId} is not null or ${saidAskedSql}`,
           replied: sql<boolean>`${saidRepliedSql}`,
           growing: inboxMessage.growing,
+          spoken: sql<boolean>`${saidSpokenSql}`,
         })
         .from(inboxMessage)
         .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
@@ -994,9 +1013,11 @@ export function editManagerChatMessage(
 
 function saidRefusalOf(standing: Option.Option<typeof SaidStandingSchema.Type>): ManagerSaidEdit {
   if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
-  const { authorKind, asked, replied, growing } = standing.value;
+  const { authorKind, asked, replied, growing, spoken } = standing.value;
 
   if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
+
+  if (spoken) return { status: MANAGER_SAID_EDIT.SPOKEN };
 
   if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
 

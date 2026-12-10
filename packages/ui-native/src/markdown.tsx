@@ -89,7 +89,7 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { Press } from "./press.js";
+import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
@@ -391,6 +391,7 @@ function MentionChip({
         corner={RADIUS.S}
       >
         <Press
+          {...HOLD_UNDER_MENU}
           onPress={onPress}
           disabled={onPress === undefined}
           accessibilityRole={onPress === undefined ? "text" : "link"}

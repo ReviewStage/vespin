@@ -22,6 +22,7 @@ import {
   type Collection,
   caseWhen,
   coalesce,
+  createLiveQueryCollection,
   eq,
   gt,
   inArray,
@@ -57,6 +58,10 @@ const NO_STEPPED: readonly TaskSummary[] = [];
 const NO_NAMED_TASKS: readonly TaskSummary[] = [];
 
 const LISTEN_TO_NOTHING = (): (() => void) => () => {};
+
+const NOTHING_HEARD = (): void => {};
+
+const RELEASED_QUERY_GC_MS = 1;
 
 const SETTLED_STATUSES: ReadonlySet<string | undefined> = new Set(TASK_SETTLED);
 
@@ -161,6 +166,49 @@ export function useNamedTask(
   );
 }
 
+function namedTasksLive(tasks: Collection<TaskSummary, string>, workspaceId: string | undefined) {
+  return createLiveQueryCollection({
+    query: (q) => {
+      const all = q
+        .from({ task: tasks })
+        .orderBy(({ task }) => task.createdAt, "desc")
+        .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
+
+      return workspaceId === undefined
+        ? all
+        : all.where(({ task }) => eq(task.workspaceId, workspaceId));
+    },
+    startSync: true,
+    gcTime: RELEASED_QUERY_GC_MS,
+  });
+}
+
+type NamedTasksLive = ReturnType<typeof namedTasksLive>;
+
+interface KeptNamedTasks {
+  readonly workspaceId: string | undefined;
+  readonly query: NamedTasksLive;
+  readonly release: () => void;
+}
+
+const keptNamedTasks = new WeakMap<Collection<TaskSummary, string>, KeptNamedTasks>();
+
+function namedTasksQuery(
+  tasks: Collection<TaskSummary, string>,
+  workspaceId: string | undefined,
+): NamedTasksLive {
+  const kept = keptNamedTasks.get(tasks);
+
+  if (kept !== undefined && kept.workspaceId === workspaceId) return kept.query;
+  kept?.release();
+
+  const query = namedTasksLive(tasks, workspaceId);
+  const held = query.subscribeChanges(NOTHING_HEARD, { includeInitialState: false });
+  keptNamedTasks.set(tasks, { workspaceId, query, release: () => held.unsubscribe() });
+
+  return query;
+}
+
 export function useNamedTasks(
   typedNames: TaskNames,
   order: NamedOrder,
@@ -169,18 +217,9 @@ export function useNamedTasks(
 ): readonly TaskSummary[] {
   const collections = useTaskListCollections();
 
-  const every = useLiveQuery((q) => {
-    if (!asked) return undefined;
-
-    const all = q
-      .from({ task: collections.tasks })
-      .orderBy(({ task }) => task.createdAt, "desc")
-      .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" });
-
-    return workspaceId === undefined
-      ? all
-      : all.where(({ task }) => eq(task.workspaceId, workspaceId));
-  }).data;
+  const every = useLiveQuery(() =>
+    asked ? namedTasksQuery(collections.tasks, workspaceId) : undefined,
+  ).data;
 
   return useMemo(() => {
     if (every === undefined) return NO_NAMED_TASKS;

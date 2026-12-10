@@ -1,12 +1,12 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { markdownTree } from "@repo/features/markdown-tree";
 import {
-  MARKDOWN_HTML_STEP,
   MARKDOWN_LOOK,
-  Markdown,
+  MARKDOWN_STEP,
   type MarkdownComponents,
   type MarkdownSteps,
 } from "@repo/ui/markdown";
+import { MarkdownDrawn } from "@repo/ui/markdown-drawn";
 import { Schema } from "effect";
 import type { Heading, Nodes, PhrasingContent, RootContent } from "mdast";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,7 +35,7 @@ const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-const DOCUMENT_STEPS = [MARKDOWN_HTML_STEP.PARSE];
+const DOCUMENT_STEPS = [MARKDOWN_STEP.HTML_PARSE];
 
 const servedPath = (href: string) =>
   href.startsWith(`${PUBLIC_PREFIX}/`) ? href.slice(PUBLIC_PREFIX.length) : href;
@@ -102,7 +102,7 @@ function headingIds() {
   };
 }
 
-const GUIDE_STEPS = [MARKDOWN_HTML_STEP.PARSE, headingIds];
+const GUIDE_STEPS = [MARKDOWN_STEP.HTML_PARSE, headingIds];
 
 function linkedGuides(markdown: string): readonly string[] {
   const slugs = (nodes: readonly Nodes[]): string[] =>
@@ -137,7 +137,7 @@ function documentHtml(
   steps: MarkdownSteps = DOCUMENT_STEPS,
 ): string {
   return renderToStaticMarkup(
-    <Markdown
+    <MarkdownDrawn
       look={MARKDOWN_LOOK.DOCUMENT}
       words={words}
       components={components}

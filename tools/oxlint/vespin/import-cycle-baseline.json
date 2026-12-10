@@ -18,7 +18,6 @@
   "packages/panel/src/automations-route.ts": ["packages/panel/src/places/routed-places.ts"],
   "packages/panel/src/copy-feedback.tsx": ["packages/panel/src/toast.tsx"],
   "packages/panel/src/desktop/agent-actions.tsx": [
-    "packages/panel/src/desktop/manager-settings-dialog.tsx",
     "packages/panel/src/desktop/sidebar-sections.tsx"
   ],
   "packages/panel/src/desktop/agent-list-row.tsx": [
@@ -29,60 +28,9 @@
     "packages/panel/src/desktop/task-row-parts.tsx",
     "packages/panel/src/tasks/pull-request-card.tsx"
   ],
-  "packages/panel/src/desktop/automation-agent-run.tsx": [
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
-  "packages/panel/src/desktop/automation-editor.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/desktop/automation-owner.tsx",
-    "packages/panel/src/desktop/automation-prompt.tsx",
-    "packages/panel/src/desktop/automation-runs-panel.tsx",
-    "packages/panel/src/tasks/agent-menu-row.tsx",
-    "packages/panel/src/tasks/agent-model-chip.tsx",
-    "packages/panel/src/tasks/model-menu.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
-  "packages/panel/src/desktop/automation-list-row.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/desktop/automation-editor.tsx",
-    "packages/panel/src/desktop/automation-owner.tsx",
-    "packages/panel/src/desktop/automation-runs-panel.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx"
-  ],
-  "packages/panel/src/desktop/automation-owner.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/desktop/automation-prompt.tsx": [
-    "packages/panel/src/tasks/mention-picker.tsx",
-    "packages/panel/src/tasks/message-box.tsx",
-    "packages/panel/src/tasks/skill-chip.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
-  "packages/panel/src/desktop/automation-runs-panel.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/desktop/automation-runs-tab.tsx": [
-    "packages/panel/src/desktop/automation-runs-panel.tsx"
-  ],
-  "packages/panel/src/desktop/automations-page.tsx": [
-    "packages/panel/src/desktop/automation-agent-run.tsx",
-    "packages/panel/src/desktop/automation-editor.tsx",
-    "packages/panel/src/desktop/automation-list-row.tsx",
-    "packages/panel/src/desktop/automation-owner.tsx",
-    "packages/panel/src/desktop/automation-runs-panel.tsx",
-    "packages/panel/src/desktop/automation-runs-tab.tsx"
-  ],
-  "packages/panel/src/desktop/manager-people-section.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/member-rows.tsx"
-  ],
   "packages/panel/src/desktop/manager-row.tsx": [
     "packages/panel/src/desktop/agent-list-row.tsx",
     "packages/panel/src/tasks/agent-ref.tsx"
-  ],
-  "packages/panel/src/desktop/manager-settings-dialog.tsx": [
-    "packages/panel/src/desktop/automations-page.tsx",
-    "packages/panel/src/desktop/manager-people-section.tsx",
-    "packages/panel/src/settings/memory-page.tsx",
-    "packages/panel/src/tasks/agent-box.tsx",
-    "packages/panel/src/tasks/agent-model-chip.tsx"
   ],
   "packages/panel/src/desktop/sidebar-agent-rows.tsx": [
     "packages/panel/src/desktop/agent-list-row.tsx",
@@ -155,44 +103,14 @@
     "packages/panel/src/links-at-hand.ts"
   ],
   "packages/panel/src/settings/instant-writes.ts": ["packages/panel/src/toast.tsx"],
-  "packages/panel/src/settings/memory-page.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/settings/people-filter.tsx",
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/message-box.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
-  "packages/panel/src/settings/people-filter.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/member-rows.tsx"
-  ],
   "packages/panel/src/tasks/add-to-description.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
-  "packages/panel/src/tasks/agent-approvals.tsx": ["packages/panel/src/tasks/message-box.tsx"],
-  "packages/panel/src/tasks/agent-box.tsx": [
-    "packages/panel/src/tasks/agent-approvals.tsx",
-    "packages/panel/src/tasks/agent-place.tsx"
-  ],
-  "packages/panel/src/tasks/agent-machines.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/workspace-machines.tsx"
-  ],
   "packages/panel/src/tasks/agent-menu-row.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-ref.tsx",
     "packages/panel/src/tasks/mentioned-agent-card.tsx"
   ],
-  "packages/panel/src/tasks/agent-model-chip.tsx": [
-    "packages/panel/src/tasks/agent-approvals.tsx",
-    "packages/panel/src/tasks/agent-payer.tsx",
-    "packages/panel/src/tasks/model-menu.tsx"
-  ],
-  "packages/panel/src/tasks/agent-payer.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/tasks/agent-pictures.tsx": [
     "packages/panel/src/tasks/add-to-description.tsx"
-  ],
-  "packages/panel/src/tasks/agent-place.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-machines.tsx"
   ],
   "packages/panel/src/tasks/agent-published.tsx": [
     "packages/panel/src/tasks/mention-chip.tsx",
@@ -224,22 +142,12 @@
   ],
   "packages/panel/src/tasks/description-body.tsx": [
     "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/description-comments.tsx",
     "packages/panel/src/tasks/description-document-editor.tsx",
     "packages/panel/src/tasks/document-frame.tsx",
     "packages/panel/src/tasks/edit-ref.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-standing.tsx",
     "packages/panel/src/tasks/use-description-editing.ts"
-  ],
-  "packages/panel/src/tasks/description-comments.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx",
-    "packages/panel/src/tasks/description-document-editor.tsx",
-    "packages/panel/src/tasks/message-box.tsx",
-    "packages/panel/src/tasks/page-review.tsx",
-    "packages/panel/src/tasks/pending-comments.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/description-document-editor.tsx": [
     "packages/panel/src/tasks/editor-pictures.tsx",
@@ -313,14 +221,12 @@
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/message-box.tsx": ["packages/panel/src/tasks/composer-pickers.tsx"],
-  "packages/panel/src/tasks/model-menu.tsx": ["packages/panel/src/tasks/agent-approvals.tsx"],
   "packages/panel/src/tasks/page-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/page-pane.tsx"
   ],
   "packages/panel/src/tasks/page-pane.tsx": [
     "packages/panel/src/desktop/strip-tabs.tsx",
-    "packages/panel/src/tasks/description-comments.tsx",
     "packages/panel/src/tasks/page-review.tsx"
   ],
   "packages/panel/src/tasks/page-review.tsx": ["packages/panel/src/tasks/review-panel.tsx"],

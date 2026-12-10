@@ -14,6 +14,7 @@ import {
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account } from "@repo/database/schemas/auth";
 import {
+  byLastPushed,
   GITHUB_ACCESS,
   GITHUB_REPOSITORY_SELECTION,
   type GitHubAccess,
@@ -537,6 +538,7 @@ const RepositorySchema = Schema.Struct({
   private: Schema.Boolean,
   default_branch: Schema.String,
   updated_at: Schema.NullOr(Schema.DateFromString),
+  pushed_at: Schema.optional(Schema.NullOr(Schema.DateFromString)),
 });
 
 type RepositoryRecord = typeof RepositorySchema.Type;
@@ -766,7 +768,7 @@ export function noreplyAddress(user: GitHubUser): string {
 }
 
 function repositoryOf(record: RepositoryRecord): GitHubRepository {
-  return {
+  const repository: GitHubRepository = {
     id: record.id,
     owner: record.owner.login,
     name: record.name,
@@ -775,20 +777,20 @@ function repositoryOf(record: RepositoryRecord): GitHubRepository {
     private: record.private,
     updatedAt: record.updated_at?.getTime() ?? 0,
   };
+
+  if (record.pushed_at == null) return repository;
+
+  return { ...repository, pushedAt: record.pushed_at.getTime() };
 }
 
 function sightingOf(record: RepositoryRecord): RepositorySighting {
   return { id: record.id, fullName: record.full_name, updatedAt: record.updated_at ?? new Date(0) };
 }
 
-function byMostRecentlyUpdated(left: GitHubRepository, right: GitHubRepository): number {
-  return right.updatedAt - left.updatedAt || left.fullName.localeCompare(right.fullName);
-}
-
 function combinedRepositories(repositories: readonly GitHubRepository[]): GitHubRepository[] {
   const seen = new Set<string>();
 
-  return [...repositories].sort(byMostRecentlyUpdated).filter((repository) => {
+  return [...repositories].sort(byLastPushed).filter((repository) => {
     const folded = repository.fullName.toLowerCase();
 
     if (seen.has(folded)) return false;

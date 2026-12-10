@@ -82,7 +82,7 @@ function sendingOf(row: PooledMessage): ManagerChatSending {
     sentAt: row.createdAt,
     ...(attachments === undefined ? undefined : { attachments }),
     ...(row.threadRoot === null ? undefined : { threadRoot: row.threadRoot }),
-    ...(row.name === null ? undefined : { sentBy: row.name }),
+    ...(row.userId === null ? undefined : { sentBy: row.userId }),
     ...(row.refused === undefined || !("failure" in row.refused)
       ? undefined
       : { refused: row.refused }),

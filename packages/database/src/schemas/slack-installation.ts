@@ -119,6 +119,7 @@ export const slackChatMessage = pgTable(
     channelId: text("channel_id").notNull(),
     ts: text("ts").notNull(),
     managerApp: boolean("manager_app").notNull(),
+    direct: boolean("direct").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [

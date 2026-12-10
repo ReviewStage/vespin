@@ -53,6 +53,8 @@ interface AgentPins {
   readonly pinnedCursorSdk: string;
   readonly pinnedPlaywright: string;
   readonly agyBuilds: readonly HostCliPin[];
+  readonly pinnedAgy: string;
+  readonly agyUsageReadAt: string;
   readonly imageArgs: Readonly<Record<string, string>>;
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
@@ -98,6 +100,11 @@ function pinProblems(pins: AgentPins): readonly string[] {
       }
     }
   }
+  differ(
+    "AGY_PIN.USAGE_READ_AT against AGY_PIN.VERSION: check `agy usage --json`'s shape (printmode.quotaJSON) against agy-usage.ts at the new pin, then move it",
+    pins.agyUsageReadAt,
+    pins.pinnedAgy,
+  );
   for (const build of pins.agyBuilds) {
     const file = AGY_ARCHIVES.get(build.name);
 
@@ -213,6 +220,7 @@ async function readPins(root: string): Promise<AgentPins> {
   const codex = record(pins.CODEX_PIN, "CODEX_PIN");
   const playwright = record(pins.PLAYWRIGHT_PIN, "PLAYWRIGHT_PIN");
   const cursor = record(pins.CURSOR_SDK_PIN, "CURSOR_SDK_PIN");
+  const agy = record(pins.AGY_PIN, "AGY_PIN");
   const generated = await loadModule(root, `${RUNNER}/src/codex-protocol/generated-from.ts`);
   const manifest = readJson(root, `${RUNNER}/package.json`);
   const runner = record(manifest.dependencies, "dependencies");
@@ -235,6 +243,8 @@ async function readPins(root: string): Promise<AgentPins> {
     pinnedCursorSdk: text(cursor.VERSION, "CURSOR_SDK_PIN.VERSION"),
     pinnedPlaywright: text(playwright.VERSION, "PLAYWRIGHT_PIN.VERSION"),
     agyBuilds: agyBuilds(pins),
+    pinnedAgy: text(agy.VERSION, "AGY_PIN.VERSION"),
+    agyUsageReadAt: text(agy.USAGE_READ_AT, "AGY_PIN.USAGE_READ_AT"),
     imageArgs: assignedValues(root, DOCKERFILE, /^ARG ([A-Z_]+)=(\S+)$/gmu),
     provisionPins: assignedValues(root, PROVISION, /^readonly ([A-Z_]+)=(\S+)$/gmu),
     hostNodeDownloads: nodeDownloads(pins),

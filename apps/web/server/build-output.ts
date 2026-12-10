@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 
 export const BUILD_OUTPUT_DIRECTORY = join(".vercel", "output");
@@ -7,7 +7,6 @@ const BUILD_OUTPUT_VERSION = 3;
 const FUNCTION_RUNTIME = "nodejs24.x";
 const FUNCTION_ENTRY = "index.mjs";
 const FUNCTIONS_DIRECTORY = "functions";
-const STATIC_DIRECTORY = "static";
 const FUNCTION_DIRECTORY_SUFFIX = ".func";
 const FUNCTION_CONFIG_FILE = ".vc-config.json";
 
@@ -51,6 +50,7 @@ export const HAND_WRITTEN_FUNCTIONS: readonly HandWrittenFunction[] = [
 
 export interface EmittedFunction {
   readonly path: string;
+  readonly handler?: string;
   readonly contents: Uint8Array | string;
   readonly maxDuration: number | undefined;
   readonly files?: readonly { readonly name: string; readonly contents: Uint8Array }[];
@@ -60,7 +60,7 @@ export interface EmittedFunction {
 
 interface FunctionConfig {
   readonly runtime: typeof FUNCTION_RUNTIME;
-  readonly handler: typeof FUNCTION_ENTRY;
+  readonly handler: string;
   readonly launcherType: typeof NODE_LAUNCHER.launcherType;
   readonly shouldAddHelpers: typeof NODE_LAUNCHER.shouldAddHelpers;
   readonly maxDuration?: number;
@@ -79,14 +79,21 @@ function functionConfigPath(outputDirectory: string, path: string): string {
   return join(functionDirectory(outputDirectory, path), FUNCTION_CONFIG_FILE);
 }
 
-export function functionEntryPath(outputDirectory: string, path: string): string {
-  return join(functionDirectory(outputDirectory, path), FUNCTION_ENTRY);
+function handlerOf(fn: Pick<EmittedFunction, "handler">): string {
+  return fn.handler ?? FUNCTION_ENTRY;
+}
+
+export function functionEntryPath(
+  outputDirectory: string,
+  fn: Pick<EmittedFunction, "path" | "handler">,
+): string {
+  return join(functionDirectory(outputDirectory, fn.path), handlerOf(fn));
 }
 
 function functionConfig(fn: EmittedFunction): FunctionConfig {
   const config: FunctionConfig = {
     runtime: FUNCTION_RUNTIME,
-    handler: FUNCTION_ENTRY,
+    handler: handlerOf(fn),
     ...NODE_LAUNCHER,
     ...(fn.maxDuration === undefined ? undefined : { maxDuration: fn.maxDuration }),
   };
@@ -107,7 +114,6 @@ function functionConfig(fn: EmittedFunction): FunctionConfig {
 interface BuildOutputInput {
   readonly outputDirectory: string;
   readonly functions: readonly EmittedFunction[];
-  readonly staticDirectory?: string;
 }
 
 export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly string[]> {
@@ -118,16 +124,11 @@ export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly
     `${JSON.stringify({ version: BUILD_OUTPUT_VERSION }, null, 2)}\n`,
   );
 
-  if (input.staticDirectory !== undefined) {
-    await cp(input.staticDirectory, join(input.outputDirectory, STATIC_DIRECTORY), {
-      recursive: true,
-    });
-  }
-
   for (const fn of input.functions) {
     const directory = functionDirectory(input.outputDirectory, fn.path);
-    await mkdir(directory, { recursive: true });
-    await writeFile(functionEntryPath(input.outputDirectory, fn.path), fn.contents);
+    const entry = functionEntryPath(input.outputDirectory, fn);
+    await mkdir(dirname(entry), { recursive: true });
+    await writeFile(entry, fn.contents);
 
     for (const file of fn.files ?? []) {
       await mkdir(dirname(join(directory, file.name)), { recursive: true });

@@ -47,6 +47,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SlackConfigTokensSection } from "./slack-config-token.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -290,6 +291,7 @@ function SearchedRows({
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
       <CustomMcpServersSection />
+      <SlackConfigTokensSection />
     </>
   );
 }

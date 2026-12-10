@@ -192,10 +192,6 @@ body,
 
 .sidebar-tasks > li {
   position: relative;
-  transition:
-    transform var(--ui-duration-fast) var(--ui-spring-fast),
-    background-color var(--ui-duration-hover) var(--ui-motion-exit),
-    opacity var(--ui-duration-quick) var(--ui-motion-exit);
 }
 
 .sidebar-tasks > li[data-dragging="true"],

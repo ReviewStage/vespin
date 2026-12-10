@@ -8,13 +8,19 @@ import { useAdminRoute } from "../admin/admin-route.js";
 import type { AdminView } from "../admin/routing.js";
 import { useAutomationsOpen } from "../automations-route.js";
 import { useInboxRoute } from "../inbox-route.js";
+import { useSettingsPreload } from "../settings-link.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { askInboxFeed } from "../tasks/inbox-feed-asked.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
-import { useBoardRoute, usePersonPreload } from "../workspace-routes.js";
+import {
+  type BoardRoute,
+  useBoardRoute,
+  useMachinesRoute,
+  usePersonPreload,
+} from "../workspace-routes.js";
 import { useBackOr } from "./narrow-backs.js";
 import { ROUTED_PLACE, useWindowPlace } from "./routed-places.js";
 
@@ -62,8 +68,10 @@ function movedOn(action: { readonly type: string }): boolean {
   return action.type !== "REPLACE";
 }
 
-export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): BoardDoor {
-  const route = useBoardRoute();
+function useListPlaceDoor(
+  tasks: Pick<TasksControl, "placeLeave" | "workspace">,
+  route: BoardRoute,
+): BoardDoor {
   const { history } = useRouter();
   const { placeLeave, workspace } = tasks;
   const [held, hold] = useState(false);
@@ -95,6 +103,14 @@ export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
       if (listed !== undefined) route.onPreload(listed);
     },
   };
+}
+
+export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): BoardDoor {
+  return useListPlaceDoor(tasks, useBoardRoute());
+}
+
+export function useMachinesDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): BoardDoor {
+  return useListPlaceDoor(tasks, useMachinesRoute());
 }
 
 export interface PersonDoor {
@@ -139,6 +155,7 @@ export function useAdminDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
 export interface AutomationsDoor {
   readonly open: (place?: AutomationsPlace) => void;
   readonly back: () => void;
+  readonly preload: () => void;
 }
 
 export function useAutomationsDoor(
@@ -162,7 +179,21 @@ export function useAutomationsDoor(
     back: useSteadyDoor(() =>
       backOr(() => open({ kind: AUTOMATIONS_PAGE.LIST }, listed ?? route.standingInNow(), true)),
     ),
+    preload: () => {
+      if (listed !== undefined) route.onPreload({ kind: AUTOMATIONS_PAGE.LIST }, listed);
+    },
   };
+}
+
+export interface SettingsDoor {
+  readonly preload: () => void;
+}
+
+export function useSettingsDoor(tasks: Pick<TasksControl, "workspace">): SettingsDoor {
+  const preload = useSettingsPreload();
+  const { workspace } = tasks;
+
+  return { preload: () => preload(workspace?.slug ?? undefined) };
 }
 
 export interface InboxDoor {
