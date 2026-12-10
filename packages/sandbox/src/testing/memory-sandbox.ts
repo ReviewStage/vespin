@@ -16,6 +16,7 @@ import {
   type MemorySandboxRecord,
   type MemorySandboxState,
   memoryCreatedAt,
+  memoryFileBytes,
   memoryProvider,
   memoryRefusal,
   memorySessionOf,
@@ -52,6 +53,7 @@ export function memorySandboxEntry(
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
+    files: memoryFileBytes,
     stateOf: memoryStateOf,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
@@ -115,6 +117,7 @@ export function memorySandbox(
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
+    files: memoryFileBytes,
     stateOf: memoryStateOf,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,

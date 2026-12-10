@@ -5,12 +5,14 @@ import {
   defineProvider,
   type InstanceInfo,
   type Provider,
+  type ProviderInstance,
   REPLY_END,
   REPLY_MARKER,
 } from "computesdk";
 import { Option, Schema } from "effect";
 import { commandWords } from "../command-line.js";
 import type {
+  SandboxFileBytes,
   SandboxSessionReader,
   SandboxStateReader,
   SnapshotCreatedReader,
@@ -34,7 +36,6 @@ import {
   type SandboxStatus,
   UP_STATUSES,
 } from "../vocabulary.js";
-import { quotedWordAt } from "./shell-words.js";
 
 export const MEMORY_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 
@@ -49,6 +50,7 @@ export const MEMORY_CALL = {
   READ: "read",
   KILL: "kill",
   WRITE: "write",
+  READ_FILE: "read-file",
   SNAPSHOT: "snapshot",
 } as const;
 
@@ -150,6 +152,18 @@ interface MemoryHandle {
   readonly name: string;
 }
 
+interface MemoryFiles {
+  readonly write: (handle: MemoryHandle, files: readonly SandboxFile[]) => void;
+  readonly read: (handle: MemoryHandle, path: string, maxBytes: number) => Uint8Array | undefined;
+}
+
+class MemoryBox implements MemoryHandle {
+  constructor(
+    readonly name: string,
+    readonly files: MemoryFiles,
+  ) {}
+}
+
 const ANSWER = {
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
@@ -169,16 +183,6 @@ const MACHINES_IN_USE = {
 } as const;
 
 const sizedOf = Schema.decodeUnknownOption(Schema.Struct({ vcpus: Schema.Number }));
-
-const OCTAL = 8;
-
-const UPLOAD_WRITE = /^\(umask 077 && base64 -d > (.+)\) <<'([A-Z_]+)'$/u;
-
-const UPLOAD_MODE = /^chmod ([0-7]+) (.+)$/u;
-
-const UPLOAD_RUN = /^sh ('[^']+')$/u;
-
-const UPLOAD_SCRIPT_START = "set -e\n";
 
 const EXEC_ARGUMENT_BYTES = 131_072;
 
@@ -316,39 +320,6 @@ function framedLog(job: MemoryShellTierJob): Buffer {
   return Buffer.concat([frame("O", job.stdout), frame("E", job.stderr)]);
 }
 
-function wordOf(text: string): string {
-  return quotedWordAt(text, 0)?.word ?? text;
-}
-
-function stagedOf(script: string): readonly SandboxFile[] {
-  const lines = script.split("\n");
-  const staged: SandboxFile[] = [];
-  let at = 0;
-
-  while (at < lines.length) {
-    const write = UPLOAD_WRITE.exec(lines[at] ?? "");
-    const mode = UPLOAD_MODE.exec(lines[at] ?? "");
-    const last = staged.at(-1);
-    at += 1;
-
-    if (mode !== null && last !== undefined) {
-      staged[staged.length - 1] = { ...last, mode: Number.parseInt(mode[1] ?? "0", OCTAL) };
-    }
-
-    if (write === null) continue;
-    const end = lines.indexOf(write[2] ?? "", at);
-    const encoded = lines.slice(at, end).join("");
-    at = end + 1;
-    staged.push({
-      path: wordOf(write[1] ?? ""),
-      contents: new Uint8Array(Buffer.from(encoded, "base64")),
-      mode: 0,
-    });
-  }
-
-  return staged;
-}
-
 export function memoryCreatedAt(state: MemorySandboxState, now: number): number {
   state.started.last = Math.max(now, state.started.last + 1);
 
@@ -428,6 +399,28 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
 
     return kept;
   };
+
+  const boxFiles: MemoryFiles = {
+    write: (handle, written) => {
+      refused(MEMORY_CALL.WRITE, handle.name);
+      const record = wokenOf(handle);
+
+      for (const file of written) {
+        state.files.push({ name: record.name, running: record.running, file });
+        hooks.written?.(file);
+      }
+    },
+    read: (handle, path, maxBytes) => {
+      refused(MEMORY_CALL.READ_FILE, handle.name);
+      const record = wokenOf(handle);
+
+      return state.files
+        .findLast((each) => each.running === record.running && each.file.path === path)
+        ?.file.contents.slice(0, maxBytes);
+    },
+  };
+
+  const boxOf = (name: string) => new MemoryBox(name, boxFiles);
 
   const stop = (record: MemorySandboxRecord) => {
     record.status = SANDBOX_STATUS.STOPPED;
@@ -577,22 +570,6 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
   };
 
-  const uploadOf = (record: MemorySandboxRecord, command: string) => {
-    const path = UPLOAD_RUN.exec(command)?.[1];
-    const script = path === undefined ? undefined : filesOf(record).get(wordOf(path));
-
-    return script?.startsWith(UPLOAD_SCRIPT_START) === true ? script : undefined;
-  };
-
-  const uploaded = (record: MemorySandboxRecord, script: string) => {
-    for (const file of stagedOf(script)) {
-      state.files.push({ name: record.name, running: record.running, file });
-      hooks.written?.(file);
-    }
-
-    return answered("");
-  };
-
   const shellTierJobOf = (record: MemorySandboxRecord, script: string) => {
     const id = SHELL_TIER_JOB.exec(script)?.[1];
 
@@ -639,15 +616,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     const script = shellTierScriptOf(command);
 
     if (script !== undefined) return shellTierAnswer(record, script);
-    const upload = uploadOf(record, command);
 
-    if (upload === undefined) {
-      throw new Error("the memory provider runs commands through its native commands");
-    }
-
-    refused(MEMORY_CALL.WRITE, record.name);
-
-    return uploaded(record, upload);
+    throw new Error("the memory provider runs commands through its native commands");
   };
 
   const resumed = (record: MemorySandboxRecord) => {
@@ -732,14 +702,14 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
           state.sandboxes.set(name, made);
           state.made.push(made);
 
-          return { instance: { name }, instanceId: name };
+          return { instance: boxOf(name), instanceId: name };
         },
         getById: async (_config, name) =>
           notFound(MEMORY_CALL.GET, name) || hooks.unseen?.(name) === true
             ? null
-            : { instance: { name }, instanceId: name },
+            : { instance: boxOf(name), instanceId: name },
         list: async () =>
-          [...state.sandboxes.keys()].map((name) => ({ instance: { name }, instanceId: name })),
+          [...state.sandboxes.keys()].map((name) => ({ instance: boxOf(name), instanceId: name })),
         destroy: async (_config, name) => {
           await hooks.destroying?.(name);
 
@@ -814,3 +784,17 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
 
   return { provider, commands: onInstance(commands) };
 }
+
+function memoryBoxOf(instance: ProviderInstance): MemoryBox {
+  const box: unknown = instance.getInstance();
+
+  if (!(box instanceof MemoryBox)) throw new Error("not a memory sandbox");
+
+  return box;
+}
+
+export const memoryFileBytes: SandboxFileBytes = {
+  write: async (instance, files) => memoryBoxOf(instance).files.write(memoryBoxOf(instance), files),
+  read: async (instance, path, maxBytes) =>
+    memoryBoxOf(instance).files.read(memoryBoxOf(instance), path, maxBytes),
+};

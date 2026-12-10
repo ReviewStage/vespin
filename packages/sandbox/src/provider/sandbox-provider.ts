@@ -13,6 +13,7 @@ import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { instaboxCommands } from "./instabox-commands.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { sailCommands } from "./sail-commands.js";
@@ -23,8 +24,8 @@ import {
   vercelSnapshotCreated,
   vercelStateOf,
 } from "./states.js";
-import { vercelCommands } from "./vercel-commands.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
+import { vercelCommands } from "./vercel-commands.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
@@ -41,6 +42,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
   classify: vercelRefusal,
+  files: vercelFileBytes,
   stateOf: vercelStateOf,
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
@@ -59,6 +61,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 2,
   classify: sailRefusal,
+  files: sailFileBytes,
   stateOf: sailStateOf,
   vcpusOf: sailVcpusOf,
   createOptions: { tags: false, restoreEnv: false, sizes: true },
@@ -75,6 +78,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
   classify: instaboxRefusal,
+  files: instaboxFileBytes,
   stateOf: instaboxStateOf,
   vcpusOf: instaboxVcpusOf,
   createOptions: { tags: true, restoreEnv: false, sizes: false },

@@ -67,6 +67,11 @@ export interface SandboxService {
     target: SandboxTarget,
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
+  readonly readFile: (
+    target: SandboxTarget,
+    path: string,
+    maxBytes: number,
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
   readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
 }

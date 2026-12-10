@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
@@ -14,6 +15,7 @@ import { computeSandbox } from "../compute-sandbox.js";
 import { onInstance } from "../native-commands.js";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
+import { vercelFileBytes } from "./file-bytes.js";
 import { vercelRefusal } from "./refusals.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 import { vercelCommands } from "./vercel-commands.js";
@@ -214,6 +216,7 @@ it.effect("a deployment with no OIDC context is a refused credential", () =>
       name: "vercel",
       classify: vercelRefusal,
       vcpus: 2,
+      files: vercelFileBytes,
       commands: onInstance(vercelCommands),
     });
 
@@ -403,4 +406,52 @@ it.effect("reopening a Vercel sandbox mid-snapshot meets it ending, never deleti
 
     assert.deepEqual(failed(failure), { tag: "SandboxEnding", retryable: undefined });
   }),
+);
+
+it.effect("files reach the box through Vercel's own write, bytes and mode whole", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+    const written = vi.spyOn(box, "writeFiles").mockResolvedValue();
+    const contents = new Uint8Array([0, 1, 2, 250, 255]);
+
+    yield* (yield* vercelSandbox).writeFiles(NAME, [
+      { path: "/home/agent/.token", contents, mode: 0o600 },
+    ]);
+
+    assert.deepEqual(written.mock.calls[0]?.[0], [
+      { path: "/home/agent/.token", content: contents, mode: 0o600 },
+    ]);
+  }),
+);
+
+it.effect(
+  "a file reads from Vercel's own read, cut at the bound, and a missing one is nothing",
+  () =>
+    Effect.gen(function* () {
+      const box = runningBox();
+      vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+      vi.spyOn(box, "runCommand").mockRejectedValue(new Error("no command carries file bytes"));
+
+      async function* cutShortAfterTheBound() {
+        yield Buffer.from([9, 8]);
+        yield Buffer.from([7, 6, 5]);
+        throw new Error("the read pulled past its bound");
+      }
+
+      vi.spyOn(box, "readFile").mockImplementation(async ({ path }) =>
+        path === "/tmp/out.bin" ? Readable.from(cutShortAfterTheBound()) : null,
+      );
+
+      const sandbox = yield* vercelSandbox;
+
+      assert.deepEqual(
+        {
+          bounded: yield* sandbox.readFile(NAME, "/tmp/out.bin", 3),
+          missing: yield* sandbox.readFile(NAME, "/tmp/none.bin", 3),
+        },
+        { bounded: new Uint8Array([9, 8, 7]), missing: undefined },
+      );
+    }),
 );

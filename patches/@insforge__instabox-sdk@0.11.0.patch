@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ee11c8fec85febd9b7992caa4522fad1d46b775c..59e08c588f79475c3b532ed98437ba505b6c0fb7 100644
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..c0d79199cd0d5ba9303f0c2d524301990e73a5ff 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -246,7 +246,8 @@ mkdir -- "$d"
@@ -98,7 +98,75 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..59e08c588f79475c3b532ed98437ba50
          if (r.exitCode !== 0) throw new CommandExitError(r);
          return r;
        }
-@@ -2787,6 +2830,32 @@ var Sandbox = class _Sandbox {
+@@ -1718,28 +1761,29 @@ var Files = class {
+   async write(path, data, opts = {}) {
+     const bytes = asBytes(data);
+     if (bytes) {
+-      if (await this.writeRoute(path, bytes, opts.signal)) return { path };
++      if (await this.writeRoute(path, bytes, opts.signal, opts.mode)) return { path };
+       if (bytes.length > MAX_FILE_BYTES) throw tooLargeForExec();
+-      await this.writeExec(path, bytes);
++      await this.writeExec(path, bytes, opts.mode);
+       return { path };
+     }
+     const src = asIterable(data);
+     if (await this.routesAvailable(opts.signal)) {
+-      if (await this.writeRoute(path, src, opts.signal)) return { path };
++      if (await this.writeRoute(path, src, opts.signal, opts.mode)) return { path };
+       throw noRoutes();
+     }
+-    await this.writeExec(path, await collect(src, MAX_FILE_BYTES));
++    await this.writeExec(path, await collect(src, MAX_FILE_BYTES), opts.mode);
+     return { path };
+   }
+   /**
+    * Writes over `PUT .../files?parents=true`, which writes a temp file beside the target and renames
+    * it into place once every byte arrived. False when the server has no such route.
+    */
+-  async writeRoute(path, body, signal) {
++  async writeRoute(path, body, signal, mode) {
+     if (!this.http || !this.sandboxId || !this.routes) return false;
+     const abs = await this.absolute(path);
++    const query = mode === void 0 ? { parents: "true" } : { parents: "true", mode: octalMode(mode) };
+     try {
+-      return await this.put(abs, body, { parents: "true" }, signal) !== void 0;
++      return await this.put(abs, body, query, signal) !== void 0;
+     } catch (err) {
+       if (err instanceof InstaboxError && err.code === "not_a_file") {
+         const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
+@@ -1902,7 +1946,7 @@ var Files = class {
+       });
+     }
+   }
+-  async writeExec(path, bytes) {
++  async writeExec(path, bytes, mode) {
+     const p = arg(path);
+     const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
+     const b64 = bytesToBase64(bytes);
+@@ -1917,7 +1961,8 @@ var Files = class {
+         const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
+         if (r2.exitCode !== 0) throw writeError(r2, path);
+       }
+-      const r = await this.commands.exec(`${notDir}mv -f -- ${tmp} ${p}`);
++      const chmod = mode === void 0 ? "" : `chmod ${octalMode(mode)} ${tmp} && `;
++      const r = await this.commands.exec(`${notDir}${chmod}mv -f -- ${tmp} ${p}`);
+       if (r.exitCode !== 0) throw writeError(r, path);
+     } catch (err) {
+       await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
+@@ -2133,6 +2178,12 @@ var Files = class {
+     return r.exitCode === 0;
+   }
+ };
++function octalMode(mode) {
++  if (!Number.isInteger(mode) || mode < 0 || mode > 4095) {
++    throw new InstaboxError("mode must be an integer from 0 to 0o7777", { code: "bad_request" });
++  }
++  return mode.toString(8).padStart(4, "0");
++}
+ function arg(path) {
+   return shellQuote(path.startsWith("-") ? `./${path}` : path);
+ }
+@@ -2787,6 +2838,32 @@ var Sandbox = class _Sandbox {
      } while (cursor);
      return out;
    }
@@ -132,7 +200,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..59e08c588f79475c3b532ed98437ba50
    static async kill(sandboxId, opts = {}) {
      return killMachine(new HttpClient(opts), sandboxId);
 diff --git a/dist/index.d.cts b/dist/index.d.cts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd860d09542a 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49c0bcbd85 100644
 --- a/dist/index.d.cts
 +++ b/dist/index.d.cts
 @@ -585,6 +585,11 @@ interface CommandOptions {
@@ -179,7 +247,16 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd86
  }
  
  interface ComputerUseTool {
-@@ -1274,6 +1288,12 @@ declare class Sandbox {
+@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+ interface WriteOptions {
+     /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
+     signal?: AbortSignal;
++    /** Permission bits of the written file (`0o600`, say); the file keeps the server's default when unset. */
++    mode?: number;
+ }
+ interface ReadStreamOptions {
+     /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
+@@ -1274,6 +1290,12 @@ declare class Sandbox {
      static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
      /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
      static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
@@ -193,7 +270,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd86
      static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
      /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd860d09542a 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..b159b379c8573f31d1216deee0002e49c0bcbd85 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -585,6 +585,11 @@ interface CommandOptions {
@@ -240,7 +317,16 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd86
  }
  
  interface ComputerUseTool {
-@@ -1274,6 +1288,12 @@ declare class Sandbox {
+@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+ interface WriteOptions {
+     /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
+     signal?: AbortSignal;
++    /** Permission bits of the written file (`0o600`, say); the file keeps the server's default when unset. */
++    mode?: number;
+ }
+ interface ReadStreamOptions {
+     /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
+@@ -1274,6 +1290,12 @@ declare class Sandbox {
      static connect(sandboxId: string, opts?: SandboxConnectOpts): Promise<Sandbox>;
      /** Lists your sandboxes (all pages), optionally only those matching `metadata`. */
      static list(opts?: SandboxListOpts): Promise<SandboxInfo[]>;
@@ -254,7 +340,7 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..116bacbbbfd3b10950e7f20e6fc7dd86
      static kill(sandboxId: string, opts?: ConnectionOptions): Promise<boolean>;
      /** A sandbox's recent CPU and memory samples, oldest first (empty while it is not running). Requires machines:read. */
 diff --git a/dist/index.js b/dist/index.js
-index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ce048ad29a38c8d65aadc23e406a00078dbd8b03 100644
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..727e8591024f38d02700ae2a62d7696da251d0a9 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -190,7 +190,8 @@ mkdir -- "$d"
@@ -353,7 +439,75 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ce048ad29a38c8d65aadc23e406a0007
          if (r.exitCode !== 0) throw new CommandExitError(r);
          return r;
        }
-@@ -2731,6 +2774,32 @@ var Sandbox = class _Sandbox {
+@@ -1662,28 +1705,29 @@ var Files = class {
+   async write(path, data, opts = {}) {
+     const bytes = asBytes(data);
+     if (bytes) {
+-      if (await this.writeRoute(path, bytes, opts.signal)) return { path };
++      if (await this.writeRoute(path, bytes, opts.signal, opts.mode)) return { path };
+       if (bytes.length > MAX_FILE_BYTES) throw tooLargeForExec();
+-      await this.writeExec(path, bytes);
++      await this.writeExec(path, bytes, opts.mode);
+       return { path };
+     }
+     const src = asIterable(data);
+     if (await this.routesAvailable(opts.signal)) {
+-      if (await this.writeRoute(path, src, opts.signal)) return { path };
++      if (await this.writeRoute(path, src, opts.signal, opts.mode)) return { path };
+       throw noRoutes();
+     }
+-    await this.writeExec(path, await collect(src, MAX_FILE_BYTES));
++    await this.writeExec(path, await collect(src, MAX_FILE_BYTES), opts.mode);
+     return { path };
+   }
+   /**
+    * Writes over `PUT .../files?parents=true`, which writes a temp file beside the target and renames
+    * it into place once every byte arrived. False when the server has no such route.
+    */
+-  async writeRoute(path, body, signal) {
++  async writeRoute(path, body, signal, mode) {
+     if (!this.http || !this.sandboxId || !this.routes) return false;
+     const abs = await this.absolute(path);
++    const query = mode === void 0 ? { parents: "true" } : { parents: "true", mode: octalMode(mode) };
+     try {
+-      return await this.put(abs, body, { parents: "true" }, signal) !== void 0;
++      return await this.put(abs, body, query, signal) !== void 0;
+     } catch (err) {
+       if (err instanceof InstaboxError && err.code === "not_a_file") {
+         const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
+@@ -1846,7 +1890,7 @@ var Files = class {
+       });
+     }
+   }
+-  async writeExec(path, bytes) {
++  async writeExec(path, bytes, mode) {
+     const p = arg(path);
+     const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
+     const b64 = bytesToBase64(bytes);
+@@ -1861,7 +1905,8 @@ var Files = class {
+         const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
+         if (r2.exitCode !== 0) throw writeError(r2, path);
+       }
+-      const r = await this.commands.exec(`${notDir}mv -f -- ${tmp} ${p}`);
++      const chmod = mode === void 0 ? "" : `chmod ${octalMode(mode)} ${tmp} && `;
++      const r = await this.commands.exec(`${notDir}${chmod}mv -f -- ${tmp} ${p}`);
+       if (r.exitCode !== 0) throw writeError(r, path);
+     } catch (err) {
+       await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
+@@ -2077,6 +2122,12 @@ var Files = class {
+     return r.exitCode === 0;
+   }
+ };
++function octalMode(mode) {
++  if (!Number.isInteger(mode) || mode < 0 || mode > 4095) {
++    throw new InstaboxError("mode must be an integer from 0 to 0o7777", { code: "bad_request" });
++  }
++  return mode.toString(8).padStart(4, "0");
++}
+ function arg(path) {
+   return shellQuote(path.startsWith("-") ? `./${path}` : path);
+ }
+@@ -2731,6 +2782,32 @@ var Sandbox = class _Sandbox {
      } while (cursor);
      return out;
    }

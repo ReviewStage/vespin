@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { cutText, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
@@ -11,7 +10,6 @@ import {
   type ProviderInstance,
 } from "computesdk";
 import { Cause, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
-import { shellWord } from "./command-line.js";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -69,10 +67,6 @@ const STATUS_OF_INSTANCE = {
 
 const INSTANCE_FAILED = "error" satisfies InstanceInfo["status"];
 
-const PROCESS_SAID = { MISSING: /not found \(expired or never started\)/u } as const;
-
-const PROCESS_EXITED = "exited";
-
 const SIZE_UNSUPPORTED: ReadonlySet<string> = new Set(["unknown", "unsupported"]);
 
 const UNKNOWN_EXIT = -1;
@@ -98,8 +92,6 @@ const COMMAND_BOUND = {
 
 const BOUND_PASSED_SAID = "the command outlasted its bound";
 
-const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
-
 const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
 
 const STALE_FILES = {
@@ -121,7 +113,6 @@ const STALE_FILES_SWEEP: CommandAsk = {
   args: [
     "-P",
     SHELL_TIER_ENV_FOLDER,
-    UPLOAD_FOLDER,
     "-mindepth",
     "1",
     "-maxdepth",
@@ -136,14 +127,7 @@ const STALE_FILES_SWEEP: CommandAsk = {
 
 const UNMADE_BOUND = Duration.seconds(30);
 
-const UPLOAD = {
-  BATCH_BYTES: 4 * 1024 * 1024,
-  LINE_CHARS: 76,
-  END: "SANDBOX_UPLOAD_END",
-  BOUND: Duration.minutes(3),
-} as const;
-
-const OCTAL = 8;
+const FILE_BYTES_BOUND = Duration.minutes(3);
 
 const DETAIL_CHARS = 300;
 
@@ -159,6 +143,7 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
   [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
   [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
+  [SANDBOX_CALL.FS_READ]: "web/sandboxReadFile",
   [SANDBOX_CALL.CMD]: "web/sandboxCommand",
   [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
@@ -311,10 +296,6 @@ function ending(call: SandboxCall): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.ENDING) });
 }
 
-function processSaid(refusal: Refused, pattern: RegExp): boolean {
-  return pattern.test(refusal.detail ?? "");
-}
-
 function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
   return Object.values(INSTANCE_SIZE_PROFILES).findLast((profile) => profile.vcpus === vcpus)
     ?.sizeClass;
@@ -322,54 +303,6 @@ function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
 
 function nameOf(target: SandboxTarget): string {
   return Predicate.isString(target) ? target : target.name;
-}
-
-function base64Lines(contents: Uint8Array): string[] {
-  const encoded = Buffer.from(contents).toString("base64");
-  const lines: string[] = [];
-
-  for (let at = 0; at < encoded.length; at += UPLOAD.LINE_CHARS) {
-    lines.push(encoded.slice(at, at + UPLOAD.LINE_CHARS));
-  }
-
-  return lines;
-}
-
-function uploadScript(files: readonly SandboxFile[]) {
-  return [
-    "set -e",
-    `trap 'rm -f "$0"' EXIT`,
-    ...files.flatMap((file) => {
-      const to = shellWord(file.path);
-
-      return [
-        `mkdir -p "$(dirname ${to})"`,
-        `(umask 077 && base64 -d > ${to}) <<'${UPLOAD.END}'`,
-        ...base64Lines(file.contents),
-        UPLOAD.END,
-        `chmod ${file.mode.toString(OCTAL)} ${to}`,
-      ];
-    }),
-  ].join("\n");
-}
-
-function uploadBatches(files: readonly SandboxFile[]): readonly (readonly SandboxFile[])[] {
-  const batches: SandboxFile[][] = [];
-  let bytes = 0;
-
-  for (const file of files) {
-    const last = batches.at(-1);
-
-    if (last === undefined || bytes + file.contents.length > UPLOAD.BATCH_BYTES) {
-      batches.push([file]);
-      bytes = file.contents.length;
-    } else {
-      last.push(file);
-      bytes += file.contents.length;
-    }
-  }
-
-  return batches;
 }
 
 export type SandboxStateReader = (
@@ -390,6 +323,20 @@ export type SandboxSessionReader = (
 export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export type SnapshotCreatedReader = (taken: TakenSnapshot) => boolean;
+
+export interface SandboxFileBytes {
+  readonly write: (
+    instance: ProviderInstance,
+    files: readonly SandboxFile[],
+    signal: AbortSignal,
+  ) => Promise<void>;
+  readonly read: (
+    instance: ProviderInstance,
+    path: string,
+    maxBytes: number,
+    signal: AbortSignal,
+  ) => Promise<Uint8Array | undefined>;
+}
 
 export interface SandboxCreateOptions {
   readonly tags: boolean;
@@ -417,6 +364,7 @@ export interface ComputeSandboxConfig {
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
+  readonly files: SandboxFileBytes;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -797,36 +745,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (input.close) yield* called(SANDBOX_CALL.CMD, (signal) => stdin.closed(signal));
     });
 
-  const batchUploaded = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    Effect.gen(function* () {
-      const script = `${UPLOAD_FOLDER}/${randomUUID()}.sh`;
-
-      yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.filesystem.writeFile(script, uploadScript(files)),
-      );
-
-      const written = yield* called(SANDBOX_CALL.FS_WRITE, () =>
-        instance.runCommand(`sh ${shellWord(script)}`, {
-          timeout: Duration.toMillis(UPLOAD.BOUND),
-        }),
-      );
-
-      if (written.exitCode !== 0) {
-        return yield* unavailable(SANDBOX_CALL.FS_WRITE, said(written.stderr));
-      }
-    });
-
   const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    Effect.forEach(uploadBatches(files), (batch) => batchUploaded(instance, batch), {
-      discard: true,
-    }).pipe(
+    called(SANDBOX_CALL.FS_WRITE, (signal) => config.files.write(instance, files, signal)).pipe(
       Effect.timeoutOrElse({
-        duration: UPLOAD.BOUND,
+        duration: FILE_BYTES_BOUND,
         orElse: () =>
           Effect.fail(
             unavailable(
               SANDBOX_CALL.FS_WRITE,
-              `writing ${files.length} files outlasted ${Duration.format(UPLOAD.BOUND)}`,
+              `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
             ),
           ),
       }),
@@ -835,6 +762,24 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
     Effect.flatMap(reached(SANDBOX_CALL.FS_WRITE, target), (instance) =>
       uploadedTo(instance, files),
+    );
+
+  const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
+    Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
+      called(SANDBOX_CALL.FS_READ, (signal) =>
+        config.files.read(instance, path, maxBytes, signal),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: FILE_BYTES_BOUND,
+          orElse: () =>
+            Effect.fail(
+              unavailable(
+                SANDBOX_CALL.FS_READ,
+                `reading a file outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+              ),
+            ),
+        }),
+      ),
     );
 
   const activityOver = (activity: ProviderActivity): SandboxActivity => ({
@@ -945,6 +890,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ),
       ),
     writeFiles: (target, files) => neutral(uploaded(target, files)),
+    readFile: (target, path, maxBytes) => neutral(readOf(target, path, maxBytes)),
     snapshot: (target) =>
       neutral(
         Effect.gen(function* () {
