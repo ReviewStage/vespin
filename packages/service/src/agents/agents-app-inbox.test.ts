@@ -734,17 +734,25 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a connect settles the open setup card its member holds for that provider, and its agent hears it connected",
+    "a connect settles the open setup card for that provider only as the member it waits on, and its agent hears it connected",
     () =>
       Effect.gen(function* () {
-        const { owner, post, read, transcript, run } = yield* openInbox();
+        const { owner, other, task, post, read, transcript, run } = yield* openInbox();
         const asked = yield* post(CONNECT_GMAIL);
         assert.ok(Result.isSuccess(asked));
+        yield* joinWorkspace(task.workspaceId, other);
+        yield* updateTask(owner, task.id, { assigneeId: other });
+
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === asked.success.id)?.status,
+        );
 
         yield* run(settleSetupAsks(owner, "gmail"));
+        const afterOwner = yield* status;
+        yield* run(settleSetupAsks(other, "gmail"));
 
-        const item = (yield* read()).items.find((each) => each.id === asked.success.id);
-        assert.equal(item?.status, INBOX_STATUS.ANSWERED);
+        assert.deepEqual([afterOwner, yield* status], [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED]);
         assert.ok(
           (yield* transcript()).lines.some((line) => line?.includes(": connected: gmail.")),
         );

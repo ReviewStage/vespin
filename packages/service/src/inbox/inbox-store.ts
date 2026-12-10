@@ -912,7 +912,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
         .where(
           and(
-            eq(inboxItem.userId, userId),
+            sql`${WAITS_ON} = ${userId}`,
             eq(inboxItem.status, INBOX_STATUS.OPEN),
             ASK_KEPT_OPEN,
             sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,

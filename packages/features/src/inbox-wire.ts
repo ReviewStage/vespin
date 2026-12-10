@@ -1644,7 +1644,9 @@ export function inboxAnswersRefusal(
     case INBOX_ASK.SETUP:
       if (answers.reply !== INBOX_REPLY.DECLINED) return NOT_TAKEN;
 
-      return saysAny(words, files) ? SETUP_TAKES_NO_WORDS : undefined;
+      return answers.values !== undefined || answers.choices !== undefined || saysAny(words, files)
+        ? SETUP_TAKES_NO_WORDS
+        : undefined;
   }
 }
 

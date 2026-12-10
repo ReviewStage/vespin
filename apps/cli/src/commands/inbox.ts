@@ -170,6 +170,8 @@ function askLines(read: InboxReadAsk, thread: string): readonly string[] {
         ),
         `Answer: vespin inbox answer ${thread} -F values.json, with {"<field>": <value>, ...}`,
       ];
+    case INBOX_ASK.SETUP:
+      return [`Set up: ${ask.title}`, "Answer it on its card in the app."];
   }
 }
 
