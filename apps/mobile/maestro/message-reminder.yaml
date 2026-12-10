@@ -167,9 +167,10 @@ env:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/slow-search.yaml
     env:
       ELEMENT: "Merge #128 now\\?"
+      TIMES: "40"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

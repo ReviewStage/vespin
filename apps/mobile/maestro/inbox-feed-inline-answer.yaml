@@ -20,9 +20,10 @@ appId: dev.vespin.ios
       ELEMENT: "Verify the digest's sender domain"
       TIMES: "30"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/slow-search.yaml
     env:
-      ELEMENT: "Verify the digest's sender domain"
+      ELEMENT: "Add the three DNS records.*"
+      TIMES: "6"
 - assertVisible: "Add the three DNS records.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -33,9 +34,10 @@ appId: dev.vespin.ios
       ELEMENT: "Cut the release\\?"
       TIMES: "30"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/slow-reveal.yaml
     env:
-      ELEMENT: "Cut the release\\?"
+      ID: "feed-card-composer-field"
+      BELOW: "Wait for rounding"
 - assertVisible: "Cut it now"
 - assertVisible: "Wait for rounding"
 - assertVisible:
@@ -61,13 +63,15 @@ appId: dev.vespin.ios
       ELEMENT: "Invite limits"
       TIMES: "30"
 - runFlow:
-    file: subflows/scroll-to.yaml
+    file: subflows/slow-search.yaml
     env:
-      ELEMENT: "Invite limits"
-- scrollUntilVisible:
-    element: "Reply-to address.*"
-    direction: DOWN
-    timeout: 30000
+      ELEMENT: "Reply-to address.*"
+      TIMES: "10"
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Reply-to address.*"
 - assertVisible: "Invites a member may send a day.*"
 - waitForAnimationToEnd:
     timeout: 5000
