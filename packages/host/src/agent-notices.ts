@@ -29,7 +29,7 @@ import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterFilterOf, nextDueAt } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { markdownPlainText } from "@repo/features/markdown-plain-text";
+import { plainWords } from "@repo/features/plain-words";
 import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -404,7 +404,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       doors.post({
         subject: { kind: NOTICE_KIND.LATER_DUE, laterId: row.id },
         title: FEED_NEED_WORDS[FEED_NEED.REMINDER],
-        body: markdownPlainText(row.subject.preview),
+        body: plainWords(row.subject.preview),
         onClick: () => dependencies.open(place),
       });
     }

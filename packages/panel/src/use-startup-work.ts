@@ -1,5 +1,6 @@
 import type { AppState } from "@repo/host/app-state";
 import { sessionReplayBootstrap } from "@repo/host/app-state";
+import { loadMarkdown } from "@repo/ui/markdown";
 import { useCallback, useEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { usePrefetchEditorBundle } from "./bundle-loader.js";
@@ -60,6 +61,7 @@ export function usePrefetchBundles(): void {
   useWhenIdle(() => {
     prefetchEditorBundle();
     prefetchMarkdownHtmlParser();
+    void loadMarkdown();
     void prefetchAgentPlaces();
   }, IDLE_TIMEOUT_MS.PREFETCH);
 }
