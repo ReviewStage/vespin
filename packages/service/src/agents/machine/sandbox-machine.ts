@@ -19,6 +19,7 @@ import {
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
+import { recordSessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
@@ -90,6 +91,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import { carriesSourceWork } from "../coder-host/source-missed.js";
 import {
   githubCommandEnv,
   githubCredentialFiles,
@@ -1089,6 +1091,15 @@ function machineOver(
       const opened = yield* openedFromFirst(agent, sessionId, attempts, checkout);
 
       if (Result.isFailure(opened)) return yield* Effect.fail(opened.failure);
+      const { created, from } = opened.success;
+
+      if (created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE) {
+        yield* recordSessionSourceMissed(sessionId, yield* DateTime.nowAsDate).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a session's missed source was not recorded: ${failure._tag}`),
+          ),
+        );
+      }
 
       return opened.success;
     });
@@ -1200,6 +1211,8 @@ function machineOver(
               checkoutPath: SANDBOX_LAYOUT.checkoutPath,
               finishCheckout,
               path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
+              sourceMissed:
+                created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
             },
             beside,
           );

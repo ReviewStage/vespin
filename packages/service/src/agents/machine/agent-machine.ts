@@ -165,6 +165,7 @@ export interface OpenedPlace {
   readonly checkoutPath: string;
   readonly finishCheckout: Effect.Effect<void, { readonly _tag: string }>;
   readonly path?: LaunchPath;
+  readonly sourceMissed?: boolean;
 }
 
 export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
