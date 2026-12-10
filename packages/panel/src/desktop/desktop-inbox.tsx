@@ -9,7 +9,6 @@ import {
   FILL_ELEMENT,
   Fill,
   TOOLBAR_CORNERS,
-  TOOLBAR_INSET,
   Toolbar,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -256,7 +255,7 @@ const DrawnInbox = memo(function DrawnInbox({
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} end={TOOLBAR_INSET.COLUMN} />
+    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} />
   );
 
   const openLater = laterOpener({

@@ -1562,6 +1562,11 @@ body,
   --ui-toolbar-end-at: var(--column-inset);
 }
 
+.desktop-shell:not([data-panel-toggle="true"]) .desktop-task[data-page="inbox"],
+.desktop-shell .desktop-task[data-page="inbox"][data-panel-open="true"] {
+  --ui-toolbar-end-at: initial;
+}
+
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .ui-pane-bar {
   padding-block: var(--ui-space-2) calc(var(--ui-tight-gap) - 1px);
 }
