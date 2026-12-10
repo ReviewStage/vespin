@@ -124,6 +124,12 @@ function holds(
   );
 }
 
+function heldIdOf(keys: ProviderKeysAnswer, provider: ModelProvider, kind: string | undefined) {
+  const credentials = providersJson(keys).find((row) => row.provider === provider)?.credentials;
+
+  return credentials?.find((credential) => credential.kind === kind)?.id ?? undefined;
+}
+
 function notHeld(provider: ModelProvider, plan: boolean, id: string | undefined) {
   const name = credentialNameOf(provider, plan);
 
@@ -268,6 +274,7 @@ const removeCommand = Command.make(
       const before = yield* askService(hosted.account.providerKeys, undefined);
 
       if (!holds(before, provider, plan, named)) return yield* notHeld(provider, plan, named);
+      const subscriptionId = plan ? (named ?? heldIdOf(before, provider, kind)) : named;
       const name = credentialNameOf(provider, plan);
       yield* confirmOrYes(`Remove your ${name}? Agents it pays for stop running on it.`, yes);
 
@@ -275,7 +282,7 @@ const removeCommand = Command.make(
         query: {
           provider,
           ...(plan && kind !== undefined ? { kind } : undefined),
-          ...(named === undefined ? undefined : { subscriptionId: named }),
+          ...(subscriptionId === undefined ? undefined : { subscriptionId }),
         },
       });
 

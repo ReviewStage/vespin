@@ -23,5 +23,5 @@ export function listsProvidersByHand(file: string): boolean {
 }
 
 export function namesProviderSet(text: string): boolean {
-  return [...PROVIDER_SETS].some((set) => text.includes(`${set}.`));
+  return [...PROVIDER_SETS].some((set) => new RegExp(`\\b${set}\\s*\\.`, "u").test(text));
 }
