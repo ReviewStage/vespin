@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, hkdfSync, randomUUID } from "node:crypto";
 import {
   type CommandAsk,
   type CommandRun,
@@ -7,8 +7,9 @@ import {
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
-import { Data, Duration, Effect, Redacted, type Scope } from "effect";
+import { Context, Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
+import { authSecrets } from "../auth/auth-deployment.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const SANDBOX_SERVICE_PORT = {
@@ -25,14 +26,15 @@ export const PORT_PROXY = {
   MARK_HEADER: "x-vespin-port-proxy",
   AUTH_HEADER: "x-vespin-proxy-auth",
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/port-proxy`,
+  BEARER_FILE: `${SANDBOX_STATE_FOLDER}/port-proxy/bearer`,
+  BEARER_MODE: 0o600,
+  BEARER_INFO: "vespin port-proxy bearer v1",
   WAIT_TENTHS: 50,
   BEARER_BYTES: 32,
   OPEN_TIMEOUT: Duration.seconds(10),
 } as const;
 
 const PORT_PROXY_START_EXIT = { NOT_STARTED: 6 } as const;
-
-const MINTED_BEARER = /^[A-Za-z0-9_-]{43}$/u;
 
 export const PORT_PROXY_SOURCE = `"use strict";
 const http = require("node:http");
@@ -42,10 +44,18 @@ const fs = require("node:fs");
 const [listen, bearerFile, mark] = process.argv.slice(-3).map(String);
 const own = Number(listen);
 const digest = (text) => crypto.createHash("sha256").update(text).digest();
-const held = digest(fs.readFileSync(bearerFile, "utf8").trim());
+const held = () => {
+  try {
+    const bearer = fs.readFileSync(bearerFile, "utf8").trim();
+    return bearer === "" ? undefined : digest(bearer);
+  } catch {
+    return undefined;
+  }
+};
 const admitted = (headers) => {
   const offered = headers["${PORT_PROXY.AUTH_HEADER}"];
-  return typeof offered === "string" && crypto.timingSafeEqual(digest(offered), held);
+  const bearer = held();
+  return typeof offered === "string" && bearer !== undefined && crypto.timingSafeEqual(digest(offered), bearer);
 };
 const targetOf = (headers) => {
   const port = Number(headers["${PORT_PROXY.TARGET_HEADER}"]);
@@ -110,15 +120,12 @@ const SOURCE_HASH = createHash("sha256").update(PORT_PROXY_SOURCE).digest("hex")
 
 const START_SCRIPT = [
   "set -u",
-  'source="$1" hash="$2" port="$3" dir="$HOME/$4" bytes="$5"',
+  'source="$1" hash="$2" port="$3" dir="$HOME/$4"',
   `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
   'mkdir -p "$dir" && chmod 700 "$dir"',
   'exec 9>"$dir/start.lock"',
   "flock -w 30 9 || exit",
-  'bearer="$dir/bearer"',
-  'if [ ! -s "$bearer" ]; then',
-  `  (umask 077 && head -c "$bytes" /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\\n' >"$bearer.new" && mv "$bearer.new" "$bearer")`,
-  "fi",
+  'bearer="$HOME/$5"',
   'script="$dir/port-proxy-$hash.cjs"',
   'pid=$(cat "$dir/pid" 2>/dev/null)',
   `cmdline=$(tr '\\0' '\\n' <"/proc/$pid/cmdline" 2>/dev/null)`,
@@ -138,7 +145,7 @@ const START_SCRIPT = [
   "    sleep 0.1",
   "  done",
   "fi",
-  'cat "$bearer"',
+  `printf '%s\\n' "$bearer"`,
 ].join("\n");
 
 export class PortProxyRefused extends Data.TaggedError("PortProxyRefused")<{
@@ -151,6 +158,11 @@ export class PortProxyRefused extends Data.TaggedError("PortProxyRefused")<{
       : `the sandbox's port proxy refused with ${this.status}: ${this.detail}`;
   }
 }
+
+export const PortProxyKey = Context.Reference<Redacted.Redacted | undefined>(
+  "@repo/service/PortProxyKey",
+  { defaultValue: () => authSecrets(process.env).sessionSecret },
+);
 
 export interface PortProxy {
   readonly url: string;
@@ -168,16 +180,64 @@ function startPortProxy(): CommandAsk {
       SOURCE_HASH,
       String(PORT_PROXY.PORT),
       PORT_PROXY.STATE_DIRECTORY,
-      String(PORT_PROXY.BEARER_BYTES),
+      PORT_PROXY.BEARER_FILE,
     ],
   };
 }
 
-function portProxyBearerOf(run: CommandRun): Redacted.Redacted<string> | undefined {
+function bearerFileOf(run: CommandRun): string | undefined {
   if (run.exitCode !== 0) return undefined;
-  const bearer = run.stdout.trim().split("\n").at(-1) ?? "";
+  const path = run.stdout.trim().split("\n").at(-1) ?? "";
 
-  return MINTED_BEARER.test(bearer) ? Redacted.make(bearer) : undefined;
+  return path.startsWith("/") && path.endsWith(`/${PORT_PROXY.BEARER_FILE}`) ? path : undefined;
+}
+
+function portProxyBearer(
+  key: Redacted.Redacted,
+  running: SandboxRunning,
+): Redacted.Redacted<string> {
+  const derived = hkdfSync(
+    "sha256",
+    Redacted.value(key),
+    JSON.stringify([running.name, running.running]),
+    PORT_PROXY.BEARER_INFO,
+    PORT_PROXY.BEARER_BYTES,
+  );
+
+  return Redacted.make(Buffer.from(derived).toString("base64url"));
+}
+
+function bearerPlaced(staged: string, bearerFile: string): CommandAsk {
+  return { command: "mv", args: ["-f", "--", staged, bearerFile] };
+}
+
+function stagedDropped(staged: string): CommandAsk {
+  return { command: "rm", args: ["-f", "--", staged] };
+}
+
+function bearerWritten(
+  api: SandboxService,
+  running: SandboxRunning,
+  bearerFile: string,
+  bearer: Redacted.Redacted<string>,
+): Effect.Effect<void, SandboxError | PortProxyRefused> {
+  const staged = `${bearerFile}.staged-${randomUUID()}`;
+
+  return Effect.gen(function* () {
+    yield* api.writeFiles(running, [
+      {
+        path: staged,
+        contents: new TextEncoder().encode(Redacted.value(bearer)),
+        mode: PORT_PROXY.BEARER_MODE,
+      },
+    ]);
+
+    const placed = yield* api.run(running, bearerPlaced(staged, bearerFile));
+
+    if (placed.exitCode !== 0) {
+      return yield* new PortProxyRefused({ detail: "the bearer was not put in place" });
+    }
+  }).pipe(Effect.onError(() => Effect.ignore(api.run(running, stagedDropped(staged)))));
 }
 
 export function isSandboxServicePort(port: number): boolean {
@@ -189,11 +249,20 @@ export function openPortProxy(
   running: SandboxRunning,
 ): Effect.Effect<PortProxy, SandboxError | PortProxyRefused> {
   return Effect.gen(function* () {
-    const bearer = portProxyBearerOf(yield* api.run(running, startPortProxy()));
+    const key = yield* PortProxyKey;
 
-    if (bearer === undefined) {
+    if (key === undefined) {
+      return yield* new PortProxyRefused({ detail: "the service holds no key for its bearer" });
+    }
+
+    const bearerFile = bearerFileOf(yield* api.run(running, startPortProxy()));
+
+    if (bearerFile === undefined) {
       return yield* new PortProxyRefused({ detail: "the proxy did not start" });
     }
+
+    const bearer = portProxyBearer(key, running);
+    yield* bearerWritten(api, running, bearerFile, bearer);
 
     const route = yield* api.route(running, PORT_PROXY.PORT);
 
@@ -208,12 +277,22 @@ export function portProxyHeaders(proxy: PortProxy, port: number) {
   };
 }
 
-function proxyAddress(proxy: PortProxy, path: string, scheme: "http" | "ws"): URL {
-  const address = new URL(path, proxy.url);
+function proxyAddress(
+  proxy: PortProxy,
+  path: string,
+  scheme: "http" | "ws",
+): Effect.Effect<URL, PortProxyRefused> {
+  return Effect.suspend(() => {
+    const address = new URL(path, proxy.url);
 
-  if (scheme === "ws") address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+    if (address.origin !== new URL(proxy.url).origin) {
+      return Effect.fail(new PortProxyRefused({ detail: "the path left the proxy's origin" }));
+    }
 
-  return address;
+    if (scheme === "ws") address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+
+    return Effect.succeed(address);
+  });
 }
 
 export function proxyFetch(
@@ -221,24 +300,26 @@ export function proxyFetch(
   port: number,
   path: string,
 ): Effect.Effect<Response, PortProxyRefused> {
-  return Effect.tryPromise({
-    try: (signal) =>
-      fetch(proxyAddress(proxy, path, "http"), {
-        headers: portProxyHeaders(proxy, port),
-        redirect: "manual",
-        signal,
-      }),
-    catch: () => new PortProxyRefused({ detail: "the request failed" }),
-  });
+  return Effect.flatMap(proxyAddress(proxy, path, "http"), (address) =>
+    Effect.tryPromise({
+      try: (signal) =>
+        fetch(address, {
+          headers: portProxyHeaders(proxy, port),
+          redirect: "manual",
+          signal,
+        }),
+      catch: () => new PortProxyRefused({ detail: "the request failed" }),
+    }),
+  );
 }
 
 function openedSocket(
   proxy: PortProxy,
   port: number,
-  path: string,
+  address: URL,
 ): Effect.Effect<WebSocket, PortProxyRefused> {
   return Effect.callback<WebSocket, PortProxyRefused>((resume) => {
-    const socket = new WebSocket(proxyAddress(proxy, path, "ws"), {
+    const socket = new WebSocket(address, {
       headers: portProxyHeaders(proxy, port),
       handshakeTimeout: Duration.toMillis(PORT_PROXY.OPEN_TIMEOUT),
     });
@@ -271,8 +352,10 @@ export function proxySocket(
   port: number,
   path: string,
 ): Effect.Effect<WebSocket, PortProxyRefused, Scope.Scope> {
-  return Effect.acquireRelease(openedSocket(proxy, port, path), (open) =>
-    Effect.sync(() => open.close()),
+  return Effect.flatMap(proxyAddress(proxy, path, "ws"), (address) =>
+    Effect.acquireRelease(openedSocket(proxy, port, address), (open) =>
+      Effect.sync(() => open.close()),
+    ),
   );
 }
 
@@ -282,13 +365,7 @@ export function proxyRequest(
   path: string,
   init: RequestInit & { readonly duplex?: "half" },
 ): Effect.Effect<Response, PortProxyRefused> {
-  return Effect.suspend(() => {
-    const address = proxyAddress(proxy, path, "http");
-
-    if (address.origin !== new URL(proxy.url).origin) {
-      return Effect.fail(new PortProxyRefused({ detail: "the path left the proxy's origin" }));
-    }
-
+  return Effect.flatMap(proxyAddress(proxy, path, "http"), (address) => {
     const headers = new Headers(init.headers);
 
     for (const [name, value] of Object.entries(portProxyHeaders(proxy, port)))
