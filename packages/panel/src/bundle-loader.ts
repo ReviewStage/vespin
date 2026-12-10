@@ -6,6 +6,7 @@ import type { DiffViewModule } from "./diff-view/contract.js";
 import type { FileTreeModule } from "./file-tree/contract.js";
 import type { PdfModule } from "./pdf/contract.js";
 import type { TerminalModule } from "./terminal/contract.js";
+import { IDLE_TIMEOUT_MS, useWhenIdle } from "./use-when-idle.js";
 
 export type BundleImporter<A> = () => Promise<A>;
 
@@ -85,6 +86,20 @@ export const SideBundlesContext = createContext<SideBundles>(SIDE_BUNDLES);
 
 export function useSideBundles(): SideBundles {
   return useContext(SideBundlesContext);
+}
+
+export function useWarmComposerWhenIdle(): void {
+  const client = useQueryClient();
+  const { descriptionEditor } = useSideBundles();
+
+  const warm = useCallback(() => {
+    void client.fetchQuery(descriptionEditor).then(
+      (module) => module.warmComposer(),
+      () => undefined,
+    );
+  }, [client, descriptionEditor]);
+
+  useWhenIdle(warm, IDLE_TIMEOUT_MS.PREFETCH);
 }
 
 export function usePrefetchEditorBundle(): () => void {

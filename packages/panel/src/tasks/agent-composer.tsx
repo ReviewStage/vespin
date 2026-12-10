@@ -36,7 +36,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { usePrefetchEditorBundle } from "../bundle-loader.js";
+import { usePrefetchEditorBundle, useWarmComposerWhenIdle } from "../bundle-loader.js";
 import { useConnected } from "../connection.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { modEnterSends } from "../enter-sends.js";
@@ -746,6 +746,7 @@ export function UnopenedAgentComposer({
   const prefetchEditor = usePrefetchEditorBundle();
 
   useEffect(() => prefetchEditor(), [prefetchEditor]);
+  useWarmComposerWhenIdle();
 
   return (
     <ComposerCard

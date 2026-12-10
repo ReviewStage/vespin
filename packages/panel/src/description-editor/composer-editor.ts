@@ -1360,6 +1360,29 @@ export function messageClipboard(
 
 const PARKED_MOST = 32;
 
+const NOTHING = (): undefined => undefined;
+
+const WARMING: ComposerEditorProps = {
+  text: "",
+  skills: NO_SKILLS,
+  maxLength: 1,
+  label: "",
+  className: EDITOR_CLASS,
+  focus: false,
+  onDraft: NOTHING,
+  onKey: () => false,
+  onEnter: NOTHING,
+  onPasteFiles: () => false,
+  onTrigger: NOTHING,
+  drawChip: () => NOTHING,
+  files: NO_FILES,
+  drawFile: () => NOTHING,
+  fileCopies: { copied: NOTHING, pasted: NOTHING, linked: NOTHING, copiedAlone: NOTHING },
+  mentions: { onTrigger: NOTHING, drawMention: () => NOTHING, pasted: NOTHING },
+};
+
+const warmth = { warmed: false };
+
 function blankState(editor: Editor): EditorState {
   return EditorState.create({ schema: editor.schema, plugins: editor.state.plugins });
 }
@@ -1519,4 +1542,10 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
     resume: (draft) => resumed(editor, state, parked, draft),
     destroy: () => editor.destroy(),
   };
+}
+
+export function warmComposer(): void {
+  if (warmth.warmed) return;
+  warmth.warmed = true;
+  mountComposer(document.createElement("div"), WARMING).destroy();
 }
