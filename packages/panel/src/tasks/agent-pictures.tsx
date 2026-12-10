@@ -327,8 +327,8 @@ export function ShownPictures({
 
 interface ChatPictureDoor {
   readonly door: AgentPictureDoor;
-  readonly byId: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
-  readonly open: (id: string) => void;
+  readonly byKey: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
+  readonly open: (key: string) => void;
 }
 
 const ChatPicturesContext = createContext<ChatPictureDoor | undefined>(undefined);
@@ -337,7 +337,7 @@ export function ChatPictures({
   shown,
   children,
 }: {
-  shown: readonly ShownPicture[];
+  shown: readonly (ShownPicture & { readonly key: string })[];
   children: ReactNode;
 }): ReactNode {
   const door = useContext(AgentPicturesContext);
@@ -357,8 +357,12 @@ export function ChatPictures({
 
     return {
       door,
-      byId: new Map(kept.map((each) => [each.picture.id, each] as const)),
-      open: (id: string) => open(items, id),
+      byKey: new Map(kept.map((each) => [each.key, each] as const)),
+      open: (key: string) => {
+        const id = kept.find((each) => each.key === key)?.picture.id;
+
+        if (id !== undefined) open(items, id);
+      },
     };
   }, [door, shown, open]);
 
@@ -377,7 +381,7 @@ export function useChatPictureDrawer(): ((address: string) => ReactNode | undefi
     if (chat === undefined) return undefined;
 
     return (address: string) => {
-      const shown = chat.byId.get(address);
+      const shown = chat.byKey.get(address);
 
       return shown === undefined ? undefined : (
         <ShownOne door={chat.door} shown={shown} onOpen={() => chat.open(address)} />

@@ -4,7 +4,7 @@ import { trimmedWithoutPictures } from "./inbox-attachment-link.js";
 
 function piecesOf(written: string) {
   const cut = trimmedWithoutPictures(written, (destination) => destination.endsWith(".png"));
-  const names = [...cut.places.keys()];
+  const names = [...written.matchAll(/\]\(([^ )]+)/gu)].map((match) => match[1] ?? "");
 
   return chatPieces(cut.text, names, (name) => cut.places.get(name)).map((piece) =>
     piece.kind === CHAT_PIECE.WORDS ? piece.text.trim() : piece.pictures,
@@ -23,6 +23,11 @@ describe("chatPieces", () => {
       case: "pictures in paragraphs of their own stand apart",
       written: "First.\n\n![one](a.png)\n\n![two](b.png)\n\nThen words.",
       pieces: ["First.", ["a.png"], ["b.png"], "Then words."],
+    },
+    {
+      case: "a picture written inside a line after the words, keeping the line whole",
+      written: "Look at *this ![one](a.png) part* here.",
+      pieces: ["Look at *this  part* here.", ["a.png"]],
     },
   ])("places $case", ({ written, pieces }) => {
     expect(piecesOf(written)).toEqual(pieces);

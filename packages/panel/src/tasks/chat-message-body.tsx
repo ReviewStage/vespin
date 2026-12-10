@@ -26,11 +26,12 @@ function managerWords(text: string, pictureRows: boolean): ReactNode {
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
 interface PlacedShown extends ShownPicture {
+  readonly key: string;
   readonly at: number | undefined;
 }
 
 function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
-  return message.attachments.flatMap((file): PlacedShown[] => {
+  const kept = message.attachments.flatMap((file): PlacedShown[] => {
     if (!("id" in file)) return [];
     const { id, mediaType, width, height, byteCount, at } = file;
     const picture = keptPictureOf({ id, mediaType, width, height, byteCount });
@@ -38,26 +39,43 @@ function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
     if (Option.isNone(picture)) return [];
     const caption = file.caption ?? "";
 
-    return [{ picture: picture.value, name: file.name ?? caption, caption, at }];
+    return [{ key: id, picture: picture.value, name: file.name ?? caption, caption, at }];
   });
+
+  return kept.map((each, index) => ({ ...each, key: String(index) }));
 }
 
 function markdownMarker(shown: PlacedShown): string {
   const alt = (shown.caption === "" ? shown.name : shown.caption).replaceAll(/[\\[\]]/gu, "\\$&");
   const title = shown.caption.replaceAll(/["\\]/gu, "\\$&");
-  const id = shown.picture?.id ?? "";
 
-  return title === "" ? `![${alt}](<${id}>)` : `![${alt}](<${id}> "${title}")`;
+  return title === "" ? `![${alt}](<${shown.key}>)` : `![${alt}](<${shown.key}> "${title}")`;
 }
 
-function wordsWithPictures(text: string, shown: readonly PlacedShown[]): string {
-  return chatPieces(text, shown, (each) => each.at)
-    .map((piece) =>
-      piece.kind === CHAT_PIECE.WORDS
-        ? piece.text.trim()
-        : piece.pictures.map(markdownMarker).join("\n"),
-    )
-    .join("\n\n");
+interface PlacedWords {
+  readonly markdown: string;
+  readonly ordered: readonly PlacedShown[];
+}
+
+function wordsWithPictures(text: string, shown: readonly PlacedShown[]): PlacedWords {
+  const pieces = chatPieces(text, shown, (each) => each.at);
+
+  return {
+    markdown: pieces
+      .map((piece) =>
+        piece.kind === CHAT_PIECE.WORDS
+          ? piece.text.trim()
+          : piece.pictures.map(markdownMarker).join("\n"),
+      )
+      .join("\n\n"),
+    ordered: pieces.flatMap((piece) => (piece.kind === CHAT_PIECE.PICTURES ? piece.pictures : [])),
+  };
+}
+
+function lonePageLink(text: string): boolean {
+  const link = readMarkdownLink(text);
+
+  return link !== undefined && loneLinkOf(link.target)?.kind === LONE_LINK.PAGE;
 }
 
 function fileChipsOf(
@@ -96,7 +114,7 @@ export function ChatMessageBody({
   const shown = shownOf(message);
   const files = fileChipsOf(message, shown);
 
-  if (message.text === "" || shown.length === 0) {
+  if (message.text === "" || shown.length === 0 || lonePageLink(message.text)) {
     return children({
       files:
         shown.length === 0 && files.length === 0 ? null : (
@@ -109,6 +127,8 @@ export function ChatMessageBody({
     });
   }
 
+  const placed = wordsWithPictures(message.text, shown);
+
   return children({
     files:
       files.length === 0 ? null : (
@@ -117,9 +137,7 @@ export function ChatMessageBody({
         </div>
       ),
     words: (
-      <ChatPictures shown={shown}>
-        {managerWords(wordsWithPictures(message.text, shown), true)}
-      </ChatPictures>
+      <ChatPictures shown={placed.ordered}>{managerWords(placed.markdown, true)}</ChatPictures>
     ),
   });
 }

@@ -459,7 +459,11 @@ const editSaidText = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(inboxMessage)
-        .set({ text: wellFormedText(text), editedAt: now })
+        .set({
+          text: wellFormedText(text),
+          editedAt: now,
+          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
+        })
         .where(
           and(
             eq(chatColumns.agentId, agentId),
@@ -527,7 +531,11 @@ const editOwnText = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(inboxMessage)
-        .set({ text: wellFormedText(text), editedAt: now })
+        .set({
+          text: wellFormedText(text),
+          editedAt: now,
+          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
+        })
         .where(
           and(
             eq(chatColumns.agentId, agentId),
