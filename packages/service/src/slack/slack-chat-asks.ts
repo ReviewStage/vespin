@@ -10,6 +10,7 @@ import {
   INBOX_ASK_STATUS,
   INBOX_REPLY,
   INBOX_STATUS,
+  type InboxAnswers,
   type InboxAskStatus,
   type InboxField,
   type InboxItem,
@@ -29,7 +30,13 @@ import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 
 const DETAIL_CHARS = 2_000;
 
-const UNNAMED_ANSWERER = "A former member";
+const UNNAMED_ANSWERER = "a former member";
+
+const PICKED_MARK = "✓";
+
+const OPTION_GAP = "\u2003";
+
+const STEP_MARK = { TICKED: "☑", UNTICKED: "☐" } as const;
 
 const ASK_HINT = {
   BUTTONS: {
@@ -296,14 +303,50 @@ function askMessageOf(item: InboxItem): InboxMessage | undefined {
   return (item.thread ?? []).findLast((message) => message.ask !== undefined);
 }
 
-function answeredLine(item: InboxItem, asked: InboxMessage): string {
-  const thread = item.thread ?? [];
-  const answer = thread.findLast((message) => message.answers?.ask === asked.id);
-  const name = item.answeredBy?.name ?? UNNAMED_ANSWERER;
+function answerOf(item: InboxItem, asked: InboxMessage): InboxAnswers | undefined {
+  return (item.thread ?? []).findLast((message) => message.answers?.ask === asked.id)?.answers;
+}
 
-  if (answer?.answers === undefined) return `${name}: ${settledLine(INBOX_ASK_STATUS.ANSWERED)}`;
+function answeredLine(item: InboxItem, answers: InboxAnswers | undefined, drawn: boolean): string {
+  const by = `Answered by ${item.answeredBy?.name ?? UNNAMED_ANSWERER}`;
 
-  return `${name}: ${answerWords(threadAnswered(thread, answer.answers))}`;
+  if (answers === undefined) return by;
+
+  return drawn && answers.reply !== INBOX_REPLY.NOT_DONE
+    ? by
+    : `${by}: ${answerWords(threadAnswered(item.thread ?? [], answers))}`;
+}
+
+function pickedLines(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+  const drawn = pickedMarks(ask, answers);
+
+  return drawn === undefined || drawn.length > DETAIL_CHARS ? undefined : drawn;
+}
+
+function pickedMarks(ask: InboxReadAsk, answers: InboxAnswers | undefined): string | undefined {
+  const known = knownAsk(ask);
+
+  if (answers === undefined) return undefined;
+
+  if (known?.type === INBOX_ASK.DECIDE && answers.reply === INBOX_REPLY.CHOSE) {
+    const chosen = new Set(answers.choices ?? []);
+
+    if (chosen.size === 0) return undefined;
+
+    return known.options
+      .map(({ label }) => (chosen.has(label) ? `${PICKED_MARK} **${label}**` : `~~${label}~~`))
+      .join(OPTION_GAP);
+  }
+
+  if (known?.type !== INBOX_ASK.DO || known.steps.length === 0) return undefined;
+
+  if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length === 0)
+    return undefined;
+  const ticked = new Set(answers.steps ?? []);
+
+  return known.steps
+    .map((step, at) => `${ticked.has(at) ? STEP_MARK.TICKED : STEP_MARK.UNTICKED} ${step}`)
+    .join("\n");
 }
 
 export function slackAnswerer(
@@ -354,7 +397,14 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
   if (status === INBOX_ASK_STATUS.ANSWERED) {
-    return [...details, contextBlock(answeredLine(item, asked), link)];
+    const answers = answerOf(item, asked);
+    const picked = pickedLines(asked.ask, answers);
+    const keptDetails = knownAsk(asked.ask)?.type === INBOX_ASK.DECIDE ? details : [];
+
+    const shown =
+      picked === undefined ? details : [slackMarkdownBlock(picked, DETAIL_CHARS), ...keptDetails];
+
+    return [...shown, contextBlock(answeredLine(item, answers, picked !== undefined), link)];
   }
 
   if (status !== INBOX_ASK_STATUS.OPEN) {

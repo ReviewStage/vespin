@@ -54,7 +54,6 @@ import {
   Effect,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Result,
   Schema,
@@ -1407,11 +1406,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             return [
               channel,
               ts,
-              drawn.some((block) =>
-                (block.elements ?? []).some(
-                  ({ text }) => Predicate.isString(text) && text.includes(': Chose "Team"'),
-                ),
-              ),
+              blocks.includes("✓ **Team**\u2003~~Enterprise~~") && blocks.includes("Answered by "),
               drawn.some((block) => block.type === "actions"),
             ];
           }),
