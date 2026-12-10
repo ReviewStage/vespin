@@ -262,7 +262,7 @@ const GoogleParamsSchema = Schema.Struct({
 const decodeRpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      id: Schema.optionalKey(Schema.Number),
+      id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
       method: Schema.String,
       params: Schema.optionalKey(GoogleParamsSchema),
     }),
@@ -319,6 +319,25 @@ function googleAnswer(params: typeof GoogleParamsSchema.Type) {
   };
 }
 
+const LISTED_PAGE = { resultType: "complete", ttlMs: 0, cacheScope: "public" } as const;
+
+const DISCOVERED = {
+  ...LISTED_PAGE,
+  supportedVersions: ["2025-06-18", "2026-07-28"],
+  capabilities: { tools: { listChanged: false } },
+  _meta: { "io.modelcontextprotocol/serverInfo": { name: "gmailmcp", version: "1" } },
+};
+
+const TOOLS_PAGE = {
+  ...LISTED_PAGE,
+  tools: [{ name: "send_message", inputSchema: { type: "object" } }],
+};
+
+const GOOGLE_LISTED = new Map<string, object>([
+  ["server/discover", DISCOVERED],
+  ["tools/list", TOOLS_PAGE],
+]);
+
 function googleServer(calls: unknown[]) {
   return fakeHttpClientLayer(async (url, init) => {
     const request = decodeRpc(String(init.body));
@@ -344,10 +363,8 @@ function googleServer(calls: unknown[]) {
       );
     }
 
-    const answer =
-      request.method === "tools/list"
-        ? { result: { tools: [{ name: "send_message", inputSchema: { type: "object" } }] } }
-        : googleAnswer(params);
+    const listed = GOOGLE_LISTED.get(request.method);
+    const answer = listed === undefined ? googleAnswer(params) : { result: listed };
 
     if (request.method === "tools/call") calls.push(params);
 
@@ -574,10 +591,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         });
         yield* TestClock.adjust(Duration.seconds(1));
 
-        assert.deepEqual(
-          yield* Fiber.join(called),
-          Result.succeed({ resultType: "complete", ...SENT }),
-        );
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
         assert.equal(calls.length, 2);
       }),
   );

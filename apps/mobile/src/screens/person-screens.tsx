@@ -107,7 +107,7 @@ function selectListStatus(state: AppStateSnapshot) {
 
 const NOBODY_LEFT: readonly FormerMember[] = [];
 
-const COPY_FAILED = "The copy did not go.";
+const COPY_FAILED = "Failed to copy.";
 
 function headLine(
   member: Pick<WorkspaceMember, "role" | "email"> | undefined,
@@ -197,7 +197,7 @@ function usePersonMachines(workspaceId: string, userId: string) {
 
   const retry = () =>
     void acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY]({ workspaceId, userId }).catch(
-      (cause: unknown) => console.error("Reading their machines again did not go.", cause),
+      (cause: unknown) => console.error("Failed to refetch the member's machines.", cause),
     );
 
   return {
@@ -454,7 +454,7 @@ function PersonPage({
               readFailed
               retry={() =>
                 void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                  (cause: unknown) => console.error("Failed to refetch members.", cause),
                 )
               }
             />

@@ -29,7 +29,7 @@ interface SpotlightReads {
 }
 
 function refused(cause: unknown): void {
-  console.error("The Spotlight index did not reach the system.", cause);
+  console.error("Failed to update the Spotlight index.", cause);
 }
 
 const spotlightIndex = spotlightIndexKeeper(systemActivityModule, refused);

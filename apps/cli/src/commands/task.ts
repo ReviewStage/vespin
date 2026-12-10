@@ -516,7 +516,7 @@ const deleteCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required where stdin is no terminal"),
+      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
     ),
   },
   ({ task, yes }) =>
@@ -689,7 +689,7 @@ function memberNamed(members: readonly WorkspaceMember[], named: string) {
       exit: CLI_EXIT.USAGE,
       message: [
         only === undefined
-          ? `${named} is no member of the task's workspace.`
+          ? `${named} is not a member of the task's workspace.`
           : `${named} names several members; name one by email.`,
         "Its members:",
         ...listed,
