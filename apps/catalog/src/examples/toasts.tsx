@@ -6,7 +6,6 @@ import {
   Button,
   createToastManager,
   GAP,
-  INLINE_REF_NAME,
   Inline,
   type MarkProvider,
   STATUS_TONE,
@@ -87,12 +86,10 @@ function CatalogStack({
   label,
   shown,
   manager,
-  single = false,
 }: {
   label: string;
   shown: readonly CatalogNotice[];
   manager: ToastStackManager<CatalogNotice>;
-  single?: boolean;
 }): React.JSX.Element {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -102,7 +99,7 @@ function CatalogStack({
   }, [frame, manager, shown]);
 
   return (
-    <div className="catalog-toast-stage" data-single={single || undefined} ref={setFrame}>
+    <div className="catalog-toast-stage" ref={setFrame}>
       {frame === null ? null : (
         <ToastStack manager={manager} label={label} container={frame}>
           {(toast) => <CatalogToast key={toast.id} toast={toast} manager={manager} />}
@@ -298,129 +295,11 @@ function swipeable(): CatalogNotice {
   };
 }
 
-const LONG_TASK = "Fix toast alignment with long chips, and audit every toast in the app";
-
-const LONG_AGENT = "Refactor the auth middleware so every route reads the session once";
-
-const LONG_ITEM = "Should the migration keep the old column until every client is released?";
-
-const SPELLED: readonly CatalogNotice[] = [
-  {
-    id: "marked-long",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: () => <TaskStatusMark status={TASK_STATUS.DONE} />,
-    words: "Marked",
-    chip: { glyph: <GLYPH.TASK />, label: LONG_TASK, kind: "task" },
-    afterChip: "done",
-    action: { label: "Undo" },
-  },
-  {
-    id: "moved-long",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: () => <TaskStatusMark status={TASK_STATUS.IN_PROGRESS} />,
-    words: "Moved",
-    chip: { glyph: <GLYPH.TASK />, label: LONG_TASK, kind: "task" },
-    afterChip: "to In progress",
-    action: { label: "Undo" },
-  },
-  {
-    id: "archived-long",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: GLYPH.ARCHIVE,
-    words: "Archived",
-    chip: { glyph: <GLYPH.AGENT />, label: LONG_AGENT, kind: "agent" },
-    action: { label: "Undo" },
-  },
-  {
-    id: "undid-long",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: GLYPH.ARCHIVE,
-    words: "Undid: Archived",
-    chip: { glyph: <GLYPH.AGENT />, label: LONG_AGENT, kind: "agent" },
-  },
-  {
-    id: "acknowledged-long",
-    tone: STATUS_TONE.COMPLETE,
-    words: "Acknowledged:",
-    chip: { glyph: <GLYPH.INBOX />, label: LONG_ITEM, kind: "Inbox item" },
-    action: { label: "Undo" },
-  },
-  {
-    id: "marked-short",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: () => <TaskStatusMark status={TASK_STATUS.DONE} />,
-    words: "Marked",
-    chip: { glyph: <GLYPH.TASK />, label: "Fix the login redirect", kind: "task" },
-    afterChip: "done",
-    action: { label: "Undo" },
-  },
-  {
-    id: "closed-number",
-    tone: STATUS_TONE.COMPLETE,
-    words: "Closed",
-    chip: {
-      glyph: <GLYPH.PULL_REQUEST />,
-      label: "#13897",
-      kind: "pull request",
-      name: INLINE_REF_NAME.WHOLE,
-    },
-    action: { label: "Reopen" },
-  },
-  {
-    id: "marked-tiny",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: () => <TaskStatusMark status={TASK_STATUS.DONE} />,
-    words: "Marked",
-    chip: { glyph: <GLYPH.TASK />, label: "Ship", kind: "task" },
-    afterChip: "done",
-    action: { label: "Undo" },
-  },
-  {
-    id: "wrapped-bare",
-    tone: STATUS_TONE.ATTENTION,
-    words:
-      "The service could not be reached, so your changes are kept on this device until it is back.",
-  },
-  {
-    id: "wrapped-acting",
-    tone: STATUS_TONE.DANGER,
-    words: "Your OpenAI account is out of credit, so the agents on it are paused.",
-    action: { label: "Add credit" },
-    copy: FAILURE_COPY,
-  },
-  {
-    id: "detailed-acting",
-    tone: STATUS_TONE.COMPLETE,
-    glyph: GLYPH.ARCHIVE,
-    words: "Agent archived",
-    detail: "Its sandbox stops, and its branch and pull requests stay on GitHub.",
-    action: { label: "Undo" },
-  },
-];
-
-function SpelledOne({ notice }: { notice: CatalogNotice }): React.JSX.Element {
-  const manager = useCatalogManager();
-  const [shown] = useState(() => [notice]);
-
-  return <CatalogStack label={notice.words} shown={shown} manager={manager} single />;
-}
-
-function Spelled(): React.JSX.Element {
-  return (
-    <CatalogSection id="toast-long" title="Long names and wrapping words">
-      {SPELLED.map((notice) => (
-        <SpelledOne key={notice.id} notice={notice} />
-      ))}
-    </CatalogSection>
-  );
-}
-
 function AllToasts(): React.JSX.Element {
   return (
     <>
       <Toasts />
       <Acting />
-      <Spelled />
       <Failures />
       <Working />
       <Swiped />

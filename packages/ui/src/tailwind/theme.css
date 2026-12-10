@@ -498,8 +498,6 @@
   --spacing-toast-gap: var(--ui-space-8);
   --spacing-toast-inset: var(--ui-space-12);
   --spacing-toast-line-gap: var(--ui-space-2);
-  --spacing-toast-word-gap: var(--ui-space-4);
-  --spacing-toast-chip-least: var(--ui-space-96);
   --spacing-toast-glyph-inset: calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
   --spacing-toast-text-inset: calc((var(--ui-control-height) - var(--ui-type-section-leading)) / 2);
   --radius-toast: var(--ui-radius-14);

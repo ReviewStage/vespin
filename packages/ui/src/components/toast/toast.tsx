@@ -13,7 +13,6 @@ import {
   type InlineRefName,
 } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
-import { ONE_LINE_END } from "../one-line/clipped-line.js";
 import { SpinnerRing } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
@@ -89,64 +88,8 @@ export interface ToastChip {
   readonly name?: InlineRefName | undefined;
 }
 
-const TOAST_LINE = "ui-toast-words flex";
-
-const TOAST_DETAIL_LINE = "ui-toast-detail flex";
-
-const TOAST_WORDS = "min-w-0 line-clamp-3 wrap-anywhere";
-
-const TOAST_DETAIL = "min-w-0 line-clamp-2 wrap-anywhere";
-
-const TOAST_NAMING = "ui-toast-words flex flex-wrap items-baseline gap-x-toast-word-gap";
-
-const NAMING_WORDS = "min-w-0 line-clamp-2 wrap-anywhere";
-
-const NAMING_CHIP = "flex min-w-0 max-w-max grow basis-toast-chip-least";
-
-function NamingWords({ words, unmasked }: { words: string; unmasked: boolean }): React.JSX.Element {
-  return (
-    <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN} className={NAMING_WORDS}>
-      <ReplayWords unmasked={unmasked}>{words}</ReplayWords>
-    </Text>
-  );
-}
-
-function ToastNaming({
-  words,
-  chip,
-  afterChip,
-  unmasked,
-}: {
-  words: string;
-  chip: ToastChip;
-  afterChip: string | undefined;
-  unmasked: boolean;
-}): React.JSX.Element {
-  return (
-    <BaseToast.Title render={<span className={TOAST_NAMING} />}>
-      <NamingWords words={words} unmasked={unmasked} />{" "}
-      <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN} className={NAMING_CHIP}>
-        <ReplayWords unmasked={false}>
-          <InlineRef
-            look={INLINE_REF_LOOK.PILL}
-            fit={INLINE_REF_FIT.LINE}
-            end={ONE_LINE_END.ELLIPSIS}
-            name={chip.name ?? INLINE_REF_NAME.NAME}
-            glyph={chip.glyph}
-            label={chip.label}
-            kind={chip.kind}
-            hint={false}
-          />
-        </ReplayWords>
-      </Text>
-      {afterChip === undefined ? null : (
-        <>
-          {" "}
-          <NamingWords words={afterChip} unmasked={unmasked} />
-        </>
-      )}
-    </BaseToast.Title>
-  );
+function wordsClass(named: boolean): string {
+  return `ui-toast-words text-section wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
 }
 
 const SWIPE_AWAY: ("left" | "right")[] = ["right", "left"];
@@ -192,30 +135,35 @@ const ToastBody = memo(function ToastBody({
           )}
         </span>
         <span className={TOAST_TEXT}>
-          {chip === undefined ? (
-            <BaseToast.Title render={<span className={TOAST_LINE} />}>
-              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN} className={TOAST_WORDS}>
-                <ReplayWords unmasked={replayUnmasked}>
-                  {afterChip === undefined ? words : `${words} ${afterChip}`}
-                </ReplayWords>
-              </Text>
-            </BaseToast.Title>
-          ) : (
-            <ToastNaming
-              words={words}
-              chip={chip}
-              afterChip={afterChip}
-              unmasked={replayUnmasked}
-            />
-          )}
+          <BaseToast.Title render={<span className={wordsClass(chip !== undefined)} />}>
+            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+              <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
+              {chip === undefined ? null : (
+                <>
+                  {" "}
+                  <ReplayWords unmasked={false}>
+                    <InlineRef
+                      look={INLINE_REF_LOOK.PILL}
+                      fit={INLINE_REF_FIT.FLOW}
+                      name={chip.name ?? INLINE_REF_NAME.NAME}
+                      glyph={chip.glyph}
+                      label={chip.label}
+                      kind={chip.kind}
+                      hint={false}
+                    />
+                  </ReplayWords>
+                </>
+              )}
+              {afterChip === undefined ? null : (
+                <ReplayWords unmasked={replayUnmasked}>{` ${afterChip}`}</ReplayWords>
+              )}
+            </Text>
+          </BaseToast.Title>
           {detail === undefined ? null : (
-            <BaseToast.Description render={<span className={TOAST_DETAIL_LINE} />}>
-              <Text
-                variant={TEXT_VARIANT.CAPTION}
-                as={TEXT_ELEMENT.SPAN}
-                tone={TEXT_TONE.MUTED}
-                className={TOAST_DETAIL}
-              >
+            <BaseToast.Description
+              render={<span className="ui-toast-detail line-clamp-2 wrap-anywhere" />}
+            >
+              <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
                 <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
               </Text>
             </BaseToast.Description>

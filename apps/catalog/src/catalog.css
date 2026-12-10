@@ -979,10 +979,6 @@ body {
   transform: translateZ(0);
 }
 
-.catalog-toast-stage[data-single] {
-  height: 136px;
-}
-
 .catalog-drawer-stage {
   position: relative;
   width: min(360px, 100%);
