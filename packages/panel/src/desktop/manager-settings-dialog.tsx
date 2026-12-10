@@ -48,14 +48,13 @@ export function useManagerSettingsDialog(
   shown: boolean,
 ): ManagerSettingsAsk {
   const [open, setOpen] = useState(false);
-  const [asked, setAsked] = useState(false);
   const [section, setSection] = useState<ManagerSettingsSection>(MANAGER_SETTINGS_SECTION.GENERAL);
   const close = () => setOpen(false);
   const pane = useKeptShown();
   useEffect(() => whileKeptShown(pane, () => () => setOpen(false)), [pane]);
   const page = useManagerSettingsPage(agent.id, open && shown);
 
-  const dialog = asked ? (
+  const dialog = (
     <SettingsDialog
       open={open && shown}
       title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
@@ -66,7 +65,7 @@ export function useManagerSettingsDialog(
       onDismiss={close}
     >
       <LazyBoundary
-        fallback={<SpinnerRegion label={loadingWords("the settings")} />}
+        fallback={<SpinnerRegion delay label={loadingWords("the settings")} />}
         loaded={managerSettingsLoaded}
         landedFailure={LANDED_FAILURE.PASSED_UP}
       >
@@ -80,13 +79,12 @@ export function useManagerSettingsDialog(
         />
       </LazyBoundary>
     </SettingsDialog>
-  ) : null;
+  );
 
   return {
     ask: () => {
       setSection(MANAGER_SETTINGS_SECTION.GENERAL);
       agents.readModels();
-      setAsked(true);
       setOpen(true);
     },
     dialog,
