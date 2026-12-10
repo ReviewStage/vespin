@@ -592,13 +592,12 @@ export function VirtualRows({
       const box = scroller.current;
       const row = virtualizer.measurementsCache[index];
 
-      if (margin !== undefined || at === undefined || box === null || row === undefined)
-        return false;
+      if (!unplaced || at === undefined || box === null || row === undefined) return false;
       const top = row.start - virtualizer.options.scrollMargin + at;
 
       return top >= box.scrollTop && top + row.size <= box.scrollTop + box.clientHeight;
     },
-    [margin, scroller, virtualizer],
+    [unplaced, scroller, virtualizer],
   );
 
   const runHandle = useMemo(
@@ -608,7 +607,9 @@ export function VirtualRows({
 
         if (index === -1) return false;
 
-        if (marginRead.current === undefined && !fromEnd) placeBlock(setMargin);
+        const placing = marginRead.current === undefined && !fromEnd;
+
+        if (placing) placeBlock(setMargin);
 
         if (inViewOnce(index)) {
           bringing.current = { key, drawn: then };
@@ -617,7 +618,7 @@ export function VirtualRows({
         }
 
         takeFromEnd();
-        virtualizer.scrollToIndex(index, { align: "center" });
+        virtualizer.scrollToIndex(index, { align: placing ? "auto" : "center" });
         const row = rowElement(key);
 
         if (row === undefined) bringing.current = { key, drawn: then };
