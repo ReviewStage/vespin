@@ -1,0 +1,43 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
+import { storeWriter } from "@repo/database/models/writer";
+import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
+import type { Sandbox } from "@repo/sandbox";
+import { Effect } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { afterResponse } from "../http/after-response.js";
+import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { answerAsMember } from "./inbox-procedures.js";
+import { readOpenSetupAsks } from "./inbox-store.js";
+
+const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, key: string) {
+  const writer = storeWriter({ tools: CODER_TOOL_SET });
+  const open = yield* hostedStoreOrUnavailable(readOpenSetupAsks(userId, key));
+
+  yield* Effect.forEach(
+    open,
+    ({ itemId, askId }) =>
+      answerAsMember(writer, userId, itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        attachments: [],
+        answers: { ask: askId, reply: INBOX_REPLY.DONE },
+        refusalOf: setupSettleRefusal,
+      }).pipe(
+        Effect.catch((refusal) =>
+          Effect.logWarning("a setup card was not settled", { refusal: refusal.error }),
+        ),
+      ),
+    { discard: true },
+  );
+});
+
+export type SetupSettleServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
+
+export function settleSetupAsks(
+  userId: string,
+  key: string,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return afterResponse("a setup card's settling", settledAsks(userId, key));
+}

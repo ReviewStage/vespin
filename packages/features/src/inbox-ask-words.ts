@@ -24,6 +24,8 @@ export function askHeadWords(
 
     case INBOX_ASK.ANSWER:
       return ask.fields === undefined ? "Your answer" : "Fill in";
+    case INBOX_ASK.SETUP:
+      return ask.title;
   }
 }
 
@@ -35,6 +37,8 @@ function askNames(ask: InboxAsk | InboxAskRead): readonly string[] {
       return [];
     case INBOX_ASK.ANSWER:
       return (ask.fields ?? []).map((field) => field.label);
+    case INBOX_ASK.SETUP:
+      return [];
   }
 }
 
@@ -56,6 +60,8 @@ export function unpickedAskWords(ask: InboxAsk | InboxAskRead): string {
       return `${countWords(Math.max(ask.steps.length, 1), TERM.STEP)}, none checked`;
     case INBOX_ASK.ANSWER:
       return `${countWords((ask.fields ?? []).length, TERM.FIELD)}, none filled in`;
+    case INBOX_ASK.SETUP:
+      return ask.title;
   }
 }
 
