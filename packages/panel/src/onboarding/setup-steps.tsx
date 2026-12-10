@@ -496,6 +496,10 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const finishLabel = last ? "Finish" : "Continue";
   const connected = reached?.access !== undefined;
 
+  const githubConnected = () => {
+    if (!leftUnread) forward();
+  };
+
   const page =
     step === SETUP_STEP.GITHUB ? (
       <AuthPage
@@ -519,7 +523,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             key={workspaceId}
             workspaceId={workspaceId}
             onReached={onReached}
-            onConnected={forward}
+            onConnected={githubConnected}
           />
         )}
       </AuthPage>

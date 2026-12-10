@@ -177,7 +177,7 @@ function countOf(checked: number): string | undefined {
   return checked === 0 ? undefined : String(checked);
 }
 
-export function useHeldToken(): boolean {
+function useHeldToken(): boolean {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
