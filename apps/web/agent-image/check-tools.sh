@@ -116,6 +116,7 @@ desktop_session() {
   Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp > desktop-xvfb.log 2>&1 &
   xvfb=$!
   timeout 30 sh -c "until [ -S /tmp/.X11-unix/X$desktop_display ]; do sleep 0.1; done" || { cat desktop-xvfb.log; kill "$xvfb"; return 1; }
+  kill -0 "$xvfb" 2> /dev/null || { cat desktop-xvfb.log; return 1; }
   DISPLAY=":$desktop_display" openbox > openbox.log 2>&1 &
   wm=$!
   deadline=$((SECONDS + 30))
