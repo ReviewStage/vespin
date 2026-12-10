@@ -20,10 +20,9 @@ import type { PictureUnread } from "@repo/ui/picture-read";
 import type { ReportedFailure, ShownError } from "@repo/ui/reported-failure";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
-import { Clock, Context, Predicate } from "effect";
+import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import { appPlatform } from "./app-platform.js";
-import { rendererServicesNow } from "./renderer-runtime.js";
 import type { SettingRefusal } from "./settings/row-write.js";
 import { appStateIn } from "./use-app-state.js";
 
@@ -141,7 +140,7 @@ function sameFailure(one: ShownFailure, other: ShownFailure): boolean {
 }
 
 function now(): number {
-  return Context.get(rendererServicesNow(), Clock.Clock).currentTimeMillisUnsafe();
+  return Date.now();
 }
 
 function readOfConnection(failure: ShownFailure): boolean {
