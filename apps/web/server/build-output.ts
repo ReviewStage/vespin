@@ -50,6 +50,7 @@ export const HAND_WRITTEN_FUNCTIONS: readonly HandWrittenFunction[] = [
 
 export interface EmittedFunction {
   readonly path: string;
+  readonly handler?: string;
   readonly contents: Uint8Array | string;
   readonly maxDuration: number | undefined;
   readonly files?: readonly { readonly name: string; readonly contents: Uint8Array }[];
@@ -59,7 +60,7 @@ export interface EmittedFunction {
 
 interface FunctionConfig {
   readonly runtime: typeof FUNCTION_RUNTIME;
-  readonly handler: typeof FUNCTION_ENTRY;
+  readonly handler: string;
   readonly launcherType: typeof NODE_LAUNCHER.launcherType;
   readonly shouldAddHelpers: typeof NODE_LAUNCHER.shouldAddHelpers;
   readonly maxDuration?: number;
@@ -78,14 +79,21 @@ function functionConfigPath(outputDirectory: string, path: string): string {
   return join(functionDirectory(outputDirectory, path), FUNCTION_CONFIG_FILE);
 }
 
-export function functionEntryPath(outputDirectory: string, path: string): string {
-  return join(functionDirectory(outputDirectory, path), FUNCTION_ENTRY);
+function handlerOf(fn: Pick<EmittedFunction, "handler">): string {
+  return fn.handler ?? FUNCTION_ENTRY;
+}
+
+export function functionEntryPath(
+  outputDirectory: string,
+  fn: Pick<EmittedFunction, "path" | "handler">,
+): string {
+  return join(functionDirectory(outputDirectory, fn.path), handlerOf(fn));
 }
 
 function functionConfig(fn: EmittedFunction): FunctionConfig {
   const config: FunctionConfig = {
     runtime: FUNCTION_RUNTIME,
-    handler: FUNCTION_ENTRY,
+    handler: handlerOf(fn),
     ...NODE_LAUNCHER,
     ...(fn.maxDuration === undefined ? undefined : { maxDuration: fn.maxDuration }),
   };
@@ -118,8 +126,9 @@ export async function emitBuildOutput(input: BuildOutputInput): Promise<readonly
 
   for (const fn of input.functions) {
     const directory = functionDirectory(input.outputDirectory, fn.path);
-    await mkdir(directory, { recursive: true });
-    await writeFile(functionEntryPath(input.outputDirectory, fn.path), fn.contents);
+    const entry = functionEntryPath(input.outputDirectory, fn);
+    await mkdir(dirname(entry), { recursive: true });
+    await writeFile(entry, fn.contents);
 
     for (const file of fn.files ?? []) {
       await mkdir(dirname(join(directory, file.name)), { recursive: true });

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
-import { basename, dirname, join, posix, relative, sep } from "node:path";
-import type { BuildOptions, Metafile, Plugin } from "esbuild";
+import { basename, dirname, extname, join, posix, relative, sep } from "node:path";
+import type { BuildOptions, Loader, Metafile, Plugin } from "esbuild";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 import type { FunctionDefinition } from "./function-durations.js";
 import {
@@ -12,6 +12,10 @@ import {
 } from "./function-layout.js";
 
 const FUNCTION_BUNDLE_TARGET = "node24";
+
+const CHUNK_NAMES = posix.join("chunks", "[name]-[hash]");
+
+const BUNDLE_EXTENSION = { ".js": ".mjs" } as const;
 
 const REQUIRE_BANNER =
   'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);';
@@ -51,6 +55,17 @@ export const FUNCTION_METAFILE = join(FUNCTION_BUNDLE_DIRECTORY, "metafile.json"
 
 const DISPATCHER_NAMESPACE = "function-dispatcher";
 const DISPATCH_MODULE = join("server", "function-dispatch.ts");
+
+export interface BundledFile {
+  readonly name: string;
+  readonly contents: Uint8Array;
+}
+
+export interface BundledFunction {
+  readonly handler: string;
+  readonly contents: Uint8Array;
+  readonly files: readonly BundledFile[];
+}
 
 export interface FunctionBundlePlan {
   readonly functions: readonly FunctionDefinition[];
@@ -137,6 +152,79 @@ function nativeBinaryPlugin(): Plugin {
   };
 }
 
+const COMMON_JS_IMPORT_PLUGIN = "common-js-dynamic-import";
+const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/;
+const DYNAMIC_IMPORT = /\bimport\(\s*(["'])([^"'`]+)\1\s*\)/g;
+const ESM_SYNTAX = /^\s*(import\s*[^\s(]|export\s)/m;
+const COMMON_JS_SYNTAX = /\bmodule\.exports\b|\bexports\.\w+\s*=|\b__toCommonJS\b/;
+const COMMON_JS_FORMAT = "cjs";
+
+const SCRIPT_LOADER: ReadonlyMap<string, Loader> = new Map([
+  [".jsx", "jsx"],
+  [".ts", "ts"],
+  [".cts", "ts"],
+  [".mts", "ts"],
+  [".tsx", "tsx"],
+]);
+
+function scriptLoader(path: string): Loader {
+  return SCRIPT_LOADER.get(extname(path)) ?? "js";
+}
+
+async function isCommonJs(path: string): Promise<boolean> {
+  const extension = extname(path);
+
+  if (extension === ".cjs" || extension === ".cts") return true;
+
+  if (!(extension === ".js" || extension === ".jsx")) return false;
+
+  const source = await readFile(path, "utf8");
+
+  return !ESM_SYNTAX.test(source) && COMMON_JS_SYNTAX.test(source);
+}
+
+function commonJsRequire(quote: string, specifier: string): string {
+  const literal = `${quote}${specifier}${quote}`;
+
+  return `Promise.resolve().then(() => { const commonJs = require(${literal}); return { ...commonJs, default: commonJs }; })`;
+}
+
+function commonJsDynamicImportPlugin(): Plugin {
+  return {
+    name: COMMON_JS_IMPORT_PLUGIN,
+    setup(build) {
+      build.onLoad({ filter: SCRIPT_MODULE, namespace: "file" }, async ({ path }) => {
+        const source = await readFile(path, "utf8");
+
+        if (!source.includes("import(")) return undefined;
+        const resolveDir = dirname(path);
+        const commonJs = new Map<string, boolean>();
+
+        for (const [, , specifier] of source.matchAll(DYNAMIC_IMPORT)) {
+          if (specifier === undefined || commonJs.has(specifier)) continue;
+
+          const resolved = await build.resolve(specifier, { kind: "dynamic-import", resolveDir });
+
+          const resolvedToFile =
+            resolved.errors.length === 0 && !resolved.external && resolved.namespace === "file";
+
+          commonJs.set(specifier, resolvedToFile && (await isCommonJs(resolved.path)));
+        }
+
+        if (![...commonJs.values()].includes(true)) return undefined;
+
+        return {
+          contents: source.replace(DYNAMIC_IMPORT, (call, quote: string, specifier: string) =>
+            commonJs.get(specifier) === true ? commonJsRequire(quote, specifier) : call,
+          ),
+          loader: scriptLoader(path),
+          resolveDir,
+        };
+      });
+    },
+  };
+}
+
 const ZOD_ENTRY_MODULES = [
   "/node_modules/zod/index.js",
   "/node_modules/zod/v4/index.js",
@@ -196,13 +284,21 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       entryPoints,
       outdir: join(web, FUNCTION_BUNDLE_DIRECTORY),
       bundle: true,
+      splitting: true,
+      chunkNames: CHUNK_NAMES,
+      outExtension: BUNDLE_EXTENSION,
       platform: "node",
       format: "esm",
       target: FUNCTION_BUNDLE_TARGET,
       sourcemap: false,
       metafile: true,
       logLevel: "warning",
-      plugins: [dispatcherPlugin(web, functions), zodEntryPlugin(), nativeBinaryPlugin()],
+      plugins: [
+        dispatcherPlugin(web, functions),
+        zodEntryPlugin(),
+        nativeBinaryPlugin(),
+        commonJsDynamicImportPlugin(),
+      ],
       loader: { ".sh": "text", ".wasm": "binary" },
       external: [...exceptions, ...builtins],
       banner: { js: REQUIRE_BANNER },
@@ -215,6 +311,67 @@ function bundleKey(web: string, outputPath: string): string {
   const fromWeb = relative(join(web, FUNCTION_BUNDLE_DIRECTORY), join(web, outputPath));
 
   return fromWeb.split(sep).join(posix.sep);
+}
+
+function outputsReachedFrom(metafile: Metafile, entry: string): readonly string[] {
+  const reached = new Set<string>();
+  const pending = [entry];
+
+  for (let output = pending.pop(); output !== undefined; output = pending.pop()) {
+    if (reached.has(output)) continue;
+    const imports = metafile.outputs[output]?.imports;
+
+    if (imports === undefined) throw new Error(`esbuild wrote no output ${output}`);
+    reached.add(output);
+    pending.push(...imports.filter((imported) => !imported.external).map(({ path }) => path));
+  }
+
+  return [...reached];
+}
+
+function outputName(outdir: string, output: string): string {
+  return relative(outdir, output).split(sep).join(posix.sep);
+}
+
+export interface FunctionBuild {
+  readonly metafile: Metafile;
+  readonly web: string;
+  readonly outdir: string;
+}
+
+export async function bundledFunction(
+  { metafile, web, outdir }: FunctionBuild,
+  bundle: string,
+  beside: (output: string) => readonly BundledFile[],
+): Promise<BundledFunction> {
+  const outputs = outputsReachedFrom(metafile, relative(web, bundle)).map((output) =>
+    join(web, output),
+  );
+
+  const chunks = await Promise.all(
+    outputs
+      .filter((output) => output !== bundle)
+      .map(async (output) => ({
+        name: outputName(outdir, output),
+        contents: await readFile(output),
+      })),
+  );
+
+  const besideFiles = new Map(
+    outputs.flatMap((output) =>
+      beside(output).map((file) => {
+        const name = posix.join(posix.dirname(outputName(outdir, output)), file.name);
+
+        return [name, { name, contents: file.contents }] as const;
+      }),
+    ),
+  );
+
+  return {
+    handler: outputName(outdir, bundle),
+    contents: await readFile(bundle),
+    files: [...chunks, ...besideFiles.values()],
+  };
 }
 
 const ESBUILD_RUNTIME = "<runtime>";
@@ -304,5 +461,13 @@ export function localOnlyReach(metafile: Metafile, web: string): readonly string
     [...bundlesReaching(metafile, web, join(web, module))].map(
       (bundle) => `${bundleKey(web, bundle)} reaches ${module}`,
     ),
+  );
+}
+
+export function commonJsDynamicImportChunks(metafile: Metafile, web: string): readonly string[] {
+  return Object.entries(metafile.outputs).flatMap(([path, { entryPoint }]) =>
+    entryPoint !== undefined && metafile.inputs[entryPoint]?.format === COMMON_JS_FORMAT
+      ? [`${bundleKey(web, path)} holds ${entryPoint} behind import()`]
+      : [],
   );
 }

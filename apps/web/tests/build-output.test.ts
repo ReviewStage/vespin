@@ -3,11 +3,11 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
-import { build } from "esbuild";
+import { build, type Metafile } from "esbuild";
 import { test } from "vitest";
 import {
   type EmittedFunction,
@@ -16,8 +16,13 @@ import {
   functionEntryPath,
   HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
-import { functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
-import { functionPublicPath, webFunctions } from "../server/function-layout";
+import { bundledFunction, functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
+import {
+  bundlePath,
+  FUNCTION_BUNDLE_DIRECTORY,
+  functionPublicPath,
+  webFunctions,
+} from "../server/function-layout";
 import { apiRewrites } from "../server/function-rewrites";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -37,11 +42,21 @@ const LOAD_ENVIRONMENT = { PATH: process.env.PATH ?? "" } as const;
 
 const LOAD_CONCURRENCY = 4;
 
+const COMMON_JS_FORMAT = "cjs";
+
+const SPLIT_CHUNKS = join("chunks", "");
+
+const NAMES_LOST_BEHIND_IMPORT =
+  "const lost = []; for (const [chunk, source] of JSON.parse(process.argv[1])) { const built = await import(chunk).catch((error) => error); if (built instanceof Error) { lost.push(`${chunk}: ${built.message}`); continue; } if (source === null) continue; const names = Object.keys(await import(source)).filter((name) => !(name in built)); if (names.length > 0) lost.push(`${chunk} lost ${names.join(', ')}`); } console.log(JSON.stringify(lost));";
+
 const execFileAsync = promisify(execFile);
 
 interface EmittedTree {
   readonly outputDirectory: string;
+  readonly functions: readonly EmittedFunction[];
   readonly paths: readonly string[];
+  readonly metafile: Metafile;
+  readonly outdir: string;
 }
 
 let emittedTree: Promise<EmittedTree> | undefined;
@@ -54,25 +69,24 @@ function emitFromTask(): Promise<EmittedTree> {
 
 async function emitTree(): Promise<EmittedTree> {
   const task = await functionBundlePlan(WEB);
-  const result = await build({ ...task.options, write: false });
-  const nativeBinaries = await nativeBinaryFiles(result.metafile, WEB);
-  const contentsOf = new Map(result.outputFiles.map((file) => [file.path, file.contents] as const));
+  const outdir = mkdtempSync(join(tmpdir(), "function-bundles-"));
+  const { metafile } = await build({ ...task.options, outdir, write: true });
+  const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
   const outputDirectory = mkdtempSync(join(tmpdir(), "build-output-"));
 
   const functions: EmittedFunction[] = [
-    ...task.functions.map((definition) => {
-      const bundle = join(WEB, "dist-functions", `${definition.file}.js`);
-      const contents = contentsOf.get(bundle);
-      assert.ok(contents, definition.file);
-
-      return {
+    ...(await Promise.all(
+      task.functions.map(async (definition) => ({
         path: functionPublicPath(definition),
-        contents,
         maxDuration: definition.maxDuration,
         queueTopic: definition.queueTopic,
-        files: nativeBinaries.get(bundle) ?? [],
-      };
-    }),
+        ...(await bundledFunction(
+          { metafile, web: WEB, outdir },
+          join(outdir, relative(FUNCTION_BUNDLE_DIRECTORY, bundlePath(definition))),
+          (output) => nativeBinaries.get(output) ?? [],
+        )),
+      })),
+    )),
     ...(await Promise.all(
       HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
         path: fn.path,
@@ -84,7 +98,14 @@ async function emitTree(): Promise<EmittedTree> {
 
   const paths = await emitBuildOutput({ outputDirectory, functions });
 
-  return { outputDirectory, paths };
+  return { outputDirectory, functions, paths, metafile, outdir };
+}
+
+function emitted(tree: EmittedTree, path: string): EmittedFunction {
+  const fn = tree.functions.find((each) => each.path === path);
+  assert.ok(fn, path);
+
+  return fn;
 }
 
 test("every planned function and every rewrite lands on a .func, and a queue's consumer carries its trigger", {
@@ -124,8 +145,34 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
   }
 });
 
+test("every chunk behind import() loads, and a CommonJS module's keeps the names Node gives it", {
+  timeout: 180_000,
+}, async () => {
+  const { metafile, outdir } = await emitFromTask();
+
+  const chunks = Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) =>
+    entryPoint !== undefined && relative(outdir, join(WEB, output)).startsWith(SPLIT_CHUNKS)
+      ? [
+          [
+            join(WEB, output),
+            metafile.inputs[entryPoint]?.format === COMMON_JS_FORMAT ? join(WEB, entryPoint) : null,
+          ] as const,
+        ]
+      : [],
+  );
+
+  const checked = await execFileAsync(
+    process.execPath,
+    ["--input-type=module", "-e", NAMES_LOST_BEHIND_IMPORT, JSON.stringify(chunks)],
+    { cwd: outdir, encoding: "utf8", env: LOAD_ENVIRONMENT },
+  );
+
+  assert.deepEqual(JSON.parse(checked.stdout), []);
+});
+
 test("each .func loads with nothing above it available", { timeout: 180_000 }, async () => {
-  const { outputDirectory, paths } = await emitFromTask();
+  const tree = await emitFromTask();
+  const { outputDirectory, paths } = tree;
 
   const pending = [...paths];
 
@@ -133,7 +180,12 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
     for (let path = pending.shift(); path !== undefined; path = pending.shift()) {
       const loaded = await execFileAsync(
         process.execPath,
-        ["--input-type=module", "-e", LOAD_MODULE, functionEntryPath(outputDirectory, path)],
+        [
+          "--input-type=module",
+          "-e",
+          LOAD_MODULE,
+          functionEntryPath(outputDirectory, emitted(tree, path)),
+        ],
         { cwd: functionDirectory(outputDirectory, path), encoding: "utf8", env: LOAD_ENVIRONMENT },
       ).then(
         () => undefined,
@@ -150,7 +202,8 @@ test("each .func loads with nothing above it available", { timeout: 180_000 }, a
 test("the default .func, loaded alone, lands the fallback's requests on the hosted oRPC router", {
   timeout: 180_000,
 }, async () => {
-  const { outputDirectory } = await emitFromTask();
+  const tree = await emitFromTask();
+  const { outputDirectory } = tree;
   const grouped = (await webFunctions(WEB)).find((definition) => definition.file === "default");
   assert.ok(grouped);
   const path = functionPublicPath(grouped);
@@ -162,7 +215,7 @@ test("the default .func, loaded alone, lands the fallback's requests on the host
         "--input-type=module",
         "-e",
         ANSWER_REQUEST,
-        functionEntryPath(outputDirectory, path),
+        functionEntryPath(outputDirectory, emitted(tree, path)),
         `https://app.test/${path}?${query}`,
         CLIENT,
       ],
