@@ -599,6 +599,10 @@ export function taskListCollections(
             agentIds().filter((id) => !except.has(id)),
             agentsDrawn,
           );
+          yield* inChunks(
+            planIds().filter((id) => !except.has(id)),
+            tasks.apartSummarized,
+          );
           yield* ticks.drawn;
         });
 
