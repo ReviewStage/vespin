@@ -2,13 +2,7 @@ import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
-import {
-  ptyLinesOf,
-  SANDBOX_STATUS,
-  Sandbox,
-  type SandboxRunning,
-  type SandboxService,
-} from "@repo/sandbox";
+import { ptyLinesOf, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   Context,
@@ -18,9 +12,7 @@ import {
   Effect,
   Exit,
   Layer,
-  Match,
   Option,
-  Predicate,
   PubSub,
   Ref,
   Result,
@@ -44,7 +36,11 @@ import {
   BlobStoreFailure,
 } from "../../storage/blob-store.js";
 import type { RelaySocket } from "../../terminal/relay.js";
-import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "../agent-sandbox-open.js";
+import {
+  runningAgentSandbox,
+  SANDBOX_UNREACHABLE,
+  SANDBOX_UNREACHABLE_MESSAGE,
+} from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
@@ -76,8 +72,6 @@ import {
 } from "./sandbox-recorder.js";
 
 const AGENT_BROWSER = {
-  RESUME_SPACING: Duration.seconds(2),
-  RESUME_TRIES: 30,
   READY_TIMEOUT: Duration.seconds(15),
   BRIDGE_RETRIES: 2,
   BRIDGE_RETRY_SPACING: Duration.seconds(1),
@@ -88,11 +82,7 @@ const AGENT_BROWSER = {
 } as const;
 
 export const BROWSER_UNREACHABLE = {
-  NOT_OPENED: "not-opened",
-  SANDBOX_UNAVAILABLE: "sandbox-unavailable",
-  NOT_RESUMED: "not-resumed",
-  STARTING: "starting",
-  SNAPSHOT_GONE: "snapshot-gone",
+  ...SANDBOX_UNREACHABLE,
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
@@ -102,12 +92,7 @@ export type BrowserUnreachableReason =
   (typeof BROWSER_UNREACHABLE)[keyof typeof BROWSER_UNREACHABLE];
 
 const UNREACHABLE_MESSAGE = {
-  [BROWSER_UNREACHABLE.NOT_OPENED]: "the agent has not opened its sandbox yet",
-  [BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE]: "the agent's sandbox was unavailable",
-  [BROWSER_UNREACHABLE.NOT_RESUMED]: "the agent's sandbox did not resume in time",
-  [BROWSER_UNREACHABLE.STARTING]: "the agent's sandbox is starting; try again in a minute",
-  [BROWSER_UNREACHABLE.SNAPSHOT_GONE]:
-    "the agent's sandbox shut down after being idle, and its next turn starts a fresh one",
+  ...SANDBOX_UNREACHABLE_MESSAGE,
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
@@ -389,60 +374,10 @@ export function agentBrowserOver(
   pty: SandboxPtyService,
   image: AgentImageService,
 ): AgentBrowserService {
-  const reopened = (sessionId: string) =>
-    Effect.gen(function* () {
-      const sandbox = yield* agentSandboxOf(api, sessionId);
-
-      if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
-
-      const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
-        openAgentSandboxPromptly(of),
-      ).pipe(Effect.provideService(AgentImage, image), Effect.provideService(Sandbox, api));
-
-      return opened.sandbox;
-    });
-
   const runningSession = (sessionId: string): Effect.Effect<SandboxRunning, BrowserUnreachable> =>
-    Effect.gen(function* () {
-      const sandbox = yield* agentSandboxOf(api, sessionId).pipe(
-        Effect.mapError(sandboxUnavailable),
-      );
-
-      if (sandbox === undefined) return yield* unreachable(BROWSER_UNREACHABLE.NOT_OPENED);
-
-      if (sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined) {
-        return { name: sandbox.name, running: sandbox.running };
-      }
-
-      const resumed = reopened(sessionId).pipe(
-        Effect.flatMap((found) =>
-          found.status === SANDBOX_STATUS.RUNNING
-            ? Effect.succeed({ name: found.name, running: found.running })
-            : Effect.fail(unreachable(BROWSER_UNREACHABLE.NOT_RESUMED)),
-        ),
-      );
-
-      return yield* resumed.pipe(
-        Effect.retry({
-          schedule: Schedule.spaced(AGENT_BROWSER.RESUME_SPACING),
-          times: AGENT_BROWSER.RESUME_TRIES,
-          while: (failure) =>
-            Predicate.isTagged(failure, "BrowserUnreachable") ||
-            !(
-              Predicate.isTagged(failure, "SnapshotGone") ||
-              Predicate.isTagged(failure, "ImageNotReady")
-            ),
-        }),
-        Effect.mapError((failure) =>
-          Match.value(failure).pipe(
-            Match.tag("BrowserUnreachable", (refused) => refused),
-            Match.tag("SnapshotGone", () => unreachable(BROWSER_UNREACHABLE.SNAPSHOT_GONE)),
-            Match.tag("ImageNotReady", () => unreachable(BROWSER_UNREACHABLE.STARTING)),
-            Match.orElse(() => sandboxUnavailable()),
-          ),
-        ),
-      );
-    });
+    Effect.mapError(runningAgentSandbox(api, image, sessionId), (failure) =>
+      unreachable(failure.reason),
+    );
 
   const ensured = (sessionId: string) =>
     Effect.gen(function* () {
