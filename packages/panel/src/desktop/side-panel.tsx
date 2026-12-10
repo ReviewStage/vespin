@@ -2316,18 +2316,6 @@ export const SidePanelToggle = memo(function SidePanelToggle({
   );
 });
 
-export function SidePanelChord({
-  panel,
-  disabled,
-}: {
-  panel: SidePanelControl;
-  disabled: boolean;
-}): null {
-  useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, disabled ? undefined : panel.onToggle);
-
-  return null;
-}
-
 function FullScreenToggle({
   fullScreen,
   onToggle,
