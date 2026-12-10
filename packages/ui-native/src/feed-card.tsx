@@ -34,9 +34,11 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
 import { countWords } from "@repo/features/words";
 import {
+  createContext,
   type ReactElement,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -217,6 +219,8 @@ interface HeldField {
 
 const NOT_AT_END = () => undefined;
 
+const FeedResting = createContext(true);
+
 function heldAfter(
   was: HeldField | undefined,
   held: HeldField,
@@ -362,51 +366,55 @@ export function FeedList<Entry>({
 
   return (
     <PictureSetProvider>
-      <Overlay alignment="top">
-        <List
-          key={landed.drawn}
-          modifiers={[
-            listStyle("plain"),
-            scrollContentBackground("hidden"),
-            background(colors.GROUND),
-            stackScrollEdge({ inline: true }),
-            holdsPlace(
-              shown
-                ? {
-                    keys: rowKeys,
-                    lead: (leadShown === true ? 1 : 0) + (failed === undefined ? 0 : 1),
-                  }
-                : undefined,
-            ),
-            keepsFieldInView(),
-            landed.scroll,
-            ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
-            ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
-          ]}
-        >
-          {lead === undefined ? null : lead}
-          {failed === undefined ? null : <FeedFailedRow failure={failed} />}
-          {!shown ? (
-            <HStack modifiers={PLAIN_ROW}>
-              {onAtEnd === undefined ? (
-                <InsidePageScroll>{empty}</InsidePageScroll>
-              ) : (
-                <RunEnd onAtEnd={onAtEnd}>
+      <FeedResting value={landed.resting}>
+        <Overlay alignment="top">
+          <List
+            key={landed.drawn}
+            modifiers={[
+              listStyle("plain"),
+              scrollContentBackground("hidden"),
+              background(colors.GROUND),
+              stackScrollEdge({ inline: true }),
+              holdsPlace(
+                shown
+                  ? {
+                      keys: rowKeys,
+                      lead: (leadShown === true ? 1 : 0) + (failed === undefined ? 0 : 1),
+                    }
+                  : undefined,
+              ),
+              keepsFieldInView(),
+              landed.scroll,
+              ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
+              ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+            ]}
+          >
+            {lead === undefined ? null : lead}
+            {failed === undefined ? null : <FeedFailedRow failure={failed} />}
+            {!shown ? (
+              <HStack modifiers={PLAIN_ROW}>
+                {onAtEnd === undefined ? (
                   <InsidePageScroll>{empty}</InsidePageScroll>
-                </RunEnd>
-              )}
-            </HStack>
-          ) : (
-            <List.ForEach data={rows} keyExtractor={feedRowKey}>
-              {draw}
-            </List.ForEach>
-          )}
-          <Spacer modifiers={[frame({ height: SPACE.S5 }), ...PLAIN_ROW, accessibilityHidden()]} />
-        </List>
-        <Overlay.Content>
-          <NewAbovePill count={landed.count} onShow={landed.onShow} />
-        </Overlay.Content>
-      </Overlay>
+                ) : (
+                  <RunEnd onAtEnd={onAtEnd}>
+                    <InsidePageScroll>{empty}</InsidePageScroll>
+                  </RunEnd>
+                )}
+              </HStack>
+            ) : (
+              <List.ForEach data={rows} keyExtractor={feedRowKey}>
+                {draw}
+              </List.ForEach>
+            )}
+            <Spacer
+              modifiers={[frame({ height: SPACE.S5 }), ...PLAIN_ROW, accessibilityHidden()]}
+            />
+          </List>
+          <Overlay.Content>
+            <NewAbovePill count={landed.count} onShow={landed.onShow} />
+          </Overlay.Content>
+        </Overlay>
+      </FeedResting>
     </PictureSetProvider>
   );
 }
@@ -776,12 +784,18 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
 }
 
 function CardFoot({ foot }: { readonly foot: (seen: boolean) => ReactNode }) {
+  const resting = useContext(FeedResting);
+  const [appeared, appear] = useState(false);
   const [seen, see] = useState(false);
+
+  useEffect(() => {
+    if (appeared && resting) see(true);
+  }, [appeared, resting]);
 
   const modifiers = useMemo(
     () => [
       frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      onAppear(() => see(true)),
+      onAppear(() => appear(true)),
     ],
     [],
   );

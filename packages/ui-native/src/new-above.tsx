@@ -125,6 +125,7 @@ export interface ListNewAbove {
   readonly count: number;
   readonly onShow: () => void;
   readonly drawn: number;
+  readonly resting: boolean;
 }
 
 export function useListNewAbove(
@@ -141,11 +142,14 @@ export function useListNewAbove(
   const { away } = place;
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
+  const [resting, setResting] = useState(true);
   const before = useRef({ keys, narrowing });
 
   const scroll = useMemo(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
+        setResting(phase === RESTING.IDLE);
+
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
         setPlace((was) => {
@@ -209,5 +213,5 @@ export function useListNewAbove(
     setDrawn((was) => was + 1);
   }, []);
 
-  return { scroll, count: count.counted.size, onShow, drawn };
+  return { scroll, count: count.counted.size, onShow, drawn, resting };
 }
