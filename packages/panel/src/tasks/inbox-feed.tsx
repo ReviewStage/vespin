@@ -1,3 +1,4 @@
+import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
@@ -200,6 +201,7 @@ import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
+import { TryAgainPress } from "./agent-end-row.js";
 import { agentName, providerOf } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
@@ -2092,7 +2094,12 @@ function LimitedAgentMessage({
       }}
       at={failedAt}
       actions={actions}
-      under={<LimitMove agents={[agent]} control={agents} />}
+      under={
+        <span className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
+          <LimitMove agents={[agent]} control={agents} />
+          <TryAgainPress onPress={() => agents.onRetry(agent.id, RETRY_LINE)} />
+        </span>
+      }
     >
       <QuietWords>{task?.name ?? label}</QuietWords>
     </FeedMessage>

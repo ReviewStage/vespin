@@ -2,7 +2,15 @@ import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
-import { ANNOUNCE, BUTTON_VARIANT, POPOVER_ALIGN, SplitButton, TEXT_TONE, Text } from "@repo/ui";
+import {
+  ANNOUNCE,
+  BUTTON_VARIANT,
+  HarnessMark,
+  POPOVER_ALIGN,
+  SplitButton,
+  TEXT_TONE,
+  Text,
+} from "@repo/ui";
 import { ArrowRightIcon } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
@@ -14,8 +22,8 @@ import { refusalOffer } from "./refusal-offer.js";
 import type { AgentsControl } from "./use-agents.js";
 
 const LIMIT_MOVE_WORDS = {
-  MOVE_TO: (model: string) => `Move to ${model}`,
-  MOVE_ALL_TO: (model: string) => `Move all to ${model}`,
+  MOVE_TO: "Move to",
+  MOVE_ALL_TO: "Move all to",
   MOVING: "Moving",
   CHOOSE_MODEL: "Choose another model",
   UNREACHED: "Couldn't move. Try again.",
@@ -87,6 +95,7 @@ export function LimitMove({
 
   if (choice === undefined) return null;
   const named = modelLabel(choice.model, control.models);
+  const provider = providerOf(choice.model);
   const close = () => setOpen(false);
 
   return (
@@ -108,7 +117,11 @@ export function LimitMove({
           onClick: () => setOpen(!open),
         }}
       >
-        {all ? LIMIT_MOVE_WORDS.MOVE_ALL_TO(named) : LIMIT_MOVE_WORDS.MOVE_TO(named)}
+        {all ? LIMIT_MOVE_WORDS.MOVE_ALL_TO : LIMIT_MOVE_WORDS.MOVE_TO}{" "}
+        <span className="inline-flex items-center gap-icon-gap-compact align-middle">
+          {provider === undefined ? null : <HarnessMark provider={provider} />}
+          {named}
+        </span>
       </SplitButton>
       {moving.refusal === undefined ? null : <Text tone={TEXT_TONE.DANGER}>{moving.refusal}</Text>}
       {drawn.mounted ? (
