@@ -79,8 +79,10 @@ export function useNearView(
       );
 
       observer.observe(element);
+
       const sized =
         typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(askAgain);
+
       sized?.observe(element);
 
       if (holds !== undefined) element.addEventListener("focusout", left);
