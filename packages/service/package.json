@@ -145,6 +145,7 @@
     "./integrations/connection-tools": "./src/integrations/connection-tools.js",
     "./integrations/github-integration": "./src/integrations/github-integration.js",
     "./integrations/integration-connect": "./src/integrations/integration-connect.js",
+    "./integrations/integration-result-purge": "./src/integrations/integration-result-purge.js",
     "./integrations/integration-seams": "./src/integrations/integration-seams.js",
     "./integrations/integration-store": "./src/integrations/integration-store.js",
     "./integrations/integrations": "./src/integrations/integrations.js",
