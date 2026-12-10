@@ -135,7 +135,7 @@ const DESKTOP_SCRIPT = [
   'mkdir -p "$state" && chmod 700 "$state"',
   'export DISPLAY=":$display"',
   'exec 9>"$state/start.lock"',
-  `flock -w ${SANDBOX_DESKTOP.LOCK_WAIT_SECONDS} 9 || { echo 'the desktop is still starting' >&2; exit ${DESKTOP_EXIT.LOCKED}; }`,
+  `flock -E ${DESKTOP_EXIT.LOCKED} -w ${SANDBOX_DESKTOP.LOCK_WAIT_SECONDS} 9 || exit`,
   'alive() { [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]; }',
   `word=${DESKTOP_START_OUTPUT.ATTACHED}`,
   'if ! alive "$(tr -d " " 2>/dev/null <"/tmp/.X$display-lock")" Xvfb; then',
