@@ -166,8 +166,9 @@ previous release.
 The iOS app (`apps/mobile`) reaches testers through TestFlight, by the **Release iOS**
 workflow (`.github/workflows/release-ios.yml`) on GitHub's `xcode-27` runner with Xcode 27.1. It
 runs on an `ios-vX.Y.Z` tag, whose version must match `version` in
-`apps/mobile/app.config.ts`, and on a manual dispatch. Both upload, and both hand the build
-to every tester group, as below.
+`apps/mobile/app.config.ts`, and on a manual dispatch. Both build, upload, and hand the
+build to every tester group, as below; a dispatch given a `build_number` only hands that
+uploaded build out.
 
 The run generates the native project with `expo prebuild` and archives it signed to run
 locally: an ad-hoc signature, which needs no certificate and never reaches the account,
