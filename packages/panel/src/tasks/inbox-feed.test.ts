@@ -199,14 +199,6 @@ function drawnTitles(): readonly string[] {
   );
 }
 
-function foldOf(card: HTMLElement): HTMLElement {
-  const fold = card.querySelector<HTMLElement>("[data-feed-card-fold] button");
-
-  assert.ok(fold, "the card can be folded");
-
-  return fold;
-}
-
 function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -277,17 +269,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a window return lays new activity afresh in place, keeping a card the reader folded folded", async () => {
+test("a window return leaves the feed in the order the reader left it, though activity came in while away", async () => {
   handInbox([SUBJECT, BUTTON]);
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
 
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
-  act(() => foldOf(cardTitled(BUTTON.title)).click());
-
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
 
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
   act(() => window.dispatchEvent(new Event("blur")));
@@ -299,14 +287,11 @@ test("a window return lays new activity afresh in place, keeping a card the read
 
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   act(() => window.dispatchEvent(new Event("focus")));
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
+  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
@@ -322,6 +307,31 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   await settleWindow();
 
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
+});
+
+test("a card's title draws the agent its stored title mentions as its chip, keeping a leading number", async () => {
+  handInbox([
+    note(
+      "a1b2c3d4-0000-4000-8000-000000000004",
+      `1. Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about the sender`,
+      [7_000],
+    ),
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const title = cardTitled("about the sender").querySelector<HTMLElement>(".ui-feed-card-title");
+
+  assert.ok(title, "the card draws its title");
+  assert.match(title.textContent ?? "", /^1\. Ask .*Digest.* about the sender$/u);
+  assert.ok(
+    [...title.querySelectorAll("button, a, [role=button]")].some((press) =>
+      press.textContent?.includes("Digest"),
+    ),
+    "the mention stands as a chip that opens the agent",
+  );
 });
 
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {

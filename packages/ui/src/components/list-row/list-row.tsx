@@ -28,6 +28,7 @@ import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
+import { InlineRefStillScope } from "../inline-ref/inline-ref-fit.js";
 import { withContextMenu } from "../menu/context-menu.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
@@ -641,7 +642,9 @@ export function ListRow({
       {unread === true && unreadWords !== undefined ? (
         <VisuallyHidden>{unreadWords}</VisuallyHidden>
       ) : null}
-      <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
+      <ReplayWords masked={titleReplayMasked}>
+        {onPress === undefined ? title : <InlineRefStillScope>{title}</InlineRefStillScope>}
+      </ReplayWords>
     </span>
   );
 

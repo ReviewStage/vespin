@@ -27,7 +27,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, queryBuilder } from "../core/query.js";
+import { Database, inTransaction, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
@@ -39,6 +39,7 @@ import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
+import { keepInboxMessageVersions } from "./inbox-message-versions.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
@@ -447,6 +448,25 @@ const saidSpokenSql = exists(
     ),
 );
 
+function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
+  const edited = where ?? sql`false`;
+
+  return Effect.andThen(
+    keepInboxMessageVersions(edited, text, now),
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({
+          text,
+          editedAt: now,
+          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
+        })
+        .where(edited)
+        .returning(MESSAGE_COLUMNS),
+    ),
+  );
+}
+
 const editSaidText = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -455,29 +475,20 @@ const editSaidText = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ agentId, id, text, now }) =>
-    Database.use((db) =>
-      db
-        .update(inboxMessage)
-        .set({
-          text: wellFormedText(text),
-          editedAt: now,
-          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
-        })
-        .where(
-          and(
-            eq(chatColumns.agentId, agentId),
-            eq(chatColumns.id, id),
-            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
-            eq(inboxMessage.growing, false),
-            isNull(inboxMessage.itemId),
-            not(saidAskedSql),
-            not(saidRepliedSql),
-            not(saidSpokenSql),
-          ),
-        )
-        .returning(MESSAGE_COLUMNS),
-    ),
+  execute: ({ agentId, id, text, now }) => {
+    const where = and(
+      eq(chatColumns.agentId, agentId),
+      eq(chatColumns.id, id),
+      eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+      eq(inboxMessage.growing, false),
+      isNull(inboxMessage.itemId),
+      not(saidAskedSql),
+      not(saidRepliedSql),
+      not(saidSpokenSql),
+    );
+
+    return keptThenEdited(where, wellFormedText(text), now);
+  },
 });
 
 const SaidStandingSchema = Schema.Struct({
@@ -527,37 +538,28 @@ const editOwnText = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ userId, agentId, id, text, now }) =>
-    Database.use((db) =>
-      db
-        .update(inboxMessage)
-        .set({
-          text: wellFormedText(text),
-          editedAt: now,
-          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
-        })
-        .where(
-          and(
-            eq(chatColumns.agentId, agentId),
-            eq(chatColumns.id, id),
-            eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
-            eq(chatColumns.authorUserId, userId),
-            exists(
-              queryBuilder
-                .select({ one: agentTable.id })
-                .from(agentTable)
-                .where(
-                  and(
-                    eq(agentTable.id, chatColumns.agentId),
-                    eq(agentTable.kind, AGENT_KIND.MANAGER),
-                    agentReachableBy(userId),
-                  ),
-                ),
+  execute: ({ userId, agentId, id, text, now }) => {
+    const where = and(
+      eq(chatColumns.agentId, agentId),
+      eq(chatColumns.id, id),
+      eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+      eq(chatColumns.authorUserId, userId),
+      exists(
+        queryBuilder
+          .select({ one: agentTable.id })
+          .from(agentTable)
+          .where(
+            and(
+              eq(agentTable.id, chatColumns.agentId),
+              eq(agentTable.kind, AGENT_KIND.MANAGER),
+              agentReachableBy(userId),
             ),
           ),
-        )
-        .returning(MESSAGE_COLUMNS),
-    ),
+      ),
+    );
+
+    return keptThenEdited(where, wellFormedText(text), now);
+  },
 });
 
 function droppedOf(
@@ -1014,8 +1016,10 @@ export function editManagerChatMessage(
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
   const { agentId, messageId, text, now } = edit;
 
-  return Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
-    Option.fromNullishOr(rows[0]),
+  return inTransaction(
+    Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
+      Option.fromNullishOr(rows[0]),
+    ),
   );
 }
 

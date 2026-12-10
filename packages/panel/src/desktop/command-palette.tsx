@@ -7,7 +7,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { formatCount } from "@repo/features/number-format";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SEARCH_FOUND_KIND, SHOW_ALL } from "@repo/features/search-found-model";
 import { GO_TO, GO_TO_TITLE, GO_TO_WORDS, type GoTo } from "@repo/features/search-go-to-model";
@@ -1078,7 +1078,7 @@ function inboxWords(
   wordsOf: InboxSearch["wordsOf"],
   links: PlainLinkNames,
 ): RowWords {
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
 
   return { label: title, terms: [title, holderName(holder)], keywords: wordsOf(item) };
 }

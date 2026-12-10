@@ -155,13 +155,21 @@ function FeedCardFrame({
   );
 }
 
-function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
+function FeedCardTitle({
+  title,
+  words,
+}: {
+  title: ReactNode;
+  words: string | undefined;
+}): React.JSX.Element {
   return (
     <>
       <span className="text-muted-foreground" aria-hidden="true">
         ·
       </span>
-      <OneLine className="ui-feed-card-title text-foreground">{title}</OneLine>
+      <OneLine className="ui-feed-card-title text-foreground" words={words}>
+        {title}
+      </OneLine>
     </>
   );
 }
@@ -169,6 +177,7 @@ function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
 export function FeedCard({
   place,
   title,
+  titleWords,
   glyph,
   onOpenPlace,
   unread = false,
@@ -182,7 +191,8 @@ export function FeedCard({
   children,
 }: {
   place: string;
-  title?: string | undefined;
+  title?: ReactNode;
+  titleWords?: string | undefined;
   glyph?: ReactNode;
   onOpenPlace?: (() => void) | undefined;
   unread?: boolean | undefined;
@@ -231,7 +241,7 @@ export function FeedCard({
                 hint={false}
               />
             </span>
-            {title === undefined ? null : <FeedCardTitle title={title} />}
+            {title === undefined ? null : <FeedCardTitle title={title} words={titleWords} />}
             {mark === undefined || mark === null ? null : (
               <span className="ui-feed-card-mark flex flex-none items-center">{mark}</span>
             )}

@@ -24,7 +24,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import {
@@ -254,7 +254,7 @@ export function chatAnswerParts(
         <SettledAskCard
           ask={ask.ask}
           draft={ask.draft}
-          title={cardTitle(ask.title)}
+          title={storedTitle(ask.title)}
           links={links}
         />
       ),

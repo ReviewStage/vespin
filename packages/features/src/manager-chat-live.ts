@@ -95,6 +95,15 @@ export const managerChatEditAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
+const managerChatVersionSchema = EffectSchema.Struct({
+  text: EffectSchema.String,
+  writtenAt: countedNumber,
+});
+
+export const managerChatVersionsAnswerSchema = EffectSchema.Struct({
+  versions: EffectSchema.Array(managerChatVersionSchema),
+});
+
 export const managerChatThreadDeleteRequestSchema = EffectSchema.Struct({
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
 });

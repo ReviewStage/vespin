@@ -636,8 +636,11 @@ function SidebarColumn({
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
-  const arriveFor = (door: () => void) =>
-    tasks.placeLeave.arrive(door, () => onTabChange(PANEL_TAB.TASKS));
+  const arriveFor = (door: () => void, landed?: () => void) =>
+    tasks.placeLeave.arrive(door, () => {
+      onTabChange(PANEL_TAB.TASKS);
+      landed?.();
+    });
 
   const openInbox = () => doors.current?.inbox.open();
   const openBoard = () => doors.current?.board.open();
@@ -648,8 +651,8 @@ function SidebarColumn({
   const preloadAutomations = () => doors.current?.automations.preload();
   const preloadSettings = () => doors.current?.settings.preload();
 
-  const openManager = (agentId: string, home?: string) =>
-    arriveFor(() => tasks.agentView.onOpen(agentId, home));
+  const openManager = (agentId: string, home?: string, landed?: () => void) =>
+    arriveFor(() => tasks.agentView.onOpen(agentId, home), landed);
 
   const phone = room === SHELL_ROOM.NARROW;
   const placed = tasks.workspace !== undefined;

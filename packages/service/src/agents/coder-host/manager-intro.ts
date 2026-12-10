@@ -9,6 +9,7 @@ import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -33,46 +34,83 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
   return title === "" ? INTRO_NAME.UNTITLED : title;
 }
 
-function kickoffScript(name: string, instructed: boolean, maker: ManagerMaker): string[] {
+const KICKOFF_DAYS = 30;
+
+const KICKOFF_SCRIPT = {
+  ASK: "What should I own first?",
+  READ: "{one line on what you read, with its numbers}",
+  CHARGE: "I'll be in charge of {one line on what your instructions have you own}.",
+} as const;
+
+function introductionScript(name: string, instructed: boolean): string[] {
   const greeting = `Hi, I'm ${name}.`;
-  const charge = "I'll be in charge of {one line on what your instructions have you own}.";
-
-  if (maker === MANAGER_MAKER.MANAGER) return instructed ? [greeting, charge] : [greeting];
-
-  if (!instructed) return [greeting, "What do you want me to be in charge of?"];
 
   return [
-    greeting,
-    charge,
-    "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+    "Send exactly these as separate messages in your chat, filling in the braces:",
+    ...(instructed ? [greeting, KICKOFF_SCRIPT.CHARGE] : [greeting]),
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`,
+  ];
+}
+
+function jobScope(agent: Pick<Agent, "managerRole">, instructed: boolean): string[] {
+  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+    return [
+      "Keep each job within what your instructions have you own, and make the first one to look through the user's repositories and set up a team of Managers.",
+      "Where the workspace has no history to read, choose the jobs your instructions describe.",
+    ];
+  }
+
+  if (instructed) {
+    return [
+      "Keep each job within what your instructions have you own.",
+      "Where the workspace has no history to read, choose the jobs your instructions describe.",
+    ];
+  }
+
+  return [
+    "Where the workspace has no history to read, choose jobs most teams hand a Manager first, such as keeping the default branch green, landing stale pull requests, and triaging new issues.",
+  ];
+}
+
+const KICKOFF_SEND = {
+  ASK: "Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.",
+  TEXT: "Send each with no ask, the last followed on its own lines by the three jobs, each a few words naming it and one line of the evidence you read for it, then a line inviting the member to pick one or say it in their own words.",
+} as const;
+
+function kickoffScript(
+  agent: Pick<Agent, "managerRole">,
+  name: string,
+  instructed: boolean,
+  asks: boolean,
+) {
+  return [
+    `Before you write anything, read what this workspace did over the last ${KICKOFF_DAYS} days with the tools you already have: \`gh\` in its repositories for pull requests and CI runs in that window, filtered by date, skipping any repository it cannot read; \`${AGENT_TOOL.LIST_AGENTS}\` and \`${AGENT_TOOL.LIST_TASKS}\` for what its members are working on, which carry no dates, so count nothing from them as recent; and the workspace's issue trackers and error monitors among its integrations, such as Linear or Sentry.`,
+    "Never read a member's own mail, files, calendar, or notes for this, and quote nothing private: this chat is read by the workspace.",
+    "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
+    ...jobScope(agent, instructed),
+    "Then send exactly these as separate messages in your chat, filling in the braces:",
+    `Hi, I'm ${name}.`,
+    KICKOFF_SCRIPT.READ,
+    KICKOFF_SCRIPT.ASK,
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. ${asks ? KICKOFF_SEND.ASK : KICKOFF_SEND.TEXT}`,
+    "Send nothing else: no welcome, and no list of what you can do.",
   ];
 }
 
 function managerKickoff(
   agent: Pick<Agent, "managerRole" | "title" | "instructions">,
   maker: ManagerMaker,
+  asks: boolean,
 ): string {
   const instructed = (agent.instructions?.trim() ?? "") !== "";
-  const asksToStart = instructed && maker === MANAGER_MAKER.MEMBER;
-  const script = kickoffScript(introName(agent), instructed, maker);
+  const name = introName(agent);
 
-  const closing = asksToStart
-    ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
-    : `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`;
+  const script =
+    maker === MANAGER_MAKER.MANAGER
+      ? introductionScript(name, instructed)
+      : kickoffScript(agent, name, instructed, asks);
 
-  const firstSuggestion =
-    asksToStart && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
-      ? [
-          "For your first suggestion, offer to look through the user's repositories and set up a team of Managers.",
-        ]
-      : [];
-
-  return [
-    "Send exactly these as separate messages in your chat, filling in the braces:",
-    ...script,
-    closing,
-    ...firstSuggestion,
-  ].join("\n");
+  return script.join("\n");
 }
 
 const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -98,9 +136,11 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (turns.size > 0) return false;
 
+  const { inboxOn } = yield* experimentsOnIn(agent);
+
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-      text: managerKickoff(agent, maker),
+      text: managerKickoff(agent, maker, inboxOn),
       clientKey: MANAGER_INTRO_KEY,
       sender: agentLineSender(agent),
       metadata: APP_LINE_METADATA,

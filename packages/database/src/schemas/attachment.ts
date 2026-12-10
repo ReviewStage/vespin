@@ -14,7 +14,6 @@ import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import {
   MAX_MEDIA_FILE_BYTES,
   MP4_TYPE,
-  PHONE_VIDEO_BOUNDS,
   PLAYABLE_VIDEO_TYPE,
   type PlayableVideoType,
 } from "@repo/features/video-signature";
@@ -128,7 +127,7 @@ export const attachment = pgTable(
     ),
     check(
       "attachment_bytes_bound",
-      sql`(${table.conversationId} is null or ${table.byteCount} <= ${bound(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)})) and (not ${ownedByTaskAlone(table)} or ${table.byteCount} <= ${bound(PICTURE_BOUNDS.MAX_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)}) or (${isPdf(table)} and ${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_PDF_BYTES)}))`,
+      sql`(${table.conversationId} is null or ${table.byteCount} <= ${bound(CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)})) and (not ${ownedByTaskAlone(table)} or ${table.byteCount} <= ${bound(PICTURE_BOUNDS.MAX_BYTES)} or (${isVideo(table)} and ${table.byteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)}) or (${isPdf(table)} and ${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_PDF_BYTES)}))`,
     ),
     check(
       "attachment_description_comment_file",
@@ -136,7 +135,7 @@ export const attachment = pgTable(
     ),
     check(
       "attachment_phone_copy",
-      sql`(${table.phoneBlobKey} is null and ${table.phoneByteCount} is null) or (${keepsPhoneCopy(table)} and ${table.phoneByteCount} <= ${bound(PHONE_VIDEO_BOUNDS.MAX_BYTES)})`,
+      sql`(${table.phoneBlobKey} is null and ${table.phoneByteCount} is null) or (${keepsPhoneCopy(table)} and ${table.phoneByteCount} <= ${bound(MAX_MEDIA_FILE_BYTES)})`,
     ),
     check(
       "attachment_storage",

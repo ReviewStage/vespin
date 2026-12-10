@@ -174,6 +174,7 @@ import {
   PooledAskResolved,
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
+import { kickoffLandingOf, useKickoffLanding } from "./kickoff-landing.js";
 import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
@@ -1575,6 +1576,10 @@ function ManagerChatTabBody({
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
 
+  const chatAsks = useChatAsks();
+  const kickoff = useMemo(() => kickoffLandingOf(view.top, chatAsks), [view.top, chatAsks]);
+  useKickoffLanding(agent.id, shown, kickoff, opener === undefined ? undefined : openAsked);
+
   const toast = useToast();
   const rowKeys = useMemo(() => rowKeysById(rows), [rows]);
 
@@ -1796,12 +1801,7 @@ function ManagerChatTabBody({
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
             <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock
-                agentId={agent.id}
-                inUse={appsDocked}
-                working={standing.working}
-                onRoom={setAppsRoom}
-              />
+              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             <div className="manager-chat-box contents" ref={boxRef}>

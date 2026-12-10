@@ -55,7 +55,6 @@ import { measuredMedia, sniffMediaType, startsLikePdf } from "@repo/features/med
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { escapeHtmlText } from "@repo/features/text-escape";
-import { MAX_VIDEO_BYTES } from "@repo/features/video-signature";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
@@ -87,6 +86,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
 import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
@@ -474,7 +474,7 @@ const PLAYED_VIEWS: ReadonlySet<AttachmentView> = new Set([
 ]);
 
 function playedMediaType(bytes: Uint8Array): AgentAttachmentType | undefined {
-  const sniffed = bytes.byteLength <= MAX_VIDEO_BYTES ? sniffMediaType(bytes) : undefined;
+  const sniffed = sniffMediaType(bytes);
   const measured = sniffed === undefined ? undefined : measuredMedia(bytes, sniffed);
 
   if (measured === undefined) return undefined;
@@ -1499,7 +1499,7 @@ const shownUploads = Effect.fnUntraced(function* (
   const uploads: SlackUpload[] = [];
 
   for (const { picture, name, caption } of shown.slice(0, TURN_UPLOADS)) {
-    if (picture === undefined) continue;
+    if (picture === undefined || picture.byteCount > SANDBOX_DOOR_MAX_BYTES) continue;
 
     const kept = yield* readConversationPictureBytes(conversationId, picture.id).pipe(
       Effect.tapError(logStoreFailure),

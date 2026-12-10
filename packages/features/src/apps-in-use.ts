@@ -55,6 +55,8 @@ export function appsInUse(
   messages: readonly AgentTranscriptMessage[],
   working: boolean,
 ): AppsInUse | undefined {
+  if (!working) return undefined;
+
   const named = computerAppsOf(messages);
   const calls = [...turnCallsNewestFirst(messages)];
 
@@ -68,7 +70,7 @@ export function appsInUse(
   const newest = calls[0];
 
   if (top === undefined || newest === undefined) return undefined;
-  const using = working && appOf(newest) === top;
+  const using = appOf(newest) === top;
 
   for (const call of calls) {
     const app = appOf(call);

@@ -76,7 +76,7 @@ function ready(url: string, width: number, height: number) {
 }
 
 function pointerAt(x: number, y: number) {
-  return { x, y, kind: AGENT_POINTER_KIND.CLICK, move: "press", shown: true } as const;
+  return { x, y, kind: AGENT_POINTER_KIND.CLICK, move: "press" } as const;
 }
 
 const MORE_APPS = ["Notes", "Calculator", "Maps", "Music", "Preview"].map((name) => ({

@@ -7,6 +7,7 @@ import {
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { type ReactNode, useId } from "react";
 import type { KawaiiProps } from "react-kawaii";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
 import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
 import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
@@ -117,6 +118,18 @@ export function ManagerFace({
     >
       {faceDrawing(drawableManagerFace(face), working, maskId)}
       {working && TYPING_SEATS.has(size) ? <TypingDots /> : null}
+    </span>
+  );
+}
+
+export function ManagerFaceNewSeat({ size }: { size: ManagerFaceSize }): React.JSX.Element {
+  return (
+    <span
+      className={`ui-manager-face-new inline-flex flex-none items-center justify-center text-muted-foreground [&>svg]:max-h-full [&>svg]:max-w-full ${SEAT_CLASS[size]}`}
+      data-size={size}
+      aria-hidden="true"
+    >
+      <GLYPH.ADD />
     </span>
   );
 }
