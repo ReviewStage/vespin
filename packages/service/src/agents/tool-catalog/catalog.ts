@@ -144,6 +144,7 @@ import {
   runComputerTool,
   storedComputerOutput,
 } from "../computer-tool.js";
+import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { machineCommandNotRun, RUN_ON_MAC_TOOL, runOnMacTool } from "../machine-command.js";
 import { LIST_MACHINES_TOOL, runAgentListMachines } from "../machines-tool.js";
 import {
@@ -208,7 +209,7 @@ export type WorkspaceMcpServices =
   | SlackBot
   | PageLinks;
 
-type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox;
+type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox | SandboxDesktop;
 
 export interface WorkspaceMcpCallContext {
   readonly sandbox: InboxSandboxDoor;
@@ -577,7 +578,17 @@ const CATALOG = [
   }),
   served(
     COMPUTER_TOOL,
-    (admitted, input, { sandbox }) => runComputerTool(admitted.target, input, sandbox),
+    (admitted, input, { sandbox, standing }) =>
+      runComputerTool(
+        {
+          target: admitted.target,
+          sandbox,
+          ...(standing.open.has(TOOL_GATE.SANDBOX) && admitted.runtimeSessionId !== undefined
+            ? { sandboxSession: admitted.runtimeSessionId }
+            : undefined),
+        },
+        input,
+      ),
     {
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),

@@ -36,6 +36,7 @@ import {
 import type { McpToolSchema } from "../../integrations/mcp-tools.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import type { AgentBrowser } from "../browser/agent-browser.js";
+import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
@@ -199,10 +200,13 @@ export type WorkspaceMcpAgentSandbox = Layer.Layer<
   HttpClient.HttpClient | DatabaseServices | Sandbox
 >;
 
+export type WorkspaceMcpDesktop = Layer.Layer<SandboxDesktop, never, Sandbox>;
+
 export interface WorkspaceMcpDoors {
   readonly sandbox: WorkspaceMcpSandboxDoor;
   readonly browser: WorkspaceMcpBrowser;
   readonly agentSandbox: WorkspaceMcpAgentSandbox;
+  readonly desktop: WorkspaceMcpDesktop;
 }
 
 interface McpServer {
@@ -253,7 +257,7 @@ function callWorkspaceTool(
 
     return callTool(admitted, name, input, context);
   }).pipe(
-    Effect.provide(Layer.merge(doors.browser, doors.agentSandbox)),
+    Effect.provide(Layer.mergeAll(doors.browser, doors.agentSandbox, doors.desktop)),
     Effect.map(({ content, isError, watched }) =>
       Result.succeed({
         content,
