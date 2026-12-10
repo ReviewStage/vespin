@@ -1,18 +1,24 @@
+@property --ui-nav-item-hover {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 @layer components {
   .ui-nav-item {
-    background: none;
+    background: linear-gradient(var(--ui-nav-item-hover), var(--ui-nav-item-hover));
     color: var(--ui-color-sidebar-ink);
   }
 
   .ui-nav-item[aria-expanded="true"][aria-haspopup="menu"] {
-    background: var(--ui-color-fill-hover);
+    --ui-nav-item-hover: var(--ui-color-fill-hover);
     color: var(--ui-color-text);
   }
 
   @media (hover: hover) {
     .ui-nav-item:hover:not(:disabled),
     .ui-nav-item-frame:hover > .ui-nav-item:not(:disabled) {
-      background: var(--ui-color-fill-hover);
+      --ui-nav-item-hover: var(--ui-color-fill-hover);
       color: var(--ui-color-text);
     }
   }
@@ -21,6 +27,21 @@
     background: var(--ui-row-current-fill);
     box-shadow: var(--ui-row-current-edge);
     color: var(--ui-color-text);
+  }
+
+  .ui-nav-item:is(
+    [aria-current="page"],
+    [aria-current="location"]
+  )[aria-expanded="true"][aria-haspopup="menu"] {
+    background: var(--ui-color-fill-hover);
+  }
+
+  @media (hover: hover) {
+    .ui-nav-item:is([aria-current="page"], [aria-current="location"]):hover:not(:disabled),
+    .ui-nav-item-frame:hover
+      > .ui-nav-item:is([aria-current="page"], [aria-current="location"]):not(:disabled) {
+      background: var(--ui-color-fill-hover);
+    }
   }
 
   .ui-nav-item[data-unread="true"] {

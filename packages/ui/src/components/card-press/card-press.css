@@ -1,0 +1,11 @@
+@property --ui-card-press-fill {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@layer components {
+  .ui-card-press-reach {
+    background-image: linear-gradient(var(--ui-card-press-fill), var(--ui-card-press-fill));
+  }
+}
