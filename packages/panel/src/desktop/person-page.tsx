@@ -123,7 +123,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWaitingItems, type WaitingItems } from "../tasks/use-waiting-items.js";
 import {
   agentTaskIds,
-  useAgentsStartedBy,
+  useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { useManagerAgents, useWorkspaceManagers } from "../tasks/workspace-managers.js";
@@ -910,7 +910,7 @@ function PersonColumn({
   const now = useMinute();
   const { workspace: standing, landing } = usePersonRoute();
   const [pickUp, setPickUp] = useState<ToolbarPickUp>({ name: "", shown: false });
-  const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { userId });
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { workingFor: userId });
   const theirTaskIds = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {

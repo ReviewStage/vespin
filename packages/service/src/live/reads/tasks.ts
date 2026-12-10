@@ -8,6 +8,7 @@ import {
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
+import { AGENT_WORKS_FOR, agentWorksFor } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
@@ -334,6 +335,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),
+        worksFor: AGENT_WORKS_FOR,
         startedByAgentId: agentTable.startedByAgentId,
         automationId: agentTable.automationId,
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
@@ -918,7 +920,7 @@ function agentOfPerson(userId: string, workspaceId: string, personId: string): S
     .from(task)
     .where(and(taskReachableBy(userId), eq(task.organizationId, workspaceId)));
 
-  return sql`(${agentTable.userId} = ${personId} and ${agentTable.archivedAt} is null and ${agentTable.taskId} in (${reached}))`;
+  return sql`(${agentWorksFor(personId)} and ${agentVisibleTo(userId)} and ${agentTable.archivedAt} is null and ${agentTable.taskId} in (${reached}))`;
 }
 
 function personTasks(userId: string, workspaceId: string, which: SQL) {

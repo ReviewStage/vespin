@@ -278,7 +278,7 @@ function PersonPage({
   const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
   const theirAgents = useAgentWindow({
-    kind: AGENT_WINDOW.STARTED_BY_MEMBER,
+    kind: AGENT_WINDOW.WORKING_FOR_MEMBER,
     workspaceId,
     userId,
   });

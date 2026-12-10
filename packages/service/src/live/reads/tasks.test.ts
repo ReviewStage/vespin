@@ -14,10 +14,12 @@ import {
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
 import { listTasks, updateTask } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
@@ -34,6 +36,7 @@ import {
   openManagerAgent,
   openWorkspace,
   startTask,
+  takeChatLine,
 } from "@repo/database/testing";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
@@ -309,10 +312,29 @@ const personPageOf = (userId: string, workspaceId: string, personId: string) =>
     };
   });
 
+const worksForOf = (userId: string, workspaceId: string, personId: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      personPageRead.statements({ userId, workspaceId, personId }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(PERSON_PAGE_READ.rows)({
+      counts: yield* runLive(statements.counts),
+      tasks: yield* runLive(statements.tasks),
+      agents: yield* runLive(statements.agents),
+    });
+
+    return {
+      agents: rows.counts.map(({ agents }) => agents),
+      worksFor: Object.fromEntries(rows.agents.map((agent) => [agent.id, agent.worksFor])),
+    };
+  });
+
 const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
   settledAt: _settledAt,
+  worksFor: _worksFor,
   ...agent
 }: ListedAgent) => {
   if (agent.kind === AGENT_KIND.MANAGER) return agent;
@@ -1185,6 +1207,52 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           counts: [{ assigned: 0, created: 0, agents: 0 }],
           plans: [],
           agents: [],
+        });
+      }),
+  );
+
+  it.effect(
+    "count on a member's page the agents a teammate's Manager started on their ask, to a member and to no one else",
+    () =>
+      Effect.gen(function* () {
+        const maker = yield* openUser;
+        const asker = yield* openUser;
+        const outsider = yield* openUser;
+        yield* openWorkspace(outsider);
+        const { id: taskId, workspaceId } = yield* startTask(maker, { name: "Fix the widget" });
+        yield* joinWorkspace(workspaceId, asker);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "c4c4c4c4", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "c4c4c4c4" },
+          requesterUserId: asker,
+        });
+
+        const asked = yield* openAgent(maker, { taskId }, 60_000, {
+          startedByAgentId: manager.id,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: asked.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        const own = yield* openAgent(maker, { taskId }, 30_000);
+        const worksFor = { [asked.id]: [asker], [own.id]: [maker] };
+
+        assert.deepEqual(yield* worksForOf(asker, workspaceId, asker), {
+          agents: [1],
+          worksFor,
+        });
+
+        assert.deepEqual(yield* worksForOf(asker, workspaceId, maker), {
+          agents: [1],
+          worksFor,
+        });
+
+        assert.deepEqual(yield* worksForOf(outsider, workspaceId, asker), {
+          agents: [0],
+          worksFor: {},
         });
       }),
   );

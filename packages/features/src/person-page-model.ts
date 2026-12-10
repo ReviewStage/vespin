@@ -35,6 +35,15 @@ export interface PersonPage {
   readonly managers: readonly ListedAgent[];
 }
 
+export function agentWorksForPerson(
+  agent: Pick<ListedAgent, "worksFor" | "startedBy">,
+  userId: string,
+): boolean {
+  return agent.worksFor === undefined
+    ? agent.startedBy?.userId === userId
+    : agent.worksFor.includes(userId);
+}
+
 function agentsOf(
   userId: string,
   tasks: readonly TaskSummary[],
@@ -47,7 +56,7 @@ function agentsOf(
 
     if (task === undefined || agent.archivedAt !== undefined) return [];
 
-    if (agent.startedBy?.userId !== userId) return [];
+    if (!agentWorksForPerson(agent, userId)) return [];
 
     return [{ task, agent, at: agentLastMovedAt(agent) }];
   });

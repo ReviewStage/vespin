@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -75,8 +75,6 @@ export interface SubjectOrigin {
 export class OriginSourceGone extends Data.TaggedError("OriginSourceGone") {}
 
 const sourceAgent = alias(agentTable, "origin_source_agent");
-
-const trailCandidate = alias(agentTable, "trail_candidate");
 
 const SourceColumnsSchema = Schema.Union([
   Schema.Struct({
@@ -262,35 +260,14 @@ function sourceReachedBy(userId: string): SQL {
   return sql`${workspaceReachableBy(userId, origin.organizationId)} and ${or(isNull(origin.agentId), agentReached)}`;
 }
 
-function trailNamesRequester(agent: typeof trailCandidate): SQL {
-  return exists(
-    queryBuilder
-      .select({ one: originLink.id })
-      .from(originLink)
-      .innerJoin(origin, eq(origin.id, originLink.originId))
-      .where(and(eq(originLink.agentId, agent.id), isNotNull(origin.requesterUserId))),
-  );
-}
+function requestersOf(agentId: typeof agentTable.id): SQL<readonly string[]> {
+  const named = queryBuilder
+    .selectDistinct({ userId: origin.requesterUserId })
+    .from(originLink)
+    .innerJoin(origin, eq(origin.id, originLink.originId))
+    .where(and(eq(originLink.agentId, agentId), isNotNull(origin.requesterUserId)));
 
-function agentsWorkingFor(userId: string) {
-  const ownedUnasked = queryBuilder
-    .select({ id: trailCandidate.id })
-    .from(trailCandidate)
-    .where(
-      and(
-        eq(trailCandidate.userId, userId),
-        isNull(trailCandidate.archivedAt),
-        not(trailNamesRequester(trailCandidate)),
-      ),
-    );
-
-  const asked = queryBuilder
-    .select({ id: originLink.agentId })
-    .from(origin)
-    .innerJoin(originLink, eq(originLink.originId, origin.id))
-    .where(and(eq(origin.requesterUserId, userId), isNotNull(originLink.agentId)));
-
-  return sql`(${ownedUnasked} union ${asked})`;
+  return sql<readonly string[]>`array(${named})`;
 }
 
 const RequesterRowSchema = Schema.Struct({ userId: Schema.String });
@@ -491,8 +468,12 @@ export function readOriginRunAutomation(
   return findRunAutomation(runId);
 }
 
+export const AGENT_WORKS_FOR = sql<
+  readonly string[]
+>`coalesce(nullif(${requestersOf(agentTable.id)}, '{}'), array[${agentTable.userId}])`;
+
 export function agentWorksFor(userId: string): SQL {
-  return sql`${agentTable.id} in ${agentsWorkingFor(userId)}`;
+  return sql`${userId}::text = any(${AGENT_WORKS_FOR})`;
 }
 
 export function listAgentRequesters(conversationId: string): OriginsEffect<readonly string[]> {
