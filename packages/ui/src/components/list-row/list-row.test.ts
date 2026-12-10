@@ -1140,6 +1140,11 @@ function drawTwoRuns(
   ) {
     return this === scroller.current ? view.height : 0;
   });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this === scroller.current ? (above.length + below.length) * 40 : 0;
+  });
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -1244,9 +1249,16 @@ test("a run left below the view in its first frame draws every row the view grow
 });
 
 test("a run left below the view in its first frame draws its row in the next frame once a redraw above moves it into view, before the frame paints", () => {
-  const frames: FrameRequestCallback[] = [];
+  const frames = new Map<number, FrameRequestCallback>();
+  let asked = 0;
 
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => frames.push(frame));
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    asked += 1;
+    frames.set(asked, frame);
+
+    return asked;
+  });
+  vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => frames.delete(id));
 
   const { drawn, view, redraw } = drawTwoRuns(nameRows("above", 20), ["below 0"], {
     top: 0,
@@ -1258,7 +1270,10 @@ test("a run left below the view in its first frame draws its row in the next fra
   view.belowAt = 200;
   act(() => redraw());
   act(() => {
-    for (const frame of frames.splice(0)) frame(0);
+    const due = [...frames.values()];
+    frames.clear();
+
+    for (const frame of due) frame(0);
   });
 
   expect(drawn("run-below")).toEqual(["below 0"]);

@@ -473,17 +473,17 @@ export function VirtualRows({
     (lay: (early: boolean) => void) => {
       const box = scroller.current;
 
-      const virtualizer = made.current;
+      const instance = made.current;
 
-      if (!leftUnseen.current || box === null || !seenIn(virtualizer, box)) return;
+      if (!leftUnseen.current || box === null || !seenIn(instance, box)) return;
       leftUnseen.current = false;
 
-      const sized = virtualizer !== null && box.clientHeight > 0;
+      const handedOver = instance !== null && box.clientHeight > 0;
 
-      if (sized) virtualizer.scrollRect = { width: box.clientWidth, height: box.clientHeight };
+      if (handedOver) instance.scrollRect = { width: box.clientWidth, height: box.clientHeight };
       lay(true);
 
-      if (sized) virtualizer.options.onChange?.(virtualizer, false);
+      if (handedOver) instance.options.onChange?.(instance, false);
     },
     [scroller],
   );
