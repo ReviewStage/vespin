@@ -136,6 +136,7 @@ import {
 } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
+import { PageAloneBanner } from "./page-alone-banner.js";
 import {
   PhoneBack,
   PhoneHead,
@@ -146,6 +147,7 @@ import {
 } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
+  isPageTab,
   listedAgentOf,
   SIDE_PANEL_HOLDER,
   SidePanel,
@@ -598,8 +600,8 @@ function DescriptionDocument({
     const opened = sidePanel.open && !panelWasOpen.current;
     panelWasOpen.current = sidePanel.open;
 
-    if (opened && detailsOver) showAgentsDoor();
-  }, [sidePanel.open, detailsOver, showAgentsDoor]);
+    if (opened && detailsOver && !sidePanel.fullScreen) showAgentsDoor();
+  }, [sidePanel.open, sidePanel.fullScreen, detailsOver, showAgentsDoor]);
 
   const openPanelTab = (opened: SidePanelTab, place?: PagePlace) =>
     onPressTab({ kind: TAB_PRESS.PANEL, tab: opened, place });
@@ -1175,7 +1177,15 @@ function DescriptionDocument({
   );
 
   const overviewShown = isOverviewTab(tab);
-  const detailsWide = overviewShown && !phone;
+  const detailsWide = detailsOver && !sidePanel.fullScreen;
+
+  const pageAlone =
+    sidePanel.fullScreen &&
+    !sidePanel.fullScreenOnly &&
+    sidePanel.tab !== undefined &&
+    isPageTab(sidePanel.tab) ? (
+      <PageAloneBanner task={listed} onOpenTask={showOverview} />
+    ) : null;
 
   const documentBody = (
     <Fill
@@ -1340,7 +1350,7 @@ function DescriptionDocument({
                   {head}
                   <TaskTopbarRow
                     hidden={phone}
-                    tabbed={!phone && !detailsWide}
+                    tabbed={!phone && !detailsOver}
                     besidePanel={
                       sidePanel.open && !sidePanel.fullScreen && !detailsWide
                         ? sidePanel.width
@@ -1422,9 +1432,9 @@ function DescriptionDocument({
                     columnRef={setColumn}
                     panelOpen={sidePanel.open && !detailsWide}
                     fullScreen={sidePanel.fullScreen}
-                    barless={detailsWide}
+                    barless={detailsOver}
                     tabs={
-                      <TaskTabsRow hidden={phone || detailsWide}>
+                      <TaskTabsRow hidden={phone || detailsOver}>
                         <MainTabBars
                           task={listed}
                           main={mainTabs}
@@ -1511,7 +1521,7 @@ function DescriptionDocument({
                           shown={tasks.shown}
                           focused={sideFocused}
                           onOpenTarget={openTarget}
-                          banner={stranded.banner}
+                          banner={stranded.banner ?? pageAlone}
                           taskOfTab={tasks}
                           activity={phone ? { onShown: setShownTab } : undefined}
                         />

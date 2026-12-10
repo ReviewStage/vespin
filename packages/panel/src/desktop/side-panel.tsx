@@ -368,7 +368,7 @@ function BesideTaskCrumb({
   );
 }
 
-function isPageTab(tab: SidePanelTab): boolean {
+export function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
 

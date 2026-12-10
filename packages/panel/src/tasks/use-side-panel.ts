@@ -436,6 +436,7 @@ export interface SidePanelControl {
   agent: string | undefined;
   ownerOf: (taskId: string, tab: SidePanelTab) => string | undefined;
   onShow: (taskId: string, tab: SidePanelTab) => void;
+  onShowAlone: (taskId: string, tab: SidePanelTab) => void;
   onCarry: () => void;
   onClose: (tab: SidePanelTab) => void;
   onCloseOn: (taskId: string, tab: FixedSidePanelTab) => void;
@@ -2146,14 +2147,15 @@ export function useSidePanel(
     [withAsk, drawn, place, pagePlace, columnAgent],
   );
 
-  const onShow = useCallback(
-    (on: string, tab: SidePanelTab) => {
+  const showOn = useCallback(
+    (on: string, tab: SidePanelTab, alone: boolean) => {
       if (retiredKind(tab)) return;
 
       const ask = (was: PanelStand) => ({
         ...was,
         asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop },
         opened: was.opened + 1,
+        fullScreen: alone || was.fullScreen,
       });
 
       withAsk(ask, (held) => {
@@ -2166,6 +2168,13 @@ export function useSidePanel(
       });
     },
     [withAsk, drawn, taskId, stop],
+  );
+
+  const onShow = useCallback((on: string, tab: SidePanelTab) => showOn(on, tab, false), [showOn]);
+
+  const onShowAlone = useCallback(
+    (on: string, tab: SidePanelTab) => showOn(on, tab, true),
+    [showOn],
   );
 
   const onCarry = useCallback(
@@ -2413,6 +2422,7 @@ export function useSidePanel(
     onNewTabAnswered,
     onChoose,
     onShow,
+    onShowAlone,
     onCarry,
     onClose,
     onCloseOn,

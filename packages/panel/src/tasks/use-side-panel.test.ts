@@ -47,6 +47,29 @@ test("A page shown on another task stands open once the window lands there, past
   act(() => root.unmount());
 });
 
+test("A page shown alone from the Inbox fills the window once the window lands on its task", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task, pages }: { task: OpenTask; pages: readonly string[] }): null {
+    panel = useSidePanel(undefined, task, undefined, [], pages);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const stand = (task: OpenTask, pages: readonly string[] = []) =>
+    act(() => root.render(createElement(Probe, { task, pages })));
+
+  stand({ id: undefined, holds: {}, bare: true, threads: true });
+  act(() => panel?.onShowAlone(LINKED, pageTab(PAGE)));
+  stand({ id: LINKED, holds: {} }, [PAGE]);
+
+  assert.deepEqual(panel?.tab, pageTab(PAGE));
+  assert.equal(panel?.fullScreen, true);
+  act(() => root.unmount());
+});
+
 test("A file opened on a Manager's page is the panel's file there, and not a task's", () => {
   let panel: SidePanelControl | undefined;
 
