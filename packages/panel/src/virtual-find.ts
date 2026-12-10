@@ -46,15 +46,6 @@ function noRanges(): Grouped {
 
 const NO_TALLY: FindTally = { count: 0, at: -1 };
 
-interface DrawnCount {
-  readonly count: number;
-  readonly of: FindRow;
-}
-
-function sameWords(a: FindRow, b: FindRow): boolean {
-  return a.words === b.words && a.details === b.details;
-}
-
 const PATTERN_SYNTAX = /[.*+?^${}()|[\]\\/]/g;
 
 function countIn(words: string, query: string): number {
@@ -104,10 +95,7 @@ function byRow(ranges: readonly StaticRange[], first: HTMLElement | undefined): 
     const row = rowOf(range)?.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE);
 
     if (row !== undefined && row !== null) {
-      const held = grouped.rows.get(row);
-
-      if (held === undefined) grouped.rows.set(row, [range]);
-      else held.push(range);
+      grouped.rows.set(row, [...(grouped.rows.get(row) ?? []), range]);
     } else if (
       first !== undefined &&
       (first.compareDocumentPosition(lightOf(range)) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
@@ -158,7 +146,7 @@ export function useVirtualFind(input: {
       folds: new Set<HTMLDetailsElement>(),
       painting: NO_PAINTING,
       pending: false,
-      drawn: new Map<string, DrawnCount>(),
+      drawn: new Map<string, number>(),
       listeners: new Set<(tally: FindTally) => void>(),
     };
 
@@ -171,15 +159,7 @@ export function useVirtualFind(input: {
     };
 
     const readMatches = (grouped: Grouped): RowMatch[] => {
-      const rows = new Map(latestRows.current.map((row) => [row.key, row]));
-
-      for (const key of handle.current?.drawnKeys() ?? []) {
-        const of = rows.get(key);
-
-        if (of !== undefined)
-          state.drawn.set(key, { count: grouped.rows.get(key)?.length ?? 0, of });
-      }
-
+      for (const [row, ranges] of grouped.rows) state.drawn.set(row, ranges.length);
       const matches = matchesAt(OUTSIDE.BEFORE, true, grouped.before.length);
       let left = 0;
 
@@ -188,8 +168,7 @@ export function useVirtualFind(input: {
 
         if (!state.details) left += details;
         const words = countIn(row.words, state.query) + (state.details ? details : 0);
-        const drawn = state.drawn.get(row.key);
-        const count = drawn !== undefined && sameWords(drawn.of, row) ? drawn.count : words;
+        const count = state.drawn.get(row.key) ?? words;
         matches.push(...matchesAt(row.key, false, count));
       }
 
@@ -263,11 +242,11 @@ export function useVirtualFind(input: {
         if (at !== -1) return at;
       }
 
-      const order = new Map(latestRows.current.map((row, at) => [row.key, at]));
-      const from = order.get(handle.current?.drawnKeys()[0] ?? "") ?? -1;
+      const keys = latestRows.current.map((row) => row.key);
+      const from = keys.indexOf(handle.current?.drawnKeys()[0] ?? "");
 
       const after = state.matches.findIndex((match) =>
-        match.outside ? match.row === OUTSIDE.AFTER : (order.get(match.row) ?? -1) >= from,
+        match.outside ? match.row === OUTSIDE.AFTER : keys.indexOf(match.row) >= from,
       );
 
       return Math.max(0, after);

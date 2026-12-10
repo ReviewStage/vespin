@@ -2938,67 +2938,38 @@ function placeAfresh(
   return kept.key === held.key ? place : { top: place.top, held: { key: kept.key, offset: 0 } };
 }
 
-function messageWords(
-  messages: readonly { readonly id: string; readonly text: string }[],
-): string[] {
-  return [...new Map(messages.map((message) => [message.id, message.text])).values()];
-}
-
-function feedHeadWords(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  place: string,
-): readonly string[] {
-  return [
-    place,
-    feedEntryTitle(entry) ?? "",
-    entry.need === undefined ? "" : FEED_NEED_WORDS[entry.need],
-  ];
-}
-
-function feedEntryWords(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  whole: ReadonlyMap<string, InboxItem>,
-  agents: AgentsControl,
-): readonly string[] {
-  switch (entry.kind) {
-    case FEED_ENTRY.TASK_THREAD: {
-      const { tail, openAsks } = entry.item.digest;
-      const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
-
-      return [
-        ...feedHeadWords(entry, holderName(entry.holder)),
-        entry.item.title,
-        ...messageWords(thread),
-      ];
-    }
-
-    case FEED_ENTRY.MANAGER_THREAD: {
-      const { root, replies, managerTitle, agentId } = entry.thread;
-      const manager = agents.agents?.find((agent) => agent.id === agentId);
-
-      const place =
-        managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
-
-      return [
-        ...feedHeadWords(entry, place),
-        ...messageWords([root, ...replies]),
-        ...entry.asks.flatMap(({ item }) => [item.title, ...messageWords(item.digest.tail)]),
-      ];
-    }
-
-    case FEED_ENTRY.AGENT_FAILED:
-      return [agentName(entry.agent, agents.models), FEED_WORDS.AGENT_FAILED];
-    default:
-      return absurd<readonly string[]>(entry);
-  }
-}
-
 function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
-  agents: AgentsControl,
+  models: AgentsControl["models"],
 ): FindRow {
-  return { key: entry.key, words: feedEntryWords(entry, whole, agents).join("\n") };
+  const words = (() => {
+    switch (entry.kind) {
+      case FEED_ENTRY.TASK_THREAD: {
+        const { tail, openAsks } = entry.item.digest;
+        const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
+
+        return [holderName(entry.holder), entry.item.title, ...thread.map((each) => each.text)];
+      }
+
+      case FEED_ENTRY.MANAGER_THREAD: {
+        const { root, replies, managerTitle } = entry.thread;
+
+        return [
+          managerTitle ?? "",
+          feedEntryTitle(entry) ?? "",
+          ...[root, ...replies].map((each) => each.text),
+        ];
+      }
+
+      case FEED_ENTRY.AGENT_FAILED:
+        return [agentName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
+      default:
+        return absurd<readonly string[]>(entry);
+    }
+  })();
+
+  return { key: entry.key, words: words.join("\n") };
 }
 
 function feedFindRows(
@@ -3308,9 +3279,11 @@ function OpenedFeed({
   const findRows = useMemo(
     () =>
       finding && findable
-        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) => feedFindRow(entry, whole, agents))
+        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) =>
+            feedFindRow(entry, whole, agents.models),
+          )
         : NO_FIND_ROWS,
-    [finding, findable, laidOut, whole, agents],
+    [finding, findable, laidOut, whole, agents.models],
   );
 
   useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable });
