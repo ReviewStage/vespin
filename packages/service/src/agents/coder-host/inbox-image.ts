@@ -71,7 +71,7 @@ export interface SandboxImageTerms<Type extends string = InboxImageType> {
   readonly sniff: (head: Uint8Array) => Type | undefined;
 }
 
-export interface SandboxImage<Type extends string> {
+interface SandboxImage<Type extends string> {
   readonly contentType: Type;
   readonly bytes: Uint8Array;
 }
@@ -147,7 +147,7 @@ function streamRefused<Type extends string>(
   );
 }
 
-export function readSandboxImage<Type extends string>(
+function readSandboxImage<Type extends string>(
   door: InboxSandboxDoor,
   path: string,
   terms: SandboxImageTerms<Type>,
