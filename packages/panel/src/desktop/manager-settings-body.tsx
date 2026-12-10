@@ -20,7 +20,6 @@ import {
   SavedTick,
   SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
-  SettingsDialog,
   SettingsRow,
   SettingsSection,
   Spinner,
@@ -54,11 +53,7 @@ import type {
   ManagerSettingsDoors,
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
-import {
-  MANAGER_SETTINGS_SECTION,
-  MANAGER_SETTINGS_SECTIONS,
-  MANAGER_SETTINGS_UNNAMED,
-} from "./manager-settings-section.js";
+import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { useAutomations } from "./use-automations.js";
 
 const WORDS = {
@@ -467,9 +462,7 @@ export function ManagerSettingsBody({
   agent,
   agents,
   acts,
-  open,
   section,
-  onChoose,
   onClose,
   page,
 }: ManagerSettingsBodyProps): React.JSX.Element {
@@ -489,15 +482,7 @@ export function ManagerSettingsBody({
   };
 
   return (
-    <SettingsDialog
-      open={open}
-      title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-      titleReplayMasked={agent.title !== undefined}
-      sections={MANAGER_SETTINGS_SECTIONS}
-      current={section}
-      onChoose={onChoose}
-      onDismiss={onClose}
-    >
+    <>
       {section !== MANAGER_SETTINGS_SECTION.GENERAL && unread ? (
         <ErrorState
           failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, page.cause)}
@@ -524,6 +509,6 @@ export function ManagerSettingsBody({
       {section === MANAGER_SETTINGS_SECTION.MEMORY && !unread ? (
         <MemoryOfManager agent={manager} />
       ) : null}
-    </SettingsDialog>
+    </>
   );
 }

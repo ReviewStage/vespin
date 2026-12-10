@@ -36,9 +36,7 @@ export interface ManagerSettingsBodyProps {
   readonly agent: ManagerSettingsSubject;
   readonly agents: ManagerSettingsDoors;
   readonly acts: ManagerSettingsActs;
-  readonly open: boolean;
   readonly section: ManagerSettingsSection;
-  readonly onChoose: (section: ManagerSettingsSection) => void;
   readonly onClose: () => void;
   readonly page: ManagerSettingsPage;
 }
@@ -57,7 +55,7 @@ export function useManagerSettingsDialog(
   useEffect(() => whileKeptShown(pane, () => () => setOpen(false)), [pane]);
   const page = useManagerSettingsPage(agent.id, open && shown);
 
-  const landing = (
+  const dialog = asked ? (
     <SettingsDialog
       open={open && shown}
       title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
@@ -67,27 +65,21 @@ export function useManagerSettingsDialog(
       onChoose={setSection}
       onDismiss={close}
     >
-      <SpinnerRegion label={loadingWords("the settings")} />
+      <LazyBoundary
+        fallback={<SpinnerRegion label={loadingWords("the settings")} />}
+        loaded={managerSettingsLoaded}
+        landedFailure={LANDED_FAILURE.PASSED_UP}
+      >
+        <MANAGER_SETTINGS_BODY
+          agent={agent}
+          agents={agents}
+          acts={acts}
+          section={section}
+          onClose={close}
+          page={page}
+        />
+      </LazyBoundary>
     </SettingsDialog>
-  );
-
-  const dialog = asked ? (
-    <LazyBoundary
-      fallback={landing}
-      loaded={managerSettingsLoaded}
-      landedFailure={LANDED_FAILURE.PASSED_UP}
-    >
-      <MANAGER_SETTINGS_BODY
-        agent={agent}
-        agents={agents}
-        acts={acts}
-        open={open && shown}
-        section={section}
-        onChoose={setSection}
-        onClose={close}
-        page={page}
-      />
-    </LazyBoundary>
   ) : null;
 
   return {
