@@ -90,6 +90,8 @@ export function useSetupGate(
   const agent =
     read ?? (settled !== undefined && settled.accountId === accountId ? settled.agent : undefined);
 
+  const invited = setupInvitedOf(tasks.newTask.workspaces, workspacesFailed);
+
   const gate = setupGate({
     id: accountId,
     fresh,
@@ -98,7 +100,7 @@ export function useSetupGate(
     started:
       accountId !== undefined &&
       (startedHere === accountId || setupPlaceFrom(settings?.setupPlace) !== undefined),
-    invited: setupInvitedOf(tasks.newTask.workspaces, workspacesFailed),
+    invited,
     agent,
   });
 
@@ -109,7 +111,10 @@ export function useSetupGate(
   useSetupLoadedAhead(
     gate,
     accountId,
-    settings?.accountRead === true && models !== undefined && tasks.listRead,
+    settings?.accountRead === true &&
+      models !== undefined &&
+      tasks.listRead &&
+      invited !== undefined,
   );
 
   return gate;
