@@ -49,6 +49,7 @@ import {
   useAnnounce,
 } from "@repo/ui";
 import { GLYPH, MessageSquarePlusIcon } from "@repo/ui/icons";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Clock, Duration, Effect, Stream } from "effect";
@@ -65,6 +66,7 @@ import { appPlatform } from "../app-platform.js";
 import { DRAFT_PLACE } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
 import {
+  descriptionCommentsLoaded,
   HELD_COMMENTS,
   HELD_PIN,
   NEW_COMMENT_CARD,
@@ -901,29 +903,35 @@ export function CloudBrowserPane({
           {picking && writing === undefined && inspected !== undefined ? (
             <PickOutline box={inspected.box} label={inspected.label} />
           ) : null}
-          {review.held.map((note) =>
-            note.moves === moves ? (
-              <span
-                key={note.clientKey}
-                className="page-comment-pin"
-                data-stands={pinStands(frameOf(note.picked.box))}
-                style={{ left: note.picked.box.x, top: note.picked.box.y }}
-              >
-                <HELD_PIN
-                  held={[note]}
-                  open={heldOpen === note.clientKey}
-                  stands={pinStands(frameOf(note.picked.box))}
-                  cardAt={() => boxInWindow(note.picked.box)}
-                  onOpen={() => {
-                    if (review.editing) return;
-                    setWriting(undefined);
-                    setHeldOpen(heldOpen === note.clientKey ? undefined : note.clientKey);
-                  }}
-                  onHint={() => undefined}
-                />
-              </span>
-            ) : null,
-          )}
+          <LazyBoundary
+            fallback={null}
+            loaded={descriptionCommentsLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            {review.held.map((note) =>
+              note.moves === moves ? (
+                <span
+                  key={note.clientKey}
+                  className="page-comment-pin"
+                  data-stands={pinStands(frameOf(note.picked.box))}
+                  style={{ left: note.picked.box.x, top: note.picked.box.y }}
+                >
+                  <HELD_PIN
+                    held={[note]}
+                    open={heldOpen === note.clientKey}
+                    stands={pinStands(frameOf(note.picked.box))}
+                    cardAt={() => boxInWindow(note.picked.box)}
+                    onOpen={() => {
+                      if (review.editing) return;
+                      setWriting(undefined);
+                      setHeldOpen(heldOpen === note.clientKey ? undefined : note.clientKey);
+                    }}
+                    onHint={() => undefined}
+                  />
+                </span>
+              ) : null,
+            )}
+          </LazyBoundary>
           <RectFloat
             open={heldNote !== undefined}
             anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}

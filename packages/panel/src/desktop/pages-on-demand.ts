@@ -172,7 +172,7 @@ export const HELD_COMMENTS: ComponentType<ComponentProps<typeof HeldComments>> =
   (loaded) => loaded.HeldComments,
 );
 
-export const HELD_PIN: ComponentType<ComponentProps<typeof HeldPin>> = boundedOnDemand(
+export const HELD_PIN: ComponentType<ComponentProps<typeof HeldPin>> = drawnOnDemand(
   descriptionComments,
   (loaded) => loaded.HeldPin,
 );
@@ -186,6 +186,8 @@ export const NOTE_QUOTE: ComponentType<ComponentProps<typeof NoteQuote>> = bound
 );
 
 export const prefetchDescriptionComments = descriptionComments.prefetch;
+
+export const descriptionCommentsLoaded = descriptionComments.loaded;
 
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 

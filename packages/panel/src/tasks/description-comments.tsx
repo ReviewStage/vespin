@@ -2376,6 +2376,8 @@ export function DescriptionCommentLayer({
     if (editor === undefined) element.addEventListener("click", pressed);
     document.addEventListener("selectionchange", selected);
 
+    if (window.getSelection()?.isCollapsed === false) selected();
+
     const hiding = new MutationObserver(() => {
       if (element.closest("[hidden]") !== null) setOnBlocks(false);
 

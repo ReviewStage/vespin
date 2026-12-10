@@ -64,11 +64,8 @@ export function usePrefetchBundles(): void {
   const prefetchEditorBundle = usePrefetchEditorBundle();
   const prefetchMarkdownHtmlParser = usePrefetchMarkdownHtmlParser();
   useWhenIdle(() => {
-    void Promise.all([
-      loadMarkdown().catch(() => undefined),
-      prefetchDescriptionComments().catch(() => undefined),
-      prefetchAgentPlaces(),
-    ])
+    void prefetchDescriptionComments().catch(() => undefined);
+    void Promise.all([loadMarkdown().catch(() => undefined), prefetchAgentPlaces()])
       .then(prefetchManagerSettings)
       .catch(() => undefined)
       .then(() => {
