@@ -42,6 +42,11 @@ interface RigHold {
   readonly after: LaunchPhase | InputMark | undefined;
 }
 
+interface HeldStretch {
+  readonly ms: number;
+  readonly from: number;
+}
+
 interface EventTimingInit extends PerformanceObserverInit {
   readonly durationThreshold?: number;
 }
@@ -88,7 +93,9 @@ let screensMountedAt: number | undefined;
 
 let endWatched = false;
 
-const firstInputs = new Map<InputMark, number | undefined>();
+const firstInputs = new Map<InputMark, number>();
+
+let heldStretches: readonly HeldStretch[] = [];
 
 const rig: RigMarks | undefined = ON_RIG
   ? {
@@ -143,15 +150,15 @@ function keep(heard: HeardCount): void {
   setTimeout(handToHost, HAND_AFTER_MS);
 }
 
-function noteFirstInput(mark: InputMark): void {
+function noteFirstInput(mark: InputMark, at: number): void {
   if (rig === undefined || firstInputs.has(mark)) return;
-  firstInputs.set(mark, sinceLaunch());
+  firstInputs.set(mark, at);
 }
 
-function stepBefore(atMs: number): LaunchPhase | InputMark | undefined {
+function stepBefore(atMs: number, offset: number): LaunchPhase | InputMark | undefined {
   const steps: (readonly [LaunchPhase | InputMark, number | undefined])[] = [
     ...Object.values(LAUNCH_PHASE).map((phase) => [phase, launchPhaseMs(phase)] as const),
-    ...firstInputs,
+    ...[...firstInputs].map(([mark, at]) => [mark, at - offset] as const),
   ];
 
   let latest: { readonly step: LaunchPhase | InputMark; readonly ms: number } | undefined;
@@ -164,21 +171,30 @@ function stepBefore(atMs: number): LaunchPhase | InputMark | undefined {
   return latest?.step;
 }
 
-function keepHold(marks: RigMarks, ms: number, startedAt: number): void {
-  const smallest = marks.longest_js_holds.at(RIG_HOLDS_KEPT - 1);
+function keepHold(ms: number, from: number): void {
+  const smallest = heldStretches.at(RIG_HOLDS_KEPT - 1);
 
   if (smallest !== undefined && smallest.ms >= ms) return;
 
-  const since = sinceLaunch();
-
-  const atMs =
-    since === undefined ? undefined : Math.round(since - (performance.now() - startedAt));
-
-  const hold = { ms, at_ms: atMs, after: atMs === undefined ? undefined : stepBefore(atMs) };
-
-  marks.longest_js_holds = [...marks.longest_js_holds, hold]
+  heldStretches = [...heldStretches, { ms, from }]
     .sort((left, right) => right.ms - left.ms)
     .slice(0, RIG_HOLDS_KEPT);
+}
+
+function holdsPlaced(): RigHold[] {
+  const since = sinceLaunch();
+
+  if (since === undefined) {
+    return heldStretches.map(({ ms }) => ({ ms, at_ms: undefined, after: undefined }));
+  }
+
+  const offset = performance.now() - since;
+
+  return heldStretches.map(({ ms, from }) => {
+    const atMs = Math.round(from - offset);
+
+    return { ms, at_ms: atMs, after: stepBefore(atMs, offset) };
+  });
 }
 
 function noteRecordCost(startedAt: number): void {
@@ -223,7 +239,7 @@ function tapHeard(at: number): void {
   keepTapEnd(at);
   keep({ name: PRODUCT_SURFACE_EVENT.TAP_LAG, lag });
   rig?.tap_lag.push(productLagMilliseconds(lag));
-  noteFirstInput(INPUT_MARK.FIRST_TAP);
+  noteFirstInput(INPUT_MARK.FIRST_TAP, at);
   noteRecordCost(heardAt);
 }
 
@@ -246,7 +262,7 @@ export function noteKey(typedAt: number, field: KeyField): void {
   stretch.lags.push(lag);
   stretch.lastAt = heardAt;
   rig?.key_lag.push(productLagMilliseconds(lag));
-  noteFirstInput(INPUT_MARK.FIRST_KEY);
+  noteFirstInput(INPUT_MARK.FIRST_KEY, typedAt);
 
   if (!endWatched) watchStretchEnd();
   noteRecordCost(heardAt);
@@ -269,7 +285,7 @@ function startRig(marks: RigMarks): void {
       const since = Math.round(Math.max(0, now - startedAt));
       marks.longest_js_hold_ms = Math.max(marks.longest_js_hold_ms, since);
 
-      if (since > 0) keepHold(marks, since, startedAt);
+      if (since > 0) keepHold(since, Math.max(lastBeat, screensMountedAt));
     }
 
     lastBeat = now;
@@ -289,7 +305,10 @@ function startRig(marks: RigMarks): void {
   const watch: EventTimingInit = { type: "event", buffered: true, durationThreshold: 0 };
 
   taps.observe(watch);
-  setInterval(() => writeRigFile(RIG_FILE.MARKS, JSON.stringify(marks)), RIG_WRITE_EVERY_MS);
+  setInterval(() => {
+    marks.longest_js_holds = holdsPlaced();
+    writeRigFile(RIG_FILE.MARKS, JSON.stringify(marks));
+  }, RIG_WRITE_EVERY_MS);
 }
 
 if (rig !== undefined) startRig(rig);

@@ -110,7 +110,7 @@ function holdsLines(laneDirectory: string): string {
 
   return lines.length === 0
     ? ""
-    : `\nLongest JS holds after screens, since launch:\n${lines.join("\n")}\n`;
+    : `\nLongest JS holds after screens, by the last beat before each (since launch, up to 0.1 s early):\n${lines.join("\n")}\n`;
 }
 
 function flagged(now: number | null, before: number | null | undefined): boolean {
