@@ -344,7 +344,8 @@ export function VirtualRows({
   children: DrawRow;
 }): ReactNode {
   const block = useRef<HTMLElement | null>(null);
-  const [margin, setMargin] = useState(0);
+  const [margin, setMargin] = useState<number | undefined>(undefined);
+  const unplaced = margin === undefined && anchor !== VIRTUAL_ROWS_ANCHOR.END;
   const painted = useFirstFramePainted();
   const drawnPast = overscan ?? (painted ? DEFAULT_OVERSCAN : FIRST_FRAME_OVERSCAN);
   const drawsToEnd = useRef(false);
@@ -357,18 +358,22 @@ export function VirtualRows({
   drawsToEnd.current = fromEnd && overscan === undefined && !painted && !takenFromEnd.current;
   const focused = useRef<string | undefined>(undefined);
 
-  const rangeExtractor = useCallback((range: Range) => {
-    const drawn = defaultRangeExtractor(
-      drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
-    );
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      if (unplaced) return [];
+      const drawn = defaultRangeExtractor(
+        drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
+      );
 
-    const key = focused.current;
-    const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
+      const key = focused.current;
+      const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
 
-    if (at < 0 || drawn.includes(at)) return drawn;
+      if (at < 0 || drawn.includes(at)) return drawn;
 
-    return [...drawn, at].sort((a, b) => a - b);
-  }, []);
+      return [...drawn, at].sort((a, b) => a - b);
+    },
+    [unplaced],
+  );
 
   const measured = useCallback(
     (
@@ -404,7 +409,7 @@ export function VirtualRows({
     gap,
     overscan: drawnPast,
     rangeExtractor,
-    scrollMargin: margin,
+    scrollMargin: margin ?? 0,
     anchorTo: fromEnd ? "end" : "start",
     scrollEndThreshold: fromEnd ? AT_END_PX : END_THRESHOLD_PX,
     paddingEnd,
@@ -501,7 +506,7 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  const marginRead = useRef(margin);
+  const marginRead = useRef<number | undefined>(margin);
 
   const placeBlock = useCallback(
     (lay: (at: number) => void) => {
