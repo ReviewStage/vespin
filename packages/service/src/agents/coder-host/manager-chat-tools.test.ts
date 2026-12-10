@@ -298,7 +298,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
   );
 
   it.effect(
-    "an edit of a Manager's top-level send_slack_message post updates that Slack message, keeping its Slack mentions",
+    "an edit of a Manager's top-level send_slack_message post updates that Slack message, keeping its Slack mentions and marking it edited",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId, manager } = yield* openChat;
@@ -329,13 +329,25 @@ it.layer(getTestDB())("chat_edit", (it) => {
             updates: calls
               .slice(posted)
               .flatMap(({ method, args }) =>
-                method === "chat.update" ? [[args.channel, args.ts, args.text]] : [],
+                method === "chat.update"
+                  ? [[args.channel, args.ts, args.text, JSON.parse(args.blocks ?? "null")]]
+                  : [],
               ),
           },
           {
             sent: ACTION_RESULT_STATUS.ACCEPTED,
             edited: ACTION_RESULT_STATUS.ACCEPTED,
-            updates: [[SLACK_THREAD.channelId, "1700000000.000201", "Done <@U0002>, PR merged"]],
+            updates: [
+              [
+                SLACK_THREAD.channelId,
+                "1700000000.000201",
+                "Done <@U0002>, PR merged",
+                [
+                  { type: "markdown", text: "Done <@U0002>, PR merged" },
+                  { type: "context", elements: [{ type: "mrkdwn", text: "(edited)" }] },
+                ],
+              ],
+            ],
           },
         );
       }),

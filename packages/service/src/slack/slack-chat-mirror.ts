@@ -27,7 +27,12 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { chatAskBlocks, chatAskOf, chatAskSettled } from "./slack-chat-asks.js";
-import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
+import {
+  slackClipped,
+  slackEditedBlock,
+  slackMarkdownBlock,
+  slackOpenInBlock,
+} from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
 import type { SlackSender } from "./slack-sender.js";
 
@@ -171,6 +176,7 @@ function chatReplyContent(
   text: string,
   author: ChatReplyAuthor,
   direct: boolean,
+  edited: boolean,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
@@ -178,6 +184,7 @@ function chatReplyContent(
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
     const opener = "manager" in author && !direct ? yield* managerOpener(manager) : [];
     const mirrored = mirroredAttachments(author);
+    const mark = edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);
 
     const asked =
@@ -193,7 +200,11 @@ function chatReplyContent(
 
       return {
         text: slackClipped(words, NOTIFICATION_CHARS),
-        blocks: [...(words === "" ? [] : [slackMarkdownBlock(words)]), ...asked, ...opener],
+        blocks: [
+          ...(words === "" ? [] : [slackMarkdownBlock(words), ...mark]),
+          ...asked,
+          ...opener,
+        ],
       };
     };
 
@@ -243,7 +254,17 @@ export function postChatReplyToSlack(
         : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
-    const content = yield* chatReplyContent(bot, organizationId, manager, text, author, false);
+
+    const content = yield* chatReplyContent(
+      bot,
+      organizationId,
+      manager,
+      text,
+      author,
+      false,
+      false,
+    );
+
     const posted = yield* bot.reply(channelId, threadTs, content);
 
     if (Option.isSome(posted) && "manager" in author) {
@@ -292,6 +313,7 @@ export function editChatReplyInSlack(
       text,
       author,
       direct,
+      true,
     );
 
     return yield* bot.value.update(channelId, ts, content);

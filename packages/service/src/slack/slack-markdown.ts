@@ -41,3 +41,7 @@ export function slackOpenInBlock(link: string): SlackBlock {
     elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
   };
 }
+
+export function slackEditedBlock(): SlackBlock {
+  return { type: "context", elements: [{ type: "mrkdwn", text: "(edited)" }] };
+}
