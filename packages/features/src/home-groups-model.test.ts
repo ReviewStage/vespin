@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
-import { HOME_RUN, HOME_TILE, type HomeRun, homeGroups, homeTiles } from "./home-groups-model.js";
+import {
+  HOME_RUN,
+  HOME_TILE,
+  type HomeRun,
+  homeGroups,
+  homePinnedGroup,
+  homeRunsCount,
+  homeTiles,
+} from "./home-groups-model.js";
 import { TASK_TREE_GROUP, type TaskTree } from "./task-tree-model.js";
 import type { TaskSummary } from "./task-wire.js";
 
@@ -126,6 +134,30 @@ it("keeps the pinned tasks in the same order whether a pinned Manager among them
     ["Loose pin", "Release manager", "Placed pin"],
     ["Loose pin", "Placed pin"],
   ]);
+});
+
+it("stands Pinned, counting its Managers, where only Managers are pinned", () => {
+  const tree: TaskTree = {
+    pinned: undefined,
+    following: undefined,
+    sections: [],
+    tasksHead: "My tasks",
+    tasks: [],
+  };
+
+  const release = manager("Release manager", {});
+  const docs = manager("Docs manager", {});
+
+  const home = homeGroups({
+    tree,
+    managers: [release, docs],
+    pins: [
+      { agentId: release.id, taskId: null, pinnedAt: 10 },
+      { agentId: docs.id, taskId: null, pinnedAt: 20 },
+    ],
+  });
+
+  expect([homePinnedGroup(home)?.title, homeRunsCount(home.pinned)]).toEqual(["Pinned", 2]);
 });
 
 it("counts Later's open items and the workspace's automations, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {

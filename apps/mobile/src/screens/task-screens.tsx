@@ -26,6 +26,9 @@ import {
   type HomeGroups,
   type HomeRun,
   homeGroups,
+  homePinnedGroup,
+  homeRunManagers,
+  homeRunsCount,
   UNREAD_HEAD,
 } from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
@@ -98,7 +101,6 @@ import {
 } from "@repo/features/task-standing-words";
 import {
   NO_REPOSITORY_KEY,
-  pinnedTreeGroup,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
   type TaskBranch,
@@ -1318,7 +1320,7 @@ function UnreadSection({
     }
   };
 
-  const count = runsCount(unread);
+  const count = homeRunsCount(unread);
 
   return (
     <ListSection
@@ -1366,10 +1368,6 @@ function HomeRuns({
   );
 }
 
-function runsCount(runs: readonly HomeRun<ListedAgent>[]): number {
-  return runs.reduce((sum, run) => sum + (run.kind === HOME_RUN.MANAGER ? 1 : run.rows.length), 0);
-}
-
 function GroupSection({
   group,
   runs,
@@ -1388,7 +1386,7 @@ function GroupSection({
   const quick = useQuickAdd(into ?? NO_QUICK_ADD, listing.placing.placeStarted);
   const home = useHomeStands();
   const folded = headed && hold.folded(group);
-  const count = runs === undefined ? group.rows.length : runsCount(runs);
+  const count = runs === undefined ? group.rows.length : homeRunsCount(runs);
 
   const addTask =
     into === undefined
@@ -1479,12 +1477,8 @@ function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGr
   );
 }
 
-function homePinnedGroup(home: HomeGroups<ListedAgent>): TaskTreeGroup | undefined {
-  return home.tree.pinned ?? (home.pinned.length === 0 ? undefined : pinnedTreeGroup([]));
-}
-
-function pinnedManagerIds(home: HomeGroups<ListedAgent>): readonly string[] {
-  return home.pinned.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent.id] : []));
+function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
+  return homeRunManagers(runs).map((agent) => agent.id);
 }
 
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
@@ -1504,16 +1498,16 @@ function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly stri
   );
 }
 
-function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
+function risingIds(home: HomeGroups<ListedAgent>): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [run.agent.id],
   );
 }
 
 function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
   return [
     ...home.unread.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent.id] : [])),
-    ...pinnedManagerIds(home),
+    ...managerIds(home.pinned),
     ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
   ];
 }
@@ -1541,7 +1535,7 @@ function shownTaskIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly s
 
   return [
     ...(hold.unreadFolded ? [] : unreadIds(home, hold)),
-    ...(pinnedShown ? pinnedManagerIds(home) : []),
+    ...(pinnedShown ? managerIds(home.pinned) : []),
     ...groups,
   ];
 }
@@ -1599,7 +1593,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
-      rising: unreadTaskIds(home),
+      rising: risingIds(home),
       shown: shownTaskIds(home, hold),
       narrowing: [workspaceId, firstLoaded],
     }),
@@ -1663,10 +1657,34 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           {home.unread.length === 0 ? null : (
             <UnreadSection unread={home.unread} listing={listing} hold={hold} />
           )}
+          <PinnedSection home={home} listing={listing} hold={hold} />
         </PartedSections>
       )}
       {none && noChief ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
+  );
+}
+
+function PinnedSection({
+  home,
+  listing,
+  hold,
+}: {
+  readonly home: HomeGroups<ListedAgent>;
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const pinned = homePinnedGroup(home);
+
+  if (pinned === undefined) return null;
+
+  return (
+    <GroupSection
+      group={pinned}
+      runs={home.pinned.length === 0 ? undefined : home.pinned}
+      listing={listing}
+      hold={hold}
+    />
   );
 }
 
@@ -1680,7 +1698,6 @@ function TreeSections({
   readonly home: HomeGroups<ListedAgent>;
 }) {
   const { tree } = home;
-  const pinned = homePinnedGroup(home);
 
   const underMyTasks = [...tree.sections, ...tree.tasks].reduce(
     (count, group) => count + group.rows.length,
@@ -1695,14 +1712,7 @@ function TreeSections({
       {home.unread.length === 0 ? null : (
         <UnreadSection unread={home.unread} listing={listing} hold={hold} />
       )}
-      {pinned === undefined ? null : (
-        <GroupSection
-          group={pinned}
-          runs={home.pinned.length === 0 ? undefined : home.pinned}
-          listing={listing}
-          hold={hold}
-        />
-      )}
+      <PinnedSection home={home} listing={listing} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}

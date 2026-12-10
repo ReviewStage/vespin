@@ -28,7 +28,7 @@ env:
       - runFlow:
           file: subflows/large-title.yaml
           env:
-            TITLE: Tasks
+            TITLE: Home
             FIRST: Pinned
             SHOT: large-title-tasks
       - launchApp:
