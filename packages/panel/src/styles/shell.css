@@ -65,24 +65,12 @@
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
   gap: calc(var(--ui-icon-gap) - var(--sidebar-account-overhang));
-  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang))
-    calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
+  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang)) 0;
 }
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
   min-height: var(--ui-control-height);
   padding-block: 0;
-}
-
-.desktop-sidebar
-  .sidebar-account-row:has(> .ui-nav-item > .ui-nav-item-name[data-overflow="true"]) {
-  gap: 0;
-}
-
-.desktop-sidebar
-  .sidebar-account-row
-  > .ui-nav-item:has(> .ui-nav-item-name[data-overflow="true"]) {
-  padding-inline-end: 0;
 }
 
 :where(:root):not([data-ui-room="narrow"]) .desktop-sidebar .sidebar-foot {
