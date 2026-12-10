@@ -70,26 +70,40 @@ test("a message shows what it made, an agent on its own task folding into the ta
       [
         "ask",
         [
-          { kind: MADE_KIND.TASK, taskId: "task-ship", workspaceId: HOME },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/4" },
+          {
+            kind: MADE_KIND.TASK,
+            taskId: "task-ship",
+            workspaceId: HOME,
+            under: [
+              { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
+              { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/4" },
+            ],
+          },
         ],
       ],
       [
         "later",
         [
           { kind: MADE_KIND.AGENT, agentId: "manager-docs", workspaceId: HOME },
-          { kind: MADE_KIND.AGENT, agentId: "agent-solo", workspaceId: HOME },
-          { kind: MADE_KIND.AGENT, agentId: "agent-moved", workspaceId: MOVED },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/4" },
+          {
+            kind: MADE_KIND.AGENT,
+            agentId: "agent-solo",
+            workspaceId: HOME,
+            under: [{ kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" }],
+          },
+          {
+            kind: MADE_KIND.AGENT,
+            agentId: "agent-moved",
+            workspaceId: MOVED,
+            under: [{ kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/4" }],
+          },
         ],
       ],
     ]),
   );
 });
 
-test("a message's workers and tasks nest under what they work on or came from, each PR its own", () => {
+test("a message's workers, tasks and PRs nest under what they work on, came from, or were opened by", () => {
   const made = messagesMade({
     managerId: MANAGER,
     tasks: [
@@ -167,18 +181,24 @@ test("a message's workers and tasks nest under what they work on or came from, e
             taskId: "task-ship",
             workspaceId: HOME,
             under: [
+              { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
               { kind: MADE_KIND.AGENT, agentId: "agent-tests", workspaceId: HOME },
               {
                 kind: MADE_KIND.TASK,
                 taskId: "task-sub",
                 workspaceId: HOME,
-                under: [{ kind: MADE_KIND.AGENT, agentId: "agent-sub", workspaceId: HOME }],
+                under: [
+                  {
+                    kind: MADE_KIND.AGENT,
+                    agentId: "agent-sub",
+                    workspaceId: HOME,
+                    under: [{ kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" }],
+                  },
+                ],
               },
             ],
           },
           { kind: MADE_KIND.TASK, taskId: "task-aside", workspaceId: HOME },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
-          { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" },
         ],
       ],
       [

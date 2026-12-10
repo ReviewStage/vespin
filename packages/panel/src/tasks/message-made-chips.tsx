@@ -112,32 +112,25 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
   const doors = useMentionDoors();
   const stepOf = useWorkspaceStepOf();
 
-  const tops = (made ?? NOTHING_UNDER).flatMap((thing) => {
-    const chip = chipOf(thing, stepOf, doors);
+  const tops = (made ?? NOTHING_UNDER).filter(
+    (thing) => chipOf(thing, stepOf, doors) !== undefined,
+  );
 
-    return chip === undefined ? [] : [{ thing, chip }];
-  });
+  const [only] = tops;
 
-  if (tops.length === 0) return null;
+  if (only === undefined) return null;
+  const alone = tops.length === 1 && underOf(only).length === 0;
 
   return (
-    <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
-      <Turn />
-      <div className="flex min-w-0 flex-col gap-ui-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
-          </Text>
-          {tops.map(({ thing, chip }) => (
-            <Fragment key={thingKey(thing)}>{chip}</Fragment>
-          ))}
-        </div>
-        <MadeBranches
-          under={tops.flatMap(({ thing }) => underOf(thing))}
-          stepOf={stepOf}
-          doors={doors}
-        />
+    <div className="flex min-w-0 flex-col gap-ui-4" data-message-made="">
+      <div className="flex min-w-0 items-center gap-ui-4">
+        <Turn />
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
+        </Text>
+        {alone ? chipOf(only, stepOf, doors) : null}
       </div>
+      {alone ? null : <MadeBranches under={tops} stepOf={stepOf} doors={doors} />}
     </div>
   );
 }

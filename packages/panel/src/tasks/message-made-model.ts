@@ -268,13 +268,6 @@ function chipsOf(chat: Chat, tree: MadeTree): MadeThing[] {
     .map(build);
 }
 
-function adding(made: Map<string, MadeThing[]>, chatId: string, thing: MadeThing): void {
-  const held = made.get(chatId);
-
-  if (held === undefined) made.set(chatId, [thing]);
-  else held.push(thing);
-}
-
 function chatsOfPullRequest(
   pullRequest: MadePullRequest,
   agentChats: ReadonlyMap<string, string>,
@@ -288,31 +281,87 @@ function chatsOfPullRequest(
   return new Set(chats.filter((chatId) => chatId !== undefined));
 }
 
+function drawnIds(things: readonly MadeThing[], ids: Set<string>): ReadonlySet<string> {
+  for (const thing of things) {
+    if (thing.kind === MADE_KIND.PULL_REQUEST) continue;
+    ids.add(thing.kind === MADE_KIND.TASK ? thing.taskId : thing.agentId);
+    drawnIds(thing.under ?? [], ids);
+  }
+
+  return ids;
+}
+
+function anchorOf(pullRequest: MadePullRequest, drawn: ReadonlySet<string>): string | undefined {
+  if (pullRequest.agentId !== undefined && drawn.has(pullRequest.agentId)) {
+    return pullRequest.agentId;
+  }
+
+  return pullRequest.taskId !== null && drawn.has(pullRequest.taskId)
+    ? pullRequest.taskId
+    : undefined;
+}
+
+function withPullRequests(
+  things: readonly MadeThing[],
+  anchored: ReadonlyMap<string, readonly MadeThing[]>,
+): readonly MadeThing[] {
+  return things.map((thing) => {
+    if (thing.kind === MADE_KIND.PULL_REQUEST) return thing;
+    const id = thing.kind === MADE_KIND.TASK ? thing.taskId : thing.agentId;
+    const under = [...(anchored.get(id) ?? []), ...withPullRequests(thing.under ?? [], anchored)];
+
+    return under.length === 0 ? thing : { ...thing, under };
+  });
+}
+
+function placedPullRequests(
+  chips: readonly MadeThing[],
+  pullRequests: readonly MadePullRequest[],
+): readonly MadeThing[] {
+  const drawn = drawnIds(chips, new Set());
+  const anchored = new Map<string, MadeThing[]>();
+  const loose: MadeThing[] = [];
+
+  for (const pullRequest of pullRequests) {
+    const anchor = anchorOf(pullRequest, drawn);
+    const chip: MadeThing = { kind: MADE_KIND.PULL_REQUEST, url: pullRequest.url };
+
+    if (anchor === undefined) loose.push(chip);
+    else anchored.set(anchor, [...(anchored.get(anchor) ?? []), chip]);
+  }
+
+  return [...withPullRequests(chips, anchored), ...loose];
+}
+
 export function messagesMade(rows: MessageMadeRows): MessagesMade {
-  const made = new Map<string, MadeThing[]>();
+  const chats = chatsOf(rows);
   const taskChats = new Map<string, string>();
   const agentChats = new Map<string, string>();
 
-  for (const [chatId, chat] of chatsOf(rows)) {
+  for (const [chatId, chat] of chats) {
     for (const taskId of chat.tasks.keys()) taskChats.set(taskId, chatId);
 
     for (const agentId of chat.agents.keys()) agentChats.set(agentId, chatId);
-    const chips = chipsOf(chat, rows.tree ?? MADE_TREE.NESTED);
-
-    if (chips.length > 0) made.set(chatId, chips);
   }
 
-  const drawn = new Map<string, Set<string>>();
+  const chatPullRequests = new Map<string, Map<string, MadePullRequest>>();
 
   for (const pullRequest of rows.pullRequests) {
     for (const chatId of chatsOfPullRequest(pullRequest, agentChats, taskChats)) {
-      const urls = drawn.get(chatId) ?? new Set<string>();
+      const held = chatPullRequests.get(chatId) ?? new Map<string, MadePullRequest>();
 
-      if (urls.has(pullRequest.url)) continue;
-      urls.add(pullRequest.url);
-      drawn.set(chatId, urls);
-      adding(made, chatId, { kind: MADE_KIND.PULL_REQUEST, url: pullRequest.url });
+      if (!held.has(pullRequest.url)) held.set(pullRequest.url, pullRequest);
+      chatPullRequests.set(chatId, held);
     }
+  }
+
+  const made = new Map<string, readonly MadeThing[]>();
+
+  for (const [chatId, chat] of chats) {
+    const chips = chipsOf(chat, rows.tree ?? MADE_TREE.NESTED);
+    const placed = placedPullRequests(chips, [...(chatPullRequests.get(chatId)?.values() ?? [])]);
+
+    if (placed.length > 0) made.set(chatId, placed);
   }
 
   return made.size === 0 ? NOTHING_MADE : made;
