@@ -2941,30 +2941,50 @@ function messageWords(messages: readonly { readonly text: string }[]): string[] 
   return messages.map((message) => message.text);
 }
 
+function feedHeadWords(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  place: string,
+): readonly string[] {
+  return [
+    place,
+    feedEntryTitle(entry) ?? "",
+    entry.need === undefined ? "" : FEED_NEED_WORDS[entry.need],
+  ];
+}
+
 function feedEntryWords(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
-  models: AgentsControl["models"],
+  agents: AgentsControl,
 ): readonly string[] {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD: {
       const { tail, openAsks } = entry.item.digest;
       const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
 
-      return [entry.item.title, ...messageWords(thread)];
+      return [
+        ...feedHeadWords(entry, holderName(entry.holder)),
+        entry.item.title,
+        ...messageWords(thread),
+      ];
     }
 
     case FEED_ENTRY.MANAGER_THREAD: {
-      const { root, replies, askedEarlier } = entry.thread;
+      const { root, replies, askedEarlier, managerTitle, agentId } = entry.thread;
+      const manager = agents.agents?.find((agent) => agent.id === agentId);
+
+      const place =
+        managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
 
       return [
+        ...feedHeadWords(entry, place),
         ...messageWords([...askedEarlier, root, ...replies]),
         ...entry.asks.flatMap(({ item }) => [item.title, ...messageWords(item.digest.tail)]),
       ];
     }
 
     case FEED_ENTRY.AGENT_FAILED:
-      return [agentName(entry.agent, models), FEED_WORDS.AGENT_FAILED];
+      return [agentName(entry.agent, agents.models), FEED_WORDS.AGENT_FAILED];
     default:
       return absurd<readonly string[]>(entry);
   }
@@ -2973,9 +2993,9 @@ function feedEntryWords(
 function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
-  models: AgentsControl["models"],
+  agents: AgentsControl,
 ): FindRow {
-  return { key: entry.key, words: feedEntryWords(entry, whole, models).join("\n") };
+  return { key: entry.key, words: feedEntryWords(entry, whole, agents).join("\n") };
 }
 
 function feedFindRows(
@@ -3284,11 +3304,9 @@ function OpenedFeed({
   const findRows = useMemo(
     () =>
       finding
-        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) =>
-            feedFindRow(entry, whole, agents.models),
-          )
+        ? openCards(laidOut, ALL_SECTIONS_OPEN).map((entry) => feedFindRow(entry, whole, agents))
         : NO_FIND_ROWS,
-    [finding, laidOut, whole, agents.models],
+    [finding, laidOut, whole, agents],
   );
 
   useVirtualFind({ root: stream, rows: findRows, handle: findHandle, findable: true });
