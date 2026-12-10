@@ -200,7 +200,10 @@ function managerSlackAppPushed(
 
   if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.void;
 
-  return pushedManagerSlackApp(userId, agent, new URL(request.url).origin);
+  return afterResponse(
+    "a Manager's Slack app push",
+    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+  );
 }
 
 const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
