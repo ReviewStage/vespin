@@ -51,6 +51,7 @@ export const PRODUCT_EVENT = {
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
   KEPT_SIZE: "kept:size",
+  SETUP_STEP: "setup:step",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -78,6 +79,7 @@ export const PRODUCT_SURFACE_EVENT = {
   KEY_LAG: PRODUCT_EVENT.KEY_LAG,
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
   KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
+  SETUP_STEP: PRODUCT_EVENT.SETUP_STEP,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -198,6 +200,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   FILE_PROTECTION: "file_protection",
   PROTECTED_DATA: "protected_data",
   KEPT_OPENED: "kept_opened",
+  SETUP_STEP: "setup_step",
+  SETUP_OUTCOME: "setup_outcome",
+  SETUP_AUDIENCE: "setup_audience",
+  SETUP_WAY: "setup_way",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -499,6 +505,47 @@ export const PRODUCT_KEPT_OPENED = {
 } as const;
 
 export type ProductKeptOpened = (typeof PRODUCT_KEPT_OPENED)[keyof typeof PRODUCT_KEPT_OPENED];
+
+export const PRODUCT_SETUP_STEP = {
+  WELCOME: "welcome",
+  SURVEY: "survey",
+  JOINING: "joining",
+  TEAM: "team",
+  AGENT: "agent",
+  GITHUB: "github",
+  MAC: "mac",
+} as const;
+
+export type ProductSetupStep = (typeof PRODUCT_SETUP_STEP)[keyof typeof PRODUCT_SETUP_STEP];
+
+export const PRODUCT_SETUP_OUTCOME = {
+  SHOWN: "shown",
+  DONE: "done",
+  SKIPPED: "skipped",
+} as const;
+
+export type ProductSetupOutcome =
+  (typeof PRODUCT_SETUP_OUTCOME)[keyof typeof PRODUCT_SETUP_OUTCOME];
+
+export const PRODUCT_SETUP_AUDIENCE = {
+  ME: "me",
+  TEAM: "team",
+  INVITED: "invited",
+} as const;
+
+export type ProductSetupAudience =
+  (typeof PRODUCT_SETUP_AUDIENCE)[keyof typeof PRODUCT_SETUP_AUDIENCE];
+
+export const PRODUCT_SETUP_WAY = {
+  CLAUDE_PLAN: "claude_plan",
+  CHATGPT_PLAN: "chatgpt_plan",
+  GEMINI_PLAN: "gemini_plan",
+  API_KEY: "api_key",
+  GITHUB_APP: "github_app",
+  GITHUB_TOKEN: "github_token",
+} as const;
+
+export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SETUP_WAY];
 
 export const PRODUCT_LANDING = {
   CHIEF: "chief",
@@ -1049,6 +1096,10 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: ProductFileProtection;
   [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: ProductProtectedData;
   [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: ProductKeptOpened;
+  [PRODUCT_EVENT_PROPERTY.SETUP_STEP]: ProductSetupStep;
+  [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: ProductSetupOutcome;
+  [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: ProductSetupAudience;
+  [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: ProductSetupWay;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1160,6 +1211,10 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.FILE_PROTECTION]: Object.values(PRODUCT_FILE_PROTECTION),
   [PRODUCT_EVENT_PROPERTY.PROTECTED_DATA]: Object.values(PRODUCT_PROTECTED_DATA),
   [PRODUCT_EVENT_PROPERTY.KEPT_OPENED]: Object.values(PRODUCT_KEPT_OPENED),
+  [PRODUCT_EVENT_PROPERTY.SETUP_STEP]: Object.values(PRODUCT_SETUP_STEP),
+  [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: Object.values(PRODUCT_SETUP_OUTCOME),
+  [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Object.values(PRODUCT_SETUP_AUDIENCE),
+  [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Object.values(PRODUCT_SETUP_WAY),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1267,6 +1322,11 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
   ],
   [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
+  [PRODUCT_EVENT.SETUP_STEP]: [
+    PRODUCT_EVENT_PROPERTY.SETUP_STEP,
+    PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME,
+    PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE,
+  ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1362,6 +1422,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD, PRODUCT_EVENT_PROPERTY.KEY_SURFACE],
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.SETUP_STEP]: [PRODUCT_EVENT_PROPERTY.SETUP_WAY],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 type OptionalPropertyOf<Name extends ProductEventName> =

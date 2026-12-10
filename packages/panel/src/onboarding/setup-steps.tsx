@@ -49,7 +49,7 @@ import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
-import { workspaceMembersQuery } from "../live-reads.js";
+import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
 import { DELETE_WORDS } from "../settings/workspace-page.js";
@@ -60,6 +60,8 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
+import { countSetupStepLeft, useSetupStepShown } from "./setup-counts.js";
+import type { GitHubReached } from "./setup-github.js";
 import { GitHubInstallStep } from "./setup-github-install.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -221,9 +223,16 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   const setAt = (step: number) => move({ at: step });
   const [agent, setAgent] = useState(false);
-  const [reached, setReached] = useState(false);
+  const [reached, setReached] = useState<GitHubReached | undefined>(undefined);
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
-  const onReached = useCallback((now: boolean) => setReached(now), []);
+  const reachedNow = useRef<GitHubReached | undefined>(undefined);
+
+  const onReached = useCallback((now: GitHubReached) => {
+    reachedNow.current = now;
+    setReached(now);
+  }, []);
+
+  const keys = useQuery(providerKeysQuery(accountId));
   const survey = useSurvey();
 
   const surface = browserOnMac() ? SETUP_SURFACE.MAC_BROWSER : SETUP_SURFACE.ELSEWHERE;
@@ -232,6 +241,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const at = setupAtOf(place, surface);
   const step = steps[at] ?? SETUP_STEP.GITHUB;
   const last = at === steps.length - 1;
+  useSetupStepShown(step, audience);
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
 
   const leftRead = useQuery({
@@ -265,6 +275,14 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     confirmFailure(FAILURE_SURFACE.WORKSPACE_DELETE),
   );
 
+  const finishing = useRef(false);
+
+  const leave = (skipped: boolean) =>
+    countSetupStepLeft(
+      { step, audience },
+      { skipped, keys: keys.data, github: reachedNow.current },
+    );
+
   const finish = () => {
     if (leftTeam === undefined) return finishNow();
 
@@ -274,6 +292,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   };
 
   function finishNow(): void {
+    leave(finishing.current);
     updateSetting({ field: APP_SETTING_SCHEMA.setupFinished.field, value: true });
     keepFinished((finished) => [...finished, accountId]);
 
@@ -284,7 +303,20 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     onFinish();
   }
 
-  const forward = () => (last ? finish() : setAt(at + 1));
+  const onward = (skipped: boolean) => {
+    if (last) {
+      finishing.current = skipped;
+      finish();
+
+      return;
+    }
+
+    leave(skipped);
+    setAt(at + 1);
+  };
+
+  const forward = () => onward(false);
+  const skip = () => onward(true);
 
   const back = at === 0 ? undefined : () => setAt(at - 1);
 
@@ -296,7 +328,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       at={at + 1}
       total={steps.length}
       onBack={back}
-      onSkip={skippable && !done ? forward : undefined}
+      onSkip={skippable && !done ? skip : undefined}
       next={done || !skippable ? { label, onPress: forward, disabled: !done } : undefined}
     />
   );
@@ -315,6 +347,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         ? undefined
         : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
+      leave(false);
       move({ team: made });
       tasks.onChooseWorkspace(made);
     },
@@ -397,7 +430,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
                 ? undefined
                 : () => {
                     survey.keep();
-                    forward();
+                    skip();
                   }
             }
             next={
@@ -461,6 +494,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
   const finishLabel = last ? "Finish" : "Continue";
+  const connected = reached?.access !== undefined;
 
   const page =
     step === SETUP_STEP.GITHUB ? (
@@ -473,9 +507,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             at={at + 1}
             total={steps.length}
             onBack={back}
-            onSkip={reached || leftUnread ? undefined : forward}
+            onSkip={connected || leftUnread ? undefined : skip}
             next={
-              reached ? { label: finishLabel, onPress: forward, disabled: leftUnread } : undefined
+              connected ? { label: finishLabel, onPress: forward, disabled: leftUnread } : undefined
             }
           />
         }

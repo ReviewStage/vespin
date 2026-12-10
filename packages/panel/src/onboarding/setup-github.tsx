@@ -484,12 +484,17 @@ function TokenRepositoriesTab({
   return <RepositoryChecklist list={list} refusal={checks.refusal} onToggle={toggle} />;
 }
 
+export interface GitHubReached {
+  readonly access: GitHubAccess | undefined;
+  readonly known: boolean;
+}
+
 export function GitHubSetup({
   workspaceId,
   onReached,
 }: {
   workspaceId: string;
-  onReached: (reached: boolean) => void;
+  onReached: (reached: GitHubReached) => void;
 }): React.JSX.Element {
   const listing = useQuery(repositoryListsQuery(workspaceId));
   const tokens = useTokenRepositories(workspaceId);
@@ -499,7 +504,15 @@ export function GitHubSetup({
   const token = tokenChecklist(listing, tokens, onApp);
   const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
   const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
-  const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
+
+  const access =
+    confirmedOf(app.checked, appChecks) > 0
+      ? GITHUB_ACCESS.APP
+      : confirmedOf(token.checked, tokenChecks) > 0
+        ? GITHUB_ACCESS.TOKEN
+        : undefined;
+
+  const known = listing.data !== undefined && tokens.read === TOKEN_REPOSITORIES_READ.READY;
 
   const rereading =
     useIsMutating({ mutationKey: tokenRepositoriesRetryMutation().mutationKey }) > 0;
@@ -507,8 +520,8 @@ export function GitHubSetup({
   const holding = appChecks.settling || rereading;
 
   useEffect(() => {
-    if (!holding) onReached(reached);
-  }, [reached, holding, onReached]);
+    if (!holding) onReached({ access, known });
+  }, [access, known, holding, onReached]);
   const installed = listing.data?.installed === true && app.rows.length > 0;
   const onTokenAlone = !installed && token.checked.length > 0;
   const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;

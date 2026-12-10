@@ -1,9 +1,10 @@
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GAP, Stack, TextButton } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { repositoryListsQuery } from "../live-reads.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
-import { AppInstall, useHeldToken } from "./setup-github.js";
+import { AppInstall, type GitHubReached, useHeldToken } from "./setup-github.js";
 
 const WORDS = {
   TOKEN_INSTEAD: "Use a personal access token instead",
@@ -36,7 +37,7 @@ export function GitHubInstallStep({
   onConnected,
 }: {
   workspaceId: string;
-  onReached: (reached: boolean) => void;
+  onReached: (reached: GitHubReached) => void;
   onConnected: () => void;
 }): React.JSX.Element {
   const installed = useInstalled(workspaceId);
@@ -44,15 +45,25 @@ export function GitHubInstallStep({
   const save = useGitHubTokenSave();
   const [token, setToken] = useState(false);
 
-  useInstalledNow(installed, onConnected);
+  const known = installed !== undefined;
+
+  const access =
+    installed === true ? GITHUB_ACCESS.APP : heldToken ? GITHUB_ACCESS.TOKEN : undefined;
 
   useEffect(() => {
-    onReached(installed === true || heldToken);
-  }, [installed, heldToken, onReached]);
+    onReached({ access, known });
+  }, [access, known, onReached]);
+
+  useInstalledNow(installed, () => {
+    onReached({ access: GITHUB_ACCESS.APP, known: true });
+    onConnected();
+  });
 
   const saveToken = (pasted: string) =>
     save(pasted).then((refused) => {
-      if (refused === undefined) onConnected();
+      if (refused !== undefined) return refused;
+      onReached({ access: GITHUB_ACCESS.TOKEN, known: true });
+      onConnected();
 
       return refused;
     });
