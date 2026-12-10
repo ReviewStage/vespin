@@ -17,6 +17,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { Equal } from "effect";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useOnceEditorLoaded } from "../bundle-loader.js";
 import { useDraftWords } from "../composer-drafts.js";
 import { useConnected } from "../connection.js";
 import { failureShown } from "../failure-report.js";
@@ -212,25 +213,45 @@ function AnswerCard({
   const taking = useRef<ComposerTaking | undefined>(undefined);
   const [opened, setOpened] = useState(false);
   const holds = useWordsOf(typed, (text) => text !== "") || beside.attachments.length > 0;
+
+  if (holds && !opened) setOpened(true);
   const open = opened || holds;
   const shownOpen = useRef(open);
   shownOpen.current = open;
   const quotes = !sending;
   const quoted = useRef(onQuoted);
   quoted.current = onQuoted;
+  const onceLoaded = useOnceEditorLoaded();
 
   const openNow = useCallback(() => {
     if (!shownOpen.current) flushSync(() => setOpened(true));
   }, []);
 
   const layQuote = useCallback(
-    (quote: string) => {
-      openNow();
-      replyDoor.current?.(quote);
-      quoted.current?.();
-    },
-    [openNow],
+    (quote: string) =>
+      onceLoaded(() => {
+        openNow();
+        replyDoor.current?.(quote);
+        quoted.current?.();
+      }),
+    [onceLoaded, openNow],
   );
+
+  const focusIn = () => {
+    const standing = document.activeElement;
+
+    onceLoaded(() => {
+      if (document.activeElement !== standing) return;
+      openNow();
+      taking.current?.focus();
+    });
+  };
+
+  const sendUnopened = () => {
+    const focused = box.current?.contains(document.activeElement) === true;
+    openNow();
+    taking.current?.send(focused);
+  };
 
   useEffect(() => {
     if (onQuoteDoor === undefined || !quotes) return undefined;
@@ -286,11 +307,9 @@ function AnswerCard({
       ) : (
         <UnopenedAgentComposer
           {...boxProps}
-          onFocusIn={() => {
-            openNow();
-            taking.current?.focus();
-          }}
+          onFocusIn={focusIn}
           onDragIn={() => setOpened(true)}
+          onSend={sendUnopened}
           onFiles={(files) => {
             openNow();
             taking.current?.files(files);

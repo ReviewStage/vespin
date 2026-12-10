@@ -12,14 +12,17 @@ import {
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
-import { act, createElement } from "react";
+import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { DRAFT_PLACE } from "../composer-drafts.js";
+import { sideBundles } from "../bundle-loader.js";
+import { DRAFT_PLACE, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
+import type { DescriptionEditorModule } from "../description-editor/contract.js";
 import { fakeAppBridge } from "../testing/app-bridge.js";
-import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { composerEditor, editorBundleLanded, installEditorLayout } from "../testing/composer.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { onSideBundles } from "../testing/side-bundles.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
@@ -60,6 +63,8 @@ const ITEM_SENT: InboxItem = {
   updatedAt: 1_000,
 };
 
+const ITEM_PLACE = { kind: DRAFT_PLACE.INBOX, taskId: TASK, agentId: AGENT, itemId: ITEM } as const;
+
 const roots: Root[] = [];
 
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -82,12 +87,7 @@ function inboxControl(): TaskInboxControl {
     notes: new Map(),
     onDropNote: () => undefined,
     draftOf: () => EMPTY_INBOX_DRAFT,
-    placeOf: (item) => ({
-      kind: DRAFT_PLACE.INBOX,
-      taskId: TASK,
-      agentId: item.agentId,
-      itemId: item.id,
-    }),
+    placeOf: () => ITEM_PLACE,
     onHeld: () => undefined,
     onAcknowledge: () => undefined,
     onMessage: () => undefined,
@@ -97,42 +97,95 @@ function inboxControl(): TaskInboxControl {
   return control as TaskInboxControl;
 }
 
-async function drawnBox(): Promise<HTMLElement> {
+interface Drawn {
+  readonly container: HTMLElement;
+  readonly writer: DraftWriter;
+  readonly quote: (words: string) => void;
+}
+
+async function drawnBox(
+  around: (box: ReactElement) => ReactElement = (box) => box,
+): Promise<Drawn> {
   fakeAppBridge({});
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
+  let writer: DraftWriter | undefined;
+  let quote: ((words: string) => void) | undefined;
+
+  function Writer() {
+    writer = useDraftWriter();
+
+    return null;
+  }
 
   await act(async () =>
     root.render(
       withQueryClient(
-        createElement(InboxAnswerBox, {
-          item: ITEM_SENT,
-          readerId: undefined,
-          control: inboxControl(),
-          agent: AGENT_SUMMARY,
-          agents: agentsControl({ agents: [AGENT_SUMMARY] }),
-          thread: ITEM_SENT.thread ?? [],
-          controls: undefined,
-          skills: undefined,
-          keywords: [],
-          replyScope: { current: null },
-          onUnarchiveAgent: () => Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
-        }),
+        around(
+          createElement(
+            Fragment,
+            null,
+            createElement(Writer),
+            createElement(InboxAnswerBox, {
+              item: ITEM_SENT,
+              readerId: undefined,
+              control: inboxControl(),
+              agent: AGENT_SUMMARY,
+              agents: agentsControl({ agents: [AGENT_SUMMARY] }),
+              thread: ITEM_SENT.thread ?? [],
+              controls: undefined,
+              skills: undefined,
+              keywords: [],
+              replyScope: { current: null },
+              onQuoteDoor: (door) => {
+                quote = door;
+              },
+              onUnarchiveAgent: () => Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
+            }),
+          ),
+        ),
       ),
     ),
   );
   await settleQueries();
 
-  return container;
+  return {
+    container,
+    writer: writer ?? assert.fail("the writer stood"),
+    quote: (words) => (quote ?? assert.fail("the box offered its quote door"))(words),
+  };
+}
+
+function standIn(container: HTMLElement): HTMLElement {
+  const field = container.querySelector<HTMLElement>('form.inbox-answer [role="textbox"]');
+  assert.ok(field, "the box draws a field");
+
+  return field;
+}
+
+async function pendingEditor(): Promise<{
+  readonly around: (box: ReactElement) => ReactElement;
+  readonly land: () => Promise<void>;
+}> {
+  const module = await import("../description-editor/index.js");
+  const landing = Promise.withResolvers<DescriptionEditorModule>();
+  const bundles = sideBundles({ descriptionEditor: () => landing.promise });
+  testQueryClientNow().removeQueries({ queryKey: bundles.descriptionEditor.queryKey });
+
+  return {
+    around: (box) => onSideBundles(bundles, box),
+    land: async () => {
+      await act(async () => landing.resolve(module.descriptionEditor));
+      await settleQueries();
+    },
+  };
 }
 
 test("a key typed into an answer box that has just taken focus lands in its editor", async () => {
-  const container = await drawnBox();
-  const field = container.querySelector<HTMLElement>('form.inbox-answer [role="textbox"]');
-  assert.ok(field);
+  const { container } = await drawnBox();
 
-  act(() => field.focus());
+  act(() => standIn(container).focus());
 
   // SAFETY: the key goes to the element holding focus, and only Tiptap's root carries `editor`.
   const focused = document.activeElement as TiptapEditorHTMLElement | null;
@@ -144,4 +197,36 @@ test("a key typed into an answer box that has just taken focus lands in its edit
   });
 
   assert.equal(editor.getText(), "Y");
+});
+
+test("an answer box opened by a restored draft keeps its editor and focus once the draft is cleared", async () => {
+  const { container, writer } = await drawnBox();
+
+  act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "Kept" })));
+  const editor = composerEditor(container);
+  act(() => editor.focus());
+
+  act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "" })));
+
+  assert.ok(document.activeElement === composerEditor(container), "the editor keeps focus");
+});
+
+test("an answer box focused while its editor still loads takes focus into the editor once it lands", async () => {
+  const editor = await pendingEditor();
+  const { container } = await drawnBox(editor.around);
+
+  act(() => standIn(container).focus());
+  await editor.land();
+
+  assert.ok(document.activeElement === composerEditor(container), "the editor holds focus");
+});
+
+test("a reply quoted into an answer box while its editor still loads lands in the editor", async () => {
+  const editor = await pendingEditor();
+  const { container, quote } = await drawnBox(editor.around);
+
+  act(() => quote("At 80%"));
+  await editor.land();
+
+  assert.match(composerEditor(container).textContent ?? "", /At 80%/);
 });

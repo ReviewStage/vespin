@@ -1,5 +1,5 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
+import { ComposerStandIn, TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
   createContext,
@@ -78,16 +78,11 @@ export function UnopenedComposerField({
   return (
     <ComposerFieldRoom>
       <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
-      {/* biome-ignore lint/a11y/useSemanticElements: it stands for the editor until it is focused, and its focus mounts the editor in its place; a native field would keep keys the editor must take. */}
-      <div
+      <ComposerStandIn
         className={FIELD_CLASS}
-        role="textbox"
-        contentEditable
-        tabIndex={0}
-        aria-multiline="true"
-        aria-label={label}
-        aria-placeholder={placeholder}
-        onFocus={onOpen}
+        label={label}
+        placeholder={placeholder}
+        onOpen={onOpen}
       />
     </ComposerFieldRoom>
   );

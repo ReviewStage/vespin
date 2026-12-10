@@ -110,3 +110,16 @@ export function usePrefetchEditorBundle(): () => void {
     void client.prefetchQuery(descriptionEditor);
   }, [client, descriptionEditor]);
 }
+
+export function useOnceEditorLoaded(): (then: () => void) => void {
+  const client = useQueryClient();
+  const { descriptionEditor } = useSideBundles();
+
+  return useCallback(
+    (then: () => void) => {
+      if (client.getQueryData(descriptionEditor.queryKey) !== undefined) return then();
+      void client.fetchQuery(descriptionEditor).then(then, then);
+    },
+    [client, descriptionEditor],
+  );
+}

@@ -134,7 +134,7 @@ export interface ComposerAnswer {
   readonly note: ComposerNote | undefined;
 }
 
-export interface ComposerQueueing {
+interface ComposerQueueing {
   readonly working: boolean;
   readonly enterQueues: boolean;
   readonly onQueue: () => void;
@@ -147,6 +147,7 @@ export interface ComposerQueueing {
 export interface ComposerTaking {
   readonly focus: () => void;
   readonly files: (files: readonly File[]) => void;
+  readonly send: (focused: boolean) => void;
 }
 
 function placeholderOf(
@@ -495,12 +496,14 @@ export function AgentComposer({
 
   const taken = useRef(files.attach);
   taken.current = files.attach;
+  const sentFrom = useRef<(focused: boolean) => void>(() => undefined);
 
   useLayoutEffect(() => {
     if (taking === undefined) return undefined;
     taking.current = {
       focus: () => editor.current?.focus(),
       files: (dropped) => taken.current(dropped),
+      send: (focused) => sentFrom.current(focused),
     };
 
     return () => {
@@ -520,15 +523,19 @@ export function AgentComposer({
     );
   };
 
-  const sentBy = (go: () => void) => {
+  const sentBy = (
+    go: () => void,
+    focused = frame.current?.contains(document.activeElement) === true,
+  ) => {
     box.quiet();
-    refocus.current = frame.current?.contains(document.activeElement) === true;
+    refocus.current = focused;
     go();
     files.settle();
     setSends((count) => count + 1);
   };
 
   const steer = () => sentBy(composer.send);
+  sentFrom.current = (focused) => sentBy(composer.send, focused);
 
   const runCommand = (name: SlashCommand, chosen: boolean) => {
     switch (name) {
@@ -735,10 +742,12 @@ export function UnopenedAgentComposer({
   onFocusIn,
   onDragIn,
   onFiles,
+  onSend,
 }: AgentComposerProps & {
   onFocusIn: () => void;
   onDragIn: () => void;
   onFiles: (files: readonly File[]) => void;
+  onSend: () => void;
 }): React.JSX.Element {
   const closed = composer.closed !== undefined;
   const held = composer.sending || closed;
@@ -754,9 +763,9 @@ export function UnopenedAgentComposer({
       data-closed={closed ? "" : undefined}
       inPlace={inPlace}
       onDragOver={(event) => {
-        if (!takes || !event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
         onDragIn();
+
+        if (takes && event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
       onDrop={(event) => {
         if (!takes || !event.dataTransfer.types.includes("Files")) return;
@@ -767,7 +776,7 @@ export function UnopenedAgentComposer({
       {over}
       <UnopenedMessageBox
         className={boxClassOf(closed, answer)}
-        onSubmit={composer.send}
+        onSubmit={onSend}
         head={headOf(answer, approvalsWaiting, closed)}
         placeholder={placeholderOf(closed, wording, owner, followsUp)}
         label={labelOf(wording)}
