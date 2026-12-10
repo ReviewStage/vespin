@@ -5,7 +5,7 @@
   "packages/panel/src/styles/base.css": 2,
   "packages/panel/src/styles/desktop.css": 27,
   "packages/panel/src/styles/shell.css": 1,
-  "packages/panel/src/styles/tasks.css": 25,
+  "packages/panel/src/styles/tasks.css": 24,
   "packages/ui/src/components/attachment-chip/attachment-chip.tsx": 1,
   "packages/ui/src/components/breadcrumbs/breadcrumbs.css": 6,
   "packages/ui/src/components/chip/chip.css": 1,

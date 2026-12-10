@@ -148,6 +148,7 @@ interface ComposerQueueing {
 
 export interface ComposerTaking {
   readonly focus: () => void;
+  readonly letGo: () => void;
   readonly files: (files: readonly File[]) => void;
   readonly send: (focused: boolean) => void;
 }
@@ -568,6 +569,9 @@ export function AgentComposer({
       focus: () => {
         focusWaits.current = editor.current === undefined;
         editor.current?.focus();
+      },
+      letGo: () => {
+        focusWaits.current = false;
       },
       files: (dropped) => taken.current(dropped),
       send: (focused) => sentFrom.current(focused),

@@ -1,10 +1,15 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { ComposerStandIn, TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
+import {
+  COMPOSER_INPUT_CLASS,
+  ComposerFieldRoom,
+  ComposerInputLoading,
+  ComposerPlaceholder,
+  useKeptShown,
+} from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
 import {
   createContext,
   type ReactNode,
-  type Ref,
   type RefObject,
   useCallback,
   useContext,
@@ -30,63 +35,7 @@ import { type KeystrokeSpanName, PANEL_SPAN, useKeystrokeSpans } from "../panel-
 import { type BoxWords, useWordsOf } from "./box-words.js";
 import { useSelectionToolbar } from "./selection-toolbar.js";
 
-const FIELD_CLASS = "agent-composer-input";
-
 const NO_COMMANDS: ReadonlySet<string> = new Set();
-
-export function ComposerFieldRoom({
-  ref,
-  children,
-}: {
-  ref?: Ref<HTMLDivElement> | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <div ref={ref} className="agent-composer-field">
-      {children}
-    </div>
-  );
-}
-
-export function ComposerPlaceholder({ children }: { children: string }): React.JSX.Element {
-  return (
-    <Text
-      as={TEXT_ELEMENT.SPAN}
-      variant={TEXT_VARIANT.INHERIT}
-      truncate
-      className="agent-composer-placeholder"
-      aria-hidden="true"
-    >
-      {children}
-    </Text>
-  );
-}
-
-export function UnloadedComposerField(): React.JSX.Element {
-  return <div className={FIELD_CLASS} aria-busy="true" />;
-}
-
-export function UnopenedComposerField({
-  placeholder,
-  label,
-  onOpen,
-}: {
-  placeholder: string;
-  label: string;
-  onOpen: () => void;
-}): React.JSX.Element {
-  return (
-    <ComposerFieldRoom>
-      <ComposerPlaceholder>{placeholder}</ComposerPlaceholder>
-      <ComposerStandIn
-        className={FIELD_CLASS}
-        label={label}
-        placeholder={placeholder}
-        onOpen={onOpen}
-      />
-    </ComposerFieldRoom>
-  );
-}
 
 function typingElsewhere(): boolean {
   const active = document.activeElement;
@@ -327,7 +276,7 @@ function editorProps(
     skills: now.skills,
     maxLength: fit.maxLength,
     label: fit.label,
-    className: FIELD_CLASS,
+    className: COMPOSER_INPUT_CLASS,
     focus,
     onDraft: (text) => {
       doors.current.emitted.current = text;
@@ -608,9 +557,9 @@ export function ComposerField({
   useLayoutEffect(() => editor.current?.setAria(aria));
 
   return (
-    <ComposerFieldRoom ref={roomHost}>
+    <ComposerFieldRoom ref={roomHost} disabled={aria["aria-disabled"] === "true"}>
       {draft === "" ? <ComposerPlaceholder>{placeholder}</ComposerPlaceholder> : null}
-      {module === undefined ? <UnloadedComposerField /> : <div ref={host} />}
+      {module === undefined ? <ComposerInputLoading /> : <div ref={host} />}
       {chips.map((each) =>
         createPortal(
           "mention" in each.chip

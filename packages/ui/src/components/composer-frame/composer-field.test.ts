@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test } from "vitest";
-import { ComposerStandIn } from "./composer-stand-in.js";
+import { UnopenedComposerField } from "./composer-field.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -30,7 +30,7 @@ test("a stand-in keeps nothing typed or composed into it", () => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() =>
     root?.render(
-      createElement(ComposerStandIn, {
+      createElement(UnopenedComposerField, {
         label: "Reply",
         placeholder: "Reply to the agent",
         onOpen: () => undefined,

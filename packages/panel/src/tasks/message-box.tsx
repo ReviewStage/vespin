@@ -19,6 +19,7 @@ import {
   moreLabel,
   PlusIcon,
   riseAboveEnd,
+  UnopenedComposerField,
   useMenu,
 } from "@repo/ui";
 import { OPENAI_KEY_MISSING_NOTE } from "@repo/ui/microphone-access";
@@ -59,7 +60,7 @@ import {
 } from "./attach-files-button.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
-import { ComposerField, type ComposerFieldFiles, UnopenedComposerField } from "./composer-field.js";
+import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
 import { DictateButton, DictationStrip } from "./dictation-strip.js";
 import { useWordFiles } from "./file-chips.js";

@@ -381,8 +381,8 @@
   flex-direction: column;
 }
 
-.page-comment-float .comment-field .agent-composer-field {
-  --agent-composer-field-cap: calc(var(--page-comment-card-height) * 0.3);
+.page-comment-float .comment-field .ui-composer-field {
+  --ui-composer-field-cap: calc(var(--page-comment-card-height) * 0.3);
 }
 
 .page-comment-float .comment-field .ui-composer-files {
@@ -914,16 +914,16 @@
   margin-top: 0;
 }
 
-.review-summary .agent-composer-field {
-  --agent-composer-field-block: calc(2 * var(--ui-space-6));
+.review-summary .ui-composer-field {
+  --ui-composer-field-block: calc(2 * var(--ui-space-6));
 }
 
-.review-summary .agent-composer-input {
-  min-height: calc(3 * var(--agent-composer-line) + var(--agent-composer-field-block));
+.review-summary .ui-composer-input {
+  min-height: calc(3 * var(--ui-composer-line) + var(--ui-composer-field-block));
   padding: var(--ui-space-6) var(--ui-control-inset);
 }
 
-.review-summary .agent-composer-placeholder {
+.review-summary .ui-composer-placeholder {
   padding: var(--ui-space-6) var(--ui-control-inset) 0;
 }
 
@@ -1376,44 +1376,8 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   --state-glyph-size: 14px;
 }
 
-:root {
-  --agent-composer-line: calc(var(--ui-type-body-size) * var(--ui-type-reading-leading));
-}
-
-.agent-composer-field {
-  position: relative;
-  --agent-composer-field-cap: calc(var(--ui-stage-height) * 0.4);
-  --agent-composer-field-block: calc(var(--ui-space-16) + var(--ui-space-8));
-  --agent-composer-field-lines: calc(
-    8 *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
-  );
-}
-
-.agent-composer-input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: calc(var(--agent-composer-line) + var(--agent-composer-field-block));
-  max-height: min(var(--agent-composer-field-lines), var(--agent-composer-field-cap));
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: auto;
-  padding: var(--ui-space-16) var(--ui-space-16) var(--ui-row-inset);
-  background: transparent;
-  color: var(--ui-color-text);
-  font-size: var(--ui-type-body-size);
-  line-height: var(--ui-type-reading-leading);
-  outline: none;
-  user-select: text;
-}
-
 .ui-channel-message .agent-composer-in-place {
   margin-inline: calc(-1 * var(--ui-space-12));
-}
-
-.agent-composer-input[aria-disabled="true"] {
-  opacity: 0.6;
 }
 
 .composer-editor {
@@ -1423,10 +1387,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 
 .composer-editor [contenteditable="false"] {
   white-space: normal;
-}
-
-.agent-composer-input p {
-  margin: 0;
 }
 
 .composer-editor {
@@ -1440,22 +1400,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 
 .composer-editor > blockquote {
   margin-block: var(--ui-tight-gap);
-}
-
-.agent-composer-placeholder {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  padding: var(--ui-space-16) var(--ui-space-16) 0;
-  color: var(--ui-color-text-muted);
-  font-size: var(--ui-type-body-size);
-  line-height: var(--ui-type-reading-leading);
-  pointer-events: none;
-}
-
-.agent-composer-field:has([aria-disabled="true"]) .agent-composer-placeholder {
-  opacity: 0.6;
 }
 
 .message-box {
@@ -1941,15 +1885,15 @@ svg.lucide {
   margin-top: var(--ui-control-gap);
 }
 
-.comment-field .agent-composer-placeholder {
+.comment-field .ui-composer-placeholder {
   padding: var(--ui-row-inset) var(--comment-field-inline) 0;
 }
 
-.comment-field .agent-composer-field {
-  --agent-composer-field-lines: calc(8 * var(--agent-composer-line) + 10px);
+.comment-field .ui-composer-field {
+  --ui-composer-field-lines: calc(8 * var(--ui-composer-line) + 10px);
 }
 
-.comment-field .agent-composer-input {
+.comment-field .ui-composer-input {
   min-height: 36px;
   padding: var(--ui-row-inset) var(--comment-field-inline) var(--ui-space-2);
 }
@@ -1979,7 +1923,7 @@ svg.lucide {
   padding-left: 0;
 }
 
-.comment-field[data-variant="edit"] :is(.agent-composer-placeholder, .agent-composer-input) {
+.comment-field[data-variant="edit"] :is(.ui-composer-placeholder, .ui-composer-input) {
   min-height: 0;
   padding-top: 0;
   padding-bottom: 0;

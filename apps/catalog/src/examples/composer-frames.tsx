@@ -3,9 +3,11 @@ import {
   BUTTON_VARIANT,
   COMPOSER_ELEMENT,
   COMPOSER_LOOK,
+  ComposerFieldRoom,
   ComposerFrame,
+  ComposerInputLoading,
   type ComposerLook,
-  ComposerStandIn,
+  ComposerPlaceholder,
   GAP,
   IconButton,
   Inline,
@@ -15,6 +17,7 @@ import {
   SUBMIT_STATE,
   TEXT_TONE,
   Text,
+  UnopenedComposerField,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -77,8 +80,22 @@ function ComposerFrames(): React.JSX.Element {
         <div className="catalog-column">
           <ComposerFrame look={COMPOSER_LOOK.INPUT}>
             <div className="catalog-composer">
-              <ComposerStandIn label="Reply" placeholder="Reply to the agent" onOpen={ignore} />
+              <UnopenedComposerField
+                label="Reply"
+                placeholder="Reply to the agent"
+                onOpen={ignore}
+              />
             </div>
+          </ComposerFrame>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="composer-loading" title="Its editor still loading">
+        <div className="catalog-column">
+          <ComposerFrame look={COMPOSER_LOOK.INPUT}>
+            <ComposerFieldRoom>
+              <ComposerPlaceholder>Reply to the agent</ComposerPlaceholder>
+              <ComposerInputLoading />
+            </ComposerFieldRoom>
           </ComposerFrame>
         </div>
       </CatalogSection>

@@ -212,6 +212,8 @@ function AnswerCard({
   const taking = useRef<ComposerTaking | undefined>(undefined);
   const [opened, setOpened] = useState(false);
   const [focusWaits, setFocusWaits] = useState(false);
+  const leftBox = useRef(false);
+  const openAsked = useRef(false);
   const holds = useWordsOf(typed, (text) => text !== "") || beside.attachments.length > 0;
 
   if (holds && !opened && !focusWaits) setOpened(true);
@@ -222,7 +224,14 @@ function AnswerCard({
   const onceLoaded = useOnceEditorLoaded();
 
   const openNow = useCallback(() => {
-    if (taking.current === undefined) flushSync(() => setOpened(true));
+    if (taking.current !== undefined) return;
+    openAsked.current = true;
+    flushSync(() => setOpened(true));
+  }, []);
+
+  const dragIn = useCallback(() => {
+    openAsked.current = true;
+    setOpened(true);
   }, []);
 
   const layQuote = useCallback(
@@ -237,10 +246,13 @@ function AnswerCard({
 
   const focusIn = () => {
     const standing = document.activeElement;
+    leftBox.current = false;
     setFocusWaits(true);
 
     onceLoaded(() => {
       setFocusWaits(false);
+
+      if (leftBox.current) return;
 
       if (document.activeElement !== standing && !focusDropped(standing)) return;
       openNow();
@@ -262,7 +274,11 @@ function AnswerCard({
     const left = (event: FocusEvent) => {
       const to = event.relatedTarget;
 
-      if (!(to instanceof Node && node.contains(to))) setFocusWaits(false);
+      if (to instanceof Node && node.contains(to)) return;
+      setFocusWaits(false);
+      taking.current?.letGo();
+
+      if (!openAsked.current && document.activeElement !== event.target) leftBox.current = true;
     };
 
     node.addEventListener("focusout", left);
@@ -323,7 +339,7 @@ function AnswerCard({
         {...boxProps}
         opened={open}
         onFocusIn={focusIn}
-        onDragIn={() => setOpened(true)}
+        onDragIn={dragIn}
         onSend={sendUnopened}
         onFiles={(files) => {
           openNow();

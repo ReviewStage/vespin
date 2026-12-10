@@ -280,11 +280,10 @@ test("an answer box left while its editor loads opens for a draft that lands the
   act(() => standIn(container).blur());
   act(() => writer.update(ITEM_PLACE, (was) => ({ ...was, text: "Kept" })));
 
-  assert.ok(
-    container.querySelector('form.inbox-answer [role="textbox"]:not(.ProseMirror)') === null,
-    "the box opened for the draft",
-  );
   await editor.land();
+
+  assert.equal(composerEditor(container).textContent, "Kept");
+  assert.ok(document.activeElement !== composerEditor(container), "focus stays where it went");
 });
 
 test("a reply quoted into an answer box while its editor still loads lands in the editor", async () => {

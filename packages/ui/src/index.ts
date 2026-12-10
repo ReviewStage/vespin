@@ -120,11 +120,11 @@ export * from "./components/comment/comment-quote.js";
 
 export * from "./components/composer-frame/composer-body.js";
 
+export * from "./components/composer-frame/composer-field.js";
+
 export * from "./components/composer-frame/composer-foot.js";
 
 export * from "./components/composer-frame/composer-frame.js";
-
-export * from "./components/composer-frame/composer-stand-in.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
 
