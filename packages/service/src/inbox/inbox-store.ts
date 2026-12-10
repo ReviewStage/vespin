@@ -4171,6 +4171,16 @@ const findKeyedMessage = SqlSchema.findOneOption({
     ),
 });
 
+export function readKeyedAnswers(
+  itemId: string,
+  clientKey: string,
+): InboxStoreEffect<Option.Option<InboxAnswers>> {
+  return Effect.map(
+    findKeyedMessage({ itemId, clientKey }),
+    Option.flatMap(({ answers }) => Option.fromNullishOr(answers)),
+  );
+}
+
 function sameList<T>(
   standing: readonly T[] | undefined,
   sent: readonly T[] | undefined,

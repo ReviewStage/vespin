@@ -83,6 +83,7 @@ import {
   readInboxItemHome,
   readInboxMessageHolder,
   readInboxThreadHolder,
+  readKeyedAnswers,
   readOpenAsk,
   remindInboxItem,
   retitleInboxThread,
@@ -624,8 +625,15 @@ function replyChatOf(
 const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
-  said: { readonly text: string; readonly attachments: readonly AgentAttachment[] },
+  said: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly attachments: readonly AgentAttachment[];
+  },
 ) {
+  const replayed = yield* hostedStoreOrUnavailable(readKeyedAnswers(itemId, said.clientKey));
+
+  if (Option.isSome(replayed)) return replayed.value;
   const asking = yield* hostedStoreOrUnavailable(readOpenAsk(userId, itemId));
 
   if (Option.isNone(asking)) return undefined;
@@ -638,7 +646,7 @@ const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return refusal === undefined ? answers : undefined;
 });
 
-const answeredInWords = (
+const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   itemId: string,
@@ -648,18 +656,22 @@ const answeredInWords = (
     readonly attachments: readonly AgentAttachment[];
     readonly id?: string | undefined;
   },
-) =>
-  Effect.flatMap(wordsAnswerOf(userId, itemId, said), (answers) =>
-    answers === undefined
-      ? Effect.succeed(Option.none())
-      : answeredByReply(writer, userId, itemId, { ...said, answers }).pipe(
-          Effect.map(Option.some),
-          Effect.catchIf(
-            (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,
-            () => Effect.succeed(Option.none()),
-          ),
-        ),
-  );
+) {
+  const answers = yield* wordsAnswerOf(userId, itemId, said);
+
+  if (answers === undefined) return Option.none();
+
+  const { item, outcome, txid } = yield* answerAsMember(writer, userId, itemId, {
+    ...said,
+    answers,
+  });
+
+  if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
+    return Option.none();
+  }
+
+  return Option.some(txid === undefined ? { item } : { item, txid });
+});
 
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -697,7 +709,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const inWords =
-    asked.answersNothing === true
+    asked.answersNothing === true || revision !== undefined
       ? Option.none()
       : yield* answeredInWords(writer, userId, itemId, { text, clientKey, attachments, id });
 
