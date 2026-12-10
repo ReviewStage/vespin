@@ -620,6 +620,7 @@
     auto-fill,
     minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
   );
+  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
