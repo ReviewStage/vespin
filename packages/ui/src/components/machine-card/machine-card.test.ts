@@ -5,7 +5,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test } from "vitest";
 import { MachineCard, MachineCardGrid } from "../../index.js";
-import { STATUS_TONE } from "../../status-tone.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -33,7 +32,6 @@ function drawCard(usage: readonly { label: string; usedPercent: number }[] | und
         children: createElement(MachineCard, {
           mark: null,
           name: "build-box",
-          state: { tone: STATUS_TONE.COMPLETE, words: "Online" },
           detail: "Linux",
           usage,
           section: { title: "Running", count: "2 agents" },
@@ -50,7 +48,7 @@ test("a machine reads as a list item named for it, with its meters only where us
 
   assert.equal(card?.getAttribute("aria-label"), "build-box");
   assert.equal(card?.querySelector("h3")?.textContent, "build-box");
-  assert.match(card?.textContent ?? "", /Online.*Linux.*Running.*2 agents.*Fix the login/su);
+  assert.match(card?.textContent ?? "", /Linux.*Running.*2 agents.*Fix the login/su);
   assert.doesNotMatch(card?.textContent ?? "", /CPU|%/u);
 
   act(() => root?.unmount());
