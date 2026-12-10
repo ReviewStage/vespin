@@ -29,6 +29,8 @@ const ANSWER_WITHIN = Duration.seconds(30);
 const EXIT_WITHIN = Duration.seconds(30);
 const EXIT_READ_EVERY = Duration.millis(250);
 
+const KILL_GRACE = Duration.seconds(1);
+
 const INSTALL_WITHIN = Duration.minutes(10);
 
 const machine = Effect.sync(() => ({
@@ -41,7 +43,7 @@ const machine = Effect.sync(() => ({
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* ChildProcess.make(command, [...args]);
+      const handle = yield* ChildProcess.make(command, [...args], { forceKillAfter: KILL_GRACE });
 
       const [out, code] = yield* Effect.all(
         [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],

@@ -144,6 +144,7 @@ function scriptedService(
   const reads: { readonly userId: string; readonly kinds: readonly MachineCommandKind[] }[] = [];
   const claims: string[] = [];
   const beats: (readonly MachineCommandKind[])[] = [];
+  const usages: (MachineUsage | undefined)[] = [];
   const named: { readonly by: string; readonly device: string | undefined }[] = [];
   const joins: MachineDeviceJoinRequest[] = [];
   const savedSettings: MachineDeviceSettings[] = [];
@@ -334,10 +335,12 @@ function scriptedService(
           return { command };
         }),
       ),
-    listening: (kinds, device) =>
+    listening: (kinds, device, usage) =>
       Effect.sync(() => {
         beats.push(kinds);
         named.push({ by: "presence", device });
+
+        if (device !== undefined) usages.push(usage);
 
         return { listening: true } as const;
       }),
@@ -418,6 +421,7 @@ function scriptedService(
     reads,
     claims,
     beats,
+    usages,
     named,
     joins,
     savedSettings,
@@ -612,24 +616,34 @@ it.effect("with the setting on Never, or no account signed in, the service is ne
   }),
 );
 
-it.effect("a machine's reading that never comes holds none of its beats back", () =>
+it.effect("a machine's reading rides its beats, and one that never comes holds none back", () =>
   Effect.gen(function* () {
-    const spawner = scriptedSpawner(() => ({ exitCode: 0 }));
-    const service = scriptedService();
+    const reading: MachineUsage = { cpu: 37, memory: 64 };
 
-    const { composer } = yield* subject(service, spawner, {
-      mode: MACHINE_COMMAND_MODE.ALWAYS,
-      signedIn: true,
-      device: { id: DEVICE_ID, apps: [], usage: Effect.never },
-    });
+    for (const [usage, sent] of [
+      [Effect.succeed(reading), reading],
+      [Effect.never, undefined],
+    ] as const) {
+      const service = scriptedService();
 
-    yield* Effect.scoped(Effect.andThen(composer.lifetime, TestClock.adjust("1 minute")));
+      const { composer } = yield* subject(
+        service,
+        scriptedSpawner(() => ({ exitCode: 0 })),
+        {
+          mode: MACHINE_COMMAND_MODE.ALWAYS,
+          signedIn: true,
+          device: { id: DEVICE_ID, apps: [], usage },
+        },
+      );
 
-    const beats = service.named.filter(
-      (each) => each.by === "presence" && each.device !== undefined,
-    );
+      yield* Effect.scoped(Effect.andThen(composer.lifetime, TestClock.adjust("1 minute")));
 
-    assert.ok(beats.length >= 3, `${String(beats.length)} beats in a minute`);
+      assert.ok(service.usages.length >= 3, `${String(service.usages.length)} beats in a minute`);
+      assert.ok(
+        service.usages.every((each) => each === sent),
+        JSON.stringify(service.usages),
+      );
+    }
   }),
 );
 
