@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "chore/cloud-stack-on-main": true,
       "**": false
     }
   },
