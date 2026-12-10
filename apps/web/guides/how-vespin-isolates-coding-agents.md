@@ -47,4 +47,4 @@ Anyone in the workspace who can see an agent can message it, open a terminal in 
 
 ## Lifetime
 
-A sandbox stops after 5 idle minutes. The checkout lives on the sandbox's drive, which outlives the stop, so the agent picks up where it left off. We delete the sandbox and its drive shortly after you archive its agent, after 7 days of inactivity, or when you delete its agent or task.
+A sandbox stops as soon as its agent's turn ends, unless a terminal, the browser, or a shared port holds it open. The checkout lives on the sandbox's drive, which outlives the stop, so the agent picks up where it left off. We delete the sandbox and its drive shortly after you archive its agent, after 7 days of inactivity, or when you delete its agent or task.
