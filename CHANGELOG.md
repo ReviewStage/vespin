@@ -282,6 +282,8 @@ picker.
 [#13745](https://github.com/ReviewStage/vespin/pull/13745),
 [#13749](https://github.com/ReviewStage/vespin/pull/13749)
 
+![Cursor's mark, large and centered on a plain dark background](apps/web/public/changelog/0.58.0/cursor.png)
+
 ### Change your answer
 
 Edit your answer to an agent's question to change what you picked, not just
@@ -290,6 +292,8 @@ your words. The agent hears what you changed.
 [#13660](https://github.com/ReviewStage/vespin/pull/13660),
 [#13636](https://github.com/ReviewStage/vespin/pull/13636),
 [#13729](https://github.com/ReviewStage/vespin/pull/13729)
+
+![A Release manager thread about #128. Dean Stratakos's answer is open in place for editing: the question's choices, Merge now and Wait, stand above his words, with Wait now picked and the words changed to Hold it until the audit log line lands., above Cancel and Save](apps/web/public/changelog/0.58.0/change-your-answer.png)
 
 ### See what a message started
 
@@ -300,6 +304,8 @@ requests it started right under it, after a ↳ Started label.
 [#13462](https://github.com/ReviewStage/vespin/pull/13462),
 [#13465](https://github.com/ReviewStage/vespin/pull/13465),
 [#13730](https://github.com/ReviewStage/vespin/pull/13730)
+
+![Dean Stratakos's message in the Release manager's chat. Under each of its three lines a muted ↳ Started label leads what that line started: the Weekly digest email task, the Docs manager, and the agent Find why the rounding test flakes](apps/web/public/changelog/0.58.0/see-what-a-message-started.png)
 
 ### Improvements
 
@@ -765,6 +771,8 @@ experiment.
 [#12862](https://github.com/ReviewStage/vespin/pull/12862),
 [#12867](https://github.com/ReviewStage/vespin/pull/12867),
 [#12841](https://github.com/ReviewStage/vespin/pull/12841)
+
+![Gemini's spark in its blue-to-violet gradient, large and centered on a plain dark background](apps/web/public/changelog/0.53.0/gemini-for-everyone.png)
 
 ### Switch providers mid-chat
 
