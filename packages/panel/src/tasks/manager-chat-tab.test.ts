@@ -616,7 +616,7 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
   );
 });
 
-test("a Manager's message it edited says (edited), whose press lists its versions and a version shows the words it changed", async () => {
+test("a Manager's message it edited says (edited), whose press opens on the newest version's changed words and an arrow key steps to the original", async () => {
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
@@ -663,19 +663,25 @@ test("a Manager's message it edited says (edited), whose press lists its version
   await act(async () => edited.click());
   await settle();
 
-  const newest = [...document.querySelectorAll(".ui-edit-history-version button")][0];
-
-  assert.ok(newest instanceof HTMLElement, document.body.innerHTML);
-  await act(async () => newest.click());
-  await settle();
-
   const dialog = document.querySelector("[role=dialog]");
 
+  const marked = () => ({
+    struck: [...(dialog?.querySelectorAll("del") ?? [])].map((word) => word.textContent),
+    added: [...(dialog?.querySelectorAll("ins") ?? [])].map((word) => word.textContent),
+  });
+
+  assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
+
+  const newest = document.activeElement;
+
+  assert.ok(newest instanceof HTMLElement && newest.closest(".ui-edit-history-version") !== null);
+  await act(async () =>
+    newest.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
+  );
+  await settle();
+
   assert.deepEqual(
-    {
-      struck: [...(dialog?.querySelectorAll("del") ?? [])].map((word) => word.textContent),
-      added: [...(dialog?.querySelectorAll("ins") ?? [])].map((word) => word.textContent),
-    },
-    { struck: ["B"], added: ["C"] },
+    { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
+    { struck: [], added: [], words: "Edit test B" },
   );
 });

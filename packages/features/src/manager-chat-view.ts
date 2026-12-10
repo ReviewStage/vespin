@@ -314,7 +314,6 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_FAILED: "Could not read the earlier versions.",
   HISTORY_NONE: "No earlier versions were kept for this message.",
   HISTORY_ORIGINAL: "Original",
-  HISTORY_OPEN: "Show this version's changes",
   HISTORY_CLOSE: "Close",
 } as const;
 
