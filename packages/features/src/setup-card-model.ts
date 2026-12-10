@@ -1,3 +1,4 @@
+import { inboxRowOf } from "./inbox-digest.js";
 import { answerOf } from "./inbox-draft.js";
 import { knownAsk } from "./inbox-list-model.js";
 import {
@@ -6,6 +7,7 @@ import {
   INBOX_ASK_STATUS,
   INBOX_REPLY,
   type InboxFieldValue,
+  type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
   type InboxReplyKind,
@@ -226,10 +228,13 @@ export function setupAskCard(
   return reply === undefined ? closedCard(ask) : settledCard(ask, reply, words);
 }
 
-export interface SetupThreadCard {
-  readonly messageId: string;
+export interface SetupAsked {
   readonly ask: InboxSetupReadAsk;
   readonly reply: InboxReplyKind | undefined;
+}
+
+export interface SetupThreadCard extends SetupAsked {
+  readonly messageId: string;
 }
 
 export function setupThreadCard(thread: readonly InboxMessage[]): SetupThreadCard | undefined {
@@ -239,6 +244,19 @@ export function setupThreadCard(thread: readonly InboxMessage[]): SetupThreadCar
   if (asked === undefined || ask === undefined) return undefined;
 
   return { messageId: asked.id, ask, reply: answerOf(thread, asked.id)?.answers?.reply };
+}
+
+export function setupItemAsked(item: InboxItem): SetupAsked | undefined {
+  if (item.thread !== undefined) return setupThreadCard(item.thread);
+  const { digest } = inboxRowOf(item);
+  const open = setupAskOf(digest.openAsks.at(-1)?.ask);
+
+  if (open !== undefined) return { ask: open, reply: undefined };
+  const answered = setupAskOf(digest.answeredAsk);
+
+  return answered === undefined
+    ? undefined
+    : { ask: answered, reply: digest.tail.at(-1)?.answers?.reply };
 }
 
 export function setupResultCard(result: SetupResult, words: SetupCardWords = {}): SetupCardView {
