@@ -270,6 +270,11 @@ const NEW_MESSAGES_WEIGHT = {
   [NEW_MESSAGES_STANDING.READ]: "font-ui-regular",
 } as const satisfies Record<NewMessagesStanding, string>;
 
+const NEW_MESSAGES_LINE = {
+  [NEW_MESSAGES_STANDING.UNREAD]: "h-ui-2",
+  [NEW_MESSAGES_STANDING.READ]: "h-px",
+} as const satisfies Record<NewMessagesStanding, string>;
+
 export function newMessagesStandingOf(unread: boolean): NewMessagesStanding {
   return unread ? NEW_MESSAGES_STANDING.UNREAD : NEW_MESSAGES_STANDING.READ;
 }
@@ -283,7 +288,7 @@ export function NewMessagesRule({
     <div
       className={`ui-new-messages-rule flex items-center gap-ui-8 pb-ui-6 text-caption text-accent-ink ${NEW_MESSAGES_WEIGHT[standing]}`}
     >
-      <span className="h-px flex-1 bg-accent-ink" />
+      <span className={`flex-1 bg-accent-ink ${NEW_MESSAGES_LINE[standing]}`} />
       <span className="flex-none">{CHAT_NEW_WORDS}</span>
     </div>
   );
