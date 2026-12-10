@@ -65,17 +65,33 @@ beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
+      delivered: boolean | undefined = undefined;
+      watching = false;
+
       constructor(
         heard: (
           entries: readonly { isIntersecting: boolean; boundingClientRect: DOMRect }[],
         ) => void,
       ) {
-        report = (near, height) =>
+        report = (near, height) => {
+          if (!this.watching || this.delivered === near) return;
+          this.delivered = near;
           heard([{ isIntersecting: near, boundingClientRect: new DOMRect(0, 0, 0, height) }]);
+        };
       }
 
-      observe(): void {}
-      disconnect(): void {}
+      observe(): void {
+        this.watching = true;
+        this.delivered = undefined;
+      }
+
+      unobserve(): void {
+        this.watching = false;
+      }
+
+      disconnect(): void {
+        this.watching = false;
+      }
     },
   );
 });
@@ -117,7 +133,23 @@ test("a held card stays near while it is out of view, and goes far once focus le
 
   holding = false;
   act(() => card.firstElementChild?.dispatchEvent(new FocusEvent("focusout")));
+  reported(false, 240);
   expect(card.textContent).toBe("far 240");
+});
+
+test("a card that focus leaves while the feed stands elsewhere for a moment is near once the view says so", () => {
+  drawn(1);
+  standingAt(0, 240);
+  const card = mount(true);
+  reported(true, 240);
+
+  holding = false;
+  standingAt(9000, 240);
+  act(() => card.firstElementChild?.dispatchEvent(new FocusEvent("focusout")));
+  standingAt(0, 240);
+  reported(true, 240);
+
+  expect(card.textContent).toBe("near undefined");
 });
 
 test("a card that is not drawn, under a hidden page, is never judged far", () => {
