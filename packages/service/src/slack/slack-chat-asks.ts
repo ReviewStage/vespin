@@ -5,6 +5,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { markersAsNames } from "@repo/features/file-marker";
 import {
   answerWords,
   INBOX_ASK,
@@ -433,8 +434,21 @@ function askMessageOf(item: InboxItem): InboxMessage | undefined {
   return (item.thread ?? []).findLast((message) => message.ask !== undefined);
 }
 
-function answerOf(item: InboxItem, asked: InboxMessage): InboxAnswers | undefined {
-  return (item.thread ?? []).findLast((message) => message.answers?.ask === asked.id)?.answers;
+function answerOf(item: InboxItem, asked: InboxMessage): InboxMessage | undefined {
+  return (item.thread ?? []).findLast((message) => message.answers?.ask === asked.id);
+}
+
+function answerQuote(answer: InboxMessage | undefined): readonly SlackBlock[] {
+  const words = markersAsNames(answer?.text ?? "").trim();
+
+  if (words === "") return [];
+
+  const quoted = words
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
+  return [slackMarkdownBlock(quoted, DETAIL_CHARS)];
 }
 
 function answeredLine(
@@ -630,12 +644,16 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
   if (status === INBOX_ASK_STATUS.ANSWERED) {
-    const answers = answerOf(item, asked);
+    const answer = answerOf(item, asked);
+    const answers = answer?.answers;
     const picked = pickedBlocks(asked.ask, answers);
+    const quote = answerQuote(answer);
+    const ownWords = answers?.reply === INBOX_REPLY.ANSWERED && quote.length > 0;
 
     return [
       ...(picked ?? details),
-      ...contextBlock(answeredLine(chatAsk, answers, picked !== undefined), link),
+      ...quote,
+      ...contextBlock(answeredLine(chatAsk, answers, picked !== undefined || ownWords), link),
     ];
   }
 
