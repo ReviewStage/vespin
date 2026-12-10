@@ -930,9 +930,23 @@ function PersonColumn({
 
   const workspaceId = tasks.workspace?.id;
 
+  const { managers: workspaceManagers } = useWorkspaceManagers(
+    workspaceId,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  );
+
   const page = useMemo(
-    () => personPage(userId, listed, liveAgents, workspaceId),
-    [userId, listed, liveAgents, workspaceId],
+    () =>
+      personPage(
+        userId,
+        listed,
+        liveAgents,
+        workspaceId === undefined || workspaceManagers === undefined
+          ? undefined
+          : { id: workspaceId, managers: workspaceManagers },
+      ),
+    [userId, listed, liveAgents, workspaceId, workspaceManagers],
   );
 
   const working = useHeldAgents(page.working);

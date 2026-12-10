@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import { personPage } from "./person-page-model.js";
 import type { TaskSummary } from "./task-wire.js";
 
@@ -42,8 +42,25 @@ it("lists as working for a member the agent a teammate's Manager started on thei
   const agents = [asked, own, unnamed];
 
   const working = (userId: string) =>
-    personPage(userId, [TASK], agents, WORKSPACE_ID).working.map(({ agent }) => agent.id);
+    personPage(userId, [TASK], agents, { id: WORKSPACE_ID, managers: [] }).working.map(
+      ({ agent }) => agent.id,
+    );
 
   expect(working(ASKER.userId)).toEqual([asked.id]);
   expect(working(MAKER.userId).toSorted()).toEqual([own.id, unnamed.id].toSorted());
+});
+
+it("lists among its owner's Managers the Manager made on a teammate's ask", () => {
+  const manager = running("triage", {
+    kind: AGENT_KIND.MANAGER,
+    taskId: null,
+    worksFor: [ASKER.userId],
+  });
+
+  const managers = (userId: string) =>
+    personPage(userId, [TASK], [], { id: WORKSPACE_ID, managers: [manager] }).managers.map(
+      ({ id }) => id,
+    );
+
+  expect([managers(MAKER.userId), managers(ASKER.userId)]).toEqual([[manager.id], []]);
 });

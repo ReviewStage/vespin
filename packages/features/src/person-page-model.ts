@@ -66,7 +66,7 @@ export function personPage(
   userId: string,
   tasks: readonly TaskSummary[],
   agents: readonly ListedAgent[] | undefined,
-  workspaceId: string | undefined,
+  workspace: { readonly id: string; readonly managers: readonly ListedAgent[] } | undefined,
 ): PersonPage {
   const theirs = agentsOf(userId, tasks, agents ?? []);
   const newest = (a: PersonAgent, b: PersonAgent) => b.at - a.at;
@@ -84,9 +84,9 @@ export function personPage(
       .toSorted(latest),
     agents: theirs.filter(({ agent }) => !agentAtWork(agent.status)).toSorted(newest),
     managers:
-      workspaceId === undefined
+      workspace === undefined
         ? []
-        : workspaceManagersOf(agents ?? [], workspaceId).filter(
+        : workspaceManagersOf(workspace.managers, workspace.id).filter(
             (agent) => agent.startedBy?.userId === userId,
           ),
   };

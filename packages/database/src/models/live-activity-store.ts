@@ -411,7 +411,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
         .where(
           and(
-            agentWorksFor(userId),
+            agentWorksFor(userId, userId),
             agentVisibleTo(userId),
             eq(turns.status, TURN_STATUS.RUNNING),
             isNull(agentTable.archivedAt),

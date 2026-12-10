@@ -1238,16 +1238,35 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         ]);
 
         const own = yield* openAgent(maker, { taskId }, 30_000);
+        const chief = yield* openChiefOfStaff(asker, workspaceId);
+        yield* takeChatLine(chief, { member: asker, chatId: "d5d5d5d5", turnId: null });
+
+        const privateId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: chief.id, chatId: "d5d5d5d5" },
+          requesterUserId: asker,
+        });
+
+        const askedPrivately = yield* openAgent(maker, { taskId }, 20_000);
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: askedPrivately.id }, [
+          { originId: privateId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
         const worksFor = { [asked.id]: [asker], [own.id]: [maker] };
 
         assert.deepEqual(yield* worksForOf(asker, workspaceId, asker), {
-          agents: [1],
-          worksFor,
+          agents: [2],
+          worksFor: { ...worksFor, [askedPrivately.id]: [asker] },
         });
 
-        assert.deepEqual(yield* worksForOf(asker, workspaceId, maker), {
+        assert.deepEqual(yield* worksForOf(maker, workspaceId, asker), {
           agents: [1],
-          worksFor,
+          worksFor: { ...worksFor, [askedPrivately.id]: [] },
+        });
+
+        assert.deepEqual(yield* worksForOf(maker, workspaceId, maker), {
+          agents: [1],
+          worksFor: { ...worksFor, [askedPrivately.id]: [] },
         });
 
         assert.deepEqual(yield* worksForOf(outsider, workspaceId, asker), {
