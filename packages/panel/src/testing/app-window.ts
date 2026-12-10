@@ -43,7 +43,9 @@ export async function drawAppWindow(): Promise<(address: string) => Promise<void
 
   return async (address: string) => {
     act(() => router.history.push(address));
-    await settleWindow();
+
+    do await settleWindow();
+    while (router.loading());
   };
 }
 

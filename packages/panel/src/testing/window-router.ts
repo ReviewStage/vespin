@@ -13,6 +13,7 @@ export interface TestWindowRouter {
   readonly history: RouterHistory;
   readonly addresses: () => readonly string[];
   readonly at: () => number;
+  readonly loading: () => boolean;
   readonly provide: (element: ReactElement) => ReactElement;
   readonly drawn: () => ReactElement;
 }
@@ -55,6 +56,7 @@ export function windowRouter(
     history,
     addresses: () => entries,
     at: () => at,
+    loading: () => router.state.status === "pending",
     provide: (element) =>
       createElement(RouterContextProvider, {
         router,
