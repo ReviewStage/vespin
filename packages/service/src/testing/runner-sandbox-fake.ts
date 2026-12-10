@@ -119,7 +119,10 @@ function runView(command: MemoryCommand): FakeRun {
 }
 
 export function runnerSandboxApi(
-  plan: Pick<MemorySandboxHooks, "machines" | "pauses" | "snapshotLeaves"> = {},
+  plan: Pick<
+    MemorySandboxHooks,
+    "machines" | "pauses" | "snapshotLeaves" | "snapshotKeepsSource"
+  > = {},
   config: Pick<ComputeSandboxConfig, "activity"> = {},
 ) {
   const hooks: Hooks = {};
