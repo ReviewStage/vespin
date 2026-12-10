@@ -37,6 +37,12 @@
 }
 
 :root[data-ui-profile="desktop"][data-ui-room="narrow"]:not([data-full-screen="true"])
+  .desktop-shell
+  .desktop-drag-strip {
+  display: none;
+}
+
+:root[data-ui-profile="desktop"][data-ui-room="narrow"]:not([data-full-screen="true"])
   .desktop-shell::before {
   position: absolute;
   inset: 0 0 auto;
@@ -520,6 +526,7 @@
   --ui-list-row-ground: var(--ui-color-ground);
 
   grid-row: 1 / 2;
+  top: 0;
   width: 100%;
   background: var(--ui-color-ground);
   transition: none;
