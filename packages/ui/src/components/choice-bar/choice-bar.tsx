@@ -19,6 +19,7 @@ import { cn } from "../../cn.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
+import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { type CountPart, CountParts } from "../choice/count-part.js";
 import {
   ROVING_ORIENTATION,
@@ -194,8 +195,7 @@ const THUMB_BOX =
 
 const THUMB_LOOK = {
   fill: "rounded-control bg-fill-strong",
-  underline:
-    "after:absolute after:inset-x-0 after:bottom-0 after:h-ui-2 after:rounded-ui-full after:bg-foreground after:content-['']",
+  underline: UNDERLINE_BAR,
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
