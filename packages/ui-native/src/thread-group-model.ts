@@ -59,6 +59,8 @@ function joins(last: Grouped | undefined, next: Grouped, breaks: Breaks): boolea
 
   if (breaksAfter(last, breaks) || breaksBefore(next, breaks)) return false;
 
+  if (next.at < last.at) return false;
+
   return (last.pending === true) === (next.pending === true);
 }
 
