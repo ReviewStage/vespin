@@ -1,6 +1,12 @@
 import { INLINE_SPAN, readInline } from "./composer-markdown.js";
 import { fenceOpened } from "./markdown-fence.js";
-import { linkLabels } from "./mention-link.js";
+import {
+  bareAddressesIn,
+  LINK_PIECE,
+  type LinkPiece,
+  linkLabels,
+  linkPieces,
+} from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames } from "./place-chip-model.js";
 
 const LINE_MARKS = /^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/u;
@@ -15,23 +21,69 @@ const PLAIN_WORDS_KEPT = 1000;
 
 const plainWordsKept = new Map<string, string>();
 
-function firstLineTitle(text: string, marks: RegExp, links: PlainLinkNames | undefined): string {
-  const first = text
+function firstLine(text: string): string | undefined {
+  return text
     .split("\n")
     .find((line) => line.trim().length > 0 && fenceOpened(line.trimStart()) === undefined);
+}
+
+export function cardTitle(text: string, links?: PlainLinkNames): string {
+  const first = firstLine(text);
 
   if (first === undefined) return "";
-  const said = plainLine(first, marks);
+  const said = plainLine(first);
 
   return links === undefined ? said : namedPlainLinks(said, links);
 }
 
-export function cardTitle(text: string, links?: PlainLinkNames): string {
-  return firstLineTitle(text, LINE_MARKS, links);
+function addressPieces(words: string): readonly LinkPiece[] {
+  const pieces: LinkPiece[] = [];
+  let from = 0;
+
+  for (const { start, end, target } of bareAddressesIn(words)) {
+    pieces.push({ kind: LINK_PIECE.WORDS, words: words.slice(from, start) });
+    pieces.push({ kind: LINK_PIECE.LINK, label: target, target, name: target });
+    from = end;
+  }
+
+  return [...pieces, { kind: LINK_PIECE.WORDS, words: words.slice(from) }];
+}
+
+function trimmedEnds(pieces: readonly LinkPiece[]): readonly LinkPiece[] {
+  const last = pieces.length - 1;
+
+  return pieces.flatMap((piece, at): readonly LinkPiece[] => {
+    if (piece.kind !== LINK_PIECE.WORDS) return [piece];
+    const started = at === 0 ? piece.words.trimStart() : piece.words;
+    const words = at === last ? started.trimEnd() : started;
+
+    return words === "" ? [] : [{ ...piece, words }];
+  });
+}
+
+export function storedTitlePieces(title: string): readonly LinkPiece[] {
+  const first = firstLine(title);
+
+  if (first === undefined) return [];
+  const line = cutLinkNamed(first.trim().replace(STORED_TITLE_MARKS, ""));
+
+  return trimmedEnds(
+    linkPieces(line).flatMap((piece) =>
+      piece.kind === LINK_PIECE.WORDS ? addressPieces(strayless(piece.words)) : [piece],
+    ),
+  );
 }
 
 export function storedTitle(title: string, links?: PlainLinkNames): string {
-  return firstLineTitle(title, STORED_TITLE_MARKS, links);
+  return storedTitlePieces(title)
+    .map((piece) => {
+      if (piece.kind === LINK_PIECE.WORDS) return piece.words;
+
+      return links !== undefined && piece.label === piece.target
+        ? namedPlainLinks(piece.target, links)
+        : piece.name;
+    })
+    .join("");
 }
 
 const LINK_READ = {
@@ -80,9 +132,7 @@ function cutLinkNamed(line: string): string {
   return link === undefined ? line : `${cut.slice(0, link.at)}${link.label}${CUT_MARK}`;
 }
 
-function plainLine(line: string, marks: RegExp): string {
-  const words = linkLabels(cutLinkNamed(line.trim().replace(marks, "")));
-
+function strayless(words: string): string {
   return readInline(words, [])
     .map((span) => {
       const said = words.slice(span.from, span.to);
@@ -90,8 +140,11 @@ function plainLine(line: string, marks: RegExp): string {
 
       return marked ? said : said.replace(STRAY_MARKS, "");
     })
-    .join("")
-    .trim();
+    .join("");
+}
+
+function plainLine(line: string): string {
+  return strayless(linkLabels(cutLinkNamed(line.trim().replace(LINE_MARKS, "")))).trim();
 }
 
 export function plainWords(text: string): string {
@@ -102,7 +155,7 @@ export function plainWords(text: string): string {
   const said = text
     .split("\n")
     .filter((line) => fenceOpened(line.trimStart()) === undefined)
-    .map((line) => plainLine(line, LINE_MARKS))
+    .map(plainLine)
     .filter((line) => line.length > 0)
     .join(" ");
 

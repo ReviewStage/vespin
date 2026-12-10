@@ -13,7 +13,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import { inboxAddressedTo } from "@repo/features/inbox-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { storedTitle } from "@repo/features/plain-words";
 import { countWords, TERM } from "@repo/features/words";
 import {
   EmptyState,
@@ -54,6 +53,7 @@ import {
   useInboxStanding,
 } from "./inbox-item-parts.js";
 import { useInboxLinePieces } from "./inbox-message.js";
+import { useStoredTitle } from "./stored-title.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 const ITEM_THING = "Inbox item";
@@ -141,7 +141,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   const { holder, item } = listed;
   const unread = isUnread(item);
   const links = usePlainLinkNames();
-  const title = storedTitle(item.title, links);
+  const title = useStoredTitle(item.title);
   const directory = useMemberDirectory();
   const reader = directory.readerId ?? readerId;
   const { nameOf } = useInboxStanding(listed, readerId);
@@ -165,7 +165,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         ink={LIST_ROW_INK.SIDEBAR}
         currentLook={LIST_ROW_CURRENT_LOOK.TINT}
         leading={<UnreadMark unread={unread} />}
-        title={title}
+        title={title.drawn}
         description={
           <span
             className="inbox-row-line [&>svg]:me-tight-gap [&>svg]:size-caption-glyph [&>svg]:align-[-0.125em] [&>svg]:text-attention data-[line=settled]:[&>svg]:text-complete"
@@ -200,7 +200,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         unread={unread}
         unreadWords={UNREAD}
         muted={muted}
-        hint={{ Hint: RowHint, label: title }}
+        hint={{ Hint: RowHint, label: title.words }}
         selectKey={selectKey}
         selectBox={!coarse}
         onPress={() => onChoose(listed)}

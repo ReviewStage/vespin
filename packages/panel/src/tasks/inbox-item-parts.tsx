@@ -19,7 +19,6 @@ import {
 import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   cn,
@@ -51,6 +50,7 @@ import { AgentMarkRef, type AgentSubject, lineSubject } from "./agent-ref.js";
 import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
+import { useStoredTitle } from "./stored-title.js";
 import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -161,11 +161,12 @@ export function InboxItemCard({
   const listedAgent = useTaskAgent(item.agentId);
   const subject = itemSubject(listedAgent, models, readerId);
   const working = listedAgent !== undefined && agentAtWork(listedAgent.status);
+  const title = useStoredTitle(item.title);
 
   return (
     <HoverCard data-inbox-item-card="">
       <HoverCardHead
-        name={storedTitle(item.title)}
+        name={title.drawn}
         sub={<span>{standingWords(item, needsYou, starter)}</span>}
         corner={<Time at={item.updatedAt} now={now} hint={false} />}
       />

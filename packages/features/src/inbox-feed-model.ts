@@ -555,24 +555,30 @@ function shownStoredTitle(title: string, links: PlainLinkNames | undefined): str
   return said === "" ? undefined : said;
 }
 
+export function feedEntryStoredTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+): string | undefined {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.title;
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.asks[0]?.item.title;
+    case FEED_ENTRY.AGENT_FAILED:
+      return undefined;
+  }
+}
+
 export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   links?: PlainLinkNames,
 ): string | undefined {
-  switch (entry.kind) {
-    case FEED_ENTRY.TASK_THREAD:
-      return shownStoredTitle(entry.item.title, links);
-    case FEED_ENTRY.MANAGER_THREAD: {
-      const [ask] = entry.asks;
+  const stored = feedEntryStoredTitle(entry);
 
-      return ask === undefined
-        ? inboxStartTitle({ text: entry.thread.root.text })
-        : shownStoredTitle(ask.item.title, links);
-    }
+  if (stored !== undefined) return shownStoredTitle(stored, links);
 
-    case FEED_ENTRY.AGENT_FAILED:
-      return undefined;
-  }
+  return entry.kind === FEED_ENTRY.MANAGER_THREAD
+    ? inboxStartTitle({ text: entry.thread.root.text })
+    : undefined;
 }
 
 export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(
