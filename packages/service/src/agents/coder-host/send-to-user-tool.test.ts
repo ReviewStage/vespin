@@ -80,6 +80,27 @@ const selfUploadingSandbox =
     },
   });
 
+const unlandedSandbox =
+  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxWithScreenshot()),
+    readFile: () =>
+      Promise.resolve(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(read);
+            controller.close();
+          },
+        }),
+      ),
+    selfUpload: {
+      probe: (_path, headBytes) =>
+        Promise.resolve({ size: whole.byteLength, head: whole.subarray(0, headBytes) }),
+      upload: () => Promise.resolve(),
+      uploadPhoneCopy: () => Promise.resolve(false),
+    },
+  });
+
 const copyRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const store = yield* BlobStore;
@@ -253,6 +274,28 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         [1],
       );
     }),
+  );
+
+  it.effect(
+    "a clip whose own upload never lands is left out, never kept from the sandbox's cut-short read",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const clip = mp4Padded(m4aBytes(), 10_000_000);
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          unlandedSandbox(clip, clip.subarray(0, 1_000_000)),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.deepEqual(
+          chat.map((line) => line.attachments.length),
+          [0],
+        );
+      }),
   );
 
   it.effect(

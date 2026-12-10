@@ -94,6 +94,8 @@ function readPicture(
   return Effect.gen(function* () {
     const read = yield* storeSandboxImage(binding.sandbox, path, {
       maxBytes: MAX_MEDIA_FILE_BYTES,
+      maxBytesOf: (type) =>
+        isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES,
       sniff: sniffMediaType,
       refusals: {
         NO_FILE: SHOW_MEDIA_REFUSAL.NO_FILE,
