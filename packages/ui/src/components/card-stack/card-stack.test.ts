@@ -38,7 +38,7 @@ function drawStack(steps: string[]): HTMLTextAreaElement {
           [CARD_FLING.BACK]: { label: "Skip", onFling: stay },
           [CARD_FLING.ON]: { label: "Done", onFling: stay },
         },
-        keys: true,
+        holdsKeys: () => true,
         children: createElement("textarea", { "aria-label": "Reply" }),
       }),
     ),

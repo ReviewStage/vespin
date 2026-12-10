@@ -57,18 +57,19 @@ function stackStepOf(event: KeyboardEvent): StackStep | undefined {
   return STACK_KEYS.get(event.key);
 }
 
-function useStackKeys(keys: boolean, steps: Readonly<Record<StackStep, PagerStep>>): void {
-  const latest = useRef(steps);
-  latest.current = steps;
+function useStackKeys(
+  holdsKeys: () => boolean,
+  steps: Readonly<Record<StackStep, PagerStep>>,
+): void {
+  const latest = useRef({ steps, holdsKeys });
+  latest.current = { steps, holdsKeys };
 
   useEffect(() => {
-    if (!keys) return;
-
     const press = (event: KeyboardEvent) => {
       const stepping = stackStepOf(event);
 
-      if (stepping === undefined) return;
-      const step = latest.current[stepping].onStep;
+      if (stepping === undefined || !latest.current.holdsKeys()) return;
+      const step = latest.current.steps[stepping].onStep;
 
       if (step === undefined) return;
       event.preventDefault();
@@ -78,7 +79,7 @@ function useStackKeys(keys: boolean, steps: Readonly<Record<StackStep, PagerStep
     window.addEventListener("keydown", press);
 
     return () => window.removeEventListener("keydown", press);
-  }, [keys]);
+  }, []);
 }
 
 function StackAct({
@@ -116,7 +117,7 @@ export function CardStack({
   next,
   acts,
   flings,
-  keys,
+  holdsKeys,
   children,
 }: {
   label: string;
@@ -126,7 +127,7 @@ export function CardStack({
   next: PagerStep;
   acts: readonly CardStackAct[];
   flings: CardStackFlings;
-  keys: boolean;
+  holdsKeys: () => boolean;
   children: ReactNode;
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null);
@@ -140,7 +141,7 @@ export function CardStack({
     onFling: (fling) => flingsHeld.current[fling].onFling(),
   });
 
-  useStackKeys(keys, { previous, next });
+  useStackKeys(holdsKeys, { previous, next });
 
   return (
     <section className="ui-card-stack" aria-label={label} aria-roledescription="card stack">

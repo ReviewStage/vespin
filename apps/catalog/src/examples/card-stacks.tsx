@@ -36,7 +36,7 @@ function Stack(): React.JSX.Element {
         [CARD_FLING.BACK]: { label: "Skip", onFling: skip },
         [CARD_FLING.ON]: { label: "Done", onFling: done },
       }}
-      keys={false}
+      holdsKeys={() => false}
     >
       <FeedCard place={card.place} title={card.title} unread>
         <Text>{card.body}</Text>

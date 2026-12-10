@@ -237,7 +237,7 @@ export function InboxFocus({
           [CARD_FLING.BACK]: { label: FOCUS_WORDS.SKIP, onFling: () => step(1) },
           [CARD_FLING.ON]: { label: FOCUS_WORDS.DONE, onFling: () => done(current) },
         }}
-        keys={shown}
+        holdsKeys={() => shown && holds()}
       >
         <InboxFocusCard
           holder={current.holder}
