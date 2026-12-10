@@ -7,7 +7,7 @@ import { type RecordedSandbox, recordedSandbox } from "./agent-sandbox-open.js";
 
 const ACTIVITY_LEASE_BOUNDS = { MIN: Duration.seconds(30), MAX: Duration.hours(1) } as const;
 
-export const TURN_ACTIVITY_TTL = Duration.millis(TURN_DEADLINE.PROGRESS_MS);
+const TURN_ACTIVITY_TTL = Duration.millis(TURN_DEADLINE.PROGRESS_MS);
 
 export interface TurnActivity {
   readonly sessionId: string;
