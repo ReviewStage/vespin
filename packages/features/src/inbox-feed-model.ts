@@ -25,6 +25,8 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
+import type { PlainLinkNames } from "./place-chip-model.js";
+import { cardTitle } from "./plain-words.js";
 import { readsUnread } from "./read-mark.js";
 import { TASK_STATUS, type TaskStatus } from "./task-wire.js";
 import { countWords } from "./words.js";
@@ -547,14 +549,27 @@ export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedA
   };
 }
 
+function storedTitle(title: string, links: PlainLinkNames | undefined): string | undefined {
+  const said = cardTitle(title, links);
+
+  return said === "" ? undefined : said;
+}
+
 export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
+  links?: PlainLinkNames,
 ): string | undefined {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
-      return entry.item.title;
-    case FEED_ENTRY.MANAGER_THREAD:
-      return entry.asks[0]?.item.title ?? inboxStartTitle({ text: entry.thread.root.text });
+      return storedTitle(entry.item.title, links);
+    case FEED_ENTRY.MANAGER_THREAD: {
+      const [ask] = entry.asks;
+
+      return ask === undefined
+        ? inboxStartTitle({ text: entry.thread.root.text })
+        : storedTitle(ask.item.title, links);
+    }
+
     case FEED_ENTRY.AGENT_FAILED:
       return undefined;
   }

@@ -69,7 +69,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useRowLinkNames } from "../inbox/preview-link-names.js";
+import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
@@ -435,6 +435,7 @@ function ManagerThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { asks } = entry;
+  const links = useTitleLinkNames(asks[0]?.item.title ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { readerId, pictureOf } = doors;
@@ -508,7 +509,7 @@ function ManagerThreadCard({
 
   return (
     <FeedCard
-      title={feedEntryTitle(entry) ?? name}
+      title={feedEntryTitle(entry, links) ?? name}
       place={name}
       mark={{ face: thread.managerFace ?? undefined }}
       standing={feedStanding(entry, doors)}
