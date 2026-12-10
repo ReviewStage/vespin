@@ -312,7 +312,12 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const runsOnCursor = (choice: ModelChoice | undefined) =>
     choice !== undefined && providerModelOf(choice.model)?.provider === MODEL_PROVIDER.CURSOR;
 
-  const read = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
+  const read = yield* modelChoicesRead(userId, (stored) => {
+    const asked = named ?? stored;
+
+    return asked === undefined || runsOnCursor(asked);
+  });
+
   const { choices, keys, permissionMode, newAgentServersOff } = read;
   const { offered, defaultChoice } = choices;
 
