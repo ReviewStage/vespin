@@ -142,22 +142,12 @@
   ],
   "packages/panel/src/tasks/description-body.tsx": [
     "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/description-comments.tsx",
     "packages/panel/src/tasks/description-document-editor.tsx",
     "packages/panel/src/tasks/document-frame.tsx",
     "packages/panel/src/tasks/edit-ref.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-standing.tsx",
     "packages/panel/src/tasks/use-description-editing.ts"
-  ],
-  "packages/panel/src/tasks/description-comments.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx",
-    "packages/panel/src/tasks/description-document-editor.tsx",
-    "packages/panel/src/tasks/message-box.tsx",
-    "packages/panel/src/tasks/page-review.tsx",
-    "packages/panel/src/tasks/pending-comments.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/description-document-editor.tsx": [
     "packages/panel/src/tasks/editor-pictures.tsx",
@@ -237,7 +227,6 @@
   ],
   "packages/panel/src/tasks/page-pane.tsx": [
     "packages/panel/src/desktop/strip-tabs.tsx",
-    "packages/panel/src/tasks/description-comments.tsx",
     "packages/panel/src/tasks/page-review.tsx"
   ],
   "packages/panel/src/tasks/page-review.tsx": ["packages/panel/src/tasks/review-panel.tsx"],

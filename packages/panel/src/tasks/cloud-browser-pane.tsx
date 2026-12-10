@@ -64,6 +64,13 @@ import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { DRAFT_PLACE } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
+import {
+  HELD_COMMENTS,
+  HELD_PIN,
+  NEW_COMMENT_CARD,
+  NOTE_QUOTE,
+  PENDING_PAGE_COMMENT,
+} from "../desktop/pages-on-demand.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { failureShown } from "../failure-report.js";
 import { PageIntro } from "../page-intro.js";
@@ -98,15 +105,7 @@ import {
   discardCloudDraft,
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
-import {
-  COMMENT_CARD_LEAST,
-  HeldComments,
-  HeldPin,
-  NewCommentCard,
-  NoteQuote,
-  PendingPageComment,
-  pinStands,
-} from "./description-comments.js";
+import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { CommentReviewPress } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
@@ -857,7 +856,7 @@ export function CloudBrowserPane({
             review={review}
             lead={REVIEW_LEAD}
             pendingOf={(note, busy) => (
-              <PendingPageComment
+              <PENDING_PAGE_COMMENT
                 comment={note}
                 review={review}
                 busy={busy}
@@ -910,7 +909,7 @@ export function CloudBrowserPane({
                 data-stands={pinStands(frameOf(note.picked.box))}
                 style={{ left: note.picked.box.x, top: note.picked.box.y }}
               >
-                <HeldPin
+                <HELD_PIN
                   held={[note]}
                   open={heldOpen === note.clientKey}
                   stands={pinStands(frameOf(note.picked.box))}
@@ -934,7 +933,7 @@ export function CloudBrowserPane({
               if (!review.editing) setHeldOpen(undefined);
             }}
           >
-            {heldNote === undefined ? null : <HeldComments held={[heldNote]} review={review} />}
+            {heldNote === undefined ? null : <HELD_COMMENTS held={[heldNote]} review={review} />}
           </RectFloat>
           <RectFloat
             open={writing !== undefined}
@@ -949,10 +948,10 @@ export function CloudBrowserPane({
           >
             {writing === undefined ? null : (
               <div ref={starting} className="page-comment-float">
-                <NewCommentCard
+                <NEW_COMMENT_CARD
                   key={writing.key}
                   draft={{ kind: DRAFT_PLACE.BROWSER_NOTE, agentId: tab.agentId, tabId: tab.id }}
-                  head={<NoteQuote words={browserNoteElement(writing.element)} />}
+                  head={<NOTE_QUOTE words={browserNoteElement(writing.element)} />}
                   onCancel={() => setWriting(undefined)}
                   onSend={(words, clientKey, files) => {
                     const note = noteOf(writing, words, files);

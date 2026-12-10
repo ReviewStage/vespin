@@ -48,7 +48,6 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   COMMENT_PIN_LOOK,
-  COMMENT_PIN_STANDS,
   CONFIRM_LOSS,
   Comment,
   type CommentAuthor,
@@ -107,7 +106,6 @@ import {
   openThread,
   PENDING_THREAD,
   type PendingThread,
-  useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
 } from "@repo/ui/description-comments";
 import {
   CheckIcon,
@@ -123,7 +121,6 @@ import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import {
-  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -149,7 +146,7 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { useLinkItems } from "../copy-link-item.js";
-import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
+import type { DescriptionEditorHandle } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -161,6 +158,21 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { attachmentChips } from "./attached-file-chips.js";
 import { useHandedWords } from "./box-words.js";
+import {
+  COMMENT_CARD_LEAST,
+  COMMENTS_FILTER,
+  COMMENTS_TOGGLE_CLASS,
+  type CommentsFilter,
+  editorPending,
+  holdsFiles,
+  PAGE_COMMENT_WORDS,
+  type PageCommentOn,
+  PendingSetter,
+  pageDraftOn,
+  pinStands,
+  threadsByElement,
+  useCommentFocus,
+} from "./comment-focus.js";
 import { CommentMenu, CommentTools } from "./comment-menu.js";
 import { REPLY_LOOK, REPLY_VARIANT, type ReplyVariant } from "./comment-variant.js";
 import {
@@ -361,45 +373,6 @@ const COMMENT_WORDS = {
   NOT_SENT_MANY: "These comments could not be sent.",
   YOU: "You",
 } as const;
-
-interface CommentFocus {
-  readonly active: string | undefined;
-  readonly onActive: (thread: string | undefined) => void;
-  readonly pending: PendingThread | undefined;
-  readonly reveal: (thread: string) => void;
-  readonly revealed: { readonly thread: string; readonly ask: number } | undefined;
-  readonly listing: CommentsFilter | undefined;
-  readonly onListing: (listing: CommentsFilter | undefined) => void;
-}
-
-const FOCUS_KIND = { NONE: "none", THREAD: "thread", STARTING: "starting" } as const;
-
-type Focused =
-  | { readonly kind: typeof FOCUS_KIND.NONE }
-  | { readonly kind: typeof FOCUS_KIND.THREAD; readonly id: string }
-  | { readonly kind: typeof FOCUS_KIND.STARTING; readonly pending: PendingThread };
-
-const UNFOCUSED: Focused = { kind: FOCUS_KIND.NONE };
-
-function activeOf(focused: Focused): string | undefined {
-  if (focused.kind === FOCUS_KIND.THREAD) return focused.id;
-
-  return focused.kind === FOCUS_KIND.STARTING ? PENDING_THREAD : undefined;
-}
-
-const CommentFocusContext = createContext<CommentFocus>({
-  active: undefined,
-  onActive: () => undefined,
-  pending: undefined,
-  reveal: () => undefined,
-  revealed: undefined,
-  listing: undefined,
-  onListing: () => undefined,
-});
-
-export function useCommentFocus(): CommentFocus {
-  return useContext(CommentFocusContext);
-}
 
 type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
 
@@ -1730,10 +1703,6 @@ function threaded(block: HTMLElement): boolean {
   );
 }
 
-function editorPending(span: EditorSpan, scope: PendingThread["scope"]): PendingThread {
-  return { ...span, scope, quote: span.quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
-}
-
 function sourceSpan(
   unit: HTMLElement,
   section: DescriptionSection,
@@ -2710,94 +2679,6 @@ export function DescriptionCommentLayer({
   );
 }
 
-const PendingSetter = createContext<(pending: PendingThread | undefined) => void>(() => undefined);
-
-export function useEditorComment(
-  editor: RefObject<DescriptionEditorHandle | undefined>,
-): () => void {
-  const setPending = useContext(PendingSetter);
-
-  return () => {
-    const span = editor.current?.selectionSpan();
-
-    if (span !== undefined) setPending(editorPending(span, DESCRIPTION_COMMENT_SCOPE.WORDS));
-  };
-}
-
-export function CommentFocusScope({
-  taskId,
-  children,
-  reveal,
-}: {
-  taskId?: string | undefined;
-  children: ReactNode;
-  reveal?: { readonly thread: string; readonly ask: number } | undefined;
-}): React.JSX.Element {
-  const [focused, setFocused] = useState<Focused>(UNFOCUSED);
-  const [revealed, setRevealed] = useState<CommentFocus["revealed"]>(undefined);
-  const [listing, setListing] = useState<CommentsFilter | undefined>(undefined);
-  const [focusedOn, setFocusedOn] = useState(taskId);
-
-  if (focusedOn !== taskId) {
-    setFocusedOn(taskId);
-    setFocused(UNFOCUSED);
-    setRevealed(undefined);
-  }
-
-  const onActive = useCallback((thread: string | undefined) => {
-    setFocused((was) => {
-      if (was.kind === FOCUS_KIND.STARTING) return was;
-
-      return thread === undefined ? UNFOCUSED : { kind: FOCUS_KIND.THREAD, id: thread };
-    });
-  }, []);
-
-  const setPending = useCallback((pending: PendingThread | undefined) => {
-    setFocused((was) => {
-      if (pending !== undefined) return { kind: FOCUS_KIND.STARTING, pending };
-
-      return was.kind === FOCUS_KIND.STARTING ? UNFOCUSED : was;
-    });
-  }, []);
-
-  const asked = useRef<number | undefined>(undefined);
-
-  const onReveal = useCallback((thread: string) => {
-    setFocused({ kind: FOCUS_KIND.THREAD, id: thread });
-    setRevealed((was) => ({ thread, ask: (was?.ask ?? 0) + 1 }));
-  }, []);
-
-  useEffect(() => {
-    if (reveal === undefined || asked.current === reveal.ask) return;
-    asked.current = reveal.ask;
-    onReveal(reveal.thread);
-  }, [reveal, onReveal]);
-
-  const focus = useMemo(() => {
-    const now = focusedOn === taskId ? focused : UNFOCUSED;
-
-    return {
-      active: activeOf(now),
-      onActive,
-      pending: now.kind === FOCUS_KIND.STARTING ? now.pending : undefined,
-      reveal: onReveal,
-      revealed,
-      listing,
-      onListing: setListing,
-    };
-  }, [focused, onActive, onReveal, revealed, listing, focusedOn, taskId]);
-
-  return (
-    <CommentFocusContext value={focus}>
-      <PendingSetter value={setPending}>{children}</PendingSetter>
-    </CommentFocusContext>
-  );
-}
-
-export const COMMENTS_FILTER = { OPEN: "open", RESOLVED: "resolved" } as const;
-
-export type CommentsFilter = (typeof COMMENTS_FILTER)[keyof typeof COMMENTS_FILTER];
-
 const COMMENTS_FILTER_WORDS = {
   [COMMENTS_FILTER.OPEN]: "Open",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
@@ -2976,43 +2857,11 @@ function ThreadList({
   );
 }
 
-const COMMENTS_TOGGLE_CLASS = "comments-toggle";
-
 const LISTING_WORDS = {
   LABEL: "Comments shown",
   [COMMENTS_FILTER.OPEN]: "Open",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
 } as const;
-
-const TOGGLE_WORDS = {
-  LIST: "List all comments",
-  MARGIN: "Show comments beside the description",
-} as const;
-
-function commentCount(threads: number): string {
-  return countWords(threads, TERM.COMMENT);
-}
-
-export function CommentsToggle(): React.JSX.Element | null {
-  const control = useDescriptionCommentsControlOrUndefined();
-  const { listing, onListing } = useCommentFocus();
-
-  if (control === undefined || control.threads.length === 0) return null;
-  const listed = listing !== undefined;
-
-  return (
-    <span className={`${COMMENTS_TOGGLE_CLASS} actor-line`}>
-      <Tooltip label={listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST}>
-        <TextButton
-          aria-expanded={listed}
-          onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
-        >
-          <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
-        </TextButton>
-      </Tooltip>
-    </span>
-  );
-}
 
 function DescriptionCommentList({
   doors,
@@ -3193,47 +3042,10 @@ function ThreadsPane({
   );
 }
 
-export interface PageCommentOn {
-  readonly element:
-    | {
-        readonly path: string;
-        readonly quote: string;
-        readonly section: string;
-        readonly words?: true;
-      }
-    | undefined;
-  readonly box: FrameBox | undefined;
-  readonly crop?: string;
-}
-
 function cropFiles(crop: string | undefined): readonly AgentAttachment[] {
   return crop === undefined
     ? NO_ATTACHMENTS
     : [{ name: "element.jpg", mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: crop }];
-}
-
-export function holdsFiles(starting: RefObject<HTMLElement | null>): boolean {
-  return starting.current?.querySelector('[data-held="true"]') != null;
-}
-
-function pageDraftOn(pageId: string) {
-  return { quote: pageId, scope: DESCRIPTION_COMMENT_SCOPE.PAGE } as const;
-}
-
-export function pageDraftPlace(taskId: string, pageId: string): DescriptionCommentPlace {
-  return { kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId, on: pageDraftOn(pageId) };
-}
-
-export function withQuote(text: string, words: string): string {
-  const kept = messageBlocks(text).filter(
-    (block) => block.kind === MESSAGE_BLOCK.QUOTE || block.lines.some((line) => line.trim() !== ""),
-  );
-
-  return messageText([
-    ...kept,
-    { kind: MESSAGE_BLOCK.QUOTE, words: replyOf(words) },
-    { kind: MESSAGE_BLOCK.WORDS, lines: [""] },
-  ]);
 }
 
 const NO_PAGE_COMMENTS = {
@@ -3244,23 +3056,10 @@ const NO_PAGE_COMMENTS = {
   [COMMENTS_FILTER.RESOLVED]: NO_COMMENTS[COMMENTS_FILTER.RESOLVED],
 } as const satisfies Record<CommentsFilter, { title: string; line: string | undefined }>;
 
-export const PAGE_COMMENT_WORDS = {
-  COMMENT: "Comment on the page",
-  PICKING: "Press an element of the page to comment on it",
-  WHOLE_PAGE: "Whole page",
-  DRAFT: "Draft comment",
-} as const;
-
 const KEEPS_PAGE_CARD_OPEN = `${KEEPS_THREAD_OPEN}, .page-comment-pin`;
 
 function keepsPageCardOpen(target: Node): boolean {
   return target instanceof Element && target.closest(KEEPS_PAGE_CARD_OPEN) !== null;
-}
-
-export function ownWordsIn(text: string): boolean {
-  return messageBlocks(text).some(
-    (block) => block.kind === MESSAGE_BLOCK.WORDS && block.lines.some((line) => line.trim() !== ""),
-  );
 }
 
 export function PageComments({
@@ -3336,12 +3135,6 @@ function inWindow(room: HTMLElement | null, box: FrameBox | undefined): FrameBox
   };
 }
 
-const PIN_ROOM = 48;
-
-export function pinStands(box: FrameBox): CommentPinStands {
-  return box.left < PIN_ROOM ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE;
-}
-
 function pinBox(pins: ReadonlyMap<string, HTMLElement>, path: string): FrameBox | undefined {
   return pins.get(path)?.getBoundingClientRect();
 }
@@ -3392,21 +3185,6 @@ function usePointedPin(
 }
 
 const PAGE_TOP: FrameBox = { left: 0, top: 0, right: 0, bottom: 0 };
-
-export function threadsByElement(
-  threads: readonly DescriptionCommentThread[],
-): ReadonlyMap<string, readonly DescriptionCommentThread[]> {
-  const by = new Map<string, DescriptionCommentThread[]>();
-
-  for (const thread of threads) {
-    const path = thread.page?.element;
-
-    if (path === undefined || !openThread(thread)) continue;
-    by.set(path, [...(by.get(path) ?? []), thread]);
-  }
-
-  return by;
-}
 
 const NO_PREVIEW_FILES: readonly Pick<FileChip, "name" | "mediaType">[] = [];
 
@@ -3667,8 +3445,6 @@ export function HeldComments({
 }
 
 const HELD_PIN_STEP = 28;
-
-export const COMMENT_CARD_LEAST = 240;
 
 export function HeldPin({
   held,

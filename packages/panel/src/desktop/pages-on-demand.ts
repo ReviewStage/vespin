@@ -1,7 +1,18 @@
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { type ComponentProps, type ComponentType, createElement, lazy, useState } from "react";
 import type { PullRequestTab } from "../tasks/agent-pull-request-tab.js";
 import type { AgentTab } from "../tasks/agent-tab.js";
+import type {
+  DescriptionCommentLayer,
+  HeldComments,
+  HeldPin,
+  NewCommentCard,
+  NoteQuote,
+  PageCommentLayer,
+  PageComments,
+  PendingPageComment,
+} from "../tasks/description-comments.js";
 import type { ManagerChatTab, ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import type { ManagerSettingsBodyProps } from "./manager-settings-dialog.js";
 
@@ -66,6 +77,24 @@ function drawnOnDemand<Loaded, Props extends object>(
   };
 }
 
+function boundedOnDemand<Loaded, Props extends object>(
+  place: OnDemand<Loaded>,
+  pick: (loaded: Loaded) => ComponentType<Props>,
+): ComponentType<Props> {
+  const Drawn = drawnOnDemand(place, pick);
+
+  return function BoundedOnDemand(props: Props) {
+    return createElement(LazyBoundary, {
+      fallback: null,
+      loaded: place.loaded,
+      landedFailure: LANDED_FAILURE.PASSED_UP,
+      children: createElement(Drawn, props),
+    });
+  };
+}
+
+const descriptionComments = onDemand(() => import("../tasks/description-comments.js"));
+
 const pullRequestTab = onDemand(() => import("../tasks/agent-pull-request-tab.js"));
 
 const agentPage = onDemand(() => import("./desktop-agent-page.js"));
@@ -122,6 +151,41 @@ export const MANAGER_SETTINGS_BODY: ComponentType<ManagerSettingsBodyProps> = dr
   managerSettings,
   (loaded) => loaded.ManagerSettingsBody,
 );
+
+export const DESCRIPTION_COMMENT_LAYER: ComponentType<
+  ComponentProps<typeof DescriptionCommentLayer>
+> = boundedOnDemand(descriptionComments, (loaded) => loaded.DescriptionCommentLayer);
+
+export const PAGE_COMMENT_LAYER: ComponentType<ComponentProps<typeof PageCommentLayer>> =
+  boundedOnDemand(descriptionComments, (loaded) => loaded.PageCommentLayer);
+
+export const PAGE_COMMENTS: ComponentType<ComponentProps<typeof PageComments>> = boundedOnDemand(
+  descriptionComments,
+  (loaded) => loaded.PageComments,
+);
+
+export const PENDING_PAGE_COMMENT: ComponentType<ComponentProps<typeof PendingPageComment>> =
+  boundedOnDemand(descriptionComments, (loaded) => loaded.PendingPageComment);
+
+export const HELD_COMMENTS: ComponentType<ComponentProps<typeof HeldComments>> = boundedOnDemand(
+  descriptionComments,
+  (loaded) => loaded.HeldComments,
+);
+
+export const HELD_PIN: ComponentType<ComponentProps<typeof HeldPin>> = boundedOnDemand(
+  descriptionComments,
+  (loaded) => loaded.HeldPin,
+);
+
+export const NEW_COMMENT_CARD: ComponentType<ComponentProps<typeof NewCommentCard>> =
+  boundedOnDemand(descriptionComments, (loaded) => loaded.NewCommentCard);
+
+export const NOTE_QUOTE: ComponentType<ComponentProps<typeof NoteQuote>> = boundedOnDemand(
+  descriptionComments,
+  (loaded) => loaded.NoteQuote,
+);
+
+export const prefetchDescriptionComments = descriptionComments.prefetch;
 
 export const pullRequestTabLoaded = pullRequestTab.loaded;
 
