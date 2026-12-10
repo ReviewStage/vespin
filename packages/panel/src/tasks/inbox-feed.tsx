@@ -30,10 +30,8 @@ import {
   feedEntryTitle,
   feedFresh,
   feedLay,
-  feedNeedsYouCount,
   feedOrder,
   feedReminderMark,
-  feedUnreadCount,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
   limitGroupedEntries,
@@ -2410,6 +2408,10 @@ function sectionHolding<Entry extends { readonly key: string }>(
   return sections.find(([, entries]) => entries.some((entry) => entry.key === key))?.[0];
 }
 
+function sectionCount(entries: readonly unknown[]): { value: number } | undefined {
+  return entries.length === 0 ? undefined : { value: entries.length };
+}
+
 function InboxSections({
   laidOut,
   folds,
@@ -2430,8 +2432,6 @@ function InboxSections({
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
   const handledPlace = useMemo(() => ({ folds, openAtFirst: false }), [folds]);
-  const waiting = feedNeedsYouCount(needsYou);
-  const unread = feedUnreadCount(fresh);
 
   const foldOf = (section: FeedSection) => ({
     open: sections.open[section],
@@ -2464,7 +2464,7 @@ function InboxSections({
           <GroupHeader
             look={GROUP_LOOK.SECTION}
             label={FEED_WORDS.NEEDS_YOU}
-            count={waiting === 0 ? undefined : { value: waiting }}
+            count={sectionCount(needsYou)}
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
@@ -2481,7 +2481,7 @@ function InboxSections({
             <GroupHeader
               look={GROUP_LOOK.SECTION}
               label={FEED_WORDS.NEW}
-              count={unread === 0 ? undefined : { value: unread }}
+              count={sectionCount(fresh)}
               fold={foldOf(FEED_SECTION.NEW)}
             >
               {cardsIn(FEED_SECTION.NEW, fresh)}
@@ -2493,7 +2493,7 @@ function InboxSections({
             <GroupHeader
               look={GROUP_LOOK.SECTION}
               label={FEED_WORDS.EARLIER}
-              count={sections.open[FEED_SECTION.EARLIER] ? undefined : { value: earlier.length }}
+              count={sectionCount(earlier)}
               fold={foldOf(FEED_SECTION.EARLIER)}
             >
               {cardsIn(FEED_SECTION.EARLIER, earlier)}
@@ -2505,7 +2505,7 @@ function InboxSections({
             <GroupHeader
               look={GROUP_LOOK.SECTION}
               label={FEED_WORDS.HANDLED}
-              count={{ value: laidOut.handled.length }}
+              count={sectionCount(laidOut.handled)}
               fold={foldOf(FEED_SECTION.HANDLED)}
             >
               <CardFoldsContext.Provider value={handledPlace}>
