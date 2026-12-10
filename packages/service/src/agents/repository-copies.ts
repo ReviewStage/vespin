@@ -14,6 +14,10 @@ export const COPY_OUTCOME = { LANDED: "landed", FAILED: "failed" } as const;
 
 type CopyOutcomeKind = (typeof COPY_OUTCOME)[keyof typeof COPY_OUTCOME];
 
+export const COPY_HELD = { KEEP: "keep", REFRESH: "refresh" } as const;
+
+type CopyHeld = (typeof COPY_HELD)[keyof typeof COPY_HELD];
+
 export const COPY_STATE = { RUNNING: "running", DONE: "done", DEAD: "dead" } as const;
 
 type CopyState = (typeof COPY_STATE)[keyof typeof COPY_STATE];
@@ -54,6 +58,8 @@ const COPY_ONE_VARIABLE = "APP_COPY_ONE";
 
 const MANIFEST_VARIABLE = "APP_COPY_MANIFEST";
 
+const HELD_VARIABLE = "APP_COPY_HELD";
+
 const TAB = "$(printf '\\t')";
 
 const NOT_MOVED = "the clone could not be moved into its folder";
@@ -72,7 +78,8 @@ const COPY_ONE_SCRIPT = [
   "LINE",
   'said="$run/said.$index"',
   'if [ -d "$folder/.git" ]; then',
-  `  if (cd "$folder" && on_branch "$branch") 2> "$said"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
+  `  if [ "$${HELD_VARIABLE}" != "${COPY_HELD.REFRESH}" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
+  `  if (cd "$folder" && git remote set-url origin "$url" && on_branch "$branch") 2> "$said"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
   "  exit 0",
   "fi",
   'partial="$folder.copying"',
@@ -170,6 +177,7 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   target: SandboxTarget,
   run: string,
   copies: readonly RepositoryCopy[],
+  held: CopyHeld,
 ) {
   return yield* api.start(target, {
     command: "bash",
@@ -179,6 +187,7 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
       ...COPY_ENVIRONMENT,
       [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
       [MANIFEST_VARIABLE]: manifestOf(copies),
+      [HELD_VARIABLE]: held,
     },
     user: AGENT_USER,
   });

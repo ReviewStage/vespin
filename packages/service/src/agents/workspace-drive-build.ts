@@ -29,6 +29,7 @@ import {
   WORKSPACE_TO_AGENT,
 } from "./machine/sandbox-checkout.js";
 import {
+  COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   type CopyOutcome,
@@ -60,6 +61,8 @@ const DRIVE_FAILURE = {
   OVERRAN: "the copy ran past six hours before it copied the repository",
   UNSAID: "git said nothing",
 } as const;
+
+const FIRST_ROUND = 1;
 
 const BUILDER_STOPPED = "the build's sandbox stopped while it copied";
 
@@ -265,7 +268,11 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
 ) {
   yield* keptUp(builder);
   const [wanted, held, stale] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
-  const due = wanted.filter((each) => dueForCopy(workspaceFolderOf(each.fullName), held, stale));
+  const refreshing = round === FIRST_ROUND ? stale : [];
+
+  const due = wanted.filter((each) =>
+    dueForCopy(workspaceFolderOf(each.fullName), held, refreshing),
+  );
 
   if (due.length === 0) return null;
   const { reached, unreached } = yield* credentialsOf(builder.workspaceId, due);
@@ -296,7 +303,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   );
 
   const run = `${builder.mark}-${round}`;
-  yield* copiesStarted(yield* Sandbox, runningOf(builder), run, copies);
+  yield* copiesStarted(yield* Sandbox, runningOf(builder), run, copies, COPY_HELD.REFRESH);
   const now = (yield* DateTime.nowAsDate).getTime();
 
   return {
