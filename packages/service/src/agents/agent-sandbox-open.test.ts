@@ -11,6 +11,7 @@ import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-hold
 import {
   deletePendingAgentSandboxes,
   recordAgentSandboxOpen,
+  recordAgentSandboxReplacedUndeleted,
 } from "@repo/database/models/agent-sandboxes";
 import {
   forgetSessionSandbox,
@@ -43,7 +44,7 @@ import {
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Deferred, Duration, Effect, Exit, Fiber, Redacted } from "effect";
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
@@ -1474,6 +1475,38 @@ it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to di
           ".luke",
         );
         assert.deepEqual(sandboxes.state.deletedVolumes, []);
+      }),
+  );
+
+  it.effect(
+    "whose recorded sandbox is still being deleted, with nothing saved, waits to open rather than opening anew beside its standing drive",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+        const at = new Date(yield* Clock.currentTimeMillis);
+        yield* recordAgentSandboxOpen(agentId, { sandboxName: name, at, writtenBefore: at });
+        yield* recordAgentSandboxReplacedUndeleted(name, at);
+
+        const ended = yield* Effect.exit(
+          openAgentSandbox({ sessionId, agentId, tags: {}, vcpus: undefined }).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+            Effect.provideService(AgentImage, fixtureAgentImage()),
+          ),
+        );
+
+        const failure = Exit.isFailure(ended) ? Cause.squash(ended.cause) : undefined;
+
+        assert.deepEqual(
+          {
+            retryable: failure instanceof SandboxUnavailable ? failure.retryable : undefined,
+            standing: [...sandboxes.state.sandboxes.keys()],
+            deleted: sandboxes.state.deletedVolumes,
+          },
+          { retryable: true, standing: [name], deleted: [] },
+        );
       }),
   );
 });
