@@ -36,6 +36,14 @@ const ASK_HINT = {
     after: "tap an option or reply in this thread",
     alone: "Tap an option or reply in this thread.",
   },
+  PICKS: {
+    after: "tick your picks, then Submit, or reply in this thread",
+    alone: "Tick your picks, then Submit, or reply in this thread.",
+  },
+  DONE: {
+    after: "press Mark done or reply in this thread",
+    alone: "Press Mark done or reply in this thread.",
+  },
   REPLY: { after: "reply in this thread", alone: "Reply in this thread to answer." },
 } as const;
 
@@ -73,9 +81,10 @@ export type SlackChoice = typeof SlackChoiceSchema.Type;
 interface AskControls {
   readonly blocks: readonly SlackBlock[];
   readonly buttons: readonly SlackBlock[];
+  readonly hint: AskHint;
 }
 
-const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
+const NO_CONTROLS: AskControls = { blocks: [], buttons: [], hint: ASK_HINT.REPLY };
 
 function askControls(
   itemId: string,
@@ -98,7 +107,7 @@ function askControls(
       style: "primary",
     };
 
-    return { blocks: [], buttons: [button] };
+    return { blocks: [], buttons: [button], hint: ASK_HINT.DONE };
   }
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
@@ -129,7 +138,7 @@ function askControls(
       };
     });
 
-    return { blocks: [], buttons };
+    return { blocks: [], buttons, hint: ASK_HINT.BUTTONS };
   }
 
   const options = ask.options.map(({ label }, index) => {
@@ -155,6 +164,7 @@ function askControls(
         style: "primary",
       },
     ],
+    hint: ASK_HINT.PICKS,
   };
 }
 
@@ -356,8 +366,10 @@ export function chatAskBlocks(item: InboxItem, link: string | undefined): readon
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const takesButtons = knownAsk(asked.ask)?.type !== INBOX_ASK.ANSWER && actions.length > 0;
-  const hint = takesButtons ? ASK_HINT.BUTTONS : ASK_HINT.REPLY;
-
-  return [...details, ...controls.blocks, ...actions, contextBlock(waitingLine(item, hint), link)];
+  return [
+    ...details,
+    ...controls.blocks,
+    ...actions,
+    contextBlock(waitingLine(item, controls.hint), link),
+  ];
 }
