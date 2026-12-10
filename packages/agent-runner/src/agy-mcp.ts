@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import {
@@ -33,8 +41,6 @@ export const AGY_RELAY_LISTED_DIR = "VESPIN_AGY_MCP_LISTED_DIR";
 const LISTED_WAIT = Duration.seconds(20);
 
 const INTEGRATIONS_LISTED_WAIT = Duration.seconds(5);
-
-const LISTED_POLL = Duration.millis(250);
 
 const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
 
@@ -497,17 +503,35 @@ function listedMarkOf(folder: string, server: string): string {
   return join(folder, encodeURIComponent(server));
 }
 
+function listedChange(folder: string, done: () => boolean): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const settle = () => {
+      if (done()) resume(Effect.void);
+    };
+
+    try {
+      const watcher = watch(folder, settle);
+      watcher.on("error", () => undefined);
+      settle();
+
+      return Effect.sync(() => watcher.close());
+    } catch {
+      return settle();
+    }
+  });
+}
+
 export const agyServersUnlisted = Effect.fn("agent-runner/agyMcp/agyServersUnlisted")(function* (
   folder: string,
   servers: readonly string[],
-  ended: () => boolean,
+  ended: Effect.Effect<void>,
 ) {
   const unlisted = () => servers.filter((server) => !existsSync(listedMarkOf(folder, server)));
 
   const until = (done: () => boolean, bound: Duration.Duration) =>
-    Effect.gen(function* () {
-      while (!done() && !ended()) yield* Effect.sleep(LISTED_POLL);
-    }).pipe(Effect.timeoutOrElse({ duration: bound, orElse: () => Effect.void }));
+    Effect.raceFirst(listedChange(folder, done), ended).pipe(
+      Effect.timeoutOrElse({ duration: bound, orElse: () => Effect.void }),
+    );
 
   yield* until(() => !unlisted().includes(MCP_SERVER), LISTED_WAIT);
 

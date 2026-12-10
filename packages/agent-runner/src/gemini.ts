@@ -10,7 +10,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Data, Duration, Effect, Option, Queue, Result, Schema, type Scope, Stream } from "effect";
+import {
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { writeAgyContext } from "./agy-context.js";
@@ -1230,9 +1241,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const snapshots = yield* CheckoutSnapshots;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const signals = yield* Queue.unbounded<Signal>();
-  let ended = false;
+  const stopped = yield* Deferred.make<void>();
   yield* context.cutOff.pipe(
-    Effect.tap(() => Effect.sync(() => (ended = true))),
+    Effect.tap(() => Deferred.succeed(stopped, undefined)),
     Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     Effect.forkScoped,
   );
@@ -1337,7 +1348,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
               ? answerPermission(seen, request.params)
               : undefined,
           onExit: (stderrTail) =>
-            Effect.sync(() => (ended = true)).pipe(
+            Deferred.succeed(stopped, undefined).pipe(
               Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail })),
             ),
         },
@@ -1372,10 +1383,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
-        () => ended,
+        Deferred.await(stopped),
       );
 
-      if (!ended && unlisted.includes(MCP_SERVER)) {
+      if (!Deferred.isDoneUnsafe(stopped) && unlisted.includes(MCP_SERVER)) {
         return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
       }
 
