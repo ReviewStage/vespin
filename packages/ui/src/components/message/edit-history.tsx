@@ -32,10 +32,10 @@ const NOTE = "ui-edit-history-note m-0 text-muted-foreground";
 
 const DIFF = "ui-edit-history-diff m-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground";
 
-const ADDED = "ui-edit-history-added rounded-ui-2 bg-code-added text-complete no-underline";
+const ADDED = "ui-edit-history-added bg-code-added text-complete no-underline";
 
 const REMOVED =
-  "ui-edit-history-removed rounded-ui-2 bg-code-removed text-muted-foreground line-through decoration-quote-strike";
+  "ui-edit-history-removed bg-code-removed text-muted-foreground line-through decoration-quote-strike";
 
 function VersionRow({
   by,
@@ -57,7 +57,9 @@ function VersionRow({
             <Time at={version.writtenAt} look={TIME_LOOK.DAY} />
             {original ? <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_ORIGINAL}</ReplayUnmask> : null}
           </span>
-          <span className="ui-edit-history-preview truncate text-foreground">{version.text}</span>
+          <span className="ui-edit-history-preview overflow-hidden whitespace-nowrap text-foreground [mask-image:linear-gradient(to_left,transparent,#000_var(--ui-label-fade))]">
+            {version.text}
+          </span>
         </span>
       </LineButton>
     </li>
