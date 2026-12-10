@@ -275,7 +275,7 @@ export function DayScreen({
   }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
   const query = dayReadQuery(day, hideAdmins);
-  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminDayQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.DASHBOARD, onBack };
