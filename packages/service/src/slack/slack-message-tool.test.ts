@@ -131,12 +131,18 @@ const keptIn = (agent: Agent) =>
     );
 
     const chat = yield* readManagerChatPage(agent.userId, agent.id, { limit: 10 });
+    const lines = chat.map((line) => line.id);
 
     const onChat = chat.flatMap((line) =>
       line.attachments.flatMap((each) => ("id" in each ? [each.id] : [])),
     );
 
-    return { blobKeys: kept.map((each) => each.blobKey), onChat, ids: kept.map((each) => each.id) };
+    return {
+      blobKeys: kept.map((each) => each.blobKey),
+      onChat,
+      ids: kept.map((each) => each.id),
+      lines,
+    };
   });
 
 const sentToSlack = (agent: Agent, recording: Uint8Array) =>
@@ -185,7 +191,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         const { sent, blocks, objects, shown, kept } = yield* sentToSlack(agent, recording);
 
         assert.deepEqual(sent, [recording]);
-        assert.match(JSON.stringify(blocks), new RegExp(`/agent/${agent.id}\\|Open in Vespin`));
+        const [line] = kept.lines;
+
+        const opened =
+          kind === AGENT_KIND.MANAGER ? `/agent/${agent.id}/message/${line}` : `/agent/${agent.id}`;
+
+        assert.match(JSON.stringify(blocks), new RegExp(`${opened}\\|Open in Vespin`));
         const [blobKey, ...others] = objects.keys();
         assert.deepEqual(others, []);
         assert.deepEqual(objects.get(blobKey ?? "")?.bytes, recording);
