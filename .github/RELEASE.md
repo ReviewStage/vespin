@@ -166,8 +166,8 @@ previous release.
 The iOS app (`apps/mobile`) reaches testers through TestFlight, by the **Release iOS**
 workflow (`.github/workflows/release-ios.yml`) on GitHub's `xcode-27` runner with Xcode 27.1. It
 runs on an `ios-vX.Y.Z` tag, whose version must match `version` in
-`apps/mobile/app.config.ts`, and on a manual dispatch. Both upload: TestFlight is itself
-the rehearsal, since a build reaches no tester until it is added to a group.
+`apps/mobile/app.config.ts`, and on a manual dispatch. Both upload, and both hand the build
+to every tester group, as below.
 
 The run generates the native project with `expo prebuild` and archives it signed to run
 locally: an ad-hoc signature, which needs no certificate and never reaches the account,
@@ -237,8 +237,24 @@ checks only that the tag matches `version`. Push an `ios-v*` tag in a push of it
 since GitHub starts no workflow for a push of more than three tags.
 
 The build appears in App Store Connect under TestFlight once Apple finishes processing it,
-usually within half an hour. It reaches no tester until someone with App Store Connect
-access adds it to the internal "Vespin team" group under TestFlight › Internal Testing.
+usually within half an hour, and reaches the internal "Vespin team" group at once, since
+that group distributes every build automatically. The run's second job, **Hand the build
+to every tester group**, waits for that processing and then runs the fastlane on the
+runner's image (`fastlane run upload_to_testflight` with `distribute_only`, configured by
+its `PILOT_*` environment): it sets the build's What to Test, submits it for Beta App
+Review, and adds it to the external "Users" group, whose testers get it once Apple
+approves the review, usually within a day. `PILOT_GROUPS` names every external group;
+an internal group with automatic distribution is left out, since App Store Connect
+refuses to add a build to one by hand. External testing reads the app's Test Information
+and Beta App Review details (contact, sign-in, notes) from App Store Connect, where they
+are kept, so a submission that lacks one fails naming it.
+
+To hand an uploaded build to every group without building, dispatch the workflow with
+its build number:
+
+```sh
+gh workflow run release-ios.yml --ref main -f build_number=123
+```
 
 ## GitHub Actions secrets
 
