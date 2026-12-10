@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Exit, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
@@ -311,6 +311,65 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
     yield* memory.service.snapshot(opened);
 
     assert.deepEqual(atSnapshot, [FILES_LEFT]);
+  }),
+);
+
+const SWAP_REMOVED = [
+  "swapoff -a",
+  "rm -f /data/swapfile",
+  "touch /etc/instabox/no-swap",
+  MEMORY_CALL.SNAPSHOT,
+];
+
+it.effect.each([
+  {
+    said: "swap is turned off and removed for good before a snapshot",
+    failing: undefined,
+    seen: SWAP_REMOVED,
+  },
+  {
+    said: "a snapshot is refused when turning swap off fails",
+    failing: "swapoff -a",
+    seen: ["swapoff -a"],
+  },
+  {
+    said: "a snapshot is refused when the swapfile stays",
+    failing: "rm -f /data/swapfile",
+    seen: SWAP_REMOVED.slice(0, 2),
+  },
+  {
+    said: "a snapshot is refused when the no-swap marker cannot be written",
+    failing: "touch /etc/instabox/no-swap",
+    seen: SWAP_REMOVED.slice(0, 3),
+  },
+])("$said", ({ failing, seen: expected }) =>
+  Effect.gen(function* () {
+    const seen: string[] = [];
+
+    const memory = memorySandbox(
+      {
+        run: ({ ask }) => {
+          if (ask.command !== "sudo") return undefined;
+          const step = ask.args.slice(1).join(" ");
+          seen.push(step);
+
+          return { exitCode: step === failing ? 1 : 0, stdout: "", stderr: "" };
+        },
+        refuse: (call) => {
+          if (call === MEMORY_CALL.SNAPSHOT) seen.push(call);
+
+          return undefined;
+        },
+        snapshotLeaves: SANDBOX_STATUS.RUNNING,
+      },
+      { swapRemovedForSnapshot: true },
+    );
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const taken = yield* Effect.exit(memory.service.snapshot(opened));
+
+    assert.deepEqual(seen, expected);
+    assert.equal(Exit.isSuccess(taken), failing === undefined);
   }),
 );
 

@@ -9,7 +9,7 @@ import {
 } from "@repo/wire";
 import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
-import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
+import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxStateOf, sailStateOf } from "./states.js";
@@ -54,7 +54,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
 
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
-  open: () => instabox({}),
+  open: () => instabox({ vault: false, autoSuspendMs: Duration.toMillis(SANDBOX_STOP_AFTER) }),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
@@ -64,6 +64,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  swapRemovedForSnapshot: true,
 };
 
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([

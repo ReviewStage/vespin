@@ -92,6 +92,15 @@ const STALE_SECRETS = {
   BOUND: Duration.seconds(10),
 } as const;
 
+const SWAP_REMOVAL = {
+  STEPS: [
+    { command: "sudo", args: ["-n", "swapoff", "-a"] },
+    { command: "sudo", args: ["-n", "rm", "-f", "/data/swapfile"] },
+    { command: "sudo", args: ["-n", "touch", "/etc/instabox/no-swap"] },
+  ],
+  BOUND: Duration.minutes(1),
+} as const satisfies { readonly STEPS: readonly CommandAsk[]; readonly BOUND: Duration.Duration };
+
 const UPLOAD = {
   BATCH_BYTES: 4 * 1024 * 1024,
   LINE_CHARS: 76,
@@ -337,6 +346,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
+  readonly swapRemovedForSnapshot?: boolean | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -485,6 +495,36 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
       ),
     ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
+
+  const swapRemovalStep = (instance: ProviderInstance, step: CommandAsk) =>
+    called(SANDBOX_CALL.SNAPSHOT, () =>
+      instance.runCommand(plainCommandLine(step), {
+        timeout: Duration.toMillis(SWAP_REMOVAL.BOUND),
+      }),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: SWAP_REMOVAL.BOUND,
+        orElse: () =>
+          Effect.fail(unavailable(SANDBOX_CALL.SNAPSHOT, "removing swap outlasted its bound")),
+      }),
+      Effect.flatMap(({ exitCode }) =>
+        exitCode === 0
+          ? Effect.void
+          : Effect.fail(
+              unavailable(
+                SANDBOX_CALL.SNAPSHOT,
+                `removing swap failed: ${[step.command, ...step.args].join(" ")} exited ${exitCode}`,
+              ),
+            ),
+      ),
+    );
+
+  const swapRemoved = (instance: ProviderInstance) =>
+    config.swapRemovedForSnapshot === true
+      ? Effect.forEach(SWAP_REMOVAL.STEPS, (step) => swapRemovalStep(instance, step), {
+          discard: true,
+        })
+      : Effect.void;
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
@@ -781,7 +821,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           const { waitUntilReady } = snapshots;
 
-          yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
+          const instance = yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+
+          yield* staleSecretsSwept(instance);
+
+          yield* swapRemoved(instance);
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
             snapshots.create(nameOf(target)),
