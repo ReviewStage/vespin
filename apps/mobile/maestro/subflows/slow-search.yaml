@@ -1,7 +1,9 @@
 appId: dev.vespin.ios
+env:
+  TIMES: ${TIMES || '10'}
 ---
 - repeat:
-    times: 10
+    times: ${TIMES}
     while:
       notVisible: "${ELEMENT}"
     commands:

@@ -15,6 +15,11 @@ appId: dev.vespin.ios
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-top
 - runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Verify the digest's sender domain"
+      TIMES: "30"
+- runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Verify the digest's sender domain"
@@ -22,6 +27,11 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-todo
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Cut the release\\?"
+      TIMES: "30"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -45,6 +55,11 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-answered
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Invite limits"
+      TIMES: "30"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
