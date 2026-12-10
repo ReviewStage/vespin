@@ -55,7 +55,7 @@ import {
   sessionPlacedSandbox,
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
-import { recordedSandboxOpen, recordedSandboxReplaced } from "./sandbox-use.js";
+import { recordedSandboxOpen, recordedSandboxReplaced, recordedSandboxUse } from "./sandbox-use.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -493,7 +493,10 @@ const pausedResumed = (api: SandboxService, sessionId: string) =>
       if (recorded === undefined || recorded.savedAs !== undefined) return undefined;
       const id = providerIdOf(api, recorded.name);
 
-      return id === undefined ? undefined : yield* api.resume(id);
+      if (id === undefined) return undefined;
+      yield* recordedSandboxUse(recorded.name);
+
+      return yield* api.resume(id);
     }),
   ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 
@@ -528,22 +531,27 @@ const openedOnPlacement = (
 
     const open = (recorded: string | undefined) => {
       const id = recorded === undefined ? undefined : providerIdOf(api, recorded);
+      const used = recorded === undefined ? Effect.void : recordedSandboxUse(recorded);
 
-      return api
-        .getOrCreate({
-          ...(id === undefined ? undefined : { id }),
-          label: mintedSandboxName(),
-          from: { snapshotId: from.snapshotId },
-          tags: of.tags,
-          ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
-          env: SANDBOX_ENV,
-        })
-        .pipe(
-          leftBehindAsCause,
-          launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
-          Effect.annotateLogs(stepAnnotations),
-          Effect.flatMap((got) => providerAnswered(api, got)),
-        );
+      return used.pipe(
+        Effect.andThen(
+          api
+            .getOrCreate({
+              ...(id === undefined ? undefined : { id }),
+              label: mintedSandboxName(),
+              from: { snapshotId: from.snapshotId },
+              tags: of.tags,
+              ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
+              env: SANDBOX_ENV,
+            })
+            .pipe(
+              leftBehindAsCause,
+              launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
+              Effect.annotateLogs(stepAnnotations),
+              Effect.flatMap((got) => providerAnswered(api, got)),
+            ),
+        ),
+      );
     };
 
     const { opened, replaced } = yield* openedSessionSandbox(
