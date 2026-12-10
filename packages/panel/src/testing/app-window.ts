@@ -9,7 +9,7 @@ import { type TestWindowRouter, windowRouter } from "./window-router.js";
 
 const FLUSHES = 8;
 
-const ROUTE_LOAD_MS = 2_000;
+const ROUTE_LOAD_ROUNDS = 80;
 
 let root: Root | undefined;
 
@@ -21,18 +21,15 @@ export async function settleWindow(): Promise<void> {
 }
 
 async function settleVisit(router: TestWindowRouter): Promise<void> {
-  const deadline = performance.now() + ROUTE_LOAD_MS;
-  await settleWindow();
-
-  for (let pending = router.pendingAt(); pending !== undefined; pending = router.pendingAt()) {
-    if (performance.now() > deadline) {
-      throw new Error(
-        `The window's route to ${pending} was still loading ${String(ROUTE_LOAD_MS)} ms after its visit.`,
-      );
-    }
-
+  for (let round = 0; round < ROUTE_LOAD_ROUNDS; round += 1) {
     await settleWindow();
+
+    if (router.pendingAt() === undefined) return;
   }
+
+  throw new Error(
+    `The window's route to ${String(router.pendingAt())} was still loading ${String(ROUTE_LOAD_ROUNDS)} settles after its visit.`,
+  );
 }
 
 export function layAppState(

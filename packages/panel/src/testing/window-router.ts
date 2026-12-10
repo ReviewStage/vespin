@@ -56,7 +56,7 @@ export function windowRouter(
     history,
     addresses: () => entries,
     at: () => at,
-    pendingAt: () => (router.state.status === "pending" ? router.state.location.href : undefined),
+    pendingAt: () => (router.state.isLoading ? router.state.location.href : undefined),
     provide: (element) =>
       createElement(RouterContextProvider, {
         router,
