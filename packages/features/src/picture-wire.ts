@@ -6,7 +6,7 @@ import { isPlayedType } from "./conversation-picture-wire.js";
 import { INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
 import { measuredMedia, sniffMediaType } from "./media-signature.js";
 import { MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
-import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const PICTURE_TYPE = INBOX_IMAGE_TYPE;
 
@@ -27,7 +27,6 @@ export const pictureMediaTypeSchema = EffectSchema.Literals(Object.values(PICTUR
 
 export const PICTURE_BOUNDS = {
   MAX_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES,
   MAX_SENT_VIDEO_BYTES: MAX_REQUEST_DATA_URL_BYTES,
 } as const;
 

@@ -126,6 +126,7 @@ import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -1037,11 +1038,16 @@ const AGENT_INBOXES = {
       "c81f0b37",
       "Merge #128 now?",
       [
-        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Merge now" }, { label: "Wait" }],
-          status: INBOX_ASK_STATUS.ANSWERED,
-        }),
+        agentSaid(
+          620,
+          114 * MINUTE,
+          "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Merge now" }, { label: "Wait" }],
+            status: INBOX_ASK_STATUS.ANSWERED,
+          },
+        ),
         adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
           ask: fixtureId(620),
           reply: INBOX_REPLY.CHOSE,
@@ -1938,6 +1944,36 @@ const HOSTS: readonly HostLine[] = [
   },
 ];
 
+const RUNNING_ON_HOST: ReadonlyMap<string, NonNullable<WorkspaceMachine["running"]>> = new Map([
+  [
+    HOSTS[0]?.id ?? "",
+    [
+      { id: AGENT.INVITES, name: "Build teammate invitations", taskId: TASK.INVITES },
+      { id: AGENT.DIGEST, name: "Send the weekly digest", taskId: TASK.DIGEST },
+    ],
+  ],
+]);
+
+const USAGE_ON_HOST: ReadonlyMap<string, MachineUsage> = new Map([
+  [HOSTS[0]?.id ?? "", { cpu: 34, memory: 72 }],
+]);
+
+function usageOnHost(host: (typeof HOSTS)[number]): { usage: MachineUsage } | undefined {
+  const usage = USAGE_ON_HOST.get(host.id);
+
+  return host.away === true || usage === undefined ? undefined : { usage };
+}
+
+const GRACE_MACHINE: WorkspaceMachine = {
+  id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
+  name: "Grace's Mac Studio",
+  platform: DEVICE_PLATFORM.DARWIN,
+  userId: GRACE.userId,
+  online: true,
+  running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
+  usage: { cpu: 93, memory: 58 },
+};
+
 const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
   host.platform === undefined
     ? []
@@ -1948,9 +1984,19 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
           platform: host.platform,
           userId: ADA.userId,
           online: host.away !== true,
+          running: RUNNING_ON_HOST.get(host.id) ?? [],
+          ...usageOnHost(host),
         },
       ],
 );
+
+const WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [...ADA_MACHINES, GRACE_MACHINE];
+
+function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMachine[] {
+  return userId === undefined
+    ? WORKSPACE_MACHINES
+    : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
+}
 
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
@@ -2989,7 +3035,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
+      text: "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
       attachments: [
         {
           id: FIXTURE_DIALOG_PICTURE_ID,
@@ -4066,8 +4112,8 @@ function stagedInboxAppState(
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [ADA.userId]: { rows: ADA_MACHINES },
-        [GRACE.userId]: { rows: [] },
+        [ADA.userId]: { rows: workspaceMachinesOf(ADA.userId) },
+        [GRACE.userId]: { rows: workspaceMachinesOf(GRACE.userId) },
       },
     },
     [LIVE_READ.MEMORIES]: {
@@ -5508,7 +5554,9 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({ machines: ADA_MACHINES }),
+  [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId, userId }) => ({
+    machines: workspaceId === FIXTURE_IDS.WORKSPACE ? workspaceMachinesOf(userId) : [],
+  }),
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {

@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -18,11 +19,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
-import { act, createElement, type ReactNode } from "react";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
@@ -32,7 +34,7 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
-import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -263,6 +265,94 @@ test("a thread opened under sync-messages draws its root and replies from the de
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {
+  installScrollIntoView();
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  const dana = {
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+  } as const;
+
+  const first = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+    ...dana,
+    text: "Yes, after the last fix lands.",
+  });
+
+  const second = kept("7a3f9c62-4d1e-4b8a-9c05-3e6f8a1b2c47", "", UNSEQUENCED, {
+    ...dana,
+    text: "And tag it 0.61.",
+    createdAt: first.createdAt + 30_000,
+  });
+
+  const third = kept("9c4e1a73-5f2b-4c9d-8e16-4f7a9b2c3d58", "", UNSEQUENCED, {
+    ...dana,
+    text: "Ship it anyway.",
+    createdAt: first.createdAt + 60_000,
+    refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  });
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [third, second, first, root] } } },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadBox, {
+          agent: manager,
+          control: agentsControl({ agents: [manager], me: "user-dana" }),
+          shown: false,
+          root: "a1b2c3d4",
+          messages: [root.id, first.id],
+          replyScope: createRef<HTMLElement>(),
+          landed: new Set([`key-${root.id}`, `key-${first.id}`]),
+          runBefore: {
+            authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+            authorUserId: "user-dana",
+            createdAt: first.createdAt,
+          },
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const lineOf = (words: string) =>
+    [...container.querySelectorAll(".ui-channel-message")].find((each) =>
+      each.textContent?.includes(words),
+    );
+
+  const sending = lineOf("And tag it 0.61.");
+  const failed = lineOf("Ship it anyway.");
+
+  assert.ok(sending !== undefined && failed !== undefined, container.textContent ?? "");
+  assert.ok(sending.hasAttribute("data-continues"), sending.outerHTML);
+  assert.ok(!failed.hasAttribute("data-continues"), failed.outerHTML);
 });
 
 const ASKED_ITEM_ID = "3c9e7a10-2b4d-4f6e-8a1c-5d7f9b0e2a4c";
@@ -524,4 +614,42 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
     lines.some((line) => line.startsWith(`Chief of Staff ${INBOX_EVENT_WORDS.REPLACED}`)),
     lines.join("\n"),
   );
+});
+
+test("a Manager's message it edited says (edited), as a member's edited message does", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  handState(
+    {},
+    {
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER]: { rows: { messages: [{ ...SAID, text: "Edit test C", editedAt: 3_000 }] } },
+      },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Edit test C"), text);
+  assert.ok(text.includes(CHAT_EDIT_WORDS.EDITED), text);
 });

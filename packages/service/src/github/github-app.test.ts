@@ -354,4 +354,42 @@ it.layer(getTestDB())("a repository on a member's own token", (it) => {
         assert.ok(Option.isNone(none));
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
+
+  it.effect(
+    "a workspace's repositories are listed most recently pushed first, whatever GitHub last updated",
+    () =>
+      Effect.gen(function* () {
+        const installation: InstallationFixture = {
+          id: 5,
+          login: "octo-org",
+          repositories: [
+            {
+              owner: "octo-org",
+              name: "starred",
+              updatedAt: "2026-10-09T00:00:00Z",
+              pushedAt: "2026-09-01T00:00:00Z",
+            },
+            {
+              owner: "octo-org",
+              name: "pushed",
+              updatedAt: "2026-10-02T00:00:00Z",
+              pushedAt: "2026-10-08T00:00:00Z",
+            },
+          ],
+        };
+
+        const fake = githubReaching([installation]);
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspace, installation);
+        const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
+        const listing = yield* app.workspaceListing(workspace).pipe(Effect.provide(fake.layer));
+
+        assert.ok(Option.isSome(listing));
+        assert.deepEqual(
+          listing.value.repositories.map((one) => one.fullName),
+          ["octo-org/pushed", "octo-org/starred"],
+        );
+      }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
+  );
 });

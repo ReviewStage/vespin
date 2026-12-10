@@ -1,4 +1,4 @@
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import {
   SETTINGS_VIEW,
   type SettingsLink,
@@ -26,6 +26,16 @@ export interface SettingsRoute {
 
 const PAIRING_ROUTE = "/places/connect/$code";
 
+export function useSettingsPreload(): (workspace: string | undefined) => void {
+  const router = useRouter();
+
+  return (workspace) => {
+    void (workspace === undefined
+      ? router.preloadRoute({ to: "/app/settings" })
+      : router.preloadRoute({ to: "/$workspace/settings", params: { workspace } }));
+  };
+}
+
 export function useSettingsRoute(input: {
   workspaces: readonly Workspace[];
   listedId: string | undefined;
@@ -40,7 +50,7 @@ export function useSettingsRoute(input: {
   const { params } = here;
   const slug = standing ? params.workspace : undefined;
   const page = standing ? params.page : undefined;
-  const named = workspaces.find((each) => each.slug === slug)?.id;
+  const named = slug === undefined ? undefined : workspaceOfSlug(workspaces, slug)?.id;
   const workspaceId = named ?? listedId;
   const listed = standing && page === undefined;
   const view = settingsViewNamed(page) ?? SETTINGS_VIEW.ACCOUNT;

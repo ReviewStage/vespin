@@ -20,6 +20,7 @@ import {
   workspaceMemberRoleSchema,
   workspaceMembersAnswerSchema,
   workspacePhotoSetRequestSchema,
+  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
   workspacesAnswerSchema,
@@ -86,6 +87,17 @@ export const workspacesContract = {
       openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.WORKSPACES_EXPERIMENT_SET }),
     )
     .input(exactInput(workspaceExperimentSetRequestSchema))
+    .output(EffectSchema.flip(workspaceAnswerSchema)),
+  setPullRequestFooter: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.WORKSPACES_PULL_REQUEST_FOOTER_SET,
+      }),
+    )
+    .input(exactInput(workspacePullRequestFooterSetRequestSchema))
     .output(EffectSchema.flip(workspaceAnswerSchema)),
   members: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))

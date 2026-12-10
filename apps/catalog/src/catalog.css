@@ -2,6 +2,7 @@
 
 @import "@repo/ui/tokens.css";
 @import "@repo/ui/styles.css";
+@import "@repo/ui/landing.css";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "@repo/ui/tailwind/sources.css";
@@ -932,10 +933,6 @@ body {
 
 .catalog-tab-row-narrow {
   width: 320px;
-}
-
-.catalog-tab-row[data-frame="true"] {
-  background: var(--ui-color-sidebar);
 }
 
 .catalog-end-mark {

@@ -342,7 +342,7 @@ export function useStartFork(
 
 function unanswered(what: string) {
   return (cause: unknown) => {
-    console.error(`${what} did not go.`, cause);
+    console.error(`${what} failed.`, cause);
 
     return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
   };

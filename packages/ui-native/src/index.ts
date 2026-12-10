@@ -220,15 +220,7 @@ export {
   type FeedSwipes,
 } from "./feed-card.js";
 
-export {
-  FEED_FOOT,
-  FEED_REPLIES_SHOWN,
-  type FeedCardBody,
-  type FeedFoot,
-  type FeedThread,
-  feedCardBody,
-  feedFootOf,
-} from "./feed-card-model.js";
+export { FEED_FOOT, type FeedFoot, feedFootOf } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -265,9 +257,11 @@ export { BUZZ, type Buzz, buzz } from "./haptics.js";
 
 export {
   HELD_ANSWER,
+  HELD_OFFER,
   type HeldAnswer,
   type HeldCall,
   HeldCallBanner,
+  type HeldOffer,
 } from "./held-call.js";
 
 export {
@@ -304,7 +298,7 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
-export { type LaterKnownSubject, LaterRow } from "./later-row.js";
+export { type LaterAgentLook, type LaterKnownSubject, LaterRow } from "./later-row.js";
 
 export {
   NO_WRITES,

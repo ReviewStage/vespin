@@ -16,6 +16,8 @@ export * from "./agent-browser-tab.js";
 
 export * from "./agent-follower.js";
 
+export * from "./agent-message-reaction.js";
+
 export * from "./agent-pin.js";
 
 export * from "./agent-pull-request.js";
@@ -164,6 +166,8 @@ export * from "./task-read.js";
 
 export * from "./task-section.js";
 
+export * from "./task-stall.js";
+
 export * from "./thread-read.js";
 
 export * from "./usage.js";
@@ -181,6 +185,8 @@ export * from "./workspace-environment-variable.js";
 export * from "./workspace-experiment.js";
 
 export * from "./workspace-former-slug.js";
+
+export * from "./workspace-preference.js";
 
 export * from "./workspace-sandbox-script.js";
 

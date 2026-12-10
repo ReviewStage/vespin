@@ -6,6 +6,7 @@ import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message"
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { messages } from "@repo/database/schemas/storage";
 import { presentedClient } from "@repo/features/client-identity";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
@@ -17,6 +18,7 @@ import {
   type ManagerChatAttachment,
   type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 
 const REACTION_ORDER = sql`array[${sql.join(
@@ -168,9 +170,25 @@ const SLACK_THREAD_URL = sql<string | null>`(
   limit 1
 )`;
 
+const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and exists (
+  select 1 from ${messages}
+  where ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+))`;
+
+const SLACK_AUTHOR_PICTURE = sql<string | null>`(
+  select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
+  where ${chatColumns.authorUserId} is null
+    and ${messages.metadata} ->> 'by' is not null
+    and ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+)`;
+
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
   slackThreadUrl: SLACK_THREAD_URL,
+  slackWritten: SLACK_WRITTEN,
+  slackAuthorPicture: SLACK_AUTHOR_PICTURE,
 };
 
 export function managerChatMessageColumns(userId: string) {

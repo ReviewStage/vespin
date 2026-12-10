@@ -123,7 +123,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWaitingItems, type WaitingItems } from "../tasks/use-waiting-items.js";
 import {
   agentTaskIds,
-  useAgentsStartedBy,
+  useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { useManagerAgents, useWorkspaceManagers } from "../tasks/workspace-managers.js";
@@ -910,7 +910,7 @@ function PersonColumn({
   const now = useMinute();
   const { workspace: standing, landing } = usePersonRoute();
   const [pickUp, setPickUp] = useState<ToolbarPickUp>({ name: "", shown: false });
-  const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { userId });
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { workingFor: userId });
   const theirTaskIds = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
@@ -930,9 +930,23 @@ function PersonColumn({
 
   const workspaceId = tasks.workspace?.id;
 
+  const { managers: workspaceManagers } = useWorkspaceManagers(
+    workspaceId,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  );
+
   const page = useMemo(
-    () => personPage(userId, listed, liveAgents, workspaceId),
-    [userId, listed, liveAgents, workspaceId],
+    () =>
+      personPage(
+        userId,
+        listed,
+        liveAgents,
+        workspaceId === undefined || workspaceManagers === undefined
+          ? undefined
+          : { id: workspaceId, managers: workspaceManagers },
+      ),
+    [userId, listed, liveAgents, workspaceId, workspaceManagers],
   );
 
   const working = useHeldAgents(page.working);
@@ -1023,6 +1037,7 @@ function PersonColumn({
     <ReplayUnmask>
       <DetailPage
         frame={PAGE_FRAME.PAGE}
+        subject={userId}
         onPickUp={away === undefined ? undefined : setPickUp}
         title={
           unnamed ? (

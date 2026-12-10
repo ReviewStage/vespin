@@ -41,7 +41,7 @@ const MEMORY_SYMBOL = GLYPH.MEMORY;
 const FORMER_KEEPER = "Former member";
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the memories again did not go.", cause);
+  console.error("Failed to refetch memories.", cause);
 }
 
 function keeperOf(memory: MemorySummary): string {

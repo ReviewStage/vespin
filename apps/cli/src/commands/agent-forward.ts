@@ -74,7 +74,7 @@ export const forwardCommand = Command.make(
       if (socketOrigin === undefined) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message: `${origin} is no address a tunnel opens on.`,
+          message: `${origin} is not an address a tunnel can open on.`,
         });
       }
 

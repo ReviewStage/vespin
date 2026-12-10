@@ -331,7 +331,7 @@ export function TabSwitcher({
     };
 
     const left = () => {
-      if (latest.current.held) keys.current.letGo(true);
+      if (latest.current.held) keys.current.letGo(false);
     };
 
     window.addEventListener("keydown", down, true);

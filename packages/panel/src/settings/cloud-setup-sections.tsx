@@ -279,7 +279,7 @@ function ScriptRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED },
   );
 
   const removal = useConfirmDialog(
@@ -543,8 +543,6 @@ interface RunActionWritten {
   readonly availableIn: RunActionAvailability;
 }
 
-function saidUnderTheRow(): void {}
-
 function writtenOf(action: RunAction): RunActionWritten {
   return {
     id: action.id,
@@ -801,7 +799,7 @@ function RunActionRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED },
   );
 
   const removal = useConfirmDialog(

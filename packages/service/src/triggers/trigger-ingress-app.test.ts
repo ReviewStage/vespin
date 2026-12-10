@@ -164,6 +164,25 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
     }),
   );
 
+  it.effect("a new issue queues an automation saved with an Environments filter", () =>
+    Effect.gen(function* () {
+      const { owner, workspaceId, installation } = yield* openWorkspace;
+      const { ask } = yield* standing(SETTINGS);
+
+      const automation = yield* sentryAutomation(
+        owner,
+        workspaceId,
+        SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
+        { environment: ["production"] },
+      );
+
+      const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
+
+      assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
+      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+    }),
+  );
+
   it.effect(
     "a delivery signed under another secret, unsigned, or not a POST is refused, and an unconfigured deployment refuses them all",
     () =>

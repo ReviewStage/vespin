@@ -182,6 +182,7 @@ export const SCHEME_LINK_HOST = {
   MAC_APP: "mac-app",
   COMPUTER: "computer",
   MACHINE: "machine",
+  SLACK_USER: "slack-user",
 } as const;
 
 export type SchemeLinkHost = (typeof SCHEME_LINK_HOST)[keyof typeof SCHEME_LINK_HOST];

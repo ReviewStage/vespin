@@ -46,7 +46,9 @@ import {
   mentionLinksIn,
   placeholderLinksIn,
 } from "@repo/features/mention-link";
+import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -72,6 +74,8 @@ import {
   type InboxStoreEffect,
   type InboxThreadPage,
   inboxThreadPage,
+  type OpenAskInThread,
+  openAsksInThread,
   type PostPicture,
   postInboxThreadWithReplaced,
   readInboxItem,
@@ -79,6 +83,7 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
@@ -100,7 +105,7 @@ import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
-const MAX_VIDEO_MB = (INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000).toFixed(1);
+const MAX_VIDEO_MB = MAX_MEDIA_FILE_BYTES / 1_000_000;
 
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
@@ -132,7 +137,9 @@ export function askWords(words: string): string {
     `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
     "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
     "A reply under an ask from the member it waits on answers and closes it, a pick or not, and words without a pick reach you as " +
-    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. '
+    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. ' +
+    "A thread holds one open ask: an ask beside one still open there is refused with that ask's words, " +
+    "so ask again with one ask carrying every question still needed, the open one's and the new, and replaces naming the open ask's key, which closes it. "
   );
 }
 
@@ -168,7 +175,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   askWords("body") +
   "A post without ask asks nothing: a note, or your reply on the thread. " +
   "A post on a settled thread opens it again, as a note waiting on them where it asks nothing. " +
-  "A thread holds one open ask, and a newer ask replaces it; every answer reaches you as a message. " +
+  "Every answer reaches you as a message. " +
   threadReachWords(slackOn) +
   "The call answers with the thread and one line for each other thread of yours still open.";
 
@@ -385,6 +392,30 @@ const ALREADY_SETTLED = {
     `Nothing withdrawn: ${by} already closed the thread without answering it.`,
   WITHDRAWN: (reason: string) => `Nothing withdrawn: the ask was already withdrawn: ${reason}`,
 } as const;
+
+const OPEN_ASK_WORDS_CHARS = 600;
+
+function openAskWords(open: OpenAskInThread): string {
+  return `key ${open.key}, "${open.title}": ${cutLine(open.text.trim(), OPEN_ASK_WORDS_CHARS)}`;
+}
+
+function openAskRefusal(opens: readonly OpenAskInThread[]): string {
+  return (
+    `Not posted: your ask on ${opens.map(openAskWords).join("; and on ")} still stands open in this thread, and a thread holds one open ask. ` +
+    "Ask again with one ask carrying every question still needed, that ask's and the new, and replaces naming its key" +
+    (opens.length > 1 ? `, once you withdraw the others with ${INBOX_TOOL.WITHDRAW}.` : ".")
+  );
+}
+
+export function openAskStanding(
+  agent: ThreadPoster,
+  key: string,
+  replaces: string | undefined,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(openAsksInThread(agent, key), (opens) =>
+    opens.every((open) => open.key === replaces) ? undefined : openAskRefusal(opens),
+  );
+}
 
 function replacedNote(keys: readonly string[]): string {
   const messages = keys.length === 1 ? "message" : "messages";
@@ -967,7 +998,7 @@ interface ThreadPlace {
 }
 
 function threadPost(post: InboxThreadPostInput, place: ThreadPlace, options: KeptOptionMedia) {
-  const { ask, to: _to, ...written } = post;
+  const { ask, to: _to, replaces: _replaces, ...written } = post;
 
   if (ask === undefined) return { ...written, ...place };
 
@@ -1144,7 +1175,11 @@ function postReady(
 
     yield* Effect.forEach(
       replaced,
-      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      (settled) =>
+        Effect.andThen(
+          afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+          afterResponse("a replaced ask's Slack post", redrawChatAskInSlack(settled.id)),
+        ),
       { discard: true },
     );
 
@@ -1165,6 +1200,10 @@ export function postToInbox(
   const { key, ...post } = read.success;
 
   return Effect.gen(function* () {
+    const standing =
+      post.ask === undefined ? undefined : yield* openAskStanding(agent, key, post.replaces);
+
+    if (standing !== undefined) return inboxRejected(standing);
     const ready = yield* readyPost(agent, input, post, key, sandbox);
 
     if (Result.isFailure(ready)) return inboxRejected(ready.failure);
@@ -1237,6 +1276,7 @@ export function withdrawAsk(
 
     if (Option.isNone(withdrawn)) return yield* notWithdrawn(agent, key);
     yield* afterResponse("a withdrawn thread's push", pushThreadSettled(withdrawn.value.id));
+    yield* afterResponse("a withdrawn ask's Slack post", redrawChatAskInSlack(withdrawn.value.id));
 
     return yield* written(agent, withdrawn.value);
   }).pipe(

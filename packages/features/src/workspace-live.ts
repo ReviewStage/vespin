@@ -46,6 +46,7 @@ export const WORKSPACES_READ = liveRead({
         ownerImage: Schema.NullOr(Schema.String),
         formerSlugs: Schema.optionalKey(Schema.String),
         inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        pullRequestFooter: Schema.optionalKey(Schema.Boolean),
       }),
       key: "id",
       order: [
@@ -131,6 +132,9 @@ function workspaceOfLiveRow(
     ...(pictureUrl === undefined ? undefined : { pictureUrl }),
     ...(row.personal ? { personal: true } : undefined),
     ...(inviterName === null ? undefined : { invitedBy: { name: inviterName } }),
+    ...(row.pullRequestFooter === undefined
+      ? undefined
+      : { pullRequestFooter: row.pullRequestFooter }),
     ...(experiments.length === 0
       ? undefined
       : {

@@ -150,6 +150,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
+  worksFor: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   startedByAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   automationId: EffectSchema.NullOr(EffectSchema.String),
   automationName: EffectSchema.NullOr(EffectSchema.String),
@@ -753,6 +754,7 @@ function agentSummaryOf(
     ...(row.starterName === null
       ? undefined
       : { startedBy: { userId: row.starterId, name: row.starterName } }),
+    ...(row.worksFor === undefined ? undefined : { worksFor: row.worksFor }),
     ...(row.startedByAgentId == null ? undefined : { startedByAgentId: row.startedByAgentId }),
     ...(row.automationId === null ? undefined : { automationId: row.automationId }),
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),

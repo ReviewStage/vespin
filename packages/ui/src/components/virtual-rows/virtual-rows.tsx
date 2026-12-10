@@ -12,8 +12,8 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   type FocusEvent,
-  Fragment,
   type KeyboardEventHandler,
+  memo,
   type PointerEventHandler,
   type ReactNode,
   type Ref,
@@ -24,6 +24,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -38,6 +39,7 @@ export const VIRTUAL_ROW_KEY_ATTRIBUTE = "data-row-key";
 export interface VirtualRowsHandle {
   readonly bringIn: (key: string, then?: (row: HTMLElement) => void) => boolean;
   readonly rowElement: (key: string) => HTMLElement | undefined;
+  readonly blockElement: () => HTMLElement | undefined;
   readonly drawnKeys: () => readonly string[];
   readonly keys: () => readonly string[];
   readonly scrollToEnd: () => void;
@@ -141,6 +143,49 @@ function endOffsetOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): number
   const view = virtualizer.scrollRect ?? virtualizer.options.initialRect ?? windowRect();
 
   return Math.max(virtualizer.getTotalSize() - view.height, 0);
+}
+
+function seenNone(
+  virtualizer: Virtualizer<HTMLElement, HTMLElement> | null,
+  range: Range,
+): boolean {
+  const first = virtualizer?.measurementsCache[range.startIndex];
+  const last = virtualizer?.measurementsCache[range.endIndex];
+  const top = virtualizer?.scrollOffset;
+  const height = virtualizer?.scrollRect?.height;
+
+  if (first === undefined || last === undefined || top == null || height === undefined)
+    return false;
+
+  return last.end <= top || first.start >= top + height;
+}
+
+function seenIn(
+  virtualizer: Virtualizer<HTMLElement, HTMLElement> | null,
+  box: HTMLElement,
+): boolean {
+  const rows = virtualizer?.measurementsCache;
+  const first = rows?.[0];
+  const last = rows?.at(-1);
+
+  if (first === undefined || last === undefined) return true;
+
+  return last.end > box.scrollTop && first.start < box.scrollTop + box.clientHeight;
+}
+
+function viewUndrawn(virtualizer: Virtualizer<HTMLElement, HTMLElement>): boolean {
+  const range = virtualizer.range;
+
+  if (range === null) return false;
+
+  return virtualizer
+    .getVirtualIndexes()
+    .some(
+      (index) =>
+        index >= range.startIndex &&
+        index <= range.endIndex &&
+        !virtualizer.elementsCache.has(virtualizer.options.getItemKey(index)),
+    );
 }
 
 function sameKeys(a: readonly string[], b: readonly string[]): boolean {
@@ -247,16 +292,15 @@ export function useVirtualRuns(): VirtualRuns {
       keys: () => {
         const placed = [...held].flatMap((run) => {
           const handle = run.current;
-          const first = handle?.drawnKeys()[0];
-          const row = first === undefined ? undefined : handle?.rowElement(first);
+          const element = handle?.blockElement();
 
-          return handle === null || handle === undefined || row === undefined
+          return handle === null || handle === undefined || element === undefined
             ? []
-            : [{ handle, row }];
+            : [{ handle, element }];
         });
 
         placed.sort((a, b) =>
-          a.row.compareDocumentPosition(b.row) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+          a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
         );
 
         return placed.flatMap(({ handle }) => handle.keys());
@@ -266,6 +310,20 @@ export function useVirtualRuns(): VirtualRuns {
 
   return runs;
 }
+
+type DrawRow = (index: number, place: VirtualRowPlace) => ReactNode;
+
+const VirtualRowCell = memo(function VirtualRowCell({
+  draw,
+  index,
+  place,
+}: {
+  draw: DrawRow;
+  index: number;
+  place: VirtualRowPlace;
+}): ReactNode {
+  return draw(index, place);
+});
 
 function useFirstFramePainted(): boolean {
   const [painted, setPainted] = useState(false);
@@ -327,10 +385,11 @@ export function VirtualRows({
   measurements?: VirtualRowMeasurements | undefined;
   onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
   opensAt?: VirtualRowAt | undefined;
-  children: (index: number, place: VirtualRowPlace) => ReactNode;
+  children: DrawRow;
 }): ReactNode {
   const block = useRef<HTMLElement | null>(null);
-  const [margin, setMargin] = useState(0);
+  const [margin, setMargin] = useState<number | undefined>(undefined);
+  const unplaced = margin === undefined && anchor !== VIRTUAL_ROWS_ANCHOR.END;
   const painted = useFirstFramePainted();
   const drawnPast = overscan ?? (painted ? DEFAULT_OVERSCAN : FIRST_FRAME_OVERSCAN);
   const drawsToEnd = useRef(false);
@@ -342,19 +401,36 @@ export function VirtualRows({
   const fromEnd = anchor === VIRTUAL_ROWS_ANCHOR.END;
   drawsToEnd.current = fromEnd && overscan === undefined && !painted && !takenFromEnd.current;
   const focused = useRef<string | undefined>(undefined);
+  const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
+  const [scrolledEarly, setScrolledEarly] = useState(false);
+  const firstFrame = !fromEnd && overscan === undefined && !painted && !scrolledEarly;
+  const leftUnseen = useRef(false);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
 
-  const rangeExtractor = useCallback((range: Range) => {
-    const drawn = defaultRangeExtractor(
-      drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
-    );
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      if (unplaced) return [];
 
-    const key = focused.current;
-    const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
+      const unseen = seenNone(made.current, range);
+      const blank = firstFrame && unseen;
+      leftUnseen.current ||= blank;
+      const reach = unseen && overscan === undefined ? { ...range, overscan: 0 } : range;
 
-    if (at < 0 || drawn.includes(at)) return drawn;
+      const drawn = blank
+        ? []
+        : defaultRangeExtractor(
+            drawsToEnd.current ? { ...reach, endIndex: range.count - 1 } : reach,
+          );
 
-    return [...drawn, at].sort((a, b) => a - b);
-  }, []);
+      const key = focused.current;
+      const at = key === undefined ? -1 : latestKeys.current.indexOf(key);
+
+      if (at < 0 || drawn.includes(at)) return drawn;
+
+      return [...drawn, at].sort((a, b) => a - b);
+    },
+    [unplaced, firstFrame, overscan],
+  );
 
   const measured = useCallback(
     (
@@ -373,7 +449,6 @@ export function VirtualRows({
   );
 
   const [seed] = useState(() => [...measurements]);
-  const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
   const laidOut = useRef(steady);
   const held = useRef<HeldRow | undefined>(undefined);
 
@@ -390,7 +465,7 @@ export function VirtualRows({
     gap,
     overscan: drawnPast,
     rangeExtractor,
-    scrollMargin: margin,
+    scrollMargin: margin ?? 0,
     anchorTo: fromEnd ? "end" : "start",
     scrollEndThreshold: fromEnd ? AT_END_PX : END_THRESHOLD_PX,
     paddingEnd,
@@ -402,12 +477,50 @@ export function VirtualRows({
     measureElement: measured,
     observeElementRect: sizeWhileShown,
     initialRect: windowRect(),
-    onChange: (instance) => onAtEnd?.(instance.isAtEnd()),
+    onChange: (instance, sync) => {
+      if (sync && viewUndrawn(instance)) flushSync(redraw);
+      onAtEnd?.(instance.isAtEnd());
+    },
+    useFlushSync: false,
     directDomUpdates: true,
     directDomUpdatesMode: "position",
   });
 
   made.current = virtualizer;
+
+  useLayoutEffect(() => {
+    if (!fromEnd && scroller.current === null) virtualizer.scrollOffset = null;
+  });
+
+  const recheck = useCallback(
+    (lay: (early: boolean) => void) => {
+      const box = scroller.current;
+
+      const instance = made.current;
+
+      if (!leftUnseen.current || box === null || !seenIn(instance, box)) return;
+      leftUnseen.current = false;
+
+      const handedOver = instance !== null && box.clientHeight > 0;
+
+      if (handedOver) instance.scrollRect = { width: box.clientWidth, height: box.clientHeight };
+      lay(true);
+
+      if (handedOver) instance.options.onChange?.(instance, false);
+    },
+    [scroller],
+  );
+
+  useEffect(() => {
+    const box = scroller.current;
+
+    if (!firstFrame || box === null) return undefined;
+
+    const moved = () => recheck((early) => flushSync(() => setScrolledEarly(early)));
+    box.addEventListener("scroll", moved, { passive: true });
+
+    return () => box.removeEventListener("scroll", moved);
+  }, [firstFrame, scroller, recheck]);
 
   useLayoutEffect(() => {
     const row = held.current;
@@ -487,7 +600,7 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  const marginRead = useRef(margin);
+  const marginRead = useRef<number | undefined>(margin);
 
   const placeBlock = useCallback(
     (lay: (at: number) => void) => {
@@ -509,11 +622,17 @@ export function VirtualRows({
   useEffect(() => {
     const box = scroller.current;
 
-    if (box === null) return;
+    if (box === null) {
+      setMargin((placed) => placed ?? 0);
+
+      return;
+    }
+
     setSized((count) => count + 1);
 
     const heard = new ResizeObserver(() => {
       placeBlock((at) => flushSync(() => setMargin(at)));
+      recheck((early) => flushSync(() => setScrolledEarly(early)));
 
       if (fromEnd && !opened.current) setSized((count) => count + 1);
     });
@@ -531,10 +650,25 @@ export function VirtualRows({
       watching.current = null;
       heard.disconnect();
     };
-  }, [scroller, shiftedBy, placeBlock, fromEnd]);
+  }, [scroller, shiftedBy, placeBlock, fromEnd, recheck]);
   useLayoutEffect(() => {
     placeBlock(setMargin);
-  }, [sized, placeBlock]);
+
+    if (marginRead.current !== undefined || fromEnd) return;
+    queueMicrotask(() => placeBlock((at) => flushSync(() => setMargin(at))));
+  }, [sized, placeBlock, fromEnd]);
+  useLayoutEffect(() => {
+    if (!firstFrame) leftUnseen.current = false;
+
+    if (!leftUnseen.current) return undefined;
+
+    const frame = requestAnimationFrame(() => {
+      placeBlock((at) => flushSync(() => setMargin(at)));
+      recheck((early) => flushSync(() => setScrolledEarly(early)));
+    });
+
+    return () => cancelAnimationFrame(frame);
+  });
   useLayoutEffect(() => {
     const heard = watching.current;
     const element = block.current;
@@ -558,22 +692,70 @@ export function VirtualRows({
     drawsToEnd.current = false;
   }, []);
 
+  const inViewOnce = useCallback(
+    (index: number) => {
+      const at = marginRead.current;
+      const box = scroller.current;
+      const row = virtualizer.measurementsCache[index];
+
+      if (!unplaced || at === undefined || box === null || row === undefined) return false;
+      const top = row.start - virtualizer.options.scrollMargin + at;
+
+      return top >= box.scrollTop && top + row.size <= box.scrollTop + box.clientHeight;
+    },
+    [unplaced, scroller, virtualizer],
+  );
+
+  const centerIfLeft = useCallback(
+    (key: string) => {
+      const row = rowElement(key);
+      const box = scroller.current;
+      const index = latestKeys.current.indexOf(key);
+
+      if (row === undefined || box === null || index === -1) return;
+      const shown = row.getBoundingClientRect();
+      const view = box.getBoundingClientRect();
+
+      if (shown.top >= view.top && shown.bottom <= view.bottom) return;
+      virtualizer.scrollToIndex(index, { align: "center" });
+    },
+    [rowElement, scroller, virtualizer],
+  );
+
   const runHandle = useMemo(
     (): VirtualRowsHandle => ({
       bringIn: (key, then) => {
         const index = latestKeys.current.indexOf(key);
 
         if (index === -1) return false;
+
+        const placing = marginRead.current === undefined && !fromEnd;
+
+        if (placing) placeBlock(setMargin);
+
+        if (inViewOnce(index)) {
+          bringing.current = { key, drawn: then };
+
+          return true;
+        }
+
         takeFromEnd();
-        virtualizer.scrollToIndex(index, { align: "center" });
+        virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
-        if (row === undefined) bringing.current = { key, drawn: then };
+        const drawn = (shown: HTMLElement) =>
+          afterPaint(() => {
+            centerIfLeft(key);
+            then?.(rowElement(key) ?? shown);
+          });
+
+        if (row === undefined) bringing.current = { key, drawn };
         else then?.(row);
 
         return true;
       },
       rowElement,
+      blockElement: () => block.current ?? undefined,
       drawnKeys: () =>
         [...(block.current?.children ?? [])].flatMap((row) => {
           const key = row.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE);
@@ -588,7 +770,7 @@ export function VirtualRows({
       },
       placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement, takeFromEnd],
+    [virtualizer, rowElement, takeFromEnd, placeBlock, fromEnd, inViewOnce, unplaced, centerIfLeft],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
@@ -674,7 +856,7 @@ export function VirtualRows({
       // biome-ignore lint/a11y/noRedundantRoles: Safari's VoiceOver stops reading a list drawn without its markers as a list unless it says so, as `Stack`'s lists say.
       <ul {...run} role="list">
         {items.map((item) => (
-          <Fragment key={item.key}>{children(item.index, placeOf(item))}</Fragment>
+          <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
         ))}
       </ul>
     );
@@ -684,7 +866,7 @@ export function VirtualRows({
     return (
       <div {...run}>
         {items.map((item) => (
-          <Fragment key={item.key}>{children(item.index, placeOf(item))}</Fragment>
+          <VirtualRowCell key={item.key} draw={children} index={item.index} place={placeOf(item)} />
         ))}
       </div>
     );
@@ -710,7 +892,7 @@ export function VirtualRows({
             data-row-contain={Predicate.isFunction(contain) ? contain(item.index) : undefined}
             className={rowClassOf(rowClassName, item.index)}
           >
-            {children(item.index, place)}
+            <VirtualRowCell draw={children} index={item.index} place={place} />
           </div>
         );
       })}

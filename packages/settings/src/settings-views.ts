@@ -31,10 +31,11 @@ export const SETTINGS_PAGE_LIST = [
   SETTINGS_VIEW.USAGE,
   SETTINGS_VIEW.BILLING,
   SETTINGS_VIEW.ENVIRONMENT,
+  SETTINGS_VIEW.MACHINES,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.HOSTS,
-  SETTINGS_VIEW.INTEGRATIONS,
+  SETTINGS_VIEW.CONNECTED_ACCOUNTS,
   SETTINGS_VIEW.MCP,
   SETTINGS_VIEW.SKILLS,
   SETTINGS_VIEW.APPEARANCE,
@@ -52,8 +53,9 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.BILLING]: "Billing",
   [SETTINGS_VIEW.ENVIRONMENT]: "Cloud environment",
   [SETTINGS_VIEW.AGENTS]: "Agents",
-  [SETTINGS_VIEW.HOSTS]: "Machines",
-  [SETTINGS_VIEW.INTEGRATIONS]: "Integrations",
+  [SETTINGS_VIEW.HOSTS]: "Your machines",
+  [SETTINGS_VIEW.MACHINES]: "Workspace machines",
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Connected accounts",
   [SETTINGS_VIEW.MCP]: `${PRODUCT_NAME} MCP & CLI`,
   [SETTINGS_VIEW.SKILLS]: "Skills",
   [SETTINGS_VIEW.MEMORY]: "Memory",
@@ -63,6 +65,16 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.ABOUT]: "About",
   [SETTINGS_VIEW.SHORTCUTS]: "Keyboard shortcuts",
 } as const satisfies Record<SettingsView, string>;
+
+const FORMER_TITLE: Partial<Record<SettingsView, string>> = {
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: "Integrations",
+};
+
+export function settingsPageFormerTitles(view: SettingsView): readonly string[] {
+  const former = FORMER_TITLE[view];
+
+  return former === undefined ? [] : [former];
+}
 
 export const PREFERENCES_SECTION_HEAD = {
   [SETTING_SECTION.GENERAL]: "General",
@@ -101,12 +113,18 @@ export function experimentPages(experiment: Experiment): readonly SettingsView[]
 const FOLDED_PAGE = {
   CLI: "cli",
   CLOUD_SETUP: "cloud-setup",
+  INTEGRATIONS: "integrations",
 } as const;
 
 const FOLDED_INTO: ReadonlyMap<string, SettingsView> = new Map([
   [FOLDED_PAGE.CLI, SETTINGS_VIEW.MCP],
   [FOLDED_PAGE.CLOUD_SETUP, SETTINGS_VIEW.ENVIRONMENT],
+  [FOLDED_PAGE.INTEGRATIONS, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
 ]);
+
+export function settingsPageFoldedInto(page: string): SettingsView | undefined {
+  return FOLDED_INTO.get(page);
+}
 
 export function settingsViewNamed(page: string | undefined): SettingsView | undefined {
   if (page === undefined) return undefined;
@@ -122,7 +140,7 @@ const SETTINGS_SUB_PAGES: Partial<Record<SettingsView, readonly SettingsSubPage[
     INTEGRATION_PROVIDER.SLACK,
     INTEGRATION_PROVIDER.SENTRY,
   ],
-  [SETTINGS_VIEW.INTEGRATIONS]: INTEGRATION_PROVIDER_LIST,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: INTEGRATION_PROVIDER_LIST,
 };
 
 export function settingsSubNamed(
@@ -152,7 +170,8 @@ const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.ENVIRONMENT]: SETTINGS_PAGE_GROUP.WORKSPACE,
   [SETTINGS_VIEW.AGENTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.HOSTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
-  [SETTINGS_VIEW.INTEGRATIONS]: SETTINGS_PAGE_GROUP.ACCOUNT,
+  [SETTINGS_VIEW.MACHINES]: SETTINGS_PAGE_GROUP.WORKSPACE,
+  [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.MCP]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.SKILLS]: SETTINGS_PAGE_GROUP.ACCOUNT,
   [SETTINGS_VIEW.MEMORY]: SETTINGS_PAGE_GROUP.WORKSPACE,

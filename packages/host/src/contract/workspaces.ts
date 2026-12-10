@@ -28,6 +28,7 @@ import {
   tasksWorkspaceMemberRoleParamsSchema,
   tasksWorkspaceParamsSchema,
   tasksWorkspacePhotoSetParamsSchema,
+  tasksWorkspacePullRequestFooterSetParamsSchema,
   tasksWorkspaceRenameParamsSchema,
   tasksWorkspaceSentryDisconnectParamsSchema,
   tasksWorkspaceSlackBotChannelParamsSchema,
@@ -95,6 +96,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
+  WORKSPACE_PULL_REQUEST_FOOTER_SET: hostAct({
+    input: tasksWorkspacePullRequestFooterSetParamsSchema,
+    output: workspaceSchema,
+    refusal: "Could not change the pull request footer on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_INVITE: hostAct({
     input: tasksWorkspaceInviteParamsSchema,
     output: workspaceInvitationSchema,
@@ -141,13 +149,6 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
-  WORKSPACE_SLACK_BOT_CONNECT: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not connect the Slack bot to that workspace on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-  }),
   WORKSPACE_SLACK_BOT_INSTALL: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -181,7 +182,8 @@ export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
     input: tasksWorkspaceSlackBotChannelParamsSchema,
     output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change that Slack channel on this system.",
+    refusal:
+      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),

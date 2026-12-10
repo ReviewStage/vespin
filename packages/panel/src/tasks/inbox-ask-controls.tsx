@@ -4,6 +4,7 @@ import {
   INBOX_MISSING,
   type InboxMissing,
   unnamedStep,
+  unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
 import {
   askNumberedPick,
@@ -12,7 +13,6 @@ import {
   type InboxDraft,
   picksNone,
   shownTicks,
-  stepParts,
   withDoPress,
   withNoneOfThese,
   withPicks,
@@ -26,6 +26,7 @@ import {
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
+import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   answerWords,
   INBOX_ASK,
@@ -58,6 +59,10 @@ import {
   COMPOSER_LOOK,
   CodeCard,
   ComposerFrame,
+  DISCLOSURE_SUMMARY,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   type FieldControl,
   FormField,
   GAP,
@@ -165,7 +170,7 @@ function ChoiceOptions({
   disabled: boolean;
   numbered?: boolean;
   readOnly?: boolean;
-  onDraft: (draft: InboxDraft) => void;
+  onDraft?: ((draft: InboxDraft) => void) | undefined;
 }): React.JSX.Element {
   const cards = optionsCarryMedia(choice);
   const words = useAskWords();
@@ -193,7 +198,7 @@ function ChoiceOptions({
         disabled={disabled}
         readOnly={readOnly}
         onChange={(choices) =>
-          onDraft(cards ? withCardValues(draft, choices) : { ...draft, choices: [...choices] })
+          onDraft?.(cards ? withCardValues(draft, choices) : { ...draft, choices: [...choices] })
         }
       />
     </div>
@@ -273,12 +278,12 @@ function InboxFormField({
   disabled: boolean;
   readOnly: boolean;
   text: FormText | undefined;
-  onDraft: (draft: InboxDraft) => void;
+  onDraft?: ((draft: InboxDraft) => void) | undefined;
 }): React.JSX.Element {
   const value = fieldValueOf(draft, field.label);
 
   const set = (next: string | number | boolean | undefined) =>
-    onDraft(withValue(draft, field.label, next));
+    onDraft?.(withValue(draft, field.label, next));
 
   switch (field.type) {
     case INBOX_FIELD.TEXT:
@@ -394,7 +399,7 @@ function FormFields({
   disabled: boolean;
   readOnly?: boolean;
   text?: FormText | undefined;
-  onDraft: (draft: InboxDraft) => void;
+  onDraft?: ((draft: InboxDraft) => void) | undefined;
 }): React.JSX.Element {
   return (
     <Stack gap={GAP.FIELD}>
@@ -412,8 +417,6 @@ function FormFields({
     </Stack>
   );
 }
-
-function heldStill(): void {}
 
 const WRITES_LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
 
@@ -608,7 +611,7 @@ function StepBox({
   checked: boolean;
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
-  onChange: () => void;
+  onChange?: (() => void) | undefined;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const link = useMentionLink();
@@ -638,7 +641,7 @@ function StepBox({
       checked={checked}
       disabled={disabled}
       readOnly={readOnly}
-      onChange={onChange}
+      onChange={() => onChange?.()}
       detail={detail}
     >
       {say === "" ? (
@@ -834,7 +837,7 @@ function LeftControls({
           ))}
         </div>
       ) : (
-        <ChoiceOptions choice={ask} draft={draft} disabled={false} readOnly onDraft={heldStill} />
+        <ChoiceOptions choice={ask} draft={draft} disabled={false} readOnly />
       );
     case INBOX_ASK.DO: {
       const steps = stepsOf(ask, title);
@@ -846,13 +849,7 @@ function LeftControls({
             <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label="Steps">
               {steps.map((step, at) => (
                 <li key={at} data-inbox-step="">
-                  <StepBox
-                    step={step}
-                    at={at}
-                    checked={ticked.has(at)}
-                    readOnly
-                    onChange={heldStill}
-                  />
+                  <StepBox step={step} at={at} checked={ticked.has(at)} readOnly />
                 </li>
               ))}
             </Stack>
@@ -876,13 +873,7 @@ function LeftControls({
 
     case INBOX_ASK.ANSWER:
       return ask.fields === undefined ? null : (
-        <FormFields
-          form={{ fields: ask.fields }}
-          draft={draft}
-          disabled={false}
-          readOnly
-          onDraft={heldStill}
-        />
+        <FormFields form={{ fields: ask.fields }} draft={draft} disabled={false} readOnly />
       );
   }
 }
@@ -943,16 +934,27 @@ export function ThreadAnswer({
   title?: string | undefined;
 }): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
+  const picked = threadAnsweredAsk(thread, answers);
+  const answered = picked ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
+  const held = <HeldControls ask={answered.ask} title={title} draft={answered.draft} />;
 
   return (
     <div
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+      {picked === undefined ? (
+        <Disclosure>
+          <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
+            {unpickedAskWords(answered.ask)}
+          </DisclosureSummary>
+          <DisclosureBody>{held}</DisclosureBody>
+        </Disclosure>
+      ) : (
+        held
+      )}
     </div>
   );
 }

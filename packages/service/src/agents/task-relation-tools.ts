@@ -55,7 +55,7 @@ export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
   ),
   to: describeWire(
     taskRelationChangeRequestSchema.fields.to,
-    "How the other task stands to the task once moved, in the same words as from, and another kind than from.",
+    "The new relation, in the same terms as `from`; must differ from `from`.",
   ),
 });
 

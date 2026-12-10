@@ -477,6 +477,10 @@ env:
     timeout: 5000
 - assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
+- tapOn: "A resend mints a fresh link.*"
+- extendedWaitUntil:
+    notVisible: "Look Up"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

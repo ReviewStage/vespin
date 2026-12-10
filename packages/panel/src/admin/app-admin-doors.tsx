@@ -46,16 +46,8 @@ function GateRefusal({ words }: { words: string }): React.JSX.Element {
 const APP_ADMIN_DOORS: AdminDoors = {
   reads: APP_ADMIN_READS,
   gate: {
-    heldAtGate: () => false,
     signedOut: () => <GateRefusal words={ADMIN_GATE_WORDS.SIGNED_OUT} />,
     forbidden: () => <GateRefusal words={ADMIN_GATE_WORDS.forbidden(undefined)} />,
-  },
-  address: {
-    accountHref: () => undefined,
-    workspaceHref: () => undefined,
-    search: () => "",
-    keepSearch: () => undefined,
-    onSearchMoved: () => () => undefined,
   },
 };
 

@@ -12,6 +12,7 @@ import {
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  SlackThreadMark,
   StandingMark,
   TEXT_BUTTON_TONE,
   Text,
@@ -173,6 +174,30 @@ function FeedCards(): React.JSX.Element {
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             >
               <Text>Holding the release for your word.</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-slack"
+        title="A Manager's thread that is also in Slack: the Slack chip after its title, opening the Slack thread"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            title="Cut the release?"
+            onOpenPlace={() => {}}
+            unread
+            need="Asked you"
+            mark={<SlackThreadMark href="https://slack.com/archives/C0123/p1700000000000100" />}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Cut the release tonight, or wait for the invitations fix?</Text>
             </ChannelMessage>
           </FeedCard>
         </div>

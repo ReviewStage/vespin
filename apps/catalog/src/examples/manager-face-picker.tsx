@@ -3,7 +3,7 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace,
 } from "@repo/features/manager-face";
-import { BUTTON_SIZE, FormField } from "@repo/ui";
+import { BUTTON_SIZE, FormField, ICON_PICKER_HEIGHT } from "@repo/ui";
 import {
   ManagerFacePicker,
   type ManagerFaceRecent,
@@ -49,6 +49,14 @@ function ManagerFacePickers(): React.JSX.Element {
     <QueryClientProvider client={QUERIES}>
       <CatalogSection id="manager-face-picker" title="Picker">
         <ManagerFacePicker face={face} recent={RECENT} onChange={setFace} />
+      </CatalogSection>
+      <CatalogSection id="manager-face-picker-hug" title="Inline, hugging its faces">
+        <ManagerFacePicker
+          face={face}
+          recent={RECENT}
+          height={ICON_PICKER_HEIGHT.HUG}
+          onChange={setFace}
+        />
       </CatalogSection>
       <CatalogSection id="manager-face-well" title="In a card's Face field">
         <FormField label="Face">

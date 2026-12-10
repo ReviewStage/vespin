@@ -9,11 +9,12 @@ import {
 } from "@repo/features/agent-wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, beforeAll, test } from "vitest";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import type { MenuEntry } from "./action-menu.js";
 import { type AgentActions, agentMenuGroups, useAgentActions } from "./agent-actions.js";
+import { prefetchManagerSettings } from "./pages-on-demand.js";
 
 const CHIEF: AgentSummary & { readonly workspaceId: string } = {
   id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
@@ -30,6 +31,8 @@ const CHIEF: AgentSummary & { readonly workspaceId: string } = {
 };
 
 const roots: Root[] = [];
+
+beforeAll(prefetchManagerSettings);
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());

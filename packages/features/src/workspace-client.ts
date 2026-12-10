@@ -89,6 +89,7 @@ import {
   workspaceMemberRoleSchema,
   workspacePhotoSetRequestSchema,
   workspacePhotoTypeSchema,
+  workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
   workspaceSlugSetRequestSchema,
   workspaceTokenRepositoryRequestSchema,
@@ -216,6 +217,22 @@ export class HostedWorkspaceClient {
     );
   }
 
+  setPullRequestFooter(
+    workspaceId: string,
+    on: boolean,
+  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspacePullRequestFooterSetRequestSchema)({ workspaceId, on }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaces.setPullRequestFooter, admitted),
+      (answer) => answer.workspace,
+    );
+  }
+
   setSlug(
     workspaceId: string,
     slug: string,
@@ -321,21 +338,6 @@ export class HostedWorkspaceClient {
       hostedCall(this.#hosted.workspaceSlackBot.read, {
         [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
       }),
-      (answer) => answer,
-    );
-  }
-
-  slackBotConnect(
-    workspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.connect, admitted),
       (answer) => answer,
     );
   }

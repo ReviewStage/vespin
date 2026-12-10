@@ -47,8 +47,15 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
-import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
+import { expiredAfterPurge } from "./integration-token.js";
+import {
+  type AccountNameRead,
+  INTEGRATION,
+  type IntegrationDefinition,
+  integrationDialect,
+} from "./integrations.js";
 import {
   type IntegrationAccountSeams,
   type IntegrationsAppSeams,
@@ -286,6 +293,7 @@ const providerAccountName = /* @__PURE__ */ Effect.fnUntraced(function* (
             read.TOOL,
             read.ARGUMENTS,
             ACCOUNT_NAME_TOOL_TIMEOUT,
+            integrationDialect(provider),
           ),
         );
 
@@ -315,7 +323,14 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (ACCOUNT_NAME !== undefined && held !== undefined && held.connectedAt === grant) return row;
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: false }));
 
-  if (Result.isFailure(issued)) return row;
+  if (Result.isFailure(issued)) {
+    if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(row.userId, row.connectionName));
+    }
+
+    return row;
+  }
+
   const { accountName, token } = issued.success;
 
   const named =
@@ -524,6 +539,10 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(issued)) return Result.succeed(issued.success.token);
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+    if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(userId, row.connectionName));
+    }
+
     return Result.fail(GRANT_REFUSED);
   }
 
@@ -656,6 +675,26 @@ export const beginConnect = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+function purgedDisconnect(
+  userId: string,
+  connectionName: string,
+  txid: string | undefined,
+): Effect.Effect<
+  { readonly status: IntegrationStatus; readonly txid?: string },
+  HostedRefusal,
+  DatabaseServices
+> {
+  return Effect.as(
+    hostedStoreOrUnavailable(
+      purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.DISCONNECT),
+    ),
+    {
+      status: INTEGRATION_STATUS.DISCONNECTED,
+      ...(txid === undefined ? undefined : { txid }),
+    },
+  );
+}
+
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   userId: string,
@@ -672,7 +711,7 @@ export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   const rows = yield* hostedStoreOrUnavailable(seams.readConnections(userId));
   const row = rows.find((each) => each.connectionName === connectionName);
 
-  if (row === undefined) return { status: INTEGRATION_STATUS.DISCONNECTED };
+  if (row === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
   const txid = yield* hostedStoreOrUnavailable(seams.deleteAccount(row));
 
   if (txid !== undefined) {
@@ -685,16 +724,16 @@ export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
       },
     );
 
-    return { status: INTEGRATION_STATUS.DISCONNECTED, txid };
+    return yield* purgedDisconnect(userId, connectionName, txid);
   }
 
   const standing = (yield* hostedStoreOrUnavailable(seams.readConnections(userId))).find(
     (each) => each.connectionName === connectionName,
   );
 
-  return {
-    status: standing === undefined ? INTEGRATION_STATUS.DISCONNECTED : rowStatus(standing),
-  };
+  if (standing === undefined) return yield* purgedDisconnect(userId, connectionName, undefined);
+
+  return { status: rowStatus(standing) };
 });
 
 export const renameAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -741,7 +780,11 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const definition: IntegrationDefinition = INTEGRATION[provider];
 
   const listed = yield* Effect.result(
-    listMcpTools(definition.MCP_URL, bearerCredential(Redacted.value(issued.success))),
+    listMcpTools(
+      definition.MCP_URL,
+      bearerCredential(Redacted.value(issued.success)),
+      integrationDialect(provider),
+    ),
   );
 
   if (Result.isFailure(listed)) {

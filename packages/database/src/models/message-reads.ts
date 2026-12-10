@@ -140,7 +140,11 @@ function refusedRow(
       }
     }
 
-    return yield* Effect.die(new Error("a page was refused whole and every row of it read alone"));
+    return yield* Effect.die(
+      new Error(
+        `Reading messages failed: the page of ${rows.length} rows from conversation ${rows[0]?.conversationId} was refused, but each row read on its own`,
+      ),
+    );
   });
 }
 
@@ -913,6 +917,41 @@ function latestTurnsRead(
   return Effect.map(
     findLatestTurns({ userId, conversationIds }),
     (rows) => new Map(rows.map((row) => [row.conversationId, row])),
+  );
+}
+
+const findTurnSenders = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    userId: Schema.String,
+    turnId: Schema.String,
+  }),
+  Result: Schema.Struct({ sender: Schema.String }),
+  execute: ({ conversationId, userId, turnId }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ sender: sql<string>`${messages.sender}` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.userId, userId),
+            or(eq(messages.turnId, turnId), eq(messages.awaitsTurnId, turnId)),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            isNotNull(messages.sender),
+          ),
+        ),
+    ),
+});
+
+export function turnSendersOf(
+  userId: string,
+  conversationId: string,
+  turnId: string,
+): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnSenders({ userId, conversationId, turnId }),
+    (rows) => new Set(rows.map((row) => row.sender)),
   );
 }
 

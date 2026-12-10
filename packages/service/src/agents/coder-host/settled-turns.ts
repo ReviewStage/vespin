@@ -12,7 +12,7 @@ import { postTurnToGitHub } from "../../github/github-mentions.js";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
 import { pushSettledTurn } from "../../push/inbox-pushes.js";
-import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "../../push/live-activities.js";
+import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
 import { postTurnToSlack } from "../../slack/slack-agent-starts.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { queueAfterSettle } from "./agent-queue.js";
@@ -82,9 +82,7 @@ export const settledTurnListener: Layer.Layer<
           onNone: () => Effect.void,
           onSome: (sender) =>
             outsideTransaction(
-              refreshLiveActivity(turn.userId, LIVE_ACTIVITY_CAUSE.ROUTINE).pipe(
-                Effect.provideService(ApnsSender, sender),
-              ),
+              refreshLiveActivitiesOfTurn(turn).pipe(Effect.provideService(ApnsSender, sender)),
             ),
         }),
       );

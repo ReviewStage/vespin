@@ -31,6 +31,7 @@ import { placeholderLinksIn } from "@repo/features/mention-link";
 import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { trimmedText } from "@repo/features/text-schema";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
@@ -62,12 +63,15 @@ const DESCRIPTION_EDIT = {
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
 const pictureSchema = Schema.Struct({
-  section: descriptionNoteSectionSchema,
+  section: describeWire(
+    descriptionNoteSectionSchema,
+    "The heading the picture goes under, as a note's section names it.",
+  ),
   path: describeWire(
     trimmedText(DESCRIPTION_EDIT.MAX_PATH_CHARS),
     "The picture's file in your sandbox, such as a screenshot you took, a recording you made of " +
       `a flow, or a sound clip you made, relative to your working folder or absolute: a PNG, JPEG, or WebP of at most ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, ` +
-      `a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${PICTURE_BOUNDS.MAX_VIDEO_BYTES / 1_000_000} MB, which the description plays, ` +
+      `a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB, which the description plays, ` +
       `or a PDF of at most ${MAX_PDF_MB} MB, which it keeps as a file under the file's own name.`,
   ),
   alt: describeWire(
@@ -141,7 +145,7 @@ const TASK_PICTURE_FILE_REFUSAL = {
   NO_FILE: "Not saved: a picture names no file in your sandbox:",
   NOT_IMAGE:
     "Not saved: a picture names a file that is not a PNG, JPEG, or WebP image, a WebM or H.264 MP4 video that states its size, a WAV, MP3, M4A, AAC, or Ogg sound clip, or a PDF:",
-  TOO_LARGE: `Not saved: a picture names an image larger than ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, a video or a sound clip larger than ${PICTURE_BOUNDS.MAX_VIDEO_BYTES / 1_000_000} MB, or a PDF larger than ${MAX_PDF_MB} MB; take it smaller, or at one screen scale, or record a shorter flow or clip:`,
+  TOO_LARGE: `Not saved: a picture names an image larger than ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, a video or a sound clip larger than ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB, or a PDF larger than ${MAX_PDF_MB} MB; take it smaller, or at one screen scale, or record a shorter flow or clip:`,
   UNREADABLE: "Not saved: a picture's file could not be read from your sandbox:",
 } as const;
 

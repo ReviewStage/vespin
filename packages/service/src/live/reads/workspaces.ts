@@ -1,6 +1,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { SERVED_EXPERIMENT_ROWS } from "@repo/database/models/workspace-experiment-store";
+import { WORKSPACE_PULL_REQUEST_FOOTER } from "@repo/database/models/workspace-preference-store";
 import {
   FORMER_SLUGS,
   INVITED_BY_NAME,
@@ -20,6 +21,7 @@ import {
   userSync,
   workspaceExperimentSync,
   workspaceFormerSlugSync,
+  workspacePreferenceSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { and, eq, sql } from "drizzle-orm";
@@ -35,6 +37,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     githubInstallationSync,
     workspaceFormerSlugSync,
     workspaceExperimentSync,
+    workspacePreferenceSync,
     invitationSync,
   ],
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
@@ -55,6 +58,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           ownerImage: WORKSPACE_OWNER_IMAGE,
           formerSlugs: FORMER_SLUGS,
           inviterName: INVITED_BY_NAME,
+          pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
         },
       },
       (selection) =>

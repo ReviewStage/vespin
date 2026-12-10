@@ -302,6 +302,9 @@
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
+  --container-dialog-split: min(var(--ui-dialog-split-width), 100%);
+  --spacing-dialog-split-height: var(--ui-dialog-split-height);
+  --grid-template-columns-dialog-split: var(--ui-dialog-split-start) minmax(0, 1fr);
   --container-dialog-media-min: min(var(--ui-dialog-media-min-width), 100%);
   --container-dialog-media-max: min(var(--ui-dialog-media-max-width), 100%);
   --container-dialog-command: min(560px, 100%);
@@ -599,6 +602,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
+  --spacing-section-icon-hug: 136px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /
@@ -620,6 +624,7 @@
     auto-fill,
     minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
   );
+  --grid-template-columns-machine-cards: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -860,6 +865,7 @@
   );
   --shadow-floating-edge: inset 0 0 0 1px var(--ui-color-border), var(--ui-menu-shadow);
   --color-button-ground: var(--ui-button-ground);
+  --color-sticky-ground: var(--ui-sticky-ground, var(--ui-color-ground));
   --color-inert-link: color-mix(in srgb, currentColor 40%, transparent);
   --spacing-file-tree: min(var(--file-tree-width, 264px), 40%);
   --spacing-crumb-tree: min(

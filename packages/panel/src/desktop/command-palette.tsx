@@ -56,6 +56,7 @@ import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
+  settingsPageFormerTitles,
   settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
@@ -1486,7 +1487,7 @@ function settingsPageRows(
       icon,
       label: title,
       terms: [title],
-      keywords: [title, SETTINGS_WORD],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
       onChoose: () => open(page),
     };
   });
@@ -1637,7 +1638,7 @@ function PaletteFilters({
           items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
           value={filter}
           onChange={onFilter}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           focus={CHOICE_BAR_FOCUS.NONE}
         />

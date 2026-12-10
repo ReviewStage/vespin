@@ -32,7 +32,7 @@ const REFUSAL_WORDS: Record<DescriptionCommentRefusal, string> = {
     "The description holds as many threads as it may, or the thread as many comments.",
   [DESCRIPTION_COMMENT_REFUSAL.NO_WORDS]: "Those words no longer stand in the description.",
   [DESCRIPTION_COMMENT_REFUSAL.NOT_YOURS]: "Only its writer may change that comment.",
-  [DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY]: "The thread holds no such comment.",
+  [DESCRIPTION_COMMENT_REFUSAL.NO_ENTRY]: "Comment not found in the thread.",
   [DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN]: "The write was already taken on another thread.",
   [DESCRIPTION_COMMENT_REFUSAL.TOO_MANY_FILES]:
     "The comment would carry more files, or more bytes of them, than one message may.",

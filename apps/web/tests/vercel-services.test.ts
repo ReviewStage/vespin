@@ -123,7 +123,7 @@ test("every path the web app is served at sends its own Content Security Policy 
     assert.deepEqual(directives.get("default-src"), ["'self'"], path);
     const [self, wasm, ...inlined] = directives.get("script-src") ?? [];
     assert.deepEqual([self, wasm], ["'self'", "'wasm-unsafe-eval'"], path);
-    assert.equal(inlined.length, 2, path);
+    assert.equal(inlined.length, 3, path);
     assert.ok(
       inlined.every((source) => /^'sha256-[A-Za-z0-9+/]{43}='$/u.test(source)),
       path,

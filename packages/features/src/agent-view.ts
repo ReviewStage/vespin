@@ -29,7 +29,6 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { AUDIO_TYPE } from "./audio-signature.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
@@ -45,7 +44,6 @@ import { pushDevicesContract } from "./contract/push-devices.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
-import { CONVERSATION_MEDIA_TYPE } from "./conversation-picture-wire.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -123,7 +121,7 @@ import {
   soundIdSchema,
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
-import { MP4_TYPE, playableVideoTypeSchema } from "./video-signature.js";
+import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
 
@@ -1418,12 +1416,7 @@ export const agentPartViewSchema = answerView(messagesContract.agentPart);
 export type AgentPartView = typeof agentPartViewSchema.Type;
 
 const servedFileTypeSchema = literalsReadingUnknown(
-  [
-    ...Object.values(AGENT_ATTACHMENT_TYPE),
-    CONVERSATION_MEDIA_TYPE.WEBM,
-    MP4_TYPE,
-    ...Object.values(AUDIO_TYPE),
-  ],
+  Object.values(AGENT_ATTACHMENT_TYPE),
   AGENT_ATTACHMENT_TYPE.OTHER,
 );
 

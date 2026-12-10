@@ -148,7 +148,8 @@ export function heldAbout(approval: AgentPendingApproval): string | undefined {
   const why =
     approval.description === approval.input.description ? undefined : approval.description;
 
-  const words = [asker, why].filter((each) => each !== undefined);
+  const question = approval.connection === undefined ? undefined : approval.title;
+  const words = [asker, question, why].filter((each) => each !== undefined);
 
   return words.length === 0 ? undefined : words.join(" ");
 }

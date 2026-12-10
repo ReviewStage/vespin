@@ -16,6 +16,8 @@ import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./tran
 
 export const TRANSCRIPT_HEAD = { QUERY: "head", ASKED: "asked" } as const;
 
+export const SLACK_SENDER_ROWS = { API_VERSION: 21, SHOWN: "1" } as const;
+
 export const transcriptHeadSchema = agentMessagesAnswerSchema
   .mapFields(Struct.omit(["messages", "cursor", "earlier"]))
   .mapFields(Struct.assign({ wakeIn: EffectSchema.optionalKey(countedNumber) }));
@@ -34,6 +36,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     conversationId: LIVE_PARAM.SERVED,
     parentConversationId: LIVE_PARAM.SERVED,
     agentId: LIVE_PARAM.SERVED,
+    slackSender: LIVE_PARAM.SERVED,
   },
   query: {
     [TRANSCRIPT_HEAD.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(TRANSCRIPT_HEAD.ASKED)),
@@ -117,6 +120,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
         attempt: countedNumber,
         phase: EffectSchema.String,
         failure: EffectSchema.NullOr(EffectSchema.String),
+        step: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
       }),
       key: "attempt",
       order: [["attempt", ORDER.ASC]],
@@ -126,6 +130,20 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       row: EffectSchema.Struct({ id: EffectSchema.String }),
       key: "id",
       order: [["id", ORDER.ASC]],
+      optional: true,
+    }),
+    reactions: liveRows({
+      row: EffectSchema.Struct({
+        lineId: EffectSchema.String,
+        reactorAgentId: EffectSchema.String,
+        kind: EffectSchema.String,
+      }),
+      key: "lineId",
+      order: [
+        ["lineId", ORDER.ASC],
+        ["reactorAgentId", ORDER.ASC],
+        ["kind", ORDER.ASC],
+      ],
       optional: true,
     }),
   },
@@ -138,6 +156,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     "launch",
     "boot",
     "calls",
+    "reactions",
   ],
   beside: { head: EffectSchema.optionalKey(transcriptHeadSchema) },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),

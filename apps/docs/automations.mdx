@@ -1,6 +1,6 @@
 ---
 title: "Automations"
-description: "Start agents on a schedule, on GitHub and Sentry events, or from a webhook"
+description: "Start agents on a schedule, on GitHub, Sentry, and Slack events, or from a webhook"
 ---
 
 An automation starts an agent with a prompt you write whenever its trigger fires. Each run gets its own task, assigned to you, and runs in the cloud as you: with your model and plan, and your integrations. Its agent reaches GitHub through the workspace's GitHub App.
@@ -33,11 +33,15 @@ The request body, up to 64 KB of text, is added to the agent's prompt. Don't put
 
 ### Sentry
 
-New issues or triggered alerts, filtered by project, environment, and level. An owner or admin first installs the Sentry integration from the trigger's settings. For alerts, set the Sentry alert rule's action to notify the Vespin integration. The rule's action interval sets how often one issue can start a run.
+New issues or triggered alerts, filtered by project and level. Triggered alerts can also be filtered by environment; Sentry's new-issue event doesn't say which environment the issue came from. An owner or admin first installs the Sentry integration from the trigger's settings. For alerts, set the Sentry alert rule's action to notify the Vespin integration. The rule's action interval sets how often one issue can start a run.
+
+### Slack
+
+A new message posted in a channel the workspace's Slack bot is in, by a person or another Slack app. Thread replies and incoming-webhook posts don't start a run. Under **Channels**, name the channels to watch, such as `#feedback`, or leave it empty for every channel the bot is in. An owner or admin connects the bot first. See [Slack](/slack).
 
 ## What the agent gets
 
-The agent gets your prompt, then a note saying which automation started it and why, then the event itself: the GitHub event, the webhook body, or the Sentry issue. No one watches the run as it goes, so write the prompt to say what done looks like.
+The agent gets your prompt, then a note saying which automation started it and why, then the event itself: the GitHub event, the webhook body, the Sentry issue, or the Slack message. No one watches the run as it goes, so write the prompt to say what done looks like.
 
 Under **Runs land in**, choose **New agent each run**, or **Same agent** to send every run to one agent, on one task, as a new message.
 

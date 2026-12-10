@@ -28,17 +28,10 @@ export const TASK_IDS = Schema.Array(TASK_REF_INPUT).check(Schema.isMaxLength(MA
 const blockChangesInput = (side: string) =>
   describeWire(
     Schema.Struct({
-      add: Schema.optionalKey(
-        describeWire(TASK_IDS, `Tasks to add to its ${side}, each by ${TASK_REF_WORDS}.`),
-      ),
-      remove: Schema.optionalKey(
-        describeWire(
-          TASK_IDS,
-          `Tasks to take away from its ${side}; one that is not there is left as it is.`,
-        ),
-      ),
+      add: Schema.optionalKey(TASK_IDS),
+      remove: Schema.optionalKey(TASK_IDS),
     }),
-    `Its ${side}, changed: tasks to add and tasks to take away, each a task of your workspace.`,
+    `Its ${side}, changed: tasks of your workspace to add and to take away, each by ${TASK_REF_WORDS}.`,
   );
 
 export const BLOCKED_BY_INPUT = blockChangesInput("blocked-by (the tasks it waits on)");

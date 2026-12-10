@@ -119,6 +119,7 @@ export const slackChatMessage = pgTable(
     channelId: text("channel_id").notNull(),
     ts: text("ts").notNull(),
     managerApp: boolean("manager_app").notNull(),
+    direct: boolean("direct").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [
@@ -128,5 +129,29 @@ export const slackChatMessage = pgTable(
       columns: [t.agentId, t.chatId],
       foreignColumns: [inboxMessage.agentId, inboxMessage.chatId],
     }).onDelete("cascade"),
+  ],
+);
+
+export const slackHeardMessage = pgTable(
+  "slack_heard_message",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agentTable.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    chatId: text("chat_id"),
+    managerApp: boolean("manager_app").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.channelId, t.ts, t.agentId] }),
+    index("slack_heard_message_agent_id").on(t.agentId),
   ],
 );

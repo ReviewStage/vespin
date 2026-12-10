@@ -1,6 +1,5 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
-  CONVERSATION_PICTURE_BOUNDS,
   type ConversationMediaType,
   conversationMediaTypeSchema,
   type KeptPicture,
@@ -11,14 +10,13 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
-import { and, eq, exists, inArray, lt, notInArray, sql, sum } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messages } from "../schemas/storage.js";
-import { attachmentBlobPurgeNudged } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -81,54 +79,6 @@ const findByHashes = SqlSchema.findAll({
           and(eq(attachment.conversationId, conversationId), inArray(attachment.sha256, sha256s)),
         ),
     ),
-});
-
-const sumKept = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: Schema.Struct({ kept: Schema.NullOr(Schema.Number) }),
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ kept: sum(attachment.byteCount).mapWith(Number) })
-        .from(attachment)
-        .where(eq(attachment.conversationId, conversationId)),
-    ),
-});
-
-const rollOffOldest = SqlSchema.void({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    held: Schema.Array(Schema.String),
-    over: Schema.Number,
-  }),
-  execute: ({ conversationId, held, over }) =>
-    Database.use((db) => {
-      const oldest = db
-        .select({
-          id: attachment.id,
-          before:
-            sql<number>`sum(${attachment.byteCount}) over (order by ${attachment.createdAt}, ${attachment.id}) - ${attachment.byteCount}`.as(
-              "before",
-            ),
-        })
-        .from(attachment)
-        .where(
-          and(
-            eq(attachment.conversationId, conversationId),
-            held.length === 0 ? undefined : notInArray(attachment.id, [...held]),
-          ),
-        )
-        .as("oldest");
-
-      return db
-        .delete(attachment)
-        .where(
-          inArray(
-            attachment.id,
-            db.select({ id: oldest.id }).from(oldest).where(lt(oldest.before, over)),
-          ),
-        );
-    }),
 });
 
 const touchPictures = SqlSchema.void({
@@ -244,27 +194,6 @@ function lockPictures(conversationId: string): TaskStoreEffect<void> {
   );
 }
 
-function madeRoom(
-  conversationId: string,
-  held: ReadonlyMap<string, KeptPicture>,
-  freshBytes: number,
-): TaskStoreEffect<boolean> {
-  return Effect.gen(function* () {
-    const [summed] = yield* sumKept({ conversationId });
-    const keptBytes = summed?.kept ?? 0;
-    const over = keptBytes + freshBytes - CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION;
-
-    if (over <= 0) return true;
-    const heldBytes = [...held.values()].reduce((total, picture) => total + picture.byteCount, 0);
-
-    if (keptBytes - heldBytes < over) return false;
-    yield* rollOffOldest({ conversationId, held: [...held.values()].map(({ id }) => id), over });
-    yield* attachmentBlobPurgeNudged;
-
-    return true;
-  });
-}
-
 export function keepConversationPictures(
   target: ConversationTarget,
   pictures: readonly PictureToKeep[],
@@ -293,10 +222,6 @@ export function keepConversationPictures(
       }
 
       if (fresh.length > 0) {
-        const freshBytes = fresh.reduce((total, picture) => total + picture.stored.byteCount, 0);
-
-        if (!(yield* madeRoom(conversationId, held, freshBytes))) return Option.none();
-
         const inserted = byHash(
           yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
         );

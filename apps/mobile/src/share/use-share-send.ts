@@ -35,7 +35,7 @@ export function useShareSend(): (sends: readonly ShareSendTo[]) => Promise<reado
           sent(send).then(
             (gone) => (gone ? undefined : to),
             (cause: unknown) => {
-              console.error("A share's write did not go.", cause);
+              console.error("Failed to write the share.", cause);
 
               return to;
             },

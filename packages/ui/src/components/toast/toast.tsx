@@ -89,7 +89,7 @@ export interface ToastChip {
 }
 
 function wordsClass(named: boolean): string {
-  return `ui-toast-words wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
+  return `ui-toast-words text-section wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
 }
 
 const SWIPE_AWAY: ("left" | "right")[] = ["right", "left"];

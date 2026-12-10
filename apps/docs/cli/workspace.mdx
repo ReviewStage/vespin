@@ -1,9 +1,9 @@
 ---
 title: "Workspace"
-description: "vespin workspace, env, github, repo, setup, slack, sentry, integrations, keys, preferences, and models"
+description: "vespin workspace, env, github, repo, setup, slack, sentry, integrations, keys, preferences, models, and skills"
 ---
 
-Manage workspaces and members, environment variables, GitHub, repositories, cloud setup, Slack, Sentry, integrations, keys, and models. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
+Manage workspaces and members, environment variables, GitHub, repositories, cloud setup, Slack, Sentry, integrations, keys, models, and skills. Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
 
 ## vespin workspace list
 
@@ -82,7 +82,7 @@ vespin workspace remove [flags] <member>
 | Argument or flag | What it does |
 | --- | --- |
 | `member string` | The member, by account id or email, as members prints them |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -229,7 +229,7 @@ vespin workspace leave [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Leave without asking; required where stdin is no terminal |
+| `--yes, -y` | Leave without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -250,7 +250,7 @@ vespin workspace transfer [flags] <member>
 | Argument or flag | What it does |
 | --- | --- |
 | `member string` | The admin to hand it to, by account id or email |
-| `--yes, -y` | Hand it over without asking; required where stdin is no terminal |
+| `--yes, -y` | Hand it over without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -270,7 +270,7 @@ vespin workspace delete [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Delete without asking; required where stdin is no terminal |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -327,7 +327,7 @@ vespin env delete [flags] <name>
 | Argument or flag | What it does |
 | --- | --- |
 | `name string` | The variable's name, such as DATABASE_URL |
-| `--yes, -y` | Delete without asking; required where stdin is no terminal |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # Delete it, after you confirm
@@ -393,7 +393,7 @@ vespin github token remove [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # Remove it from a script
@@ -489,6 +489,23 @@ vespin repo ls acme/app
 
 # Everything under src
 vespin repo ls acme/app src -r
+```
+
+## vespin repo skills
+
+List the skills an agent may load by name: the repository's, then your installed ones
+
+```sh
+vespin repo skills [flags] <repository>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `repository string` | The GitHub repository, owner/name |
+
+```sh
+# The skills offered for that repository
+vespin repo skills acme/app
 ```
 
 ## vespin repo issue
@@ -737,7 +754,7 @@ vespin slack disconnect [flags]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # Disconnect without asking
@@ -758,6 +775,83 @@ vespin models
 
 # The model ids alone
 vespin models -q
+```
+
+## vespin skills list
+
+List the skills installed for your agents: the workspace's, then yours
+
+```sh
+vespin skills list [flags]
+```
+
+```sh
+# Every skill here
+vespin skills list
+```
+
+## vespin skills view
+
+Print a skill's `SKILL.md` and list its files
+
+```sh
+vespin skills view [flags] <skill>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `skill string` | The skill, by its id or its name |
+
+```sh
+# Read it
+vespin skills view frontend-design
+```
+
+## vespin skills install
+
+Install skills from GitHub or a skill's text, after previewing them
+
+```sh
+vespin skills install [flags] <source>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `source string` | A GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line, or - for a skill's text on stdin |
+| `--preview` | Print what would be installed, and install nothing |
+| `--scope choice` | personal (yours alone) or workspace (every member's agents) (choices: personal, workspace) |
+| `--skill string` | From a repository, a skill to install by name; repeat it for several. Defaults to the ones the source names, or the one there is |
+| `--name string` | For a skill's text, the name to install it by |
+| `--description string` | For a skill's text, the description to install it by |
+| `--yes` | Install without asking |
+
+```sh
+# List the skills a repository holds
+vespin skills install anthropics/skills --preview
+
+# Install one of them for you alone
+vespin skills install anthropics/skills --skill frontend-design --yes
+
+# Install a skill's text for the workspace
+vespin skills install - --scope workspace --yes < SKILL.md
+```
+
+## vespin skills remove
+
+Remove an installed skill and its files
+
+```sh
+vespin skills remove [flags] <skill>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `skill string` | The skill, by its id or its name |
+| `--yes` | Remove without asking |
+
+```sh
+# Asks first
+vespin skills remove frontend-design
 ```
 
 ## vespin integrations list
@@ -842,7 +936,7 @@ vespin integrations disconnect [flags] <connection>
 | Argument or flag | What it does |
 | --- | --- |
 | `connection string` | The account, by its connection name as list prints it, such as notion |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -876,7 +970,7 @@ vespin sentry disconnect [flags] <installation>
 | Argument or flag | What it does |
 | --- | --- |
 | `installation string` | The installation, by its id as list prints it |
-| `--yes, -y` | Disconnect without asking; required where stdin is no terminal |
+| `--yes, -y` | Disconnect without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm
@@ -971,7 +1065,7 @@ vespin keys remove [flags] <provider>
 | `provider choice` | anthropic or openai |
 | `--plan` | The provider's plan (a Claude setup-token or a ChatGPT sign-in), not its API key |
 | `--id string` | Which one, by the id keys list prints, where several are set (default: the first) |
-| `--yes, -y` | Remove without asking; required where stdin is no terminal |
+| `--yes, -y` | Remove without asking; required when stdin is not a terminal |
 
 ```sh
 # Remove your OpenAI API key

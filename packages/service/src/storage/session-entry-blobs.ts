@@ -206,7 +206,7 @@ interface StoredOut {
   readonly objects: ReadonlyMap<string, string>;
 }
 
-export function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
+function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
   const keyOfText = new Map<string, string>();
 
   const writes = entries.map((entry): SessionEntryWrite => {
@@ -240,7 +240,7 @@ export function storedOutEntries(entries: readonly SessionEntry[]): StoredOut {
 
 const encoder = new TextEncoder();
 
-export const keptSessionBlobs = (objects: ReadonlyMap<string, string>) =>
+const keptSessionBlobs = (objects: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const store = yield* BlobStore;
     yield* holdSessionBlobKeys([...objects.keys()], new Date(yield* Clock.currentTimeMillis));

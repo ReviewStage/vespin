@@ -200,6 +200,8 @@ export function TasksPage({
     chosen: held?.chosenIn(view),
     measured: held?.measuredIn(view),
     column: held?.column,
+    listed,
+    managers,
   };
 
   return (

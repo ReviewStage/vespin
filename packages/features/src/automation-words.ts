@@ -28,7 +28,7 @@ export const AUTOMATION_SAVE_REFUSAL_WORDS = {
   [AUTOMATION_CALL_FAILURE.NO_REPOSITORY]: "Choose the repository whose events start it.",
   [AUTOMATION_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: `${PRODUCT_NAME} cannot reach that repository from this workspace on GitHub.`,
   [AUTOMATION_CALL_FAILURE.INVALID]:
-    "The automation could not be saved as written. Check its schedule and prompt.",
+    "The automation could not be saved as written. Check its schedule, its prompt, and that you can run its model.",
   [AUTOMATION_CALL_FAILURE.NOT_PERMITTED]:
     "Only its creator, or the workspace's owners and admins, can change it.",
 } as const satisfies Record<AutomationCallFailure, string>;

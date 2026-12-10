@@ -55,7 +55,7 @@ export function useQuickAdd(
       planning: false,
       quiet: true,
     }).catch((cause: unknown) => {
-      console.error("A quick add's start did not go.", cause);
+      console.error("Failed to start the quick add.", cause);
 
       return { refused: cause instanceof Error ? cause.message : String(cause) } as const;
     });

@@ -831,7 +831,7 @@ function AppWindow(): React.JSX.Element {
   });
 
   const openIntegrations = useCallback(
-    () => openSettings({ page: SETTINGS_VIEW.INTEGRATIONS }),
+    () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
     [openSettings],
   );
 

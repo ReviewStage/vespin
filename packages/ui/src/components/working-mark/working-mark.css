@@ -1,13 +1,13 @@
 @layer components {
   @container style(--ui-loop-motion: running) {
-    .ui-working-mark {
+    .ui-working-mark[data-frames-loaded] {
       background-color: currentColor;
       mask: var(--ui-working-breath-frames) center / 100% 100% no-repeat;
       will-change: transform;
       contain: paint;
     }
 
-    .ui-working-mark > * {
+    .ui-working-mark[data-frames-loaded] > * {
       visibility: hidden;
     }
   }

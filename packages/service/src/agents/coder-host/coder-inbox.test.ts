@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
@@ -27,7 +28,7 @@ import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbo
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
@@ -35,6 +36,7 @@ import { type InboxAgent, readInboxAttachment, taskInboxItems } from "../../inbo
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { CODER } from "./bounds.js";
 import {
   INBOX_REFUSAL,
   type InboxListResult,
@@ -155,6 +157,24 @@ const input = (value: WireBoundaryInput) => unparsedWire(value);
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
+const sandboxHolding =
+  (path: string, bytes: Uint8Array): InboxSandboxDoor =>
+  () =>
+    Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: (read: { readonly path: string }) =>
+        Promise.resolve(
+          read.path === posix.resolve(CODER.CHECKOUT_PATH, path)
+            ? new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  controller.close();
+                },
+              })
+            : null,
+        ),
+    });
+
 const person = (id: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: id }, { workspace: "acme", repository: null })})`;
 
@@ -248,6 +268,24 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
 
         assert.deepEqual(copies, [shot, plan]);
       }),
+  );
+
+  it.effect("a post keeps on its thread a sound clip of tens of MB from the sandbox", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const clip = mp4Padded(m4aBytes(), 10_000_000);
+      const sandbox = sandboxHolding("clips/voice.m4a", clip);
+      const drawing = { ...QUEUE, body: "![The voice](clips/voice.m4a)" };
+
+      assert.equal((yield* post(agent, drawing, sandbox)).status, ACTION_RESULT_STATUS.ACCEPTED);
+      const item = yield* onlyItem(agent);
+      const [message] = item.thread ?? [];
+      const [, written = ""] = /!\[[^\]]*\]\(<?([^\s)>]+)/u.exec(message?.text ?? "") ?? [];
+      const named = inboxAttachmentOf(written);
+      const kept = yield* readInboxAttachment(agent.userId, item.id, named?.attachmentId ?? "");
+
+      assert.equal(blobs.bytesOf(Option.getOrThrow(kept).body).byteLength, clip.byteLength);
+    }),
   );
 
   it.effect(

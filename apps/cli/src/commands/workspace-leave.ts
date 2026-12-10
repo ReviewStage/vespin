@@ -17,7 +17,7 @@ const LEAVE_REFUSAL_WORDS = {
 const TRANSFER_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner may hand it over, to one of its admins, and never your own first workspace.",
-  [HOSTED_API_ERROR.NOT_FOUND]: "That account is no member of the workspace.",
+  [HOSTED_API_ERROR.NOT_FOUND]: "That account is not a member of the workspace.",
 } as const;
 
 const DELETE_REFUSAL_WORDS = {
@@ -37,7 +37,7 @@ const yesFlag = (doing: string) =>
   Flag.Boolean("yes").pipe(
     Flag.withAlias("y"),
     Flag.withDefault(false),
-    Flag.withDescription(`${doing} without asking; required where stdin is no terminal`),
+    Flag.withDescription(`${doing} without asking; required when stdin is not a terminal`),
   );
 
 export const workspaceLeaveCommand = Command.make("leave", { yes: yesFlag("Leave") }, ({ yes }) =>

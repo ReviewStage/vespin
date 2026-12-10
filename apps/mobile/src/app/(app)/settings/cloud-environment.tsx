@@ -61,10 +61,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const SIZE_OPTIONS = SANDBOX_VCPU_SIZES.map((vcpus) => ({
   id: String(vcpus),
-  label:
-    vcpus === SANDBOX_SIZE.VCPUS
-      ? `${sandboxSizeWords(vcpus)} (${SANDBOX_SIZE_WORDS.DEFAULT})`
-      : sandboxSizeWords(vcpus),
+  label: sandboxSizeWords(vcpus),
 }));
 
 function changerWords(
@@ -213,7 +210,9 @@ function CloudEnvironmentPage({
   );
 
   const retried = (retry: Promise<void>) =>
-    void retry.catch((cause: unknown) => console.error("Reading it again did not go.", cause));
+    void retry.catch((cause: unknown) =>
+      console.error("Failed to refetch the cloud environment.", cause),
+    );
 
   const size = heldSectionRead(heldSize, () =>
     retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),

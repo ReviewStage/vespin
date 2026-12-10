@@ -102,6 +102,7 @@ import {
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
 import { MESSAGE_AGENT_TOOL, runMessageAgent } from "../coder-host/agent-message.js";
+import { REACT_TO_AGENT_TOOL, runReactToAgent } from "../coder-host/agent-react.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -236,6 +237,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
+  readonly deferredFor?: ToolGate;
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -251,7 +253,7 @@ interface ToolSpec<Name extends string> {
 
 type Served = Pick<
   CatalogTool,
-  "gates" | "alwaysLoad" | "content" | "watched" | "refused" | "variant"
+  "gates" | "alwaysLoad" | "deferredFor" | "content" | "watched" | "refused" | "variant"
 >;
 
 function served<const Name extends string>(
@@ -373,7 +375,6 @@ function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValu
     browserSession: session,
     conversationId: admitted.target.conversationId,
     transcript: admitted.target,
-    openSandbox: () => Promise.resolve(),
   };
 
   return runBrowserTool(call, input);
@@ -469,6 +470,7 @@ const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 const CATALOG = [
   served(INBOX_TOOLS.POST, postThreadDoor, {
     ...OWN_THREADS_LOADED,
+    deferredFor: TOOL_GATE.MANAGER,
     variant: (_experiments, open) =>
       open.has(TOOL_GATE.MANAGER)
         ? MANAGER_POST_THREAD_TOOL
@@ -535,6 +537,7 @@ const CATALOG = [
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, LOADED),
+  agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(ADD_SUGGESTION_TOOL, runAddSuggestion, {
     gates: [TOOL_GATE.TASK, TOOL_GATE.REPLY_BUTTONS],
     alwaysLoad: true,
@@ -647,6 +650,12 @@ export function listedTool(
   const spec = tool.variant(standing.experiments, standing.open);
 
   return { description: spec.description, inputSchema: emitJsonSchema(spec.inputSchema) };
+}
+
+export function loadsFirst(tool: CatalogTool, standing: AgentStanding): boolean {
+  if (tool.alwaysLoad !== true) return false;
+
+  return tool.deferredFor === undefined || !standing.open.has(tool.deferredFor);
 }
 
 export function offeredTools(standing: AgentStanding): readonly CatalogTool<ServedTool>[] {

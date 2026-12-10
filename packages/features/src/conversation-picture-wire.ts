@@ -3,11 +3,10 @@ import type { ProviderMetadata } from "ai";
 import { Schema as EffectSchema, Option } from "effect";
 import { AUDIO_TYPE, type AudioType } from "./audio-signature.js";
 import { INBOX_IMAGE_TYPE } from "./inbox-wire.js";
-import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const CONVERSATION_PICTURE_BOUNDS = {
-  MAX_BYTES: MAX_VIDEO_BYTES,
-  MAX_BYTES_PER_CONVERSATION: 200_000_000,
+  MAX_IMAGE_BYTES: 4_000_000,
   MAX_PER_CALL: 20,
 } as const;
 

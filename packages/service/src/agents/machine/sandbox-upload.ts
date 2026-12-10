@@ -4,7 +4,7 @@ export const UPLOAD_URL_VARIABLE = "VESPIN_UPLOAD_URL";
 
 const SANDBOX_UPLOAD_EXIT = { NO_FILE: 3 } as const;
 
-const UPLOAD_SECONDS = 60;
+const UPLOAD_SECONDS = 200;
 
 export const UPLOAD_FUNCTION = [
   "upload() {",

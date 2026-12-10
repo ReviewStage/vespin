@@ -7,6 +7,7 @@ import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -59,6 +60,7 @@ import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import { workspacePreference } from "../schemas/workspace-preference.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -242,6 +244,10 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+});
+
+export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
+  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -600,7 +606,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
-  ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
@@ -825,6 +830,11 @@ export const agentDelegationSync = defineSyncTable(agentDelegationTable, {
   ],
 });
 
+export const workspacePreferenceSync = defineSyncTable(workspacePreference, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspacePreference.organizationId }],
+  log: LOG.EVERY,
+});
+
 export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
   topics: [{ kind: TOPIC.WORKSPACE, column: workspaceSandboxSize.organizationId }],
   log: LOG.EVERY,
@@ -858,6 +868,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   personalWorkspaceSync,
   workspaceFormerSlugSync,
   workspaceExperimentSync,
+  workspacePreferenceSync,
   workspaceSandboxSizeSync,
   workspaceInstallScriptSync,
   workspaceRepositorySetupSync,
@@ -887,6 +898,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
+  agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,

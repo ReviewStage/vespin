@@ -22,8 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Lint and repository checks
-            command: ./scripts/check.sh --without typecheck --without export:ios --without smoke --without test
+          - name: Lint
+            command: pnpm check --without typecheck --without export:ios --without smoke --without test
+          - name: Repository and migration checks
+            command: ./scripts/repository-and-migration-checks.sh
           - name: TypeScript checks
             command: pnpm check --without lint --without knip --without export:ios --without test
           - name: iOS bundle
@@ -49,16 +51,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slice: service 1/4
-            task: test:vitest --filter=@repo/service -- --shard=1/4
-          - slice: service 2/4
-            task: test:vitest --filter=@repo/service -- --shard=2/4
-          - slice: service 3/4
-            task: test:vitest --filter=@repo/service -- --shard=3/4
-          - slice: service 4/4
-            task: test:vitest --filter=@repo/service -- --shard=4/4
-          - slice: panel, web and database
-            task: test:vitest --filter=@repo/panel --filter=@repo/web --filter=@repo/database
+          - slice: service 1/6
+            task: test:vitest --filter=@repo/service -- --shard=1/6
+          - slice: service 2/6
+            task: test:vitest --filter=@repo/service -- --shard=2/6
+          - slice: service 3/6
+            task: test:vitest --filter=@repo/service -- --shard=3/6
+          - slice: service 4/6
+            task: test:vitest --filter=@repo/service -- --shard=4/6
+          - slice: service 5/6
+            task: test:vitest --filter=@repo/service -- --shard=5/6
+          - slice: service 6/6
+            task: test:vitest --filter=@repo/service -- --shard=6/6
+          - slice: panel 1/2
+            task: test:vitest --filter=@repo/panel -- --shard=1/2
+          - slice: panel 2/2
+            task: test:vitest --filter=@repo/panel -- --shard=2/2
+          - slice: web
+            task: test:vitest --filter=@repo/web
+          - slice: database
+            task: test:vitest --filter=@repo/database
           - slice: the rest
             task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
     steps:

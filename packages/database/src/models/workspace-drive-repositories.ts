@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { union } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -25,6 +25,25 @@ const findRepositories = SqlSchema.findAll({
           and(
             eq(workspaceDriveRepository.organizationId, organizationId),
             isNull(workspaceDriveRepository.failure),
+          ),
+        )
+        .orderBy(asc(workspaceDriveRepository.repository)),
+    ),
+});
+
+const findStale = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, before: Schema.Date }),
+  Result: Schema.Struct({ repository: Schema.String }),
+  execute: ({ organizationId, before }) =>
+    Database.use((db) =>
+      db
+        .select({ repository: workspaceDriveRepository.repository })
+        .from(workspaceDriveRepository)
+        .where(
+          and(
+            eq(workspaceDriveRepository.organizationId, organizationId),
+            isNull(workspaceDriveRepository.failure),
+            lt(workspaceDriveRepository.addedAt, before),
           ),
         )
         .orderBy(asc(workspaceDriveRepository.repository)),
@@ -138,6 +157,15 @@ export function workspaceDriveRepositories(
   organizationId: string,
 ): AgentStoreEffect<readonly string[]> {
   return Effect.map(findRepositories(organizationId), (rows) => rows.map((row) => row.repository));
+}
+
+export function staleWorkspaceDriveRepositories(
+  organizationId: string,
+  before: Date,
+): AgentStoreEffect<readonly string[]> {
+  return Effect.map(findStale({ organizationId, before }), (rows) =>
+    rows.map((row) => row.repository),
+  );
 }
 
 export function recordWorkspaceDriveRepositories(

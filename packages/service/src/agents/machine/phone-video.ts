@@ -1,4 +1,8 @@
-import { mp4IsSoundOnly, PHONE_VIDEO_BOUNDS, streamableMp4 } from "@repo/features/video-signature";
+import {
+  MAX_MEDIA_FILE_BYTES,
+  mp4IsSoundOnly,
+  streamableMp4,
+} from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import {
   type SandboxUpload,
@@ -22,7 +26,7 @@ const PHONE_AUDIO_SCRIPT_NAME = "phone-audio";
 
 const AUDIO_ENCODINGS = ["128k", "64k", "32k"] as const;
 
-const ENCODE_SECONDS = 60;
+const ENCODE_SECONDS = 120;
 
 const ENCODINGS = [
   { crf: 28, scale: "trunc(iw/2)*2:trunc(ih/2)*2" },
@@ -67,13 +71,7 @@ const PHONE_AUDIO_SCRIPT = [
 export function phoneVideoAsk(path: string): CommandAsk {
   return {
     command: "bash",
-    args: [
-      "-c",
-      PHONE_VIDEO_SCRIPT,
-      PHONE_VIDEO_SCRIPT_NAME,
-      path,
-      String(PHONE_VIDEO_BOUNDS.MAX_BYTES),
-    ],
+    args: ["-c", PHONE_VIDEO_SCRIPT, PHONE_VIDEO_SCRIPT_NAME, path, String(MAX_MEDIA_FILE_BYTES)],
   };
 }
 
@@ -81,7 +79,7 @@ export function phoneVideoOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint
   if (run.exitCode !== 0) return undefined;
   const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
 
-  if (bytes.byteLength > PHONE_VIDEO_BOUNDS.MAX_BYTES || !streamableMp4(bytes)) return undefined;
+  if (bytes.byteLength > MAX_MEDIA_FILE_BYTES || !streamableMp4(bytes)) return undefined;
 
   return bytes;
 }
@@ -89,13 +87,7 @@ export function phoneVideoOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint
 export function phoneAudioAsk(path: string): CommandAsk {
   return {
     command: "bash",
-    args: [
-      "-c",
-      PHONE_AUDIO_SCRIPT,
-      PHONE_AUDIO_SCRIPT_NAME,
-      path,
-      String(PHONE_VIDEO_BOUNDS.MAX_BYTES),
-    ],
+    args: ["-c", PHONE_AUDIO_SCRIPT, PHONE_AUDIO_SCRIPT_NAME, path, String(MAX_MEDIA_FILE_BYTES)],
   };
 }
 
@@ -103,7 +95,7 @@ export function phoneAudioOf(run: Pick<CommandRun, "exitCode" | "stdout">): Uint
   if (run.exitCode !== 0) return undefined;
   const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
 
-  if (bytes.byteLength > PHONE_VIDEO_BOUNDS.MAX_BYTES || !mp4IsSoundOnly(bytes)) return undefined;
+  if (bytes.byteLength > MAX_MEDIA_FILE_BYTES || !mp4IsSoundOnly(bytes)) return undefined;
 
   return bytes;
 }
@@ -118,7 +110,7 @@ export function phoneVideoUploadAsk(path: string, upload: SandboxUpload): Comman
       PHONE_VIDEO_SCRIPT,
       PHONE_VIDEO_SCRIPT_NAME,
       path,
-      String(PHONE_VIDEO_BOUNDS.MAX_BYTES),
+      String(MAX_MEDIA_FILE_BYTES),
       ...parts.headers,
     ],
     env: parts.env,
@@ -135,7 +127,7 @@ export function phoneAudioUploadAsk(path: string, upload: SandboxUpload): Comman
       PHONE_AUDIO_SCRIPT,
       PHONE_AUDIO_SCRIPT_NAME,
       path,
-      String(PHONE_VIDEO_BOUNDS.MAX_BYTES),
+      String(MAX_MEDIA_FILE_BYTES),
       ...parts.headers,
     ],
     env: parts.env,

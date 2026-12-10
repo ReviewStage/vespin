@@ -277,7 +277,9 @@ const managerChatThreadSummaryFields = {
 
 export const slackMirroredField = {
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
 
 const MESSAGES = liveRows({
@@ -362,11 +364,12 @@ export interface ManagerChatThreadSummary {
 
 export type ManagerChatLiveMessage = Omit<
   ManagerChatLiveRow,
-  ReactionLists | ThreadLists | "slackThreadUrl"
+  ReactionLists | ThreadLists | "slackThreadUrl" | "slackAuthorPicture"
 > & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackThreadUrl?: string;
+  readonly slackAuthorPicture?: string;
 };
 
 export interface ManagerChatPageView {
@@ -412,6 +415,8 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.String),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.String),
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -522,6 +527,13 @@ function threadSummaryOf({
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
 }
 
+function slackWrittenOf<Rest extends object>(
+  rest: Rest,
+  slackWritten: boolean | undefined,
+): Rest & { readonly slackWritten?: true } {
+  return slackWritten === true ? { ...rest, slackWritten: true as const } : rest;
+}
+
 function slackMarkOf<Rest extends object>(
   rest: Rest,
   slackMirrored: boolean | undefined,
@@ -535,13 +547,33 @@ function slackMarkOf<Rest extends object>(
     : { ...marked, slackThreadUrl };
 }
 
+function slackPictureOf<Rest extends object>(
+  rest: Rest,
+  slackAuthorPicture: string | null | undefined,
+): Rest & { readonly slackAuthorPicture?: string } {
+  return slackAuthorPicture === undefined || slackAuthorPicture === null
+    ? rest
+    : { ...rest, slackAuthorPicture };
+}
+
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists | PinFields | "slackMirrored" | "slackThreadUrl"> & {
+): Omit<
+  Row,
+  | ReactionLists
+  | ThreadLists
+  | PinFields
+  | "slackMirrored"
+  | "slackThreadUrl"
+  | "slackAuthorPicture"
+  | "slackWritten"
+> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackMirrored?: true;
   readonly slackThreadUrl?: string;
+  readonly slackWritten?: true;
+  readonly slackAuthorPicture?: string;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
   readonly pinnedById?: string | null;
@@ -563,6 +595,8 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     askedReplyIds,
     slackMirrored,
     slackThreadUrl,
+    slackWritten,
+    slackAuthorPicture,
     pinnedAt,
     pinnedByName,
     pinnedById,
@@ -589,7 +623,11 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const marked = slackMarkOf(rest, slackMirrored, slackThreadUrl);
+  const marked = slackWrittenOf(
+    slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
+    slackWritten,
+  );
+
   const message = thread === undefined ? marked : { ...marked, thread };
 
   if (reactionKinds === undefined) return message;

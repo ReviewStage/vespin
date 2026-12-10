@@ -19,6 +19,7 @@ import {
   recordLiveActivityRefreshDue,
   releaseLiveActivityStart,
 } from "@repo/database/models/live-activity-store";
+import { listAgentRequesters } from "@repo/database/models/origins";
 import { PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   LIVE_ACTIVITY_ATTRIBUTES_TYPE,
@@ -742,6 +743,35 @@ export function refreshLiveActivity(
   cause: LiveActivityCause,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.asVoid(refreshedAndArmed(userId, cause));
+}
+
+function refreshedOrLogged(userId: string): Effect.Effect<void, never, DatabaseServices> {
+  return refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a live activity was not refreshed: ${failure._tag}`),
+    ),
+  );
+}
+
+export function refreshLiveActivitiesOfTurn(turn: {
+  readonly userId: string;
+  readonly conversationId: string;
+}): Effect.Effect<void, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    yield* refreshedOrLogged(turn.userId);
+
+    const requesters = yield* listAgentRequesters(turn.conversationId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(Effect.logWarning(`a turn's requesters were not read: ${failure._tag}`), []),
+      ),
+    );
+
+    yield* Effect.forEach(
+      requesters.filter((userId) => userId !== turn.userId),
+      refreshedOrLogged,
+      { discard: true },
+    );
+  });
 }
 
 export const liveActivityDueCheck: DueCheckHandler = {

@@ -5,6 +5,7 @@ export const SANDBOX_RELEASE = {
   PATH: "/api/agents/sandbox-releases",
   MAX_DURATION_SECONDS: 60,
   UNUSED_FOR: Duration.days(7),
+  ARCHIVED_FOR: Duration.hours(1),
   SWEEP_LIMIT: 50,
   RETENTION: Duration.hours(1),
   FAILED_AGAIN: Duration.minutes(1),
