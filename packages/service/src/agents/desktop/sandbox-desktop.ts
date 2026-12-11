@@ -12,7 +12,7 @@ import {
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
-const SANDBOX_DESKTOP = {
+export const SANDBOX_DESKTOP = {
   DISPLAY: 78,
   WIDTH: 1280,
   HEIGHT: 800,
@@ -26,7 +26,7 @@ const SANDBOX_DESKTOP = {
   SCROLL_DELAY_MS: 30,
 } as const;
 
-const DESKTOP_ELECTRON_FLAGS = [
+export const DESKTOP_ELECTRON_FLAGS = [
   "--no-sandbox",
   "--disable-gpu",
   "--disable-dev-shm-usage",
@@ -209,7 +209,6 @@ const UNREACHABLE_MESSAGE = {
     "the desktop in the agent's sandbox is still starting; try again in a minute",
 } as const satisfies Record<DesktopUnreachableReason, string>;
 
-/** @public */
 export class DesktopUnreachable extends Data.TaggedError("DesktopUnreachable")<{
   readonly reason: DesktopUnreachableReason;
 }> {
@@ -234,7 +233,6 @@ const REFUSAL_MESSAGE = {
   [DESKTOP_REFUSAL.FAILED]: (subject: string) => `the desktop could not ${subject}`,
 } as const satisfies Record<DesktopRefusalReason, (subject: string) => string>;
 
-/** @public */
 export class DesktopRefused extends Data.TaggedError("DesktopRefused")<{
   readonly reason: DesktopRefusalReason;
   readonly subject: string;
@@ -253,7 +251,6 @@ export interface DesktopStanding {
   readonly electronFlags: readonly string[];
 }
 
-/** @public */
 export interface DesktopWindow {
   readonly id: string;
   readonly pid: number;
@@ -261,7 +258,6 @@ export interface DesktopWindow {
   readonly title: string;
 }
 
-/** @public */
 export interface DesktopPoint {
   readonly x: number;
   readonly y: number;
@@ -278,7 +274,6 @@ export interface DesktopShot {
   readonly bounds: DesktopBounds;
 }
 
-/** @public */
 export const DESKTOP_BUTTON_EDGE = { DOWN: "down", UP: "up" } as const;
 
 /** @public */
@@ -319,7 +314,6 @@ export interface SandboxDesktopService {
   readonly pressKey: (sessionId: string, key: string) => Effect.Effect<void, DesktopFailure>;
 }
 
-/** @public */
 export class SandboxDesktop extends Context.Service<SandboxDesktop, SandboxDesktopService>()(
   "SandboxDesktop",
 ) {}
@@ -509,7 +503,6 @@ export function sandboxDesktopOver(
   };
 }
 
-/** @public */
 export const sandboxDesktopServices: Layer.Layer<SandboxDesktop, never, Sandbox | AgentImage> =
   Layer.effect(
     SandboxDesktop,
