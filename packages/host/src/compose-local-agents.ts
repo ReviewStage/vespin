@@ -937,8 +937,7 @@ export function composeLocalAgents(
 
                   return yield* launched(agentId, line, claimed.secrets, agentScope);
                 }).pipe(Effect.ensuring(Effect.sync(() => starting.delete(line.id))));
-              case DEVICE_AGENT_LINE_KIND.MESSAGE:
-              case DEVICE_AGENT_LINE_KIND.RETUNE: {
+              case DEVICE_AGENT_LINE_KIND.MESSAGE: {
                 const text = decodeStdin(line.payload);
                 const runner = runners.get(agentId);
 

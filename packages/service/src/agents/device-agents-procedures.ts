@@ -4,7 +4,6 @@ import { readAgent } from "@repo/database/models/agent-store";
 import {
   answerDeviceAgentRequest,
   claimDeviceAgentRequest,
-  liveDeviceAgents,
   openDeviceAgentLaunches,
   stepDeviceAgentLaunch,
 } from "@repo/database/models/device-agent-store";
@@ -330,15 +329,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const release = newerReleaseFor(context.request);
 
       return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
-    }),
-    liveAgents: deviceAgents.liveAgents.effect(function* ({ context, input }) {
-      yield* followed(context, input.deviceId);
-
-      const agentIds = yield* hostedStoreOrUnavailable(
-        liveDeviceAgents(context.userId, input.deviceId),
-      );
-
-      return { agentIds };
     }),
     lines: deviceAgents.lines.effect(function* ({ context, input }) {
       yield* followed(context, input.deviceId);

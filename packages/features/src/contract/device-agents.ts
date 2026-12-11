@@ -11,7 +11,6 @@ import {
   deviceAgentDoneAnswerSchema,
   deviceAgentLineClaimAnswerSchema,
   deviceAgentLinesAnswerSchema,
-  deviceAgentLiveAgentsAnswerSchema,
   deviceAgentRegisterRequestSchema,
   deviceAgentRequestClaimAnswerSchema,
   deviceAgentRequestsAnswerSchema,
@@ -87,10 +86,6 @@ export const deviceAgentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE }))
     .input(exactInput(deviceAgentBeatRequestSchema))
     .output(EffectSchema.flip(deviceAgentBeatAnswerSchema)),
-  liveAgents: deviceProcedure
-    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_LIVE_AGENTS }))
-    .input(deviceAgentDeviceRequestSchema)
-    .output(EffectSchema.flip(deviceAgentLiveAgentsAnswerSchema)),
   lines: deviceProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_LINES }))
     .input(deviceAgentDeviceRequestSchema)

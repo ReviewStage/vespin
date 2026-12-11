@@ -26,7 +26,6 @@ export const DEVICE_AGENT_LINE_KIND = {
   LAUNCH: "launch",
   MESSAGE: "message",
   STOP: "stop",
-  RETUNE: "retune",
   FILES: "files",
   DISCARD: "discard",
   RESTORE: "restore",
@@ -448,10 +447,6 @@ export const deviceAgentBeatAnswerSchema = EffectSchema.Struct({
   done: EffectSchema.Literal(true),
   openLaunches: EffectSchema.Array(wireUuidSchema),
   release: EffectSchema.optionalKey(deviceAgentReleaseSchema),
-});
-
-export const deviceAgentLiveAgentsAnswerSchema = EffectSchema.Struct({
-  agentIds: EffectSchema.Array(wireUuidSchema),
 });
 
 export const deviceAgentLinesAnswerSchema = EffectSchema.Struct({
