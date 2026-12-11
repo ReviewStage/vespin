@@ -1,4 +1,5 @@
 import {
+  CAPTION_CHIPS_PLACE,
   CaptionChips,
   CommentsIcon,
   DocumentIcon,
@@ -17,8 +18,12 @@ function press(): void {}
 function CaptionChipsExample(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="caption-chips-from" title="Where a thing came from">
-        <CaptionChips glyph={<CornerUpLeftIcon />} lead="From your message">
+      <CatalogSection id="caption-chips-from" title="Heading a thread, where it came from">
+        <CaptionChips
+          place={CAPTION_CHIPS_PLACE.HEADS_THREAD}
+          glyph={<CornerUpLeftIcon />}
+          lead="From your message"
+        >
           <InlineRef
             look={INLINE_REF_LOOK.PILL}
             glyph={<CommentsIcon />}

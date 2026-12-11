@@ -4,7 +4,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { clippedWords } from "@repo/features/markdown-plain-text";
 import { plainWords } from "@repo/features/plain-words";
 import { heldValue } from "@repo/host/held-read";
-import { CaptionChips } from "@repo/ui";
+import { CAPTION_CHIPS_PLACE, CaptionChips } from "@repo/ui";
 import { CornerUpLeftIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
@@ -67,6 +67,7 @@ function FromOwnMessage({
 
   return (
     <CaptionChips
+      place={CAPTION_CHIPS_PLACE.HEADS_THREAD}
       glyph={<CornerUpLeftIcon />}
       lead={<ReplayUnmask>{FROM_LEAD_WORDS}</ReplayUnmask>}
       data-thread-from-message=""
