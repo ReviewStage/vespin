@@ -16,7 +16,6 @@ type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 interface MaintenanceSweeps {
   republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
-  resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
   releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
   refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
@@ -38,7 +37,6 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 interface MaintenanceSweepAnswer {
   republished: Swept<number>;
   keptUp: Swept<number>;
-  resumed: Swept<number>;
   heldPushes: Swept<number>;
   liveActivities: Swept<number>;
   awayHosts: Swept<number>;
@@ -107,9 +105,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
       sweeps.keepSandboxesUp(now, late),
-    ),
-    resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.resumeWaitedTurns(now, late),
     ),
     heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
       sweeps.releaseHeldPushes(now, late),

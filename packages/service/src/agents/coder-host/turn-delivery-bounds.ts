@@ -1,5 +1,6 @@
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration } from "effect";
+import { MAINTENANCE_RECONCILE } from "../../maintenance/maintenance-bounds.js";
 
 export const TURN_DELIVERY = {
   TOPIC: "agent-turns",
@@ -14,4 +15,8 @@ export const TURN_DELIVERY = {
   REPUBLISH_AFTER: Duration.minutes(1),
   REPUBLISH_LIMIT: 100,
   REPUBLISH_CONCURRENCY: 10,
+  WAITED_PICKUP_WITHIN: Duration.sum(
+    Duration.millis(TURN_DEADLINE.PICKUP_MS),
+    Duration.sum(MAINTENANCE_RECONCILE.PERIOD, MAINTENANCE_RECONCILE.TIMER_GRACE),
+  ),
 } as const;
