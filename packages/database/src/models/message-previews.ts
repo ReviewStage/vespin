@@ -17,6 +17,7 @@ const LinkedMessageSchema = Schema.Struct({
   authorName: Schema.NullOr(Schema.String),
   text: Schema.String,
   createdAt: InstantColumnSchema,
+  threadId: Schema.NullOr(Schema.String),
   threadTitle: Schema.NullOr(Schema.String),
 });
 
@@ -50,10 +51,15 @@ const findLinkedMessage = SqlSchema.findAll({
       db
         .select({
           author: inboxMessage.author,
-          userId: inboxMessage.userId,
-          authorName: sql<string | null>`coalesce(${inboxMessage.authorName}, ${user.name})`,
+          userId: sql<
+            string | null
+          >`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`,
+          authorName: sql<
+            string | null
+          >`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, ${user.name})`,
           text: inboxMessage.text,
           createdAt: inboxMessage.createdAt,
+          threadId: inboxItem.id,
           threadTitle: inboxItem.title,
         })
         .from(inboxMessage)

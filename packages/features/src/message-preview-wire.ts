@@ -11,10 +11,7 @@ export const MESSAGE_PREVIEW_SOURCE = {
   THREAD: "thread",
 } as const;
 
-export type MessagePreviewSource =
-  (typeof MESSAGE_PREVIEW_SOURCE)[keyof typeof MESSAGE_PREVIEW_SOURCE];
-
-export const messagePreviewSchema = EffectSchema.Struct({
+const messagePreviewSchema = EffectSchema.Struct({
   authorKind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.AGENT),
   authorUserId: EffectSchema.optionalKey(EffectSchema.String),
   authorName: EffectSchema.String,
@@ -24,6 +21,7 @@ export const messagePreviewSchema = EffectSchema.Struct({
     MESSAGE_PREVIEW_SOURCE.CHAT,
   ),
   sourceName: EffectSchema.String,
+  sourceId: EffectSchema.optionalKey(EffectSchema.String),
   text: EffectSchema.String,
   cut: EffectSchema.optionalKey(EffectSchema.Boolean),
 });

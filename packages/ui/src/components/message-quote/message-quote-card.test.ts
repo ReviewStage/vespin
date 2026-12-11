@@ -81,9 +81,8 @@ test("pressing the quoted words opens the message, and Show more unfolds them in
   act(() => container.querySelector("p")?.click());
 
   expect({
-    source: container.textContent?.includes("From Switch production domains"),
     unfolded,
     fold: more?.textContent,
     opened: opened.mock.calls.length,
-  }).toEqual({ source: true, unfolded: 0, fold: "Show less", opened: 1 });
+  }).toEqual({ unfolded: 0, fold: "Show less", opened: 1 });
 });

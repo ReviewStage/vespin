@@ -442,6 +442,8 @@ export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
 
+export * from "./components/show-more-row/words-fold.js";
+
 export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";

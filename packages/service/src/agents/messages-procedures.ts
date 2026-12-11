@@ -354,6 +354,7 @@ function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePreview {
     sourceKind:
       linked.threadTitle === null ? MESSAGE_PREVIEW_SOURCE.CHAT : MESSAGE_PREVIEW_SOURCE.THREAD,
     sourceName: linked.threadTitle ?? agentName(agent),
+    ...(linked.threadId === null ? undefined : { sourceId: linked.threadId }),
     text,
     ...(text.length < linked.text.length ? { cut: true } : undefined),
   };
