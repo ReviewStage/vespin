@@ -19,6 +19,7 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { useThreadDrafted } from "../composer-drafts.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
 import { selectManagerChat, selectManagerChatThread, useAppStateSlice } from "../use-app-state.js";
@@ -108,8 +109,9 @@ export function ThreadSummary({
   const messages = [root, ...ids];
   const mark = useThreadMark(agentId, messages);
   const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh);
+  const drafted = useThreadDrafted(agentId, root);
 
-  if (count === 0 && mark?.tone !== STATUS_TONE.ATTENTION) return null;
+  if (count === 0 && !drafted && mark?.tone !== STATUS_TONE.ATTENTION) return null;
 
   return (
     <ThreadReplies
@@ -118,6 +120,7 @@ export function ThreadSummary({
       faces={replierFaces(repliers, face)}
       open={open}
       mark={mark}
+      drafted={drafted}
       onOpen={onOpen}
     />
   );

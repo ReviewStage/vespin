@@ -1,8 +1,14 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
-import { CHAT_NEW_WORDS, CHAT_THREAD_WORDS, repliesWords } from "@repo/features/manager-chat-view";
+import {
+  CHAT_NEW_WORDS,
+  CHAT_THREAD_WORDS,
+  repliesWords,
+  threadButtonWords,
+} from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
+import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
@@ -175,10 +181,12 @@ export function ThreadReplies({
   open = false,
   mark,
   lastAt,
+  drafted = false,
   onOpen,
 }: {
   count: number;
   mark?: MetaReasonValue | undefined;
+  drafted?: boolean | undefined;
   lastAt?: number | undefined;
   faces: readonly ReactNode[];
   open?: boolean | undefined;
@@ -202,15 +210,16 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          {count === 0 && mark !== undefined ? (
+          {count === 0 && mark !== undefined && !drafted ? (
             <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
               <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
               <MetaReasonWords reason={mark} />
             </span>
           ) : (
             <>
-              <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-                {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
+                {drafted && count === 0 ? <PencilLineIcon aria-hidden="true" /> : null}
+                {threadButtonWords(count, drafted)}
               </span>
               {mark === undefined ? null : (
                 <span className="min-w-0 overflow-hidden whitespace-nowrap">

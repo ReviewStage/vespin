@@ -1122,6 +1122,18 @@ export function useDraftWriter(): DraftWriter {
   return DRAFT_WRITER;
 }
 
+export function useThreadDrafted(agentId: string, root: string): boolean {
+  return useSelector(draftsStore, (drafts) =>
+    drafts.some(
+      (kept) =>
+        kept.place.kind === DRAFT_PLACE.AGENT &&
+        kept.place.agentId === agentId &&
+        kept.place.thread === root &&
+        holds(kept),
+    ),
+  );
+}
+
 export function useDraftedAgents(): readonly string[] {
   return useSelector(draftsStore, draftedAgents, { compare: Equal.equals });
 }
