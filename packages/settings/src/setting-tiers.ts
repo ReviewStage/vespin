@@ -3,10 +3,19 @@ import {
   INTEGRATION_PROVIDER_LIST,
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
+import { effortLabel } from "@repo/features/model-effort";
+import { modelLabel } from "@repo/features/model-label";
 import { sandboxSizeWords } from "@repo/features/sandbox-size";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { HOST_CAPABILITY } from "./capabilities.js";
-import { NO_EXPERIMENTS } from "./experiments.js";
+import {
+  EXPERIMENT_SCOPE,
+  type Experiment,
+  type ExperimentEntry,
+  LISTED_EXPERIMENTS,
+  NO_EXPERIMENTS,
+} from "./experiments.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
 import {
   ACCOUNT_PREFERENCE_FIELDS,
@@ -24,6 +33,7 @@ import {
 import {
   ANCHORED_SETTING,
   type AnchoredSetting,
+  EXPERIMENT_ANCHOR,
   type ManagingRole,
   SETTINGS_SEARCH_ROW,
 } from "./settings-anchors.js";
@@ -52,6 +62,8 @@ export interface TieredSetting {
   readonly place: SettingPlace;
   readonly role?: ManagingRole;
   readonly options?: readonly SettingOption[];
+  readonly handOff?: string;
+  readonly experiment?: Experiment;
 }
 
 export type SettingValue = string | number | boolean;
@@ -98,11 +110,12 @@ function schemaSetting(field: AppSettingField): readonly TieredSetting[] {
   ];
 }
 
-function anchoredSetting([anchor, row]: readonly [string, AnchoredSetting]): TieredSetting {
+function anchoredSetting([key, row]: readonly [string, AnchoredSetting]): TieredSetting {
+  const anchor = row.anchor ?? key;
   const section = Object.values(SETTINGS_SECTION).find((each) => each === anchor);
 
   return {
-    key: anchor,
+    key,
     label: row.label,
     tier: row.tier,
     reach: SETTING_REACH.ROW,
@@ -111,6 +124,21 @@ function anchoredSetting([anchor, row]: readonly [string, AnchoredSetting]): Tie
       anchor,
     },
     ...(row.role === undefined ? undefined : { role: row.role }),
+    ...(row.handOff === undefined ? undefined : { handOff: row.handOff }),
+  };
+}
+
+function experimentSetting(entry: ExperimentEntry): TieredSetting {
+  const anchor = EXPERIMENT_ANCHOR[entry.key];
+
+  return {
+    key: anchor,
+    label: entry.name,
+    tier: SETTING_TIER.ASK,
+    reach: SETTING_REACH.ROW,
+    place: { link: { page: SETTINGS_PAGE.EXPERIMENTAL }, anchor },
+    ...(entry.scope === EXPERIMENT_SCOPE.WORKSPACE ? { role: WORKSPACE_ROLE.ADMIN } : undefined),
+    experiment: entry.key,
   };
 }
 
@@ -127,6 +155,7 @@ function integrationSetting(provider: IntegrationProvider): TieredSetting {
 export const TIERED_SETTINGS: readonly TieredSetting[] = [
   ...APP_SETTING_FIELDS.flatMap(schemaSetting),
   ...Object.entries<AnchoredSetting>(ANCHORED_SETTING).map(anchoredSetting),
+  ...LISTED_EXPERIMENTS.map(experimentSetting),
   ...INTEGRATION_PROVIDER_LIST.map(integrationSetting),
 ];
 
@@ -152,6 +181,10 @@ export function settingValueLabel(key: string, value: SettingValue): string {
   if (key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX && isCount(value)) {
     return sandboxSizeWords(value);
   }
+
+  if (key === SETTINGS_SEARCH_ROW.AGENT_MODEL) return modelLabel(String(value));
+
+  if (key === SETTINGS_SEARCH_ROW.AGENT_EFFORT) return effortLabel(String(value));
 
   const option = BY_KEY.get(key)?.options?.find((each) => each.value === String(value));
 

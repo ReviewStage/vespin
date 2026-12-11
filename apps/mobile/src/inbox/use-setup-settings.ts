@@ -6,6 +6,7 @@ import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { settingPlaceOf } from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   SETTINGS_VIEW,
   type SettingsView,
@@ -26,7 +27,16 @@ const PHONE_PREFERENCES: ReadonlySet<string> = new Set(
   Object.values(TOUCH_PREFERENCE_FIELDS).flat(),
 );
 
+const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
+  SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
+  SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
+  SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
+  SETTINGS_SEARCH_ROW.MACHINE_APPS,
+]);
+
 function drawnOnPhone(page: SettingsView, key: string): boolean {
+  if (WEB_ONLY_ROWS.has(key)) return false;
+
   return page !== SETTINGS_VIEW.PREFERENCES || PHONE_PREFERENCES.has(key);
 }
 

@@ -29,6 +29,7 @@ import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -166,7 +167,7 @@ function words(setting: TieredSetting, value: SettingValue): string {
 const isTyped = Schema.is(Schema.String);
 
 function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["change"]>): string {
-  if (setting.options === undefined && isTyped(change.to)) {
+  if (setting.options === undefined && !isAgentDefaultKey(setting.key) && isTyped(change.to)) {
     return `Change ${setting.label} to what this card shows?`;
   }
 
@@ -191,7 +192,9 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
     setting.reach === SETTING_REACH.INTEGRATION ? SETUP_CARD.CONNECT : SETUP_CARD.HAND_OFF;
 
   const title =
-    card === SETUP_CARD.CONNECT ? `Connect ${setting.label}` : `Add your ${setting.label}`;
+    card === SETUP_CARD.CONNECT
+      ? `Connect ${setting.label}`
+      : (setting.handOff ?? `Add your ${setting.label}`);
 
   return {
     ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
@@ -284,7 +287,11 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* cardPosted(call, setting, sandbox);
   }
 
-  if (value === undefined || !settingWritable(setting) || !settingAccepts(setting, value)) {
+  if (
+    value === undefined ||
+    !settingWritable(setting) ||
+    !(yield* settingAccepts(reach, setting, value))
+  ) {
     return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
   }
 
@@ -313,7 +320,7 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
 ) {
   const value = yield* settingRead(reach, setting);
-  const choices = settingChoices(setting);
+  const choices = yield* settingChoices(reach, setting);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
