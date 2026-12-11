@@ -11,7 +11,7 @@ import {
   type SandboxRequest,
 } from "@repo/features/sandbox-request-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Redacted, Result } from "effect";
+import { Effect, Logger, Option, Redacted, References, Result, Tracer } from "effect";
 import { Database } from "../../core/query.js";
 import { sandboxRequest } from "../../schemas/device-agent.js";
 import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
@@ -37,6 +37,8 @@ const LATER = new Date("2026-12-08T00:00:00Z");
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
 
+const ENV_MARKER = "workspace-secret-4c9e";
+
 interface KindCase {
   readonly request: SandboxRequest;
   readonly wireArgs: DeviceAgentObject;
@@ -52,9 +54,11 @@ const CASES: readonly KindCase[] = [
         vcpus: 4,
         memoryMib: 8192,
         user: "agent",
+        homeFolders: ["/home/agent/.codex"],
         tags: { workspace: "acme" },
         source: "source-acme",
         branchable: false,
+        env: { NO_COLOR: "1" },
       },
     },
     wireArgs: {
@@ -62,9 +66,11 @@ const CASES: readonly KindCase[] = [
       vcpus: 4,
       memoryMib: 8192,
       user: "agent",
+      homeFolders: ["/home/agent/.codex"],
       tags: { workspace: "acme" },
       source: "source-acme",
       branchable: false,
+      env: { NO_COLOR: "1" },
     },
     answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 },
   },
@@ -98,7 +104,7 @@ const CASES: readonly KindCase[] = [
       args: {
         command: ["git", "fetch", "origin"],
         user: "agent",
-        env: { GIT_TERMINAL_PROMPT: "0" },
+        env: { GIT_TERMINAL_PROMPT: "0", WORKSPACE_TOKEN: ENV_MARKER },
         cwd: "/workspace",
         timeoutMs: 60_000,
       },
@@ -106,7 +112,7 @@ const CASES: readonly KindCase[] = [
     wireArgs: {
       command: ["git", "fetch", "origin"],
       user: "agent",
-      env: { GIT_TERMINAL_PROMPT: "0" },
+      env: { GIT_TERMINAL_PROMPT: "0", WORKSPACE_TOKEN: ENV_MARKER },
       cwd: "/workspace",
       timeoutMs: 60_000,
     },
@@ -234,6 +240,50 @@ const storedColumns = (id: string) =>
     return row === undefined ? "" : `${row.args}${row.outcome ?? ""}`;
   });
 
+const recorded = () => {
+  const lines: string[] = [];
+  const spans: Tracer.NativeSpan[] = [];
+
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  const seen = () =>
+    JSON.stringify([
+      lines,
+      spans.map((span) => [
+        span.name,
+        [...span.attributes],
+        span.events.map(([name, , attributes]) => [name, attributes]),
+      ]),
+    ]);
+
+  const watched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.withTracer(tracer),
+      Effect.provideService(References.MinimumLogLevel, "All"),
+      Effect.provide(
+        Logger.layer([
+          Logger.make(({ message, fiber }) => {
+            lines.push(
+              JSON.stringify([
+                message,
+                Object.entries(fiber.getRef(References.CurrentLogAnnotations)),
+              ]),
+            );
+          }),
+        ]),
+      ),
+    );
+
+  return { seen, watched };
+};
+
 it.layer(getTestDB())("the sandbox request store", (it) => {
   describe("a request crosses the store sealed and comes back whole", () => {
     it.effect.each(CASES)("$request.kind", ({ request, wireArgs, answer }) =>
@@ -267,6 +317,46 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
       }),
     );
   });
+
+  it.effect("a command's environment reaches no stored row, log line, or span", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const deviceId = yield* openDevice(owner);
+      const { seen, watched } = recorded();
+      const run = CASES.find(({ request }) => request.kind === SANDBOX_REQUEST_KIND.RUN)?.request;
+      assert.ok(run !== undefined);
+      const id = randomUUID();
+      const corrupt = randomUUID();
+
+      yield* watched(
+        Effect.gen(function* () {
+          yield* queueSandboxRequest(ring, owner, {
+            id,
+            deviceId,
+            sandboxName: "agent-1",
+            request: run,
+          });
+          yield* queueSandboxRequest(ring, owner, {
+            id: corrupt,
+            deviceId,
+            sandboxName: "agent-2",
+            request: run,
+          });
+          const db = yield* Database;
+          yield* db
+            .update(sandboxRequest)
+            .set({ sealedArgs: "1:corrupt" })
+            .where(eq(sandboxRequest.id, corrupt));
+          const claimed = yield* claimSandboxRequest(ring, owner, deviceId, id);
+          assert.ok(JSON.stringify(claimed).includes(ENV_MARKER));
+          assert.ok(!(yield* storedColumns(id)).includes(ENV_MARKER));
+          assert.ok(Option.isNone(yield* claimSandboxRequest(ring, owner, deviceId, corrupt)));
+        }),
+      );
+
+      assert.ok(!seen().includes(ENV_MARKER), "a log line or span carries the environment");
+    }),
+  );
 
   it.effect("a claimed request whose arguments do not open is settled as failed", () =>
     Effect.gen(function* () {

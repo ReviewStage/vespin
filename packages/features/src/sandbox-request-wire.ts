@@ -12,7 +12,10 @@ export const SANDBOX_REQUEST_BOUNDS = {
   CLAIM_ARGS_BYTES: 4_400_000,
   MAX_LISTED: 1_000,
   PATH_CHARS: 4_096,
+  CREATE_DEADLINE_MS: 30 * 60_000,
 } as const;
+
+export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
 
 export const SANDBOX_REQUEST_KIND = {
   CREATE: "create",
@@ -144,9 +147,11 @@ export const sandboxRequestSchema = EffectSchema.Union([
     vcpus: positiveInt,
     memoryMib: positiveInt,
     user: userNameSchema,
+    homeFolders: EffectSchema.Array(vmPath),
     tags: environmentSchema,
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,
+    env: EffectSchema.optionalKey(environmentSchema),
   }),
   request(SANDBOX_REQUEST_KIND.START, nothing),
   request(SANDBOX_REQUEST_KIND.STOP, nothing),

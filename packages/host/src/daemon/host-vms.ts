@@ -68,11 +68,17 @@ export interface HostVmsOptions {
   readonly log: string;
 }
 
-export interface HostVms {
-  readonly unavailable: DeviceVmsUnavailable | undefined;
-  readonly restarted: boolean;
-  readonly serve: Stream.Stream<HostVmsServe>;
-}
+export type HostVms =
+  | {
+      readonly unavailable: DeviceVmsUnavailable;
+      readonly restarted: boolean;
+      readonly serve: Stream.Stream<HostVmsServe>;
+    }
+  | {
+      readonly socket: string;
+      readonly restarted: boolean;
+      readonly serve: Stream.Stream<HostVmsServe>;
+    };
 
 export type HostVmsServices =
   | FileSystem.FileSystem
@@ -252,7 +258,7 @@ const watched = (
     ),
   );
 
-const stays = (unavailable: DeviceVmsUnavailable | undefined): HostVms => ({
+const stays = (unavailable: DeviceVmsUnavailable): HostVms => ({
   unavailable,
   restarted: false,
   serve: Stream.make(UNANSWERED),
@@ -307,7 +313,11 @@ export const hostVms = Effect.fnUntraced(function* (
         const serve = yield* SubscriptionRef.make(answering(restarted));
         yield* Effect.forkIn(kept(places, exited, serve), server);
 
-        return { unavailable: undefined, restarted, serve: SubscriptionRef.changes(serve) };
+        return {
+          socket: places.socket,
+          restarted,
+          serve: SubscriptionRef.changes(serve),
+        } satisfies HostVms;
       }),
     ),
     Effect.catchCause((cause) =>
