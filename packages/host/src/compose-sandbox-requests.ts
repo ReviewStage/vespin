@@ -441,9 +441,14 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       decoded.push({ file, contents });
     }
 
+    for (const { file } of decoded) {
+      if (!owners.has(file.owner)) owners.set(file.owner, yield* ownerIds(name, file.owner));
+    }
+
     for (const { file, contents } of decoded) {
-      const ids = owners.get(file.owner) ?? (yield* ownerIds(name, file.owner));
-      owners.set(file.owner, ids);
+      const ids = owners.get(file.owner);
+
+      if (ids === undefined) return yield* new VmStepFailed({ reason: REASON.OWNER_UNREAD });
       yield* smolvmFileWrite(socket, name, { ...file, ...ids, contents });
     }
   });

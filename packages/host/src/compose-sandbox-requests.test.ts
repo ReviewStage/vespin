@@ -62,6 +62,8 @@ interface FakeVm {
 }
 
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
+const UNKNOWN_OWNER = "ghost";
+
 const WRITE_ID = "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61";
 const NEXT_WRITE_ID = "1f6a8d3b-2c9e-4b7a-9d4f-5e0c8a1b7d22";
 const LAST_WRITE_ID = "6b3e9f12-8d4a-4c7b-a5e1-2f0d9c8b7a34";
@@ -159,6 +161,10 @@ const startedSession = (command: readonly string[]): FakeSession => {
 
 const execAnswer = (command: readonly string[]): FakeSmolvmAnswer => {
   if (command[0] === "git") return { exitCode: 3, stdout: "said\n", stderr: "failed\n" };
+
+  if (command[2]?.includes("id -u") === true && command[4] === UNKNOWN_OWNER) {
+    return { exitCode: 1, stdout: "", stderr: "no such user\n" };
+  }
 
   if (command[2]?.includes("id -u") === true) {
     return { exitCode: 0, stdout: `${AGENT_UID}\n${AGENT_GID}\n`, stderr: "" };
@@ -1432,6 +1438,31 @@ describe("composeSandboxRequests", () => {
           body: "{}",
         },
       ]);
+    }),
+  );
+
+  it.effect("writes none of a request's files when one's owner cannot be read", () =>
+    Effect.gen(function* () {
+      const file = (where: string, owner: string) => ({
+        path: where,
+        contents: Buffer.from("x").toString("base64"),
+        mode: 0o644,
+        owner,
+      });
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: { files: [file("/opt/a.txt", "agent"), file("/opt/b.txt", UNKNOWN_OWNER)] },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) }]);
+      expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
   );
 
