@@ -43,6 +43,7 @@ import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { githubIntegrationStatus } from "../integrations/github-integration.js";
+import { accountIntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
@@ -127,6 +128,24 @@ function cantHere(setting: TieredSetting, reason: string) {
 function whereItLives(setting: TieredSetting): string {
   return `Settings › ${SETTINGS_PAGE_TITLE[setting.place.link.page]}`;
 }
+
+function providerOf(setting: TieredSetting) {
+  return INTEGRATION_PROVIDER_LIST.find((each) => each === setting.key);
+}
+
+const offeredSettings = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string) {
+  const connect = yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId));
+
+  return (setting: TieredSetting) => {
+    const provider = providerOf(setting);
+
+    return (
+      provider === undefined ||
+      INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN ||
+      connect[provider].configured
+    );
+  };
+});
 
 function cantReason(setting: TieredSetting): string | undefined {
   if (setting.tier === SETTING_TIER.NEVER) {
@@ -213,7 +232,7 @@ function cardPosted(
 }
 
 function connected(reach: SettingReach, setting: TieredSetting) {
-  const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === setting.key);
+  const provider = providerOf(setting);
 
   if (
     provider !== undefined &&
@@ -316,10 +335,13 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   const { action, key, value } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
-    return Effect.succeed({
-      status: ACTION_RESULT_STATUS.ACCEPTED,
-      settings: TIERED_SETTINGS.map(settingRow),
-    });
+    return Effect.catch(
+      Effect.map(offeredSettings(manager.userId), (offered) => ({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        settings: TIERED_SETTINGS.filter(offered).map(settingRow),
+      })),
+      () => Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE)),
+    );
   }
 
   if (key === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_KEY));
@@ -328,10 +350,13 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
   const reach = { userId: manager.userId, workspaceId: manager.organizationId };
 
-  const answered =
-    action === SETTINGS_ACTION.GET
-      ? runGet(reach, setting)
-      : runSet(call, reach, setting, value, sandbox);
+  const answered = Effect.flatMap(offeredSettings(reach.userId), (offered) =>
+    !offered(setting)
+      ? Effect.succeed(cantHere(setting, `${setting.label} is not offered to this account.`))
+      : action === SETTINGS_ACTION.GET
+        ? runGet(reach, setting)
+        : runSet(call, reach, setting, value, sandbox),
+  );
 
   return Effect.catch(answered, (refusal) =>
     Effect.succeed(

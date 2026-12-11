@@ -91,6 +91,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
@@ -104,6 +105,17 @@ const readSetting = Schema.decodeUnknownSync(
     }),
   }),
 );
+
+const readListed = Schema.decodeUnknownSync(
+  Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String })) }),
+);
+
+const OFFERED_EVERY_ACCOUNT = integrationConnectOf(() => CONNECTOR_ASKED_NOTHING);
+
+const OFFERED_ELSEWHERE = integrationConnectOf(() => ({
+  ...CONNECTOR_ASKED_NOTHING,
+  allowedAccounts: { domains: [], emails: ["elsewhere@example.com"] },
+}));
 
 const readSetup = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1350,11 +1362,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       .where(eq(agentTable.id, inbox.agent.id));
     const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
 
-    const settings = (input: WireBoundaryInput) =>
+    const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
       inbox.run(
         runSettings(managerCall(manager), unparsedWire(input), () =>
           assert.fail("the sandbox was opened"),
-        ),
+        ).pipe(Effect.provide(offered)),
       );
 
     const settingNow = (key: string) =>
@@ -1438,6 +1450,30 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           : { pressed: true, value: row.to, open: false, heard: true },
       );
     }),
+  );
+
+  it.effect(
+    "an integration not offered to the member's account is left out of list, and its set posts no Connect card",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const listed = readListed(yield* settings({ action: "list" }, OFFERED_ELSEWHERE));
+        const set = yield* settings({ action: "set", key: "gmail" }, OFFERED_ELSEWHERE);
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          {
+            listed: listed.settings.some((setting) => setting.key === "gmail"),
+            set: readSetup(set).setup.kind,
+            cards: cards.length,
+          },
+          { listed: false, set: SETUP_RESULT.CANT, cards: 0 },
+        );
+      }),
   );
 
   it.effect("a never-tier setting, or one above the member's role, is answered can't-here", () =>
