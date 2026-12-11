@@ -79,7 +79,7 @@ import {
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { EXPERIMENT, newAgentServersOffFrom } from "@repo/settings";
+import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
@@ -136,7 +136,6 @@ import {
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -154,6 +153,7 @@ import {
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
 import { startBoot } from "./boot.js";
+import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { fromMessageOfCause, linkCause, type WorkCause } from "./from-message.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
@@ -714,16 +714,19 @@ const IN_THE_CLOUD: StartMachine = {
 
 const deviceSandboxOf = Effect.fnUntraced(function* (
   userId: string,
-  workspaceId: string,
   { deviceId, name }: { readonly deviceId: string; readonly name: string },
 ): Effect.fn.Return<SandboxProviderKey | null, HostedRefusal, DatabaseServices> {
-  if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.HOST_VMS))) return null;
-
   const machine = Option.getOrUndefined(
     yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId)),
   );
 
-  if (machine?.refusesVms === true) {
+  const refusesVms = machine?.refusesVms === true;
+
+  if (!refusesVms && machine?.runsVms === true) return SANDBOX_PROVIDER.HOST;
+
+  if ((yield* DeviceWithoutVms) === HOST_VM_FALLBACK.FOLDER) return null;
+
+  if (refusesVms) {
     return yield* Effect.fail(
       localAgentRefused(
         LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE,
@@ -734,11 +737,7 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
     );
   }
 
-  if (machine?.runsVms !== true) {
-    return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name }));
-  }
-
-  return SANDBOX_PROVIDER.HOST;
+  return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name }));
 });
 
 const defaultPlaceOf = Effect.fnUntraced(function* (
@@ -782,7 +781,6 @@ const machineOfStart = Effect.fnUntraced(function* (
   ask: Pick<StartAsk, "runsOn" | "automationOrigin">,
   source: Agent | undefined,
   task: Task | undefined,
-  workspaceId: string,
 ): Effect.fn.Return<StartMachine, HostedRefusal, DatabaseServices> {
   const place: PlaceRead =
     ask.runsOn ??
@@ -800,7 +798,7 @@ const machineOfStart = Effect.fnUntraced(function* (
     asked: {
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
-      sandboxProvider: yield* deviceSandboxOf(userId, workspaceId, { deviceId, name }),
+      sandboxProvider: yield* deviceSandboxOf(userId, { deviceId, name }),
     },
   };
 });
@@ -1011,7 +1009,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     mentions,
   );
 
-  const where = yield* machineOfStart(userId, ask, rules.source, landing.task, landing.workspaceId);
+  const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
 
   const choice =
     rules.choice === undefined && where.asked.deviceId !== undefined && !runsInSandbox(where.asked)
