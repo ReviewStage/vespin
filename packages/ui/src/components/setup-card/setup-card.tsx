@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { LIST_ROW_META, LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
+import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 
 export const SETUP_CARD_WORDS = {
   SETTINGS: "Open in Settings",
@@ -41,14 +41,6 @@ export function SetupCard({
         titleReplayMasked={titleReplayMasked}
         description={description}
         muted={muted}
-        meta={
-          done ? (
-            <GlyphSlot ink={GLYPH_INK.COMPLETE} label={SETUP_CARD_WORDS.DONE}>
-              <GLYPH.DONE />
-            </GlyphSlot>
-          ) : undefined
-        }
-        metaAt={LIST_ROW_META.TITLE}
         actions={
           <>
             {actions}
@@ -61,7 +53,13 @@ export function SetupCard({
                 onClick={onSettings}
               />
             )}
-            {onDismiss === undefined ? null : (
+            {done ? (
+              <span className="inline-flex size-6 flex-none items-center justify-center">
+                <GlyphSlot ink={GLYPH_INK.COMPLETE} label={SETUP_CARD_WORDS.DONE}>
+                  <GLYPH.DONE />
+                </GlyphSlot>
+              </span>
+            ) : onDismiss === undefined ? null : (
               <IconButton
                 variant={BUTTON_VARIANT.QUIET}
                 size={BUTTON_SIZE.COMPACT}
