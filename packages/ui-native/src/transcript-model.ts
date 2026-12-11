@@ -455,7 +455,7 @@ export interface ChatThreadMark {
   readonly last?: string | undefined;
 }
 
-export interface SaidAgent {
+interface SaidAgent {
   readonly agentId: string | undefined;
   readonly harness: ModelProvider | undefined;
 }
