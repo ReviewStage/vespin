@@ -49,6 +49,8 @@ const MENTION_OFFER_GROUP = {
   SERVERS: MCP_SERVER_LABEL.many,
 } as const;
 
+export const MENTION_SUGGESTED_GROUP = MENTION_OFFER_GROUP.SUGGESTED;
+
 export const MENTION_OFFER_KIND = {
   AGENT: "agent",
   TASK: "task",

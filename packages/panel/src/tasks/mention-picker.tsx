@@ -1,5 +1,11 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
+import {
+  PRODUCT_MENTION_SOURCE,
+  PRODUCT_SURFACE_EVENT,
+  type ProductMentionSource,
+  productMentionKind,
+} from "@repo/features/analytics";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { readerZone } from "@repo/features/date-mention";
@@ -28,10 +34,12 @@ import {
   isKindChoice,
   MENTION_NO_MATCH,
   MENTION_OFFER_KIND,
+  MENTION_SUGGESTED_GROUP,
   type MentionCandidate,
   type MentionHeld,
   type MentionOfferedKind,
   type MentionOfferFrom,
+  type MentionOfferKind,
   type MentionOfferRow,
   type MentionServer,
   machineCandidates,
@@ -110,6 +118,7 @@ import { UsersIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { tellAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, actorCard, automationActor } from "../actor-ref.js";
+import { appPlatform } from "../app-platform.js";
 import {
   type ComposerTrigger,
   type EditorAria,
@@ -1414,8 +1423,30 @@ export function useMentionPicker({
 
   const datePicker = useDatePicker(room);
 
+  const pickSourceOf = (row: MentionRow): ProductMentionSource => {
+    if (scope?.kind !== undefined) return PRODUCT_MENTION_SOURCE.NARROWED;
+    const group = groups.find((each) => each.rows.includes(row));
+
+    return group?.title === MENTION_SUGGESTED_GROUP
+      ? PRODUCT_MENTION_SOURCE.SUGGESTED
+      : PRODUCT_MENTION_SOURCE.SEARCH;
+  };
+
+  const recordMentionPick = (
+    kind: MentionOfferKind,
+    mentionSource: ProductMentionSource,
+    hadQuery = term.trim() !== "",
+  ) => {
+    appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+      mention_kind: productMentionKind(kind),
+      mention_source: mentionSource,
+      had_query: hadQuery,
+    });
+  };
+
   const pickNewDate = (word: ComposerTrigger) => {
     const editing = document.activeElement;
+    const hadQuery = term.trim() !== "";
     setClosed({ start: word.start });
     datePicker.open({
       at: word.rect,
@@ -1429,7 +1460,10 @@ export function useMentionPicker({
         )
           editing.focus();
 
-        if (kept !== undefined) onChoose(dateMentionNode(kept, place, zone));
+        if (kept !== undefined) {
+          recordMentionPick(MENTION_OFFER_KIND.DATE, PRODUCT_MENTION_SOURCE.NARROWED, hadQuery);
+          onChoose(dateMentionNode(kept, place, zone));
+        }
       },
     });
   };
@@ -1439,8 +1473,13 @@ export function useMentionPicker({
       if (trigger !== undefined) pickNewDate(trigger);
     } else if (isKindChoice(row)) openRow(row);
     else if (row.kind === MENTION_OFFER_KIND.FOLDER && row.mention === undefined) openRow(row);
-    else if (row.kind === MENTION_OFFER_KIND.SKILL) skills?.onChoose(row.id);
-    else onChoose({ name: row.written ?? row.name, target: row.target });
+    else if (row.kind === MENTION_OFFER_KIND.SKILL) {
+      recordMentionPick(row.kind, pickSourceOf(row));
+      skills?.onChoose(row.id);
+    } else {
+      recordMentionPick(row.kind, pickSourceOf(row));
+      onChoose({ name: row.written ?? row.name, target: row.target });
+    }
   };
 
   const closeList = () => {
