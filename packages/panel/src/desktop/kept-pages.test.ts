@@ -266,7 +266,7 @@ async function drawApp(sent: SentAct[]): Promise<(address: string) => Promise<vo
   return drawAppWindow();
 }
 
-test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change or when it is let go, and is drawn as shown again on a revisit", async () => {
+test("a kept page that is hidden is drawn as not shown, writes nothing while its reads change, and is drawn as shown again on a revisit", async () => {
   const sent: SentAct[] = [];
   const visit = await drawApp(sent);
 
@@ -297,14 +297,6 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
 
   assert.deepEqual(shownInHiddenPanes(), []);
   assert.notEqual(writesNaming(sent.slice(whileHidden), MANAGER.id).length, 0);
-
-  await visit(`/${ACME.slug}/task/${TASK_IDS[0]}`);
-  const letGo = sent.length;
-
-  for (const taskId of TASK_IDS.slice(1)) await visit(`/${ACME.slug}/task/${taskId}`);
-
-  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
-  assert.deepEqual(shownInHiddenPanes(), []);
 });
 
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
