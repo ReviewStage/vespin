@@ -186,7 +186,7 @@ type HostOwner = Pick<HostSandboxRow, "userId" | "deviceId" | "organizationId" |
 
 type SandboxSeed = NonNullable<RequestOf<typeof SANDBOX_REQUEST_KIND.CREATE>["args"]["seed"]>;
 
-export interface SeedBuilderAsk {
+interface SeedBuilderAsk {
   readonly name: string;
   readonly userId: string;
   readonly deviceId: string;
