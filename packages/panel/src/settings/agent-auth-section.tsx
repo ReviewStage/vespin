@@ -571,6 +571,7 @@ function CredentialPasteSteps({
                 autoCorrect={false}
                 spellCheck={false}
                 placeholder={WORDS.BASE_URL_EXAMPLE}
+                readOnly={secret.checking}
                 value={baseUrl}
                 onChange={(value) => {
                   setBaseUrl(value);
