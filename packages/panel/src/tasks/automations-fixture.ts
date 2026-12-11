@@ -81,9 +81,9 @@ function manager(
     status: AGENT_STATUS.COMPLETED,
     turnId: null,
     runStartedAt: NOW - agoDays * DAY,
-    startedBy: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
+    startedBy: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
     runtime: AGENT_RUNTIME.CLAUDE_CODE,
-    repository: "ada/relay",
+    repository: "acme/relay",
     settledAt: NOW - agoDays * DAY,
   };
 }

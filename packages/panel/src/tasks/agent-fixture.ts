@@ -100,7 +100,7 @@ import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-mo
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
 
@@ -118,8 +118,8 @@ function buttonLink(buttonId: string): string {
 const TURN_ID = "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d";
 const SHELL_ID = "6e0a4c8d-3f5b-4a7c-9d9e-4f6a8b0c2d3e";
 
-const STARTED_AT = Date.parse("2026-10-07T16:42:00Z");
 const MINUTE = 60_000;
+const STARTED_AT = Date.now() - 36 * MINUTE;
 
 const PULL_REQUEST = {
   number: 214,
@@ -131,8 +131,8 @@ const PULL_REQUEST = {
   baseSha: "8b2d4f6a0c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d",
 } as const;
 
-const ADA: GitHubPerson = { login: "ada", bot: false };
-const GRACE: GitHubPerson = { login: "grace", bot: false };
+const ADA: GitHubPerson = { login: "dastratakos", bot: false };
+const GRACE: GitHubPerson = { login: "danamoreno", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "review-bot[bot]", bot: true };
 const STATUS_BOT: GitHubPerson = { login: "status-bot[bot]", bot: true };
 
@@ -517,7 +517,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         event: "message",
         item_id: THREAD_ITEM_ID,
       },
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Grace Hopper" },
+      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Dana Moreno" },
     },
     parts: [
       {
@@ -864,15 +864,15 @@ const EDIT_HISTORY: ReadonlyMap<string, RepositoryEditHistoryAnswerView> = new M
           by: ADA.login,
         },
         {
+          text: `${DESCRIPTION_SUMMARY}\n\n${DESCRIPTION_TESTING}`,
+          at: STARTED_AT + 16 * MINUTE,
+          by: ADA.login,
+        },
+        {
           text: null,
           at: STARTED_AT + 12 * MINUTE,
           by: STATUS_BOT.login,
           deletedBy: ADA.login,
-        },
-        {
-          text: `${DESCRIPTION_SUMMARY}\n\n${DESCRIPTION_TESTING}`,
-          at: STARTED_AT + 8 * MINUTE,
-          by: ADA.login,
         },
         {
           text: `${DESCRIPTION_SUMMARY}\n\n## Testing\n\n- [ ] An invite is accepted once`,
@@ -1063,6 +1063,7 @@ type AgentStage =
 
 const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage>([
   [RUN_PROFILE.AGENT_PULL_REQUEST, { view: PULL_REQUEST_VIEW.CONVERSATION }],
+  [RUN_PROFILE.SHOT_PR_EDIT_HISTORY, { view: PULL_REQUEST_VIEW.CONVERSATION }],
   [
     RUN_PROFILE.AGENT_TRANSCRIPT,
     { view: PULL_REQUEST_VIEW.CONVERSATION, transcript: TRANSCRIPT_LENGTH.LONG },
@@ -1282,6 +1283,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     EDIT_HISTORY.get(subject) ?? { edits: [] },
+  [ACT_KIND.TASKS_MARK_READ]: () => true,
   [ACT_KIND.AGENTS_TURN_CHANGES]: ({ messageId }) =>
     TURN_CHANGES.get(messageId) ?? { files: INVITE_CHANGES, truncated: false },
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
@@ -1659,7 +1661,12 @@ export function agentAppState(
 ): AppStateSnapshot {
   const stage = AGENT_STAGES.get(state.run.profile);
 
-  if (state.run.profile === RUN_PROFILE.INBOX) return inboxAppState(state, workspaceId);
+  if (
+    state.run.profile === RUN_PROFILE.INBOX ||
+    state.run.profile === RUN_PROFILE.SHOT_QUOTE_CARD ||
+    state.run.profile === RUN_PROFILE.SHOT_DRAFTS_AND_SENT
+  )
+    return inboxAppState(state, workspaceId);
 
   if (stage === undefined) return state;
   const held = state[LIVE_READ.PAGES];

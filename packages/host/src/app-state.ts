@@ -174,6 +174,9 @@ export const RUN_PROFILE = {
   AUTOMATIONS: "automations",
   AUTOMATIONS_EDITOR: "automations-editor",
   AUTOMATIONS_RUNS: "automations-runs",
+  SHOT_QUOTE_CARD: "shot-quote-card",
+  SHOT_DRAFTS_AND_SENT: "shot-drafts-and-sent",
+  SHOT_PR_EDIT_HISTORY: "shot-pr-edit-history",
 } as const;
 
 export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];

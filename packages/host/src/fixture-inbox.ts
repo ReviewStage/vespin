@@ -61,6 +61,8 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
+import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -156,6 +158,7 @@ import {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
+import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -356,21 +359,24 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
+  RUN_PROFILE.SHOT_QUOTE_CARD,
+  RUN_PROFILE.SHOT_DRAFTS_AND_SENT,
 ]);
 
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
 
-const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const GRACE = { userId: "user-grace", name: "Dana Moreno" } as const;
 
 const PICTURE = {
-  ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
-  GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
+  ADA: "data:image/jpeg;base64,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",
+  GRACE:
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjZjJiODgwIi8+PHRleHQgeD0iMzIiIHk9IjQyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iLWFwcGxlLXN5c3RlbSxCbGlua01hY1N5c3RlbUZvbnQsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIzMCIgZm9udC13ZWlnaHQ9IjYwMCIgZmlsbD0iIzJkMWIwOCI+RDwvdGV4dD48L3N2Zz4=",
 } as const;
 
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ADA.userId,
-  email: "ada@example.com",
+  email: "dean@acme.dev",
   name: ADA.name,
   pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
@@ -784,7 +790,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "",
             "The recording is under this. The expired page is still the placeholder.",
             "",
-            "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
+            "[@Dana Moreno](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
             "",
             "[@Nobody Known](https://vespin.dev/personal/person/user-nobody) was asked too.",
             "",
@@ -1928,7 +1934,7 @@ const MEMBERS: WorkspaceMembersAnswer = {
     },
     {
       userId: "user-grace",
-      name: "Grace Hopper",
+      name: "Dana Moreno",
       email: "grace@example.com",
       role: WORKSPACE_ROLE.ADMIN,
       pictureUrl: PICTURE.GRACE,
@@ -1975,7 +1981,7 @@ const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
     text: "Release dates are written in Eastern time, never UTC.",
-    keptBy: { userId: "user-grace", name: "Grace Hopper" },
+    keptBy: { userId: "user-grace", name: "Dana Moreno" },
     forgettable: true,
     createdAt: LANDED - 2 * DAY,
     updatedAt: LANDED - 2 * DAY,
@@ -2383,7 +2389,7 @@ const TEAM_WORKSPACE: Workspace = {
   github: { login: "relay-dev", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
-  invitedBy: { name: "Grace Hopper" },
+  invitedBy: { name: "Dana Moreno" },
 };
 
 const ATLAS_PHOTO = {
@@ -3344,6 +3350,105 @@ const MANAGER_CHAT: AppManagerChat = {
   ],
 };
 
+const QUOTED_MESSAGE_URL = `https://vespin.dev/stage/agent/${AGENT.DOCS_MANAGER}/message/a1b2c3d4`;
+
+const QUOTE_CARD_MANAGER_CHAT: AppManagerChat = {
+  messages: [
+    {
+      id: "d4e5f6a7",
+      clientKey: "fixture-manager-chat-d4e5f6a7",
+      seq: 15,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: "Got it — holding 0.61.1 until #217 merges. I'll ping you once checks are green.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: LANDED - 3 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "c3d4e5f6",
+      clientKey: "fixture-manager-chat-c3d4e5f6",
+      seq: 14,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: `Hold the tag until [@Dana's note](${QUOTED_MESSAGE_URL}) is in — we should ship the 7-day expiry copy alongside it.`,
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: LANDED - 5 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "b2c3d4e5",
+      clientKey: "fixture-manager-chat-b2c3d4e5",
+      seq: 13,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: "The 0.61.1 checklist is green — #214 and #216 are merged on acme/relay. Ready to tag once we hear back on invite expiry.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: LANDED - 16 * MINUTE,
+      editedAt: null,
+    },
+    ...MANAGER_CHAT.messages,
+  ],
+};
+
+const DRAFT_THREAD_PLACE = {
+  kind: COMPOSER_DRAFT_PLACE.AGENT,
+  taskId: null,
+  agentId: AGENT.MANAGER,
+  thread: MANAGER_ASKED.FLAKE,
+} as const;
+
+const DRAFT_INBOX_PLACE = {
+  kind: COMPOSER_DRAFT_PLACE.INBOX,
+  taskId: null,
+  agentId: AGENT.MANAGER,
+  itemId: fixtureId(60),
+} as const;
+
+const STAGED_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+  {
+    id: "fixture-draft-thread-1",
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: composerDraftPlaceKey(DRAFT_THREAD_PLACE),
+    place: DRAFT_THREAD_PLACE,
+    text: `Ship **0.61.1** tonight and follow up with [@${GRACE.name}](https://vespin.dev/stage/person/${GRACE.userId}) on the rounding fix.`,
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: 1,
+    updatedAt: LANDED - 2 * MINUTE,
+  },
+  {
+    id: "fixture-draft-inbox-1",
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: composerDraftPlaceKey(DRAFT_INBOX_PLACE),
+    place: DRAFT_INBOX_PLACE,
+    text: "",
+    choices: ["Cut it now"],
+    values: null,
+    steps: null,
+    press: null,
+    revision: 1,
+    updatedAt: LANDED - 9 * MINUTE,
+  },
+];
+
 const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
   MANAGER_CHAT,
   { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
@@ -4105,7 +4210,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
     [INTEGRATION_PROVIDER.GITHUB]: INTEGRATION_STATUS.CONNECTED,
     [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.CONNECTED,
     [INTEGRATION_PROVIDER.NOTION]: INTEGRATION_STATUS.CONNECTED,
-    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.EXPIRED,
+    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.CONNECTED,
   } as IntegrationStatusesAnswer["integrations"],
   accounts: [
     {
@@ -4128,7 +4233,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
     {
       provider: INTEGRATION_PROVIDER.SENTRY,
       connection: "sentry",
-      status: INTEGRATION_STATUS.EXPIRED,
+      status: INTEGRATION_STATUS.CONNECTED,
     },
   ],
 };
@@ -4248,15 +4353,17 @@ function stagedInboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {
         rows:
-          state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
-            ? GAP_MANAGER_CHAT
-            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
-              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
-              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-                ? LONG_MANAGER_CHAT
-                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
-                  ? TOP_RELEASE_MANAGER.chat
-                  : reactedManagerChat(),
+          state.run.profile === RUN_PROFILE.SHOT_QUOTE_CARD
+            ? QUOTE_CARD_MANAGER_CHAT
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
+              ? GAP_MANAGER_CHAT
+              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
+                ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+                  ? LONG_MANAGER_CHAT
+                  : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                    ? TOP_RELEASE_MANAGER.chat
+                    : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: {
         rows:
@@ -4265,6 +4372,14 @@ function stagedInboxAppState(
             : CHIEF_OF_STAFF_CHAT,
       },
     },
+    ...(state.run.profile === RUN_PROFILE.SHOT_DRAFTS_AND_SENT
+      ? {
+          [LIVE_READ.COMPOSER_DRAFTS]: {
+            ...state[LIVE_READ.COMPOSER_DRAFTS],
+            [ADA.userId]: { rows: STAGED_COMPOSER_DRAFTS },
+          },
+        }
+      : undefined),
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
@@ -5510,6 +5625,17 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
+  [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => ({
+    preview: {
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: GRACE.userId,
+      authorName: GRACE.name,
+      at: LANDED - 14 * MINUTE,
+      sourceKind: MESSAGE_PREVIEW_SOURCE.THREAD,
+      sourceName: "Invite link expiry",
+      text: 'Updated the accept page copy to read "This invite is no longer valid" for links past 7 days. Ready to merge #217 once checks pass.',
+    },
+  }),
   [ACT_KIND.AGENTS_CHAT_VERSIONS]: ({ messageId }) => ({
     versions:
       messageId === MANAGER_ASKED.INVITES

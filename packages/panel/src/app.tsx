@@ -99,6 +99,7 @@ import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings
 import { type SettingsRoute, useSettingsRoute } from "./settings-link.js";
 import { landOnSettingsRow } from "./settings-search.js";
 import { SHELL_ROOM } from "./shell-room.js";
+import { useShotSteps } from "./shot-steps.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
@@ -157,6 +158,7 @@ const NO_CAPABILITIES: readonly HostCapability[] = [];
 const IDLE_RUN = { fixtureMode: false, profile: RUN_PROFILE.IDLE } as const;
 
 const selectFixtureMode = (state: AppStateSnapshot): boolean => state.run.fixtureMode === true;
+const selectRunProfile = (state: AppStateSnapshot): string | undefined => state.run.profile;
 
 const selectUnseenAgents = (state: AppStateSnapshot): readonly string[] => state.agents.unseen;
 
@@ -256,9 +258,11 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
 
 export function App(): React.JSX.Element {
   const fixtureMode = useAppStateSlice(selectFixtureMode) === true;
+  const profile = useAppStateSlice(selectRunProfile);
   const landed = useTasksFixtureLanded(fixtureMode);
   const account = useAppStateSlice(selectAccount);
   const accountKey = windowAccountOf(account);
+  useShotSteps(landed && fixtureMode ? profile : undefined);
 
   return (
     <TimeTicks>
