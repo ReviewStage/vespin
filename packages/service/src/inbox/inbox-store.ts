@@ -2926,6 +2926,7 @@ interface ReplacedAsk {
 export interface InboxThreadPosted {
   readonly item: InboxItem;
   readonly replaced: readonly ReplacedAsk[];
+  readonly waitedOn: string | null;
 }
 
 function replaceThreadAsksIn(
@@ -3009,7 +3010,7 @@ function keepPost(
   workspace: LockedAgent,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<InboxThreadPosted> {
+): InboxStoreEffect<Omit<InboxThreadPosted, "waitedOn">> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
@@ -3190,13 +3191,17 @@ function postThreadWrite(
 
         if (Result.isFailure(placed)) return Result.fail(placed.failure);
 
+        const waitedOn = Option.isSome(standing)
+          ? Option.getOrNull(yield* inboxItemWaitsOn(standing.value.id))
+          : null;
+
         if (post.ask === undefined && Option.isSome(standing) && standing.value.asking) {
           const itemId = standing.value.id;
           yield* replaceItem(itemId, placed.success);
 
           const item = yield* followUp(agent, locked.value, itemId, post, pictures);
 
-          return Result.succeed({ item, replaced: [] });
+          return Result.succeed({ item, replaced: [], waitedOn });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;
@@ -3219,7 +3224,7 @@ function postThreadWrite(
           onChatRow: post.onChatRow === true,
         };
 
-        return Result.succeed(yield* keepPost(agent, locked.value, write, now));
+        return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });
       }),
     ),
   );
@@ -5212,26 +5217,59 @@ export function inboxItemWaitsOnOf(
   return findItemWaitsOnOf(itemId);
 }
 
-const findOpenTaskThreadOwners = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({ userId: Schema.String }),
-  execute: (taskId) =>
+const THREADS_OF = { TASK: "task", AGENTS: "agents" } as const;
+
+const findThreadMembers = SqlSchema.findAll({
+  Request: Schema.Struct({
+    of: Schema.Literals(Object.values(THREADS_OF)),
+    ids: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    owner: Schema.String,
+    addressee: Schema.NullOr(Schema.String),
+    assignee: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ of, ids }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ userId: inboxItem.userId })
+        .selectDistinct({
+          owner: inboxItem.userId,
+          addressee: inboxItem.addresseeId,
+          assignee: task.assigneeId,
+        })
         .from(inboxItem)
+        .leftJoin(task, eq(task.id, inboxItem.taskId))
         .where(
-          and(
-            eq(inboxItem.taskId, taskId),
-            eq(inboxItem.status, INBOX_STATUS.OPEN),
-            isNull(inboxItem.addresseeId),
-          ),
+          of === THREADS_OF.TASK
+            ? inArray(inboxItem.taskId, [...ids])
+            : inArray(inboxItem.agentId, [...ids]),
         ),
     ),
 });
 
-export function openTaskThreadOwners(taskId: string): InboxStoreEffect<readonly string[]> {
-  return Effect.map(findOpenTaskThreadOwners(taskId), (rows) => rows.map((row) => row.userId));
+function threadMembers(
+  of: (typeof THREADS_OF)[keyof typeof THREADS_OF],
+  ids: readonly string[],
+): InboxStoreEffect<readonly string[]> {
+  if (ids.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findThreadMembers({ of, ids }), (rows) => [
+    ...new Set(
+      rows.flatMap((row) =>
+        [row.owner, row.addressee, row.assignee].filter((userId) => userId !== null),
+      ),
+    ),
+  ]);
+}
+
+export function taskThreadMembers(taskId: string): InboxStoreEffect<readonly string[]> {
+  return threadMembers(THREADS_OF.TASK, [taskId]);
+}
+
+export function agentThreadMembers(
+  agentIds: readonly string[],
+): InboxStoreEffect<readonly string[]> {
+  return threadMembers(THREADS_OF.AGENTS, agentIds);
 }
 
 export function inboxItemWaitsOn(itemId: string): InboxStoreEffect<Option.Option<string>> {

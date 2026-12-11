@@ -55,6 +55,15 @@ const RunningAgentTurnSchema = Schema.Struct({
 
 export type RunningAgentTurn = typeof RunningAgentTurnSchema.Type;
 
+const RUNNING_UNDER = { TASK: "task", MANAGER: "manager" } as const;
+
+const RunningAgentSchema = Schema.Struct({
+  userId: Schema.String,
+  conversationId: Schema.String,
+});
+
+export type RunningAgent = typeof RunningAgentSchema.Type;
+
 const SeenManagerSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.NullOr(Schema.String),
@@ -455,6 +464,31 @@ const findRunningAgentTurns = SqlSchema.findAll({
     ),
 });
 
+const findRunningAgentsUnder = SqlSchema.findAll({
+  Request: Schema.Struct({
+    under: Schema.Literals(Object.values(RUNNING_UNDER)),
+    id: Schema.String,
+  }),
+  Result: RunningAgentSchema,
+  execute: ({ under, id }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ userId: agentTable.userId, conversationId: agentTable.conversationId })
+        .from(agentTable)
+        .innerJoin(turns, eq(turns.conversationId, agentTable.conversationId))
+        .leftJoin(task, eq(task.id, agentTable.taskId))
+        .where(
+          and(
+            eq(turns.status, TURN_STATUS.RUNNING),
+            isNull(agentTable.archivedAt),
+            under === RUNNING_UNDER.TASK
+              ? eq(agentTable.taskId, id)
+              : or(eq(task.managerAgentId, id), eq(agentTable.startedByAgentId, id)),
+          ),
+        ),
+    ),
+});
+
 const findAgentPlaces = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -606,6 +640,18 @@ export function listRunningAgentTurns(
   userId: string,
 ): LiveActivityEffect<readonly RunningAgentTurn[]> {
   return findRunningAgentTurns(userId);
+}
+
+export function listRunningAgentsOfTask(
+  taskId: string,
+): LiveActivityEffect<readonly RunningAgent[]> {
+  return findRunningAgentsUnder({ under: RUNNING_UNDER.TASK, id: taskId });
+}
+
+export function listRunningAgentsUnderManager(
+  managerId: string,
+): LiveActivityEffect<readonly RunningAgent[]> {
+  return findRunningAgentsUnder({ under: RUNNING_UNDER.MANAGER, id: managerId });
 }
 
 export function readNextSnoozeEnd(userId: string, now: Date): LiveActivityEffect<Date | null> {

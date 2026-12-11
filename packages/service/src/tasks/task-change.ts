@@ -29,11 +29,17 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { openTaskThreadOwners } from "../inbox/inbox-store.js";
-import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import {
+  refreshTaskAgentsLiveActivitiesAfterResponse,
+  refreshTaskThreadsAfterResponse,
+} from "../push/live-activities.js";
 import { archiveAskedStatus } from "./archive-settle.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
+
+function threadsMoved({ task, statusMoved, workspaceMoved, reassigned }: TaskChanged): boolean {
+  return reassigned !== undefined || workspaceMoved || (statusMoved && isTaskSettled(task.status));
+}
 
 export type TaskChangeRequest = Omit<TaskUpdateRequest, "runsOn"> & {
   readonly assignsMover?: boolean;
@@ -206,22 +212,16 @@ export const taskChangeWritten = (
 export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   userId: string,
-  { task, archived, statusMoved, reassigned }: TaskChanged,
+  changed: TaskChanged,
 ) {
+  const { task, archived, statusMoved, managerMoved, reassigned } = changed;
   yield* archivedWithTaskLetGo(reach, archived);
 
-  if (reassigned !== undefined) {
-    const owners = yield* openTaskThreadOwners(task.id).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`a reassigned task's thread owners were not read: ${failure._tag}`),
-          [],
-        ),
-      ),
-    );
-
-    yield* refreshLiveActivitiesAfterResponse([reassigned.from, reassigned.to, ...owners]);
+  if (threadsMoved(changed)) {
+    yield* refreshTaskThreadsAfterResponse(task.id, [reassigned?.from ?? null]);
   }
+
+  if (managerMoved) yield* refreshTaskAgentsLiveActivitiesAfterResponse(task.id);
 
   if (statusMoved && task.status === TASK_STATUS.IN_PROGRESS) {
     yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, task.id);
