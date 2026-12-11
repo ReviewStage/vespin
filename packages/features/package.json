@@ -288,6 +288,7 @@
     "./later-model": "./src/later-model.js",
     "./later-view": "./src/later-view.js",
     "./later-wire": "./src/later-wire.js",
+    "./sent-wire": "./src/sent-wire.js",
     "./later-list-words": "./src/later-list-words.js",
     "./later-words": "./src/later-words.js",
     "./view-choice-live": "./src/view-choice-live.js",

@@ -52,6 +52,7 @@ import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
+import { SENT_PLACE } from "@repo/features/sent-wire";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -130,6 +131,65 @@ const ACCOUNT: AccountSnapshot = {
 
 const ADMIN_ACCESS = { admin: true } as const;
 
+const STAGED_SENT = [
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a01",
+    place: SENT_PLACE.TRANSCRIPT,
+    text: "Rebase onto main and rerun the flaky checkout test before you open the pull request.",
+    sentAt: NOW - 4 * MINUTE,
+    agentId: "5b8c1f0e-6a1d-4d55-8f4b-2c3d4e5f6a01",
+    agentTitle: "Fix the checkout flake",
+    taskId: null,
+    taskName: "Checkout reliability",
+    itemId: null,
+    itemTitle: null,
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a02",
+    place: SENT_PLACE.ITEM,
+    text: "Yes, ship it behind the flag and keep the old path for a week.",
+    sentAt: NOW - 52 * MINUTE,
+    agentId: "5b8c1f0e-6a1d-4d55-8f4b-2c3d4e5f6a02",
+    agentTitle: "Release manager",
+    taskId: null,
+    taskName: null,
+    itemId: "9e1a2b3c-4d5e-4f60-8a7b-1c2d3e4f5a02",
+    itemTitle: "Ship the new billing page?",
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a03",
+    place: SENT_PLACE.CHAT,
+    text: "Can you summarize what changed in the sync engine this week?",
+    sentAt: NOW - 3 * HOUR,
+    agentId: "5b8c1f0e-6a1d-4d55-8f4b-2c3d4e5f6a03",
+    agentTitle: "Chief of Staff",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-1",
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a04",
+    place: SENT_PLACE.CHAT,
+    text: "Thanks, the second option reads better. Go with it.",
+    sentAt: NOW - 26 * HOUR,
+    agentId: "5b8c1f0e-6a1d-4d55-8f4b-2c3d4e5f6a03",
+    agentTitle: "Chief of Staff",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-2",
+    threadRoot: "c-0",
+  },
+] as const;
+
 const STAGED_SLACK_MANAGERS = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
@@ -199,8 +259,11 @@ const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
   ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
 ]);
 
+const EVERY_PROFILE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([ACT_KIND.SENT_LIST]);
+
 function answersAct(profile: string, kind: PortActKind): boolean {
   return (
+    EVERY_PROFILE_KINDS.has(kind) ||
     SIGNED_IN_PROFILES.has(profile) ||
     (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
   );
@@ -1292,6 +1355,7 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: STAGED_SLACK_MANAGERS,
     channelNames: ["general", "releases", "review-manager"],

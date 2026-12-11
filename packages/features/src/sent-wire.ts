@@ -1,0 +1,45 @@
+import { literalsReadingUnknown } from "@repo/wire";
+import { Schema as EffectSchema } from "effect";
+import { countedNumber, wireUuidSchema } from "./service-wire.js";
+import { workspaceIdSchema } from "./task-wire.js";
+
+export const SENT_PLACE = {
+  CHAT: "chat",
+  ITEM: "item",
+  TRANSCRIPT: "transcript",
+} as const;
+
+export type SentPlace = (typeof SENT_PLACE)[keyof typeof SENT_PLACE];
+
+export const SENT_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
+
+export const SENT_LISTED_MAX = 50;
+
+export const sentRequestSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+});
+
+export type SentRequest = typeof sentRequestSchema.Type;
+
+const sentRowSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  place: literalsReadingUnknown(Object.values(SENT_PLACE), SENT_PLACE.CHAT),
+  text: EffectSchema.String,
+  sentAt: countedNumber,
+  agentId: wireUuidSchema,
+  agentTitle: EffectSchema.NullOr(EffectSchema.String),
+  taskId: EffectSchema.NullOr(EffectSchema.String),
+  taskName: EffectSchema.NullOr(EffectSchema.String),
+  itemId: EffectSchema.NullOr(EffectSchema.String),
+  itemTitle: EffectSchema.NullOr(EffectSchema.String),
+  chatId: EffectSchema.NullOr(EffectSchema.String),
+  threadRoot: EffectSchema.NullOr(EffectSchema.String),
+});
+
+export type SentRow = typeof sentRowSchema.Type;
+
+export const sentListedSchema = EffectSchema.Struct({
+  messages: EffectSchema.Array(sentRowSchema),
+});
+
+export type SentListed = typeof sentListedSchema.Type;

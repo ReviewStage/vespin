@@ -98,6 +98,9 @@ export const inboxMessage = pgTable(
       .on(table.agentId, table.threadRoot, table.seq)
       .where(sql`${table.threadRoot} is not null`),
     index("inbox_message_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    index("inbox_message_member_created")
+      .on(table.userId, table.createdAt)
+      .where(sql`${table.author} = 'member'`),
     check(
       "inbox_message_place",
       sql`(${table.agentId} is null) = (${table.chatId} is null) and (${table.itemId} is not null or ${table.chatId} is not null) and (${table.chatId} is null or ${table.authorName} is not null)`,

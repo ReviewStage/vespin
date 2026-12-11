@@ -73,11 +73,13 @@ import {
   type AdminDoor,
   type AutomationsDoor,
   type BoardDoor,
+  type DraftsDoor,
   type InboxDoor,
   type SettingsDoor,
   useAdminDoor,
   useAutomationsDoor,
   useBoardDoor,
+  useDraftsDoor,
   useInboxDoor,
   useSettingsDoor,
 } from "../places/routed-doors.js";
@@ -119,6 +121,7 @@ import {
   sidebarInSight,
   WINDOW_FRAME,
 } from "./sidebar-collapse.js";
+import { SidebarDraftsRow } from "./sidebar-drafts-row.js";
 import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
@@ -390,6 +393,7 @@ function SidebarAutomationsRow({
 }
 
 const HeldInboxRow = memo(SidebarInboxRow);
+const HeldDraftsRow = memo(SidebarDraftsRow);
 const HeldTasksRow = memo(SidebarTasksRow);
 const HeldAutomationsRow = memo(SidebarAutomationsRow);
 const HeldSidebarFoot = memo(SidebarFoot);
@@ -399,6 +403,7 @@ interface PlaceDoors {
   readonly admin: AdminDoor;
   readonly automations: AutomationsDoor;
   readonly inbox: InboxDoor;
+  readonly drafts: DraftsDoor;
   readonly settings: SettingsDoor;
 }
 
@@ -414,6 +419,7 @@ function SidebarDoors({
     admin: useAdminDoor(tasks),
     automations: useAutomationsDoor(tasks),
     inbox: useInboxDoor(tasks),
+    drafts: useDraftsDoor(tasks),
     settings: useSettingsDoor(tasks),
   };
 
@@ -617,6 +623,7 @@ function SidebarColumn({
   const inAutomations = onTasks && automationsOpen;
   const inBoard = onTasks && !inAdmin && place === ROUTED_PLACE.BOARD;
   const inPerson = onTasks && !inAdmin && place === ROUTED_PLACE.PERSON;
+  const inDrafts = onTasks && !inAdmin && place === ROUTED_PLACE.DRAFTS;
 
   const { read: workspaceRuns } = useWorkspaceRuns(
     tasks.signedIn ? tasks.workspace?.id : undefined,
@@ -632,7 +639,7 @@ function SidebarColumn({
     sidebar.staged,
   );
 
-  const standingIn = inInbox || inAutomations || inBoard || inPerson || inAdmin;
+  const standingIn = inInbox || inAutomations || inBoard || inPerson || inDrafts || inAdmin;
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
@@ -643,6 +650,7 @@ function SidebarColumn({
     });
 
   const openInbox = () => doors.current?.inbox.open();
+  const openDrafts = () => doors.current?.drafts.open();
   const openBoard = () => doors.current?.board.open();
   const openAutomations = () => doors.current?.automations.open();
   const openAdmin = () => doors.current?.admin.open();
@@ -820,6 +828,7 @@ function SidebarColumn({
   const placeDoors = useSteadyDoors({
     onInbox: chosen(openInbox),
     onInboxInTab: inTab({ kind: LINK_DESTINATION.INBOX }),
+    onDrafts: chosen(openDrafts),
     onBoard: chosen(openBoard),
     onBoardInTab: inTab({ kind: LINK_DESTINATION.BOARD }),
     onBoardPreload: preloadBoard,
@@ -844,6 +853,7 @@ function SidebarColumn({
             onOpenInTab={placeDoors.onInboxInTab}
           />
         ) : null}
+        <HeldDraftsRow current={inDrafts} disabled={!tasks.signedIn} onOpen={placeDoors.onDrafts} />
         <HeldTasksRow
           current={inBoard}
           disabled={!tasks.signedIn}
