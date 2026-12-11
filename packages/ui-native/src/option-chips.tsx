@@ -1,12 +1,6 @@
-import { HStack, VStack, ZStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityHidden,
-  fixedSize,
-  frame,
-  hidden,
-  onGeometryChange,
-} from "@expo/ui/swift-ui/modifiers";
-import { type ReactNode, useState } from "react";
+import { HStack, ViewThatFits, VStack } from "@expo/ui/swift-ui";
+import { fixedSize, frame } from "@expo/ui/swift-ui/modifiers";
+import type { ReactNode } from "react";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
@@ -16,8 +10,6 @@ import {
   ChoiceButton,
 } from "./button.js";
 import { SPACE } from "./tokens/space.js";
-
-const ROUNDING = 1;
 
 export type ChipOption = {
   readonly label: string;
@@ -49,16 +41,6 @@ export function OptionChips({
   readonly fallback?: ReactNode | undefined;
   readonly size?: ChipSize | undefined;
 }) {
-  const [line, setLine] = useState<number | undefined>(undefined);
-  const [optionsLine, setOptionsLine] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
-
-  const fits = (width: number | undefined) =>
-    width === undefined || room === undefined || width <= room + ROUNDING;
-
-  const stacked = !fits(line);
-  const moreBelow = stacked && more !== undefined && fits(optionsLine);
-
   const optionChips = options.map((option) =>
     size === CHIP_SIZE.BUTTON || option.onPress === undefined ? (
       <ChoiceButton
@@ -93,45 +75,26 @@ export function OptionChips({
   const chips = moreChip === null ? optionChips : [...optionChips, moreChip];
 
   return (
-    <ZStack
-      alignment="topLeading"
-      modifiers={[
-        frame({ minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        onGeometryChange(({ width }) => setRoom(width)),
-      ]}
+    <ViewThatFits
+      axes="horizontal"
+      modifiers={[frame({ minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
-      {moreBelow ? (
+      <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
+        {chips}
+      </HStack>
+      {moreChip === null ? null : (
         <VStack alignment="leading" spacing={SPACE.S2}>
           <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
             {optionChips}
           </HStack>
           {moreChip}
         </VStack>
-      ) : stacked ? (
-        (fallback ?? (
-          <VStack alignment="leading" spacing={SPACE.S2}>
-            {chips}
-          </VStack>
-        ))
-      ) : (
-        <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
-          {chips}
-        </HStack>
       )}
-      <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
-        >
+      {fallback ?? (
+        <VStack alignment="leading" spacing={SPACE.S2}>
           {chips}
-        </HStack>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[fixedSize(), onGeometryChange(({ width }) => setOptionsLine(width))]}
-        >
-          {optionChips}
-        </HStack>
-      </HStack>
-    </ZStack>
+        </VStack>
+      )}
+    </ViewThatFits>
   );
 }

@@ -10,13 +10,12 @@ import {
   Toolbar,
   ToolbarItem,
   useNativeState,
+  ViewThatFits,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
-  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -24,7 +23,6 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
-  hidden,
   keyboardType,
   layoutPriority,
   lineLimit,
@@ -39,17 +37,8 @@ import { fieldValueWords, INBOX_ASK, type InboxAsk } from "@repo/features/inbox-
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import {
-  createContext,
-  Fragment,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, Fragment, type ReactNode, useContext, useMemo, useRef } from "react";
 import { Pressable } from "react-native";
-import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { Card, cardLook } from "./card.js";
@@ -225,10 +214,6 @@ export function AskActs({
   readonly acts: readonly AskAct[];
   readonly rows?: ReactNode;
 }) {
-  const [line, setLine] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
-  const layout = askActsLayout({ line, room });
-
   const buttons = acts.map((act) => {
     const look =
       act.pressed === true
@@ -259,37 +244,20 @@ export function AskActs({
     );
   });
 
-  const shown =
-    layout === ASK_ACTS_LAYOUT.LINE ? (
+  return (
+    <ViewThatFits
+      axes="horizontal"
+      modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
       <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
         {buttons}
       </HStack>
-    ) : (
-      (rows ?? (
+      {rows ?? (
         <VStack alignment="leading" spacing={SPACE.S2}>
           {buttons}
         </VStack>
-      ))
-    );
-
-  return (
-    <ZStack
-      alignment="topLeading"
-      modifiers={[
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        onGeometryChange(({ width }) => setRoom(width)),
-      ]}
-    >
-      {shown}
-      <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
-        >
-          {buttons}
-        </HStack>
-      </HStack>
-    </ZStack>
+      )}
+    </ViewThatFits>
   );
 }
 
