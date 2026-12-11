@@ -99,8 +99,14 @@ export interface Later {
   readonly later: (subject: LaterSubject, until: number | null) => void;
   readonly remove: (subject: LaterSubject) => void;
   readonly holds: (subject: LaterSubject) => boolean;
-  readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
-  readonly threadMenu: (item: LaterThread | InboxItem) => LaterMenu;
+  readonly messageGroup: (
+    subject: LaterSubject,
+    onLater?: (subject: LaterSubject) => void,
+  ) => LongPressGroup;
+  readonly threadMenu: (
+    item: LaterThread | InboxItem,
+    onLater?: (subject: LaterSubject) => void,
+  ) => LaterMenu;
   readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
   readonly rowMenu: (
@@ -188,11 +194,17 @@ export function useLater(): Later {
   );
 
   const laterMenu = useCallback(
-    (subject: LaterSubject | undefined, row: LaterShownRow | undefined): LaterMenu =>
+    (
+      subject: LaterSubject | undefined,
+      row: LaterShownRow | undefined,
+      onSet?: (subject: LaterSubject) => void,
+    ): LaterMenu =>
       menuOf({
         onLater: (until) => {
           if (row !== undefined) retime(row, row.subject, until);
           else if (subject !== undefined) laterOn(subject, until);
+
+          if (subject !== undefined) onSet?.(subject);
         },
         onRemove: row === undefined ? undefined : () => removeRow(row),
         standing: row?.remindAt ?? undefined,
@@ -239,16 +251,16 @@ export function useLater(): Later {
         if (row !== undefined) removeRow(row);
       },
       holds: (subject) => on(subject) !== undefined,
-      messageGroup: (subject) =>
-        standingHolds(held.standing) ? [laterMenu(subject, on(subject))] : [],
-      threadMenu: (item) => {
+      messageGroup: (subject, onSet) =>
+        standingHolds(held.standing) ? [laterMenu(subject, on(subject), onSet)] : [],
+      threadMenu: (item, onSet) => {
         if (!standingHolds(held.standing))
           return { ...laterMenu(undefined, undefined), disabled: true };
         const subject = laterThreadSubject(item, rows);
 
         if (subject === undefined) return { ...laterMenu(undefined, undefined), disabled: true };
 
-        return laterMenu(subject, on(subject));
+        return laterMenu(subject, on(subject), onSet);
       },
       clearDue: (matches) => {
         const due = rows.filter(

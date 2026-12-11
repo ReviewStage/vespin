@@ -8,7 +8,9 @@ import {
   catchUpNewFrom,
   catchUpRun,
   catchUpSend,
+  catchUpTally,
   catchUpUndo,
+  catchUpUndoable,
 } from "./catch-up-model.js";
 import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
@@ -113,6 +115,24 @@ describe("catchUpDeck", () => {
       front: "first",
       behind: "third",
       remaining: 2,
+    });
+  });
+
+  it("offers Undo after Later even once the reminder hides the ask from Needs you, and keeps it in front while restoring", () => {
+    const putOff = catchUpLeave(run, "first", CATCH_UP_LEFT.LATER);
+    const remaining = new Set(["second", "third"]);
+
+    expect(catchUpUndoable(putOff, remaining)).toBe(true);
+    expect(catchUpDeck(putOff, remaining)).toMatchObject({ front: "second", later: 1 });
+    expect(catchUpTally(catchUpDeck(putOff, remaining))).toBe("1 in Later.");
+
+    const undone = catchUpUndo(putOff);
+
+    expect(catchUpDeck(undone, remaining, "first")).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 3,
+      later: 0,
     });
   });
 });

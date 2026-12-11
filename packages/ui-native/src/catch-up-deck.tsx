@@ -7,6 +7,7 @@ import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
+import { MessageWashProvider } from "./held-menu.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 
@@ -48,13 +49,15 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
   const colors = useColors();
 
   return (
-    <Host
-      style={{ flex: 1, backgroundColor: colors.CARD }}
-      ignoreSafeArea="all"
-      modifiers={[tint(colors.TEXT)]}
-    >
-      {children}
-    </Host>
+    <MessageWashProvider color={colors.CARD}>
+      <Host
+        style={{ flex: 1, backgroundColor: colors.CARD }}
+        ignoreSafeArea="all"
+        modifiers={[tint(colors.TEXT)]}
+      >
+        {children}
+      </Host>
+    </MessageWashProvider>
   );
 }
 

@@ -204,22 +204,11 @@ function MenuActs({ group }: { readonly group: BarMenuGroup }) {
   );
 }
 
-export const BarMenuButton = memo(function BarMenuButton({
-  menu,
-  modifiers = [],
-  worded = false,
-}: {
-  readonly menu: BarMenu;
-  readonly modifiers?: readonly ModifierConfig[] | undefined;
-  readonly worded?: boolean | undefined;
-}) {
+export function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
   const colors = useColors();
 
   return (
-    <Menu
-      label={worded ? menu.label : menuLabel(menu.label, menu.symbol)}
-      modifiers={[...modifiers, disabled(menu.disabled === true)]}
-    >
+    <>
       {menu.choices.map((choice) => (
         <Toggle
           key={choice.id ?? choice.label}
@@ -242,6 +231,25 @@ export const BarMenuButton = memo(function BarMenuButton({
           </Section>
         ),
       )}
+    </>
+  );
+}
+
+export const BarMenuButton = memo(function BarMenuButton({
+  menu,
+  modifiers = [],
+  worded = false,
+}: {
+  readonly menu: BarMenu;
+  readonly modifiers?: readonly ModifierConfig[] | undefined;
+  readonly worded?: boolean | undefined;
+}) {
+  return (
+    <Menu
+      label={worded ? menu.label : menuLabel(menu.label, menu.symbol)}
+      modifiers={[...modifiers, disabled(menu.disabled === true)]}
+    >
+      <BarMenuContent menu={menu} />
     </Menu>
   );
 });
