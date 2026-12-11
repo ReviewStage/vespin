@@ -801,6 +801,15 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
 
+export const messagePreviewParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const messagePreviewAnswerViewSchema = answerView(messagesContract.preview);
+
+export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
+
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;

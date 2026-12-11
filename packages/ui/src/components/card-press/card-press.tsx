@@ -43,6 +43,24 @@ const CARD_PRESS_ATTRIBUTE = "data-card-press";
 
 export const CARD_PRESS_SELECTOR = `[${CARD_PRESS_ATTRIBUTE}]`;
 
+export const CARD_PRESS_REACH_ATTRIBUTE = "data-card-press-reach";
+
+export const CARD_PRESS_CARD = {
+  PARENT: "parent",
+  MARKED: "marked",
+} as const;
+
+type CardPressCard = (typeof CARD_PRESS_CARD)[keyof typeof CARD_PRESS_CARD];
+
+function cardOf(
+  own: HTMLButtonElement | null,
+  card: CardPressCard,
+): HTMLElement | null | undefined {
+  return card === CARD_PRESS_CARD.MARKED
+    ? own?.closest<HTMLElement>(`[${CARD_PRESS_REACH_ATTRIBUTE}]`)
+    : own?.parentElement;
+}
+
 export type CardPressEvent = Pick<
   MouseEvent,
   "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "button"
@@ -68,6 +86,7 @@ export function CardPress({
   onPress,
   onOpenInTab,
   reach = CARD_PRESS_REACH.OVERLAY,
+  reachCard = CARD_PRESS_CARD.PARENT,
   alsoPressedBy,
   corner = CARD_PRESS_CORNER.CONTROL,
   label,
@@ -88,6 +107,7 @@ export function CardPress({
   onPress: (event: CardPressEvent) => void;
   onOpenInTab?: (() => void) | undefined;
   reach?: CardPressReach | undefined;
+  reachCard?: CardPressCard | undefined;
   alsoPressedBy?: string | undefined;
   corner?: CardPressCorner | undefined;
   label?: string | undefined;
@@ -118,7 +138,7 @@ export function CardPress({
   const latest = useRef({ onPress, alsoPressedBy, disabled });
   latest.current = { onPress, alsoPressedBy, disabled };
   useEffect(() => {
-    const card = reach === CARD_PRESS_REACH.CARD ? own.current?.parentElement : null;
+    const card = reach === CARD_PRESS_REACH.CARD ? cardOf(own.current, reachCard) : null;
 
     if (card === null || card === undefined) return undefined;
 
@@ -138,7 +158,7 @@ export function CardPress({
     card.addEventListener("click", heard, true);
 
     return () => card.removeEventListener("click", heard, true);
-  }, [reach]);
+  }, [reach, reachCard]);
 
   return (
     <>

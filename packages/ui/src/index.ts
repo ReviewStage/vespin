@@ -286,6 +286,8 @@ export * from "./components/message/more-replies-row.js";
 
 export * from "./components/message/reminder-mark.js";
 
+export * from "./components/message-quote/message-quote-card.js";
+
 export * from "./components/meta-reason/meta-reason.js";
 
 export * from "./components/more-button/more-button.js";
@@ -441,6 +443,8 @@ export * from "./components/setup-card/setup-card.js";
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
+
+export * from "./components/show-more-row/words-fold.js";
 
 export * from "./components/side-split/side-split.js";
 

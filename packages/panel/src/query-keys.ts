@@ -30,6 +30,7 @@ export const QUERY_ROOT = {
   WORKSPACE_AGENTS: "workspace-agents",
   AGENT_PART: "agent-part",
   CHAT_VERSIONS: "chat-versions",
+  MESSAGE_PREVIEW: "message-preview",
   GITHUB_EDIT_HISTORY: "github-edit-history",
   APP_STATE: "appState",
   LINK_PREVIEW: "link-preview",
@@ -77,6 +78,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
   QUERY_ROOT.INBOX_KEPT_WORDS,
+  QUERY_ROOT.MESSAGE_PREVIEW,
   QUERY_ROOT.SENT,
 ]);
 

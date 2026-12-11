@@ -397,6 +397,7 @@ export type AgentClient = Pick<
   | "chatPin"
   | "chatEdit"
   | "chatVersions"
+  | "messagePreview"
   | "chatThreadDelete"
   | "chatSend"
   | "choose"
@@ -2544,6 +2545,8 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
+    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId }) =>
+      asked(client.messagePreview(agentId, messageId)),
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),

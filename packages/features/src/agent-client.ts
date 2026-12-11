@@ -101,6 +101,7 @@ import {
   type MemoryForgetParams,
   type MemorySaveAnswerView,
   type MemorySaveParams,
+  type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
   type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
@@ -1246,6 +1247,13 @@ export class HostedAgentClient {
     messageId: string,
   ): Effect.Effect<ManagerChatVersionsAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
+  }
+
+  messagePreview(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<MessagePreviewAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.preview, { id: agentId, message: messageId });
   }
 
   chatEdit(

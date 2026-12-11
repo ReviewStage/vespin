@@ -75,6 +75,9 @@ const IOS = {
   CHAT_THREAD_DELETE: notYet(
     "Deleting a Manager's chat thread is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  MESSAGE_PREVIEW: notYet(
+    "A link to a message is drawn as a quote card on the desktop and the web first; iOS follows as its own task",
+  ),
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
@@ -343,6 +346,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_VERSIONS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MESSAGE_PREVIEW]: panel(IOS.MESSAGE_PREVIEW),
   [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,

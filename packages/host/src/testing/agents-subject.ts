@@ -777,6 +777,12 @@ function fakeService() {
 
         return { versions: [] };
       }),
+    messagePreview: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`messagePreview:${agentId}:${messageId}`);
+
+        return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+      }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`chatThreadDelete:${agentId}:${messageId}`);
