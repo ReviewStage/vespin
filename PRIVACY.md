@@ -43,6 +43,11 @@ When you talk to an agent by voice, your audio goes to OpenAI on your own API
 key and is never stored. We keep a text transcript of the call in the agent's
 conversation and the call's length.
 
+When you send a message that links to another Vespin chat or thread message,
+we copy that message's author, time, source name, and words when it is sent,
+and anyone who can read your message sees that copy, unless you chose Only
+show link.
+
 ### Repository and GitHub data
 
 Through your workspace's GitHub App installation, agents read and write the

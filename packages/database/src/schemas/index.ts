@@ -124,6 +124,8 @@ export * from "./manager-chat-reaction.js";
 
 export * from "./memory.js";
 
+export * from "./message-quote.js";
+
 export * from "./native-call-key.js";
 
 export * from "./origin.js";

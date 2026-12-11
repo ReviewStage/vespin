@@ -55,6 +55,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MessageFileChip } from "@repo/features/message-files";
+import { messageLinksIn, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import {
   type NewLineMark,
   type NewLineMessage,
@@ -120,6 +121,7 @@ import {
 } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
@@ -174,6 +176,7 @@ import {
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { kickoffLandingOf, useKickoffLanding } from "./kickoff-landing.js";
+import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
@@ -397,7 +400,7 @@ function ManagerMessage({
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody agentId={doors.agentId} message={message}>
       {(body) => (
         <>
           <ChannelMessage
@@ -469,7 +472,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   const name = <ActorRef actor={sender} nameOnly byName />;
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody agentId={doors.agentId} message={message}>
       {(body) => (
         <PersonMessageRow
           line={line}
@@ -1095,7 +1098,12 @@ function useManagerChatBox({
       ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
       ...(message.retry === undefined ? undefined : { retry: message.retry }),
       ...(thread === undefined ? undefined : { threadRoot: thread }),
+      ...(message.showLinked === undefined ? undefined : { showLinked: message.showLinked }),
     } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
+      if (messageLinksIn(message.text).length > 0) {
+        void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });
+      }
+
       if ("failure" in answer) return answer;
       const { agent: sent, txid, queued } = answer;
 
@@ -1108,6 +1116,7 @@ function useManagerChatBox({
   }, approvals);
 
   const unsend: MessageUnsender = (agentId, clientKey) => unsendChat({ agentId, clientKey });
+  const linked = useLinkedSendAsk({ kind: QUOTE_PLACE.CHAT, agentId: agent.id });
 
   const composer = useAgentComposer({
     agentId: agent.id,
@@ -1127,6 +1136,7 @@ function useManagerChatBox({
     unsend,
     starter,
     shown,
+    linkAsk: linked.linkAsk,
   });
 
   const runtime = agent.runtime;
@@ -1300,6 +1310,7 @@ function useManagerChatBox({
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
         <ReplyToSelection scope={wiring.replyScope} onReply={replyThroughBox} />
       )}
+      {linked.dialog}
     </>
   );
 

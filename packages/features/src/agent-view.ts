@@ -804,6 +804,8 @@ export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.c
 export const messagePreviewParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
+  holderAgentId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  holderMessageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export const messagePreviewAnswerViewSchema = answerView(messagesContract.preview);

@@ -44,9 +44,10 @@ import { useToast } from "../toast.js";
 import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js";
 import type { BoxWords } from "./box-words.js";
 import { sameNotes, sameSet, useKept } from "./kept-draws.js";
+import type { LinkedSendAsk } from "./linked-send-ask.js";
 import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from "./refused-send.js";
 
-type OutgoingMessage = Omit<AgentMessageParams, "agentId">;
+type OutgoingMessage = Omit<AgentMessageParams, "agentId"> & { readonly showLinked?: true };
 
 export type MessageSender = (agentId: string, message: OutgoingMessage) => Promise<AgentActAnswer>;
 
@@ -267,6 +268,7 @@ export function useAgentComposer(input: {
         attachments: readonly MessageAttachment[],
       ) => Promise<SuggestionSendResult>)
     | undefined;
+  linkAsk?: LinkedSendAsk | undefined;
 }): HeldComposer {
   const { agentId, messages, sending } = input;
   const { thread } = input;
@@ -377,6 +379,7 @@ export function useAgentComposer(input: {
     readonly rewinds?: { readonly messageId: string; readonly restoreFiles: boolean } | undefined;
     readonly comment?: MessageComment | undefined;
     readonly unheard?: ((went: UnheardWords) => void) | undefined;
+    readonly showLinked?: true | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -398,6 +401,7 @@ export function useAgentComposer(input: {
           ? undefined
           : { attachments: line.attachments, pictures }),
         steers: line.steers,
+        ...(line.showLinked === undefined ? undefined : { showLinked: line.showLinked }),
         ...(line.comment === undefined ? undefined : { comment: line.comment }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined
@@ -466,8 +470,27 @@ export function useAgentComposer(input: {
       return;
     }
 
-    update(() => EMPTY_DRAFT);
-    deliver({ clientKey, text, attachments, steers: input.running === true });
+    const linkAsk = latest.current.linkAsk;
+    const steers = input.running === true;
+
+    if (linkAsk === undefined || !linkAsk.needed(text)) {
+      update(() => EMPTY_DRAFT);
+      deliver({ clientKey, text, attachments, steers });
+
+      return;
+    }
+
+    void linkAsk.ask().then((shown) => {
+      if (shown === undefined || !mounted.current) return;
+      update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
+      deliver({
+        clientKey,
+        text,
+        attachments,
+        steers,
+        ...(shown ? { showLinked: true } : undefined),
+      });
+    });
   };
 
   const [suggesting, setSuggesting] = useState(false);

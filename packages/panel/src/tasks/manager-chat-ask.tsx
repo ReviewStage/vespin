@@ -353,11 +353,11 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken) => {
+      onMessage: (on, draft, taken, showLinked) => {
         const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken);
+          asked.onMessage(on, draft, taken, showLinked);
 
           return;
         }

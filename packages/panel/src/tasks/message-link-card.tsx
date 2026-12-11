@@ -1,9 +1,13 @@
-import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
-import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  type LinkedMessageKey,
+  linkedMessageOf,
+  MESSAGE_PREVIEW_SOURCE,
+  type MessagePreview,
+} from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useOpenLink } from "./use-open-link.js";
@@ -21,17 +25,12 @@ const LINKED_PREVIEW = {
   REFUSED: "refused",
 } as const;
 
-interface LinkedMessage {
-  readonly agentId: string;
-  readonly messageId: string;
-}
-
 type LinkedPreview =
   | { readonly state: typeof LINKED_PREVIEW.READING }
   | { readonly state: typeof LINKED_PREVIEW.REFUSED }
   | {
       readonly state: typeof LINKED_PREVIEW.SHOWN;
-      readonly linked: LinkedMessage;
+      readonly linked: LinkedMessageKey;
       readonly preview: MessagePreview;
     };
 
@@ -42,30 +41,40 @@ export interface MessageCardDrawing {
 
 const REFUSED: LinkedPreview = { state: LINKED_PREVIEW.REFUSED };
 
-function linkedMessageOf(target: string): LinkedMessage | undefined {
-  const read = readLink(target);
-  const place = read?.place;
+const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
 
-  return read !== undefined &&
-    place?.kind === LINK_DESTINATION.MESSAGE &&
-    place.taskId === undefined
-    ? { agentId: place.agentId, messageId: place.messageId }
-    : undefined;
+export function QuoteHolderOf({
+  holder,
+  children,
+}: {
+  holder: LinkedMessageKey;
+  children: ReactNode;
+}): ReactNode {
+  return <QuoteHolder value={holder}>{children}</QuoteHolder>;
 }
 
 export function isMessageLink(target: string): boolean {
   return linkedMessageOf(target) !== undefined;
 }
 
-const NO_MESSAGE: LinkedMessage = { agentId: "", messageId: "" };
+const NO_MESSAGE: LinkedMessageKey = { agentId: "", messageId: "" };
 
-const messagePreviewQuery = (linked: LinkedMessage) =>
+const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey | undefined) =>
   queryOptions({
-    queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, linked.agentId, linked.messageId],
+    queryKey: [
+      QUERY_ROOT.MESSAGE_PREVIEW,
+      linked.agentId,
+      linked.messageId,
+      holder?.agentId,
+      holder?.messageId,
+    ],
     queryFn: () =>
       askAct(ACT_KIND.AGENTS_MESSAGE_PREVIEW, {
         agentId: linked.agentId,
         messageId: linked.messageId,
+        ...(holder === undefined
+          ? undefined
+          : { holderAgentId: holder.agentId, holderMessageId: holder.messageId }),
       }),
     staleTime: PREVIEW_KEPT_MS,
     retry: false,
@@ -73,9 +82,10 @@ const messagePreviewQuery = (linked: LinkedMessage) =>
 
 function useLinkedPreview(target: string): LinkedPreview {
   const linked = linkedMessageOf(target);
+  const holder = useContext(QuoteHolder);
 
   const { data, isPending } = useQuery({
-    ...messagePreviewQuery(linked ?? NO_MESSAGE),
+    ...messagePreviewQuery(linked ?? NO_MESSAGE, holder),
     enabled: linked !== undefined,
   });
 
