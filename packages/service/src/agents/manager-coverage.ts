@@ -50,15 +50,6 @@ const {
   NOT_YET_BUILT,
 } = MANAGER_EXCLUSION_REASON;
 
-const TRANSCRIPT_PROCEDURES = [
-  "agent",
-  "agentNewest",
-  "agentWorker",
-  "agentWorkerNewest",
-  "agentPart",
-  "agentWorkerPart",
-] as const;
-
 export const MANAGER_COVERAGE = {
   [AGENT_TOOL.LIST_TASKS]: { procedures: { tasks: ["list"], taskSections: ["list"] } },
   [AGENT_TOOL.READ_TASK]: { procedures: { tasks: ["open", "find"] } },
@@ -79,7 +70,7 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.READ_THREAD]: { procedures: { inbox: ["task", "agent"] } },
   [AGENT_TOOL.LIST_AGENTS]: { procedures: { agents: ["listOfWorkspace", "listOfTask"] } },
   [AGENT_TOOL.READ_AGENT]: {
-    procedures: { agents: ["read"], messages: TRANSCRIPT_PROCEDURES },
+    procedures: { agents: ["read"], messages: ["agent", "agentNewest"] },
   },
   [AGENT_TOOL.READ_AGENT_CHANGES]: {
     procedures: { agents: ["changes"], agentPullRequests: ["pullRequest"] },
@@ -92,13 +83,10 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.UNARCHIVE_AGENT]: { procedures: { agents: ["change"] } },
   [AGENT_TOOL.CREATE_MANAGER]: { procedures: { agents: ["createManager"] } },
   [AGENT_TOOL.LIST_MODELS]: { procedures: { models: ["list"] } },
-  [AGENT_TOOL.LIST_MACHINES]: {
-    procedures: { hosts: ["list", "presence"] },
-    rows: [SETTINGS_SEARCH_ROW.HOSTS],
-  },
+  [AGENT_TOOL.LIST_MACHINES]: { procedures: { hosts: ["presence"] } },
   [AGENT_TOOL.LIST_WORKSPACE_MEMBERS]: { procedures: { workspaces: ["members"] } },
-  [AGENT_TOOL.LIST_PORTS]: { procedures: { agentPorts: ["list", "shared"] } },
-  [AGENT_TOOL.SHARE_PORT]: { procedures: { agentPorts: ["share", "unshare"] } },
+  [AGENT_TOOL.LIST_PORTS]: { procedures: { agentPorts: ["list"] } },
+  [AGENT_TOOL.SHARE_PORT]: { procedures: { agentPorts: ["unshare"] } },
   [AGENT_TOOL.SEARCH_MEMORY]: { procedures: { account: ["searchMemories"] } },
   [AGENT_TOOL.SAVE_MEMORY]: { procedures: { account: ["saveMemory"] } },
   [AGENT_TOOL.LIST_MEMORIES]: {
@@ -111,7 +99,6 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.UPDATE_AUTOMATION]: { procedures: { automations: ["read", "change"] } },
   [AGENT_TOOL.RUN_AUTOMATION]: { procedures: { automations: ["run"] } },
   [AGENT_TOOL.DELETE_AUTOMATION]: { procedures: { automations: ["remove"] } },
-  [AGENT_TOOL.DRAFT_MCP_SERVER]: { procedures: { customMcpServers: ["add"] } },
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
       account: ["preferences", "writePreferences"],
@@ -234,6 +221,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   agentPages: { frame: SCREEN_ONLY },
+  agentPorts: { share: NOT_YET_BUILT, shared: NOT_YET_BUILT },
   agentPullRequests: {
     action: CODING_AGENT,
     viewed: CODING_AGENT,
@@ -275,7 +263,12 @@ export const MANAGER_EXCLUSIONS = {
     setup: NEEDS_BROWSER,
     portal: NEEDS_BROWSER,
   },
-  customMcpServers: { list: NOT_YET_BUILT, delete: NOT_YET_BUILT, signIn: NEEDS_BROWSER },
+  customMcpServers: {
+    list: NOT_YET_BUILT,
+    add: SECRET,
+    delete: NOT_YET_BUILT,
+    signIn: NEEDS_BROWSER,
+  },
   dictation: { transcribe: SCREEN_ONLY },
   events: { record: INTERNAL },
   github: {
@@ -294,6 +287,7 @@ export const MANAGER_EXCLUSIONS = {
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {
+    list: SCREEN_ONLY,
     allowedApps: NOT_YET_BUILT,
     appIcon: SCREEN_ONLY,
     remove: INTERNAL,
@@ -428,6 +422,10 @@ export const MANAGER_EXCLUSIONS = {
   },
   mcpClients: { list: NOT_YET_BUILT, revoke: NOT_YET_BUILT },
   messages: {
+    agentWorker: SCREEN_ONLY,
+    agentWorkerNewest: SCREEN_ONLY,
+    agentPart: SCREEN_ONLY,
+    agentWorkerPart: SCREEN_ONLY,
     attachmentUpload: SCREEN_ONLY,
     chatSend: MEMBER_ONLY,
     chatReact: MEMBER_ONLY,
@@ -546,6 +544,7 @@ export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.CLI_INSTALL]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.CLI_SIGN_IN]: NEEDS_BROWSER,
   [SETTINGS_SEARCH_ROW.ADD_HOSTS]: SECURITY,
+  [SETTINGS_SEARCH_ROW.HOSTS]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.SKILLS_PERSONAL]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT]: NOT_YET_BUILT,
