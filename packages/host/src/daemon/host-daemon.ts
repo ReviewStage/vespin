@@ -8,12 +8,17 @@ import * as HttpClient from "effect/http/HttpClient";
 import { composeLocalAgents } from "../compose-local-agents.js";
 import { composeSandboxRequests } from "../compose-sandbox-requests.js";
 import { LocalAgentPlatform, type LocalAgentPlatformSeam, Reporter } from "../effect/seams.js";
-import { type HostDevice, hostDeviceWhen, markHostDeviceRefused } from "../host-device-record.js";
+import {
+  type HostDevice,
+  hostDeviceWhen,
+  markHostDeviceRefused,
+  readHostDevice,
+} from "../host-device-record.js";
 import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
-import type { HostVms, HostVmsServices } from "./host-vms.js";
+import { type HostVms, type HostVmsServices, hostVmsDeleted } from "./host-vms.js";
 
 export const HOST_DAEMON_END = {
   REMOVED: "removed",
@@ -38,6 +43,25 @@ function vmsReported(platform: LocalAgentPlatformSeam, vms: HostVms): LocalAgent
       }
     : { ...platform, deviceVmsUnavailable: vms.unavailable };
 }
+
+const stillEnrolledAs = (stateRoot: string, deviceSecret: string) =>
+  Effect.map(readHostDevice(stateRoot), (kept) =>
+    Option.exists(kept, (record) => record.deviceSecret === deviceSecret),
+  );
+
+const removedVmsDeleted = (stateRoot: string, deviceSecret: string) =>
+  Effect.flatMap(Reporter, ({ report }) =>
+    stillEnrolledAs(stateRoot, deviceSecret).pipe(
+      Effect.flatMap((enrolled) => (enrolled ? hostVmsDeleted(stateRoot) : Effect.void)),
+      Effect.catch((failure) =>
+        Effect.sync(() =>
+          report(`${PRODUCT_NAME} host: its VMs were not all deleted as it was removed.`, {
+            reason: String(failure),
+          }),
+        ),
+      ),
+    ),
+  );
 
 export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOptions) {
   const { report } = yield* Reporter;
@@ -106,13 +130,19 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         Effect.updateService(HttpClient.HttpClient, standing.client),
       );
 
-      return yield* Effect.andThen(
+      const end = yield* Effect.andThen(
         composer.lifetime,
         Effect.raceAll([
           Effect.as(standing.secretRefused, HOST_DAEMON_END.REMOVED),
           Effect.as(update?.ended ?? Effect.never, HOST_DAEMON_END.UPDATED),
         ]),
       );
+
+      if (end === HOST_DAEMON_END.REMOVED) {
+        yield* removedVmsDeleted(options.stateRoot, options.device.deviceSecret);
+      }
+
+      return end;
     }),
   );
 

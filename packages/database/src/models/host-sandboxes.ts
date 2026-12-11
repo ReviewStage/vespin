@@ -223,6 +223,19 @@ const findTagged = SqlSchema.findAll({
     ),
 });
 
+const findStandingOf = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: HostSandboxSchema,
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select(HOST_SANDBOX_COLUMNS)
+        .from(hostSandboxTable)
+        .where(and(eq(hostSandboxTable.userId, userId), notDeleted))
+        .orderBy(hostSandboxTable.name),
+    ),
+});
+
 const setUsed = SqlSchema.findAll({
   Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
   Result: NamedSchema,
@@ -439,6 +452,10 @@ export function hostSandboxesTagged(
   value: string,
 ): HostSandboxEffect<readonly HostSandbox[]> {
   return findTagged({ tag, value });
+}
+
+export function standingHostSandboxesOf(userId: string): HostSandboxEffect<readonly HostSandbox[]> {
+  return findStandingOf(userId);
 }
 
 export function markHostSandboxUsed(name: string, at: Date): HostSandboxEffect<boolean> {

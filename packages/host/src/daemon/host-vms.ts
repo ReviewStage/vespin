@@ -562,7 +562,14 @@ export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
 
   if (standing) {
     const names = yield* smolvmMachineNames(places.socket);
-    yield* Effect.forEach(names, (name) => smolvmDelete(places.socket, name), { discard: true });
+
+    const deletes = yield* Effect.forEach(names, (name) =>
+      Effect.exit(smolvmDelete(places.socket, name)),
+    );
+
+    const refused = deletes.find(Exit.isFailure);
+
+    if (refused !== undefined) return yield* refused;
   }
 
   yield* seenForgotten(places);
