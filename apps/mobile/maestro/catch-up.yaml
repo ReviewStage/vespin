@@ -105,19 +105,64 @@ appId: dev.vespin.ios
     text: "Undo"
     above:
       id: "catch-up-deck"
-- tapOn: "Skip"
+- tapOn:
+    id: "catch-up-composer-field"
 - extendedWaitUntil:
-    visible: "8 left"
+    visible:
+      id: "catch-up-header-send"
+    timeout: 10000
+- inputText: "Wait until Monday"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Wait until Monday"
+- takeScreenshot: catch-up-typing
+- swipe:
+    start: 50%, 25%
+    end: 50%, 80%
+    duration: 400
+- extendedWaitUntil:
+    notVisible:
+      id: "catch-up-header-send"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible: ".*The digest sends from.*"
-- tapOn: "Send"
+- assertVisible: "9 left"
+- assertVisible: "Wait until Monday"
+- takeScreenshot: catch-up-dismissed
+- tapOn:
+    id: "catch-up-composer-field"
 - extendedWaitUntil:
-    visible: "7 left"
+    visible:
+      id: "catch-up-header-send"
+    timeout: 10000
+- tapOn:
+    id: "catch-up-header-send"
+- extendedWaitUntil:
+    visible: ".*The digest sends from.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    id: "catch-up-header-send"
+- swipe:
+    start: 15%, 30%
+    end: 95%, 30%
+- extendedWaitUntil:
+    notVisible: ".*The digest sends from.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- swipe:
+    start: 50%, 25%
+    end: 50%, 80%
+    duration: 400
+- extendedWaitUntil:
+    notVisible:
+      id: "catch-up-header-send"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "7 left"
 - assertNotVisible:
     text: "Undo"
     above:
@@ -162,7 +207,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "All caught up"
     timeout: 10000
-- assertVisible: "2 answers sent · 8 skipped."
+- assertVisible: "3 answers sent · 7 skipped."
 - assertVisible: "Done"
 - extendedWaitUntil:
     visible:

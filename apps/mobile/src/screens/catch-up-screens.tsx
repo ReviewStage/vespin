@@ -15,6 +15,7 @@ import {
   catchUpTally,
   catchUpUndo,
 } from "@repo/features/catch-up-model";
+import { INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { holderName, knownAsk } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
@@ -24,6 +25,7 @@ import {
   BUZZ,
   buzz,
   CatchUpCard,
+  CatchUpComposer,
   CatchUpDeck,
   CatchUpEnd,
   CatchUpFace,
@@ -31,6 +33,7 @@ import {
   EmptyState,
   GLYPH,
   glyphSymbol,
+  type PillFieldHandle,
   Screen,
   SWIPE_SIDE,
   SwipeCard,
@@ -40,8 +43,16 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { Stack, useRouter } from "expo-router";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Stack, useIsFocused, useRouter } from "expo-router";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
@@ -54,6 +65,7 @@ import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
+  readonly field: RefObject<PillFieldHandle | null>;
   readonly refuse: () => void;
 }
 
@@ -61,6 +73,8 @@ interface DeckDoors {
   readonly keep: (id: string, door: CardDoor | undefined) => void;
   readonly left: (id: string, left: CatchUpLeft) => void;
   readonly gone: (id: string) => void;
+  readonly focusChange: (id: string, focused: boolean) => void;
+  readonly send: () => void;
 }
 
 const CARD_STYLE = { flex: 1 } as const;
@@ -84,10 +98,14 @@ function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft):
 function DeckThreadCard({
   listed,
   readerId,
+  front,
+  typing,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
+  readonly front: boolean;
+  readonly typing: boolean;
   readonly doors: DeckDoors;
 }) {
   const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
@@ -108,6 +126,7 @@ function DeckThreadCard({
 
   const thread = useThreadDrawn(listed, readerId, answer, seen);
   const card = useRef<SwipeCardHandle>(null);
+  const field = useRef<PillFieldHandle>(null);
   const refused = useRef(false);
   const { item } = thread;
   const id = item.id;
@@ -116,7 +135,7 @@ function DeckThreadCard({
   const { keep } = doors;
 
   useEffect(() => {
-    keep(id, { card, refuse: () => setTold(true) });
+    keep(id, { card, field, refuse: () => setTold(true) });
 
     return () => keep(id, undefined);
   }, [id, keep]);
@@ -159,6 +178,11 @@ function DeckThreadCard({
   const names =
     thread.task === undefined ? [holderName(thread.holder)] : [thread.task.name, thread.agentName];
 
+  const placeholder =
+    thread.asking === undefined
+      ? INBOX_BOX_WORDS.REPLY_PLACEHOLDER
+      : INBOX_BOX_WORDS.NOTE_PLACEHOLDER;
+
   return thread.withPictures(
     <>
       <SwipeCard
@@ -185,6 +209,19 @@ function DeckThreadCard({
             messages={thread.messages}
             newFrom={catchUpNewFrom(item, readerId)}
             older={olderLine(thread.older, thread.carried)}
+            onSend={front && typing ? doors.send : undefined}
+            sendLabel={CATCH_UP_WORDS.SEND}
+            foot={
+              <CatchUpComposer
+                ref={field}
+                words={draft.note}
+                onWords={(note) => answer.onDraft((now) => ({ ...now, note }))}
+                placeholder={placeholder}
+                focused={front && typing}
+                onFocusChange={(focused) => doors.focusChange(id, focused)}
+                testID={front ? "catch-up-composer-field" : undefined}
+              />
+            }
             asking={
               thread.asking === undefined || refusal === undefined
                 ? thread.asking
@@ -208,12 +245,30 @@ function DeckThreadCard({
   );
 }
 
-function DeckCard({ id, doors }: { readonly id: string; readonly doors: DeckDoors }) {
+function DeckCard({
+  id,
+  front,
+  typing,
+  doors,
+}: {
+  readonly id: string;
+  readonly front: boolean;
+  readonly typing: boolean;
+  readonly doors: DeckDoors;
+}) {
   const { listed, readerId } = useInboxThread(id);
 
   if (listed === undefined) return null;
 
-  return <DeckThreadCard listed={listed} readerId={readerId} doors={doors} />;
+  return (
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      front={front}
+      typing={typing}
+      doors={doors}
+    />
+  );
 }
 
 function useCatchUpRun() {
@@ -260,11 +315,30 @@ function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
 
 export function CatchUpScreen() {
   const router = useRouter();
+  const active = useIsFocused();
   const { run, stillAsks, setRun, read } = useCatchUpRun();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [gone, setGone] = useState<string | undefined>(undefined);
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
   const barRoom = useBarRoom();
+  const typing = keyboardUp || focusedId !== undefined;
+  const frontRef = useRef<string | undefined>(undefined);
+  const typingRef = useRef(typing);
+
+  const press = useCallback(async (side: SwipeSide) => {
+    const front = frontRef.current;
+
+    if (front === undefined) return;
+    const door = cards.current.get(front);
+    const went = await door?.card.current?.commit(side);
+
+    if (went === true) return;
+    buzz(BUZZ.WARNING);
+
+    if (side === SWIPE_SIDE.RIGHT) door?.refuse();
+  }, []);
 
   const doors = useMemo(
     (): DeckDoors => ({
@@ -278,29 +352,41 @@ export function CatchUpScreen() {
         setGone(undefined);
       },
       gone: setGone,
+      focusChange: (id, focused) => {
+        setFocusedId((was) => (focused ? id : was === id ? undefined : was));
+      },
+      send: () => void press(SWIPE_SIDE.RIGHT),
     }),
-    [setRun],
+    [setRun, press],
   );
 
-  if (run === undefined) return <CatchUpReading read={read} />;
+  const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks);
+  const front = deck?.front;
 
-  const deck = catchUpDeck(run, stillAsks);
+  useLayoutEffect(() => {
+    typingRef.current = typing;
+    frontRef.current = front;
+  });
+
+  useEffect(() => {
+    if (!typingRef.current) return;
+
+    if (front === undefined) {
+      setFocusedId(undefined);
+
+      return;
+    }
+
+    cards.current.get(front)?.field.current?.focus();
+  }, [front]);
+
+  if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
+
   const undoable = run.undo !== undefined && (stillAsks === undefined || stillAsks.has(run.undo));
 
   const undoShown = undoable && gone === run.undo;
   const closes = run.left.size > 0;
   const mounted = new Set([deck.front, deck.behind, leaving]);
-
-  const press = async (side: SwipeSide) => {
-    if (deck.front === undefined) return;
-    const door = cards.current.get(deck.front);
-    const went = await door?.card.current?.commit(side);
-
-    if (went === true) return;
-    buzz(BUZZ.WARNING);
-
-    if (side === SWIPE_SIDE.RIGHT) door?.refuse();
-  };
 
   const undo = () => {
     const back = run.undo;
@@ -357,7 +443,9 @@ export function CatchUpScreen() {
         </Stack.Toolbar>
       ) : null}
       <CatchUpDeck
+        active={active}
         barRoom={barRoom}
+        onKeyboardChange={setKeyboardUp}
         end={
           <CatchUpEnd
             title={CATCH_UP_WORDS.CAUGHT_UP}
@@ -371,7 +459,9 @@ export function CatchUpScreen() {
       >
         {[...run.order].reverse().map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>
-            {mounted.has(id) ? <DeckCard id={id} doors={doors} /> : null}
+            {mounted.has(id) ? (
+              <DeckCard id={id} front={id === deck.front} typing={typing} doors={doors} />
+            ) : null}
           </CatchUpSlot>
         ))}
       </CatchUpDeck>

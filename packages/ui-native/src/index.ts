@@ -85,7 +85,13 @@ export { Card } from "./card.js";
 
 export type { CaretAtWord } from "./caret-at-word.js";
 
-export { CatchUpDeck, CatchUpEnd, CatchUpFace, CatchUpSlot } from "./catch-up-deck.js";
+export {
+  CatchUpComposer,
+  CatchUpDeck,
+  CatchUpEnd,
+  CatchUpFace,
+  CatchUpSlot,
+} from "./catch-up-deck.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
