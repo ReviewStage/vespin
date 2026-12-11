@@ -11,7 +11,7 @@ import {
 import { callHeading } from "@repo/features/time-format";
 import { useId, useRef, useState } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { ReplayPrivate, ReplayUnmask } from "../../session-replay-marks.js";
 import { IconButton } from "../button/button.js";
 import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
 import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
@@ -87,7 +87,11 @@ function VersionRow({
             as={ONE_LINE_ELEMENT.SPAN}
             end={ONE_LINE_END.FADE}
           >
-            {version.deleted === undefined ? version.text : CHAT_EDIT_WORDS.HISTORY_DELETED}
+            {version.deleted === undefined ? (
+              <ReplayPrivate>{version.text}</ReplayPrivate>
+            ) : (
+              CHAT_EDIT_WORDS.HISTORY_DELETED
+            )}
           </ClippedLine>
         }
         onClick={onPick}
@@ -196,7 +200,11 @@ function Shown({
   if (version.deleted !== undefined)
     return <Note words={editVersionDeletedWords(version.deleted.by)} />;
 
-  return <ChangedWords text={version.text} changes={editVersionChanges(versions, picked)} />;
+  return (
+    <ReplayPrivate>
+      <ChangedWords text={version.text} changes={editVersionChanges(versions, picked)} />
+    </ReplayPrivate>
+  );
 }
 
 function HistoryDialog({
