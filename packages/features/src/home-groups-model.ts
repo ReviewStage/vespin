@@ -4,7 +4,12 @@ import type { LaterStanding } from "./later-model.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { type DrawnTaskRow, TASK_ORDER, taskTime } from "./task-list-model.js";
-import { type TaskTree, type TaskTreeGroup, taskReadsUnread } from "./task-tree-model.js";
+import {
+  pinnedTreeGroup,
+  type TaskTree,
+  type TaskTreeGroup,
+  taskReadsUnread,
+} from "./task-tree-model.js";
 import type { TaskAgentPin } from "./task-wire.js";
 import {
   managerChatUnread,
@@ -237,6 +242,18 @@ export function homeGroups<Agent extends HomeManager>(input: {
           },
     managers: readManagers.filter((agent) => !pinnedIds.has(agent.id)),
   };
+}
+
+export function homeRunsCount<Agent>(runs: readonly HomeRun<Agent>[]): number {
+  return runs.reduce((sum, run) => sum + (run.kind === HOME_RUN.MANAGER ? 1 : run.rows.length), 0);
+}
+
+export function homeRunManagers<Agent>(runs: readonly HomeRun<Agent>[]): readonly Agent[] {
+  return runs.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent] : []));
+}
+
+export function homePinnedGroup<Agent>(home: HomeGroups<Agent>): TaskTreeGroup | undefined {
+  return home.tree.pinned ?? (home.pinned.length === 0 ? undefined : pinnedTreeGroup([]));
 }
 
 export function homeTiles(input: {
