@@ -6,8 +6,15 @@ import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
+  Badge,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChoiceBar,
+  type ChoiceItem,
+  CopyButton,
   ErrorState,
   Fill,
   KEPT_SCROLL,
@@ -16,16 +23,21 @@ import {
   SkeletonRegion,
   STATUS_TONE,
   TEXT_ELEMENT,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   Toolbar,
   Tooltip,
   usePlaceKept,
 } from "@repo/ui";
+import type { Actor } from "@repo/ui/actor-model";
 import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
+import { ActorRef } from "../actor-ref.js";
+import { copyThroughShell } from "../copy-feedback.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
@@ -56,6 +68,22 @@ const BAR_SKELETON = {
 const VERSION_THING = "Version";
 
 const RESTORING = "Restoring";
+
+const VERSION_VIEW_MODE = {
+  DIFF: "diff",
+  CLEAN: "clean",
+} as const;
+
+type VersionViewMode = (typeof VERSION_VIEW_MODE)[keyof typeof VERSION_VIEW_MODE];
+
+const VERSION_VIEW_ITEMS: readonly ChoiceItem<VersionViewMode>[] = [
+  { value: VERSION_VIEW_MODE.DIFF, label: VERSION_HISTORY_WORDS.DIFF },
+  { value: VERSION_VIEW_MODE.CLEAN, label: VERSION_HISTORY_WORDS.CLEAN },
+];
+
+const VERSION_HEAD = "version-view-head flex min-w-0 items-center gap-item-gap";
+
+const VERSION_ACTIONS = "version-view-actions flex flex-none items-center gap-control-gap";
 
 const CHANGE_CLASS = {
   [VERSION_CHANGE.SAME]: "",
@@ -163,12 +191,14 @@ const VERSION_FAILED = readFailedWords("the version");
 
 function VersionContent({
   viewing,
+  view,
   title,
   section,
   task,
   onRetry,
 }: {
   viewing: ViewedVersion;
+  view: VersionViewMode;
   title: string | undefined;
   section: number | undefined;
   task: MentionedTask | undefined;
@@ -192,8 +222,12 @@ function VersionContent({
     );
   }
 
-  const diff = versionDiffOf(read);
-  const unchanged = read.previous !== null && !diff.changed;
+  const diff =
+    view === VERSION_VIEW_MODE.CLEAN
+      ? versionDiffOf({ previous: null, description: read.description })
+      : versionDiffOf(read);
+
+  const unchanged = view === VERSION_VIEW_MODE.DIFF && read.previous !== null && !diff.changed;
 
   return (
     <>
@@ -308,6 +342,7 @@ function VersionPageFrame({
 
 export function VersionView({
   viewing,
+  author,
   restore,
   title,
   section,
@@ -316,6 +351,7 @@ export function VersionView({
   onRetry,
 }: {
   viewing: ViewedVersion;
+  author?: Actor | undefined;
   restore: VersionRestore;
   title?: string | undefined;
   section?: number | undefined;
@@ -323,32 +359,73 @@ export function VersionView({
   lead?: React.ReactNode;
   onRetry: () => void;
 }): React.JSX.Element {
-  const { line } = viewing;
+  const [view, setView] = useState<VersionViewMode>(VERSION_VIEW_MODE.DIFF);
+  const { line, read } = viewing;
+  const ready = read.kind === HISTORY_READ.READY;
+  const hasPrevious = ready && read.previous !== null;
+  const isOriginal = ready && read.previous === null;
 
   return (
     <VersionPageFrame
       version={line.seq}
       lead={lead}
       title={
-        <Tooltip label={momentText(line.lastEdit.at)}>
-          <time dateTime={new Date(line.lastEdit.at).toISOString()}>
-            {dayAndTimeText(line.lastEdit.at)}
-          </time>
-        </Tooltip>
+        <span className={VERSION_HEAD}>
+          {author === undefined ? null : <ActorRef actor={author} byName chip />}
+          <Tooltip label={momentText(line.lastEdit.at)}>
+            <time dateTime={new Date(line.lastEdit.at).toISOString()}>
+              {dayAndTimeText(line.lastEdit.at)}
+            </time>
+          </Tooltip>
+          {viewing.current ? (
+            <Badge>
+              <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>
+            </Badge>
+          ) : isOriginal ? (
+            <Badge>
+              <ReplayUnmask>{VERSION_HISTORY_WORDS.ORIGINAL}</ReplayUnmask>
+            </Badge>
+          ) : null}
+          {hasPrevious && view === VERSION_VIEW_MODE.DIFF ? (
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              <ReplayUnmask>{VERSION_HISTORY_WORDS.CHANGES}</ReplayUnmask>
+            </Text>
+          ) : null}
+        </span>
       }
       actions={
-        <Tooltip label={viewing.current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : undefined}>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={viewing.current}
-            focusableWhenDisabled
-            busy={restore.busy}
-            busyLabel={RESTORING}
-            onClick={() => restore.onRestore()}
-          >
-            {VERSION_HISTORY_WORDS.RESTORE}
-          </Button>
-        </Tooltip>
+        <span className={VERSION_ACTIONS}>
+          {hasPrevious ? (
+            <ChoiceBar
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              size={CHOICE_BAR_SIZE.COMPACT}
+              label={VERSION_HISTORY_WORDS.VIEW}
+              value={view}
+              items={VERSION_VIEW_ITEMS}
+              onChange={setView}
+            />
+          ) : null}
+          {ready ? (
+            <CopyButton
+              text={read.description.body}
+              what={VERSION_HISTORY_WORDS.COPY}
+              copy={copyThroughShell}
+              size={BUTTON_SIZE.COMPACT}
+            />
+          ) : null}
+          <Tooltip label={viewing.current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : undefined}>
+            <Button
+              variant={BUTTON_VARIANT.PRIMARY}
+              disabled={viewing.current}
+              focusableWhenDisabled
+              busy={restore.busy}
+              busyLabel={RESTORING}
+              onClick={() => restore.onRestore()}
+            >
+              {VERSION_HISTORY_WORDS.RESTORE}
+            </Button>
+          </Tooltip>
+        </span>
       }
       phoneGroups={() => [
         [
@@ -365,6 +442,7 @@ export function VersionView({
     >
       <VersionContent
         viewing={viewing}
+        view={view}
         title={title}
         section={section}
         task={task}

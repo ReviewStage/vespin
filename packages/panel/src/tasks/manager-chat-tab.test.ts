@@ -716,10 +716,35 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   });
 
   assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
+  assert.ok(dialog?.querySelector(".ui-edit-history-meta [data-actor-ref]") !== null);
+  assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CURRENT));
+  assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CHANGES));
 
-  const newest = document.activeElement;
+  const cleanButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_CLEAN,
+  );
 
-  assert.ok(newest instanceof HTMLElement && newest.closest(".ui-edit-history-version") !== null);
+  assert.ok(cleanButton !== undefined);
+  await act(async () => cleanButton.click());
+  await settle();
+  assert.deepEqual(
+    { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
+    { struck: [], added: [], words: "Edit test C" },
+  );
+
+  const diffButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_DIFF,
+  );
+
+  assert.ok(diffButton !== undefined);
+  await act(async () => diffButton.click());
+  await settle();
+  assert.deepEqual(marked(), { struck: ["B"], added: ["C"] });
+
+  const newest = dialog?.querySelector<HTMLElement>(".ui-edit-history-version button");
+
+  assert.ok(newest !== null && newest !== undefined);
+  newest.focus();
   await act(async () =>
     newest.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
   );
@@ -728,6 +753,12 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   assert.deepEqual(
     { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
     { struck: [], added: [], words: "Edit test B" },
+  );
+  assert.equal(
+    [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_CLEAN,
+    ),
+    undefined,
   );
 });
 

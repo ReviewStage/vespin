@@ -334,8 +334,8 @@ function ChatFace({ face }: { face: ManagerFaceValue | undefined }): ReactNode {
   );
 }
 
-function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
-  const actor: Actor = {
+function managerActor(manager: ChatManagerLook): Actor {
+  return {
     kind: ACTOR_KIND.AGENT,
     agentId: manager.agentId,
     name: manager.name,
@@ -343,8 +343,10 @@ function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
     state: ACTOR_STATE.REST,
     face: manager.face,
   };
+}
 
-  return <ActorRef actor={actor} nameOnly />;
+function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
+  return <ActorRef actor={managerActor(manager)} nameOnly />;
 }
 
 function useWorkToggle(): ChatWorkToggle {
@@ -373,7 +375,12 @@ function ManagerMessage({
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
-  const history = useChatEditHistory(doors.agentId, message);
+
+  const history = useChatEditHistory(
+    doors.agentId,
+    message,
+    <ActorRef actor={managerActor(doors.manager)} chip />,
+  );
 
   const actions = useChatRowActions({
     message,
@@ -474,6 +481,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           line={line}
           doors={doors}
           own={own}
+          sender={sender}
           avatar={avatar}
           name={name}
           body={body}
@@ -487,6 +495,7 @@ function PersonMessageRow({
   line,
   doors,
   own,
+  sender,
   avatar,
   name,
   body,
@@ -494,6 +503,7 @@ function PersonMessageRow({
   line: ManagerChatLine;
   doors: ChatDoors;
   own: boolean;
+  sender: Actor;
   avatar: ReactNode;
   name: ReactNode;
   body: SentMessageBody;
@@ -502,7 +512,12 @@ function PersonMessageRow({
   const thread = threadOf(message, doors);
   const { markUnread } = doors;
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
-  const history = useChatEditHistory(doors.agentId, message);
+
+  const history = useChatEditHistory(
+    doors.agentId,
+    message,
+    <ActorRef actor={sender} byName chip />,
+  );
 
   const actions = useChatRowActions({
     message,
