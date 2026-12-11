@@ -85,8 +85,8 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.LIST_MODELS]: { procedures: { models: ["list"] } },
   [AGENT_TOOL.LIST_MACHINES]: { procedures: { hosts: ["presence"] } },
   [AGENT_TOOL.LIST_WORKSPACE_MEMBERS]: { procedures: { workspaces: ["members"] } },
-  [AGENT_TOOL.LIST_PORTS]: { procedures: { agentPorts: ["list"] } },
-  [AGENT_TOOL.SHARE_PORT]: { procedures: { agentPorts: ["unshare"] } },
+  [AGENT_TOOL.LIST_PORTS]: { procedures: { agentPorts: ["list", "shared"] } },
+  [AGENT_TOOL.SHARE_PORT]: { procedures: { agentPorts: ["share", "unshare"] } },
   [AGENT_TOOL.SEARCH_MEMORY]: { procedures: { account: ["searchMemories"] } },
   [AGENT_TOOL.SAVE_MEMORY]: { procedures: { account: ["saveMemory"] } },
   [AGENT_TOOL.LIST_MEMORIES]: {
@@ -221,7 +221,6 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   agentPages: { frame: SCREEN_ONLY },
-  agentPorts: { share: NOT_YET_BUILT, shared: NOT_YET_BUILT },
   agentPullRequests: {
     action: CODING_AGENT,
     viewed: CODING_AGENT,
@@ -422,10 +421,10 @@ export const MANAGER_EXCLUSIONS = {
   },
   mcpClients: { list: NOT_YET_BUILT, revoke: NOT_YET_BUILT },
   messages: {
-    agentWorker: SCREEN_ONLY,
-    agentWorkerNewest: SCREEN_ONLY,
-    agentPart: SCREEN_ONLY,
-    agentWorkerPart: SCREEN_ONLY,
+    agentWorker: MEMBER_ONLY,
+    agentWorkerNewest: MEMBER_ONLY,
+    agentPart: MEMBER_ONLY,
+    agentWorkerPart: MEMBER_ONLY,
     attachmentUpload: SCREEN_ONLY,
     chatSend: MEMBER_ONLY,
     chatReact: MEMBER_ONLY,

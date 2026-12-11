@@ -73,6 +73,16 @@ export function previewNameOf(slug: string, number: number, agentId: string): Pr
   return fits ? byTask : { kind: PREVIEW_NAME_KIND.AGENT, agentId };
 }
 
+export function previewNameOfAgent(
+  agentId: string,
+  task: Option.Option<{ readonly slug: string; readonly number: number }>,
+): PreviewName {
+  return Option.match(task, {
+    onNone: () => ({ kind: PREVIEW_NAME_KIND.AGENT, agentId }),
+    onSome: ({ slug, number }) => previewNameOf(slug, number, agentId),
+  });
+}
+
 export function previewNameOfLabel(label: string): PreviewName | undefined {
   const bare = label.toLowerCase();
 

@@ -64,7 +64,8 @@ export const LIST_PORTS_TOOL = {
   name: AGENT_TOOL.LIST_PORTS,
   description:
     "List the TCP ports a server listens on in your own sandbox, such as a dev server you " +
-    `started, the lowest first, each labeled with what serves it where that could be read, to choose one to share with ${AGENT_TOOL.SHARE_PORT}.`,
+    `started, the lowest first, each labeled with what serves it where that could be read, to choose one to share with ${AGENT_TOOL.SHARE_PORT}, ` +
+    "and the port shared now with its link, or null where none is.",
   inputSchema: LIST_PORTS_INPUT,
 } as const;
 
@@ -110,23 +111,27 @@ function answered<A extends object>(
   );
 }
 
-export function runListPorts(
-  reach: PortsReach,
-): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
-  return answered(routedAgentPorts(reach.userId, reach.agentId), PORT_TOOL_REFUSAL.UNROUTED_LIST);
-}
-
-export function runListPortsShared(
-  reach: PortsReach,
-): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
+function listedWithShare(reach: PortsReach, unrouted: UnroutedWords) {
   return answered(
     Effect.zipWith(
       routedAgentPorts(reach.userId, reach.agentId),
       sharedAgentPort(reach.userId, reach.agentId),
       (listed, shared) => ({ ...listed, ...shared }),
     ),
-    PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST,
+    unrouted,
   );
+}
+
+export function runListPorts(
+  reach: PortsReach,
+): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
+  return listedWithShare(reach, PORT_TOOL_REFUSAL.UNROUTED_LIST);
+}
+
+export function runListPortsShared(
+  reach: PortsReach,
+): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
+  return listedWithShare(reach, PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST);
 }
 
 function sharedPortAnswered(
