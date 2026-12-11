@@ -88,8 +88,6 @@ export class OriginSourceGone extends Data.TaggedError("OriginSourceGone") {}
 
 const sourceAgent = alias(agentTable, "origin_source_agent");
 
-const trailCandidate = alias(agentTable, "trail_candidate");
-
 const SourceColumnsSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(ORIGIN_KIND.MEMBER_MESSAGE),
@@ -300,25 +298,20 @@ function requestersSeenBy(readerId: string): SQL<readonly string[]> {
   return sql<readonly string[]>`array(${named})`;
 }
 
-function agentsWorkingFor(userId: string, readerId: string) {
-  const ownedUnasked = queryBuilder
-    .select({ id: trailCandidate.id })
-    .from(trailCandidate)
-    .where(and(eq(trailCandidate.userId, userId), not(trailNamesRequester(trailCandidate.id))));
-
-  const asked = queryBuilder
-    .select({ id: originLink.agentId })
-    .from(origin)
-    .innerJoin(originLink, eq(originLink.originId, origin.id))
-    .where(
-      and(
-        eq(origin.requesterUserId, userId),
-        isNotNull(originLink.agentId),
-        sourceReachedBy(readerId),
+function agentAskedBy(userId: string, readerId: string): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: originLink.id })
+      .from(originLink)
+      .innerJoin(origin, eq(origin.id, originLink.originId))
+      .where(
+        and(
+          eq(originLink.agentId, agentTable.id),
+          eq(origin.requesterUserId, userId),
+          sourceReachedBy(readerId),
+        ),
       ),
-    );
-
-  return sql`(${ownedUnasked} union ${asked})`;
+  );
 }
 
 const RequesterRowSchema = Schema.Struct({ userId: Schema.String });
@@ -526,7 +519,7 @@ export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {
 }
 
 export function agentWorksFor(userId: string, readerId: string): SQL {
-  return sql`${agentTable.id} in ${agentsWorkingFor(userId, readerId)}`;
+  return sql`((${eq(agentTable.userId, userId)} and ${not(trailNamesRequester(agentTable.id))}) or ${agentAskedBy(userId, readerId)})`;
 }
 
 export function listAgentRequesters(conversationId: string): OriginsEffect<readonly string[]> {
