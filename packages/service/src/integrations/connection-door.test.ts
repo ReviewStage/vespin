@@ -460,8 +460,8 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const handed = yield* nativeAgentConnections(admitted).pipe(Effect.provide(services));
         const unconnected = yield* nativeAgentUnconnected(admitted).pipe(Effect.provide(services));
 
-        assert.deepEqual(handed, [LINEAR]);
-        assert.deepEqual(unconnected, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.NOTION]);
+        assert.deepEqual(handed, [INTEGRATION_PROVIDER.GITHUB, LINEAR]);
+        assert.deepEqual(unconnected, [INTEGRATION_PROVIDER.NOTION]);
       }),
   );
 

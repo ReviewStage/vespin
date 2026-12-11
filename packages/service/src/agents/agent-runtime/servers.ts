@@ -103,7 +103,12 @@ function accountNote(
 function providerConnections(
   provider: IntegrationProvider,
   rows: readonly IntegrationConnectionRow[],
+  caller: string,
 ): readonly HandedConnection[] {
+  if (INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN) {
+    return [{ provider, connectionName: provider, instanceKey: caller }];
+  }
+
   const placeOf = (row: IntegrationConnectionRow) =>
     integrationConnectionOf(row.connectionName)?.place ?? Number.POSITIVE_INFINITY;
 
@@ -160,7 +165,7 @@ export function turnServers(
     );
 
     const rows = yield* readIntegrationConnections(caller);
-    const handed = offered.flatMap((provider) => providerConnections(provider, rows));
+    const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
     const unconnected = offered.filter(
       (provider) => !handed.some((each) => each.provider === provider),
@@ -194,7 +199,7 @@ export function turnServers(
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
         .filter(switchedOn),
-      unconnected: unconnected.filter((provider) => switchedOn({ connectionName: provider })),
+      unconnected,
     } as const;
   }).pipe(
     Effect.catchCause((cause) =>
