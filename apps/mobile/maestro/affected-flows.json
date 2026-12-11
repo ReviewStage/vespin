@@ -598,6 +598,7 @@
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
         "packages/ui-native/src/message-row.tsx",
+        "packages/ui-native/src/chat-bubble.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
       "flows": [

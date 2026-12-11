@@ -484,8 +484,7 @@ export interface SaidCard {
   readonly open: boolean;
 }
 
-export interface TurnHead {
-  readonly stamp: string | undefined;
+interface TurnHead {
   readonly at: number | undefined;
 }
 
@@ -2257,7 +2256,7 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.FOOT,
 ]);
 
-export function standsUnderWriter(item: TranscriptItem): boolean {
+function standsUnderWriter(item: TranscriptItem): boolean {
   return item.underWriter === true;
 }
 
@@ -2267,10 +2266,7 @@ function underWriter(
 ): readonly TranscriptItem[] {
   const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
 
-  const head: TurnHead = {
-    stamp: startedAt === undefined ? undefined : timeOfDayText(startedAt),
-    at: startedAt,
-  };
+  const head: TurnHead = { at: startedAt };
 
   return items.map((item, at) => {
     if (!UNDER_WRITER.has(item.kind)) return item;
@@ -2513,7 +2509,6 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
-              underWriter: turn.some(standsUnderWriter),
               words: workedForText(startedAt, finishedAt, reading.now),
               copy: messageWords(message),
             },

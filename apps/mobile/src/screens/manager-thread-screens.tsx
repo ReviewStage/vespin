@@ -39,6 +39,7 @@ import {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
+  TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
   type TranscriptReveal,
@@ -708,6 +709,7 @@ export function ManagerThread({
           messageMore={messageActs.more}
           messageGroups={reminders.groups}
           messageReminded={reminders.reminded}
+          look={TRANSCRIPT_LOOK.CHANNEL}
           channel={chatFaces?.faces}
           onReact={onReact}
           onOpenEditHistory={editHistory.open}
