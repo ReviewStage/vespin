@@ -374,6 +374,13 @@ function BesideTaskCrumb({
   );
 }
 
+function isThreadTab(tab: SidePanelTab): boolean {
+  return (
+    !Predicate.isString(tab) &&
+    (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD)
+  );
+}
+
 function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
@@ -2024,6 +2031,7 @@ function KeptPageTabs({
   pages,
   tab,
   beside,
+  ownMenu,
   findActive,
   agents,
   onOpenTarget,
@@ -2032,6 +2040,7 @@ function KeptPageTabs({
   pages: readonly DrawnPage[];
   tab: SidePanelTab;
   beside: React.ReactNode;
+  ownMenu: boolean;
   findActive: boolean;
   agents: AgentsControl;
   onOpenTarget: (target: ToolTarget) => void;
@@ -2051,7 +2060,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
-                bar={barRoom === undefined ? undefined : { room: barRoom, shown }}
+                bar={barRoom === undefined ? undefined : { room: barRoom, shown, menu: ownMenu }}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
@@ -2529,7 +2538,7 @@ function SidePanelBody({
   useEffect(() => {
     if (!single || tab === undefined) return;
 
-    for (const other of openTabs) if (!sameTab(other, tab)) closeTab(other);
+    for (const other of openTabs) if (!sameTab(other, tab) && !isThreadTab(other)) closeTab(other);
   }, [single, tab, openTabs, closeTab]);
 
   const pullRequestNames = usePullRequestNames(taskId, workspaceId, panel.changes);
@@ -2829,7 +2838,11 @@ function SidePanelBody({
       switched={switched}
       close={
         !single || listing || tab === undefined ? undefined : (
-          <PanelItemClose onClose={closesPanel(() => closeTab(tab), panel)} />
+          <PanelItemClose
+            onClose={
+              openTabs.length > 1 ? () => closeTab(tab) : closesPanel(() => closeTab(tab), panel)
+            }
+          />
         )
       }
       onLeavingHere={carryToAgent}
@@ -2912,6 +2925,7 @@ function SidePanelBody({
             pages={keptPages}
             tab={tab}
             beside={pageHoldsBeside ? beside?.crumb : undefined}
+            ownMenu={!single}
             findActive={keys && focused}
             agents={agents}
             onOpenTarget={onOpenTarget}

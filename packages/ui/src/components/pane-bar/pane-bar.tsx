@@ -137,7 +137,7 @@ export function PaneBar({
   const frame = useRef<HTMLElement>(null);
   const drop = useMenu(true);
   const titled = title !== undefined && title !== "";
-  const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled);
+  const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled && barFrame === PANE_BAR_FRAME.RULED);
   const leads = said(mark) || said(path) || (titled && !wrapped) || said(detail);
   const acts = said(actions) || menu !== undefined || said(end);
 
