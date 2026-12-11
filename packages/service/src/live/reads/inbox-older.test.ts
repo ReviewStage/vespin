@@ -211,6 +211,20 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           },
           "another workspace's account reads its own alone",
         );
+
+        yield* joinWorkspace(elsewhere.workspaceId, owner);
+
+        const readIn = (workspaceId: string) =>
+          Effect.map(
+            askRead(`${INBOX_OLDER_READ.path}?workspaceId=${workspaceId}`, owner, {}),
+            (body) => pageOf(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body)).stamps,
+          );
+
+        assert.deepEqual(
+          [yield* readIn(shared.workspaceId), yield* readIn(elsewhere.workspaceId)],
+          [[sharedItem, hiddenItem].toSorted(), [elsewhereItem]],
+          "a read named for a workspace pages that workspace's items alone",
+        );
       }),
   );
 

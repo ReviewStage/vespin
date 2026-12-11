@@ -58,7 +58,11 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys)),
     };
   },
-  serve: ({ userId, before, [INBOX_RECENT.SETTLED_FROM]: settledFrom }, _query, request) =>
+  serve: (
+    { userId, before, workspaceId, [INBOX_RECENT.SETTLED_FROM]: settledFrom },
+    _query,
+    request,
+  ) =>
     Effect.gen(function* () {
       const past = pastOf(before);
       const wordless = wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "";
@@ -73,7 +77,11 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       const window = yield* itemsWindowFor(request, userId, settledFrom);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(itemsReaderOf({ userId, ...window, wordless }), past.value),
+        accountOlderItemsPage(
+          itemsReaderOf({ userId, ...window, wordless }),
+          past.value,
+          workspaceId === "" ? undefined : workspaceId,
+        ),
       );
 
       return {

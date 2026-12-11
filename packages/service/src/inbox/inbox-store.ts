@@ -1979,12 +1979,16 @@ export interface OlderItemsPage {
 export function accountOlderItemsPage(
   reader: AccountItemsReader,
   past: OlderItemsPast | undefined,
+  workspaceId: string | undefined,
 ): InboxStoreEffect<OlderItemsPage> {
+  const inWorkspace =
+    workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId);
+
   const read = Database.use((db) =>
     db
       .select(OLDER_PLACE)
       .from(inboxItem)
-      .where(olderItemsPast(reader, past))
+      .where(and(olderItemsPast(reader, past), inWorkspace))
       .orderBy(...OLDER_FIRST)
       .limit(INBOX_OLDER_PAGE_SIZE + 1),
   );
