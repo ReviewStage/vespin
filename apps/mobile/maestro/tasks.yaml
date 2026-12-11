@@ -20,11 +20,29 @@ env:
       true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
     commands:
       - assertVisible:
+          id: "home-tile-catch-up"
+      - assertVisible:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
       - waitForAnimationToEnd
       - takeScreenshot: home-tiles
+      - tapOn:
+          id: "home-tile-catch-up"
+      - extendedWaitUntil:
+          visible: "10 left"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: "catch-up-card"
+          timeout: 30000
+      - waitForAnimationToEnd
+      - takeScreenshot: home-catch-up
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - assertVisible:
+          id: "home-tile-catch-up"
       - tapOn:
           id: "home-tile-automations"
       - assertVisible: "Weekly digest"
