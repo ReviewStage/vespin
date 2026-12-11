@@ -47,6 +47,10 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Sandbox size"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: setup-feed
