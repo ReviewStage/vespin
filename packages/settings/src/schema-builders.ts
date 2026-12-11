@@ -20,6 +20,7 @@ import {
   type SettingsPage,
   type SettingsResetScope,
   type SettingsVisibility,
+  type SettingTier,
   type StoredSettingValue,
 } from "./schema-types.js";
 
@@ -57,6 +58,7 @@ interface RowSpec<Field extends string, Id extends AppSettingId> {
   section?: SettingSection;
   order: number;
   sideEffect: SettingSideEffectId;
+  tier?: SettingTier;
   resetScope?: SettingsResetScope;
   visible?: (view: SettingsVisibility) => boolean;
 }
@@ -86,6 +88,7 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
   | "order"
   | "resetScope"
   | "sideEffect"
+  | "tier"
   | "rows"
   | "ids"
   | "describe"
@@ -98,6 +101,7 @@ function rowEntry<Field extends string, Id extends AppSettingId>(
     order: spec.order,
     resetScope: spec.resetScope,
     sideEffect: spec.sideEffect,
+    tier: spec.tier,
     rows: SETTING_ROWS.SCHEMA,
     ids: [spec.id],
     describe: (settings) => ({
