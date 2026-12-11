@@ -540,4 +540,36 @@ test("opening Handled reads the inbox's older page and draws its items there", a
 
   assert.deepEqual(asked, [undefined]);
   cardTitled(RENAMED.title);
+
+  const shown = () =>
+    [...document.querySelectorAll<HTMLElement>("button")].find(
+      (press) =>
+        press.getAttribute("aria-expanded") === "true" && press.textContent?.includes("Handled"),
+    );
+
+  act(() => shown()?.click());
+  await settleWindow();
+  act(() => handled.click());
+  await settleWindow();
+  assert.deepEqual(asked, [undefined], "folding and reopening Handled keeps its place");
+});
+
+test("an inbox with nothing handled yet reads its older page with no Handled to open", async () => {
+  handInbox([SUBJECT]);
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+      await layAppState(() => ({ [LIVE_READ.INBOX_OLDER]: itemsRead([RENAMED]) }));
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  assert.deepEqual(asked, [undefined]);
 });

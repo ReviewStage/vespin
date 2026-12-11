@@ -3252,7 +3252,14 @@ function OpenedFeed({
     [],
   );
 
-  const pagingOlder = pagesOlder && shown && sectionsOpen[FEED_SECTION.HANDLED];
+  const handledReachable =
+    pagesOlder && (sectionsOpen[FEED_SECTION.HANDLED] || laidOut.handled.length === 0);
+
+  const [olderReached, setOlderReached] = useState(false);
+
+  if (handledReachable && shown && !olderReached) setOlderReached(true);
+
+  const pagingOlder = olderReached && shown;
   const inboxOlder = useInboxOlderPages(readerId, pagingOlder);
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
@@ -3502,13 +3509,15 @@ function OpenedFeed({
   const olderNear = useCallback(
     (near: boolean) => {
       if (near && pagingThreads) olderThreads?.();
-      olderItemsAtEnd(near);
+      olderItemsAtEnd(near && handledReachable);
     },
-    [pagingThreads, olderThreads, olderItemsAtEnd],
+    [pagingThreads, olderThreads, olderItemsAtEnd, handledReachable],
   );
 
   const olderReach =
-    landed && (pagingThreads || pagingOlder) ? <OlderReach onNear={olderNear} /> : null;
+    landed && (pagingThreads || pagingOlder) ? (
+      <OlderReach key={inboxOlder.landed} onNear={olderNear} />
+    ) : null;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
     <FeedSlot entry={entry} whole={whole} doors={doors} />
