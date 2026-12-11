@@ -2866,6 +2866,15 @@ export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(fu
   return yield* holdingRunner(unheld.agentId, stoppedHolding(machine, unheld));
 });
 
+export const sandboxPutAwayIfIdle = Effect.fn("web/sandboxPutAwayIfIdle")(function* (
+  unheld: UnheldSandbox,
+) {
+  const machine = yield* deploymentLifecycle;
+  const put = yield* holdingRunnerIfFree(unheld.agentId, stoppedHolding(machine, unheld));
+
+  return Option.getOrElse(put, () => false);
+});
+
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(yield* Sandbox, sessionId);

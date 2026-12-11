@@ -14,7 +14,12 @@ import {
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../../github/github-app.js";
-import { agentSandboxOf, isRecordedSandbox } from "../agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  isPutAway,
+  isRecordedSandbox,
+  savedSandboxRunning,
+} from "../agent-sandbox-open.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { CODER } from "./bounds.js";
@@ -118,7 +123,12 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
-    const running = runningOf(sandbox) ?? (yield* resumedRunning(sandbox.name));
+    const running =
+      runningOf(sandbox) ??
+      ((yield* isPutAway(ask.sessionId, sandbox))
+        ? yield* savedSandboxRunning(ask.sessionId, sandbox)
+        : yield* resumedRunning(sandbox.name));
+
     const credential = yield* ask.credential;
 
     const ran = yield* sandboxes.run(running, {

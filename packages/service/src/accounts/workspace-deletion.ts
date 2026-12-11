@@ -37,7 +37,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
     const instances = new Map(
       (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
-        stored.provider === ACTIVE_SANDBOX_PROVIDER ? [[stored.sessionId, stored.instanceId]] : [],
+        stored.provider === ACTIVE_SANDBOX_PROVIDER ? [[stored.sessionId, stored]] : [],
       ),
     );
 
@@ -45,7 +45,8 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
       conversationIds: agents.map((agent) => agent.conversationId),
       sessions: sessionIds.map((sessionId) => ({
         sessionId,
-        instanceId: instances.get(sessionId),
+        instanceId: instances.get(sessionId)?.instanceId,
+        savedAs: instances.get(sessionId)?.snapshotId ?? undefined,
       })),
       drives: [
         ...new Set(

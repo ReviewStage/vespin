@@ -54,10 +54,13 @@ export function runningAgentSandbox(
 
     if (sandbox === undefined) return yield* unreachable(SANDBOX_UNREACHABLE.NOT_OPENED);
 
-    const opened = yield* Effect.flatMap(
-      Effect.provideContext(reopenedOf(sessionId, sandbox), context),
-      (of) => openAgentSandboxPromptly(of),
-    ).pipe(Effect.provideService(AgentImage, image), Effect.provideService(Sandbox, api));
+    const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
+      openAgentSandboxPromptly(of),
+    ).pipe(
+      Effect.provideService(AgentImage, image),
+      Effect.provideService(Sandbox, api),
+      Effect.provideContext(context),
+    );
 
     return opened.sandbox;
   });
