@@ -29,7 +29,7 @@ export const composerDraftPlaceKeySchema = EffectSchema.NonEmptyString.check(
   EffectSchema.isMaxLength(COMPOSER_DRAFT_BOUNDS.MAX_PLACE_KEY_CHARS),
 );
 
-const composerDraftInstantSchema = countedNumber.check(
+export const composerDraftInstantSchema = countedNumber.check(
   EffectSchema.isGreaterThanOrEqualTo(0),
   EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT),
 );
@@ -60,6 +60,14 @@ export const composerDraftPlaceSchema = EffectSchema.Union([
 ]);
 
 export type ComposerDraftPlace = typeof composerDraftPlaceSchema.Type;
+
+export function composerDraftPlaceKey(place: ComposerDraftPlace): string {
+  if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) return `${place.kind}:${place.itemId}`;
+
+  return place.thread === undefined
+    ? `${place.kind}:${place.agentId}`
+    : `${place.kind}:${place.agentId}:${place.thread}`;
+}
 
 const agentDraftPlaceRowSchema = EffectSchema.Struct({
   kind: itemKind(EffectSchema.Literal(COMPOSER_DRAFT_PLACE.AGENT)),
