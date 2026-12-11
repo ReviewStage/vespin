@@ -506,6 +506,7 @@ it.layer(getTestDB())("an agent's base snapshot an open waits on", (it) => {
           agentId: "agent-waited",
           tags: {},
           vcpus: SANDBOX_SIZE.VCPUS,
+          provider: undefined,
         }).pipe(
           Effect.provideService(AgentImage, counted),
           Effect.provideService(Sandbox, sandbox.service),
