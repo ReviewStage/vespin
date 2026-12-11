@@ -66,7 +66,7 @@ test("a note draws its headings as paragraphs at their level, its pictures as th
 
   assert.equal(
     html,
-    '<div class="ui-markdown ui-markdown-flow ui-prose"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
+    '<div class="ui-markdown ui-markdown-flow ui-prose replay-private"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
   );
 });
 

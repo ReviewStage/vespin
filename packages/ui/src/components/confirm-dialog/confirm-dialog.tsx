@@ -45,6 +45,7 @@ export interface DialogQuestion {
   loss: ConfirmLoss;
   replayUnmasked?: boolean | undefined;
   titleReplayMasked?: boolean | undefined;
+  titleReplayPrivate?: boolean | undefined;
   bodyReplayMasked?: boolean | undefined;
 }
 
@@ -127,6 +128,7 @@ function ConfirmCard({
       describedBy={question.body ? bodyId : undefined}
       replayUnmasked={question.replayUnmasked}
       titleReplayMasked={question.titleReplayMasked}
+      titleReplayPrivate={question.titleReplayPrivate}
       busy={settling}
       refused={rejection !== undefined && !acting}
       initialFocus={field ?? (gate === undefined ? cancel : gateField)}
@@ -336,6 +338,7 @@ export function FootQuestion({
           <ReplayWords
             unmasked={question.replayUnmasked === true}
             masked={question.titleReplayMasked}
+            privately={question.titleReplayPrivate}
           >
             {question.title}
           </ReplayWords>

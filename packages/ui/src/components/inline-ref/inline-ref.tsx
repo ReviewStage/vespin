@@ -10,6 +10,7 @@ import {
   useRef,
 } from "react";
 import { middlePressOf } from "../../middle-press.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
@@ -303,7 +304,7 @@ function InlineRefRoot({
   const pressable = onPress !== undefined;
   const leaving = pressable && leaves && linkHref !== undefined;
   const stated = !(state === undefined || state === null || labelHidden);
-  const labelClassName = labelClass({ look, fit, name, gone, pressable });
+  const labelClassName = `${labelClass({ look, fit, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
   const face = (

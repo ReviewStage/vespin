@@ -60,6 +60,7 @@ import {
   GitPullRequestIcon,
 } from "@repo/ui/icons";
 import type { ReportedFailure } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -571,7 +572,7 @@ const TITLE_VIEWING: TitleEdit = { kind: TITLE_EDIT.VIEWING };
 export function PullRequestTitleLine({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.DIALOG} className="pull-request-title">
-      {children}
+      <ReplayPrivate>{children}</ReplayPrivate>
     </Text>
   );
 }

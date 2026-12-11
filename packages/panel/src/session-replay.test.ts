@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
@@ -79,7 +79,7 @@ function testShell(): Parameters<typeof sessionReplay>[0] {
   };
 }
 
-test("the recorder is handed a text masking that shows only the words under the unmask mark", async () => {
+test("the recorder is handed a text masking that shows every word but those under the private mark, in code, or typed", async () => {
   window.__PosthogExtensions__ = { initSessionRecording: () => undefined };
   sessionReplay(testShell())({
     permitted: true,
@@ -99,21 +99,25 @@ test("the recorder is handed a text masking that shows only the words under the 
     h(
       "div",
       null,
-      h(
-        ReplayUnmask,
-        null,
-        h("b", null, "Move to"),
-        h(ReplayMask, null, h("i", null, "Alex")),
-        h("div", { contentEditable: true, suppressContentEditableWarning: true }, "Typed"),
-      ),
-      h("u", null, "Plain"),
+      h("b", null, "Move to"),
+      h(ReplayPrivate, null, h("i", null, "Fix the login")),
+      h("pre", null, h("span", null, "const key = 1;")),
+      h("div", { contentEditable: true, suppressContentEditableWarning: true }, "Typed"),
     ),
   );
   const at = (selector: string) => document.querySelector<HTMLElement>(selector);
+  const tree = document.createElement("div");
+  tree.className = "file-tree-view";
+  document.body.append(tree);
+  const shadowed = tree.attachShadow({ mode: "open" });
+  shadowed.innerHTML = "<span>src/auth.ts</span>";
 
   assert.equal(mask("Move to", at("b")), "Move to");
-  assert.equal(mask("Alex", at("i")), "****");
+  assert.equal(mask("Fix the login", at("i")), "*** *** *****");
+  assert.equal(mask("const key", at("pre span")), "***** ***");
   assert.equal(mask("Typed", at("[contenteditable]")), "*****");
-  assert.equal(mask("Plain words", at("u")), "***** *****");
+  assert.equal(mask("Files", tree), "Files");
+  tree.classList.add(REPLAY_PRIVATE);
+  assert.equal(mask("src/auth.ts", shadowed.querySelector("span")), "***********");
   assert.equal(mask("Orphan", null), "******");
 });

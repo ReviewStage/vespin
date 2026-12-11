@@ -392,8 +392,15 @@ type, or where you added it.
 
 While you are signed in, the Mac app and the web app record how you use
 Vespin's window, such as the screens you visit and where you click, never your
-screen or other apps. Text you type and other content that may be sensitive is
-masked before a recording leaves your device. Recordings are filed under your
+screen or other apps. Recordings show Vespin's own words and the names on
+screen, such as people's names and emails and workspace and repository names.
+Before a recording leaves your device we mask the text you type, keys, tokens,
+and other secrets, workspace environment variables, terminal output, task
+titles, descriptions, plans, and comments, messages and transcripts, code,
+diffs, and file paths, pull request titles and bodies, Slack threads, calendar
+and email notes, saved memories, and automation prompts, and leave out
+pictures, the pages agents show, and the cloud browser's and your Mac's
+windows. Recordings are filed under your
 account's id, name, and email, so we can find them when you ask for help and
 erase them with your account. While a maintainer is signed in as your account
 with your support access (section 4), their use of the web app is counted and

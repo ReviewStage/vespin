@@ -4,11 +4,11 @@ const UNMASK = "data-replay-unmask";
 
 const MASK = "data-replay-mask";
 
-const EITHER_MARK = `[${UNMASK}], [${MASK}]`;
+export const REPLAY_PRIVATE = "replay-private";
 
 export const REPLAY_MASKED = { [MASK]: "" } as const;
 
-const TYPED = 'textarea, [contenteditable]:not([contenteditable="false"])';
+const PRIVATE = `.${REPLAY_PRIVATE}, pre, code, textarea, [contenteditable]:not([contenteditable="false"])`;
 
 const IGNORED_INPUT = "ph-ignore-input";
 
@@ -36,6 +36,10 @@ export function ReplayUnmask({ children }: { children: ReactNode }): React.JSX.E
   );
 }
 
+export function ReplayPrivate({ children }: { children: ReactNode }): React.JSX.Element {
+  return <span className={`contents ${REPLAY_PRIVATE}`}>{children}</span>;
+}
+
 export function ReplayMask({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <span className="contents" {...{ [MASK]: "" }}>
@@ -47,19 +51,32 @@ export function ReplayMask({ children }: { children: ReactNode }): React.JSX.Ele
 export function ReplayWords({
   unmasked,
   masked = false,
+  privately = false,
   children,
 }: {
   unmasked?: boolean | undefined;
   masked?: boolean | undefined;
+  privately?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  if (privately) return <ReplayPrivate>{children}</ReplayPrivate>;
+
   if (unmasked === true && !masked) return <ReplayUnmask>{children}</ReplayUnmask>;
 
   return masked || unmasked === false ? <ReplayMask>{children}</ReplayMask> : <>{children}</>;
 }
 
-export function showsInReplay(element: Element | null | undefined): boolean {
-  if (element === null || element === undefined || element.closest(TYPED) !== null) return false;
+function hostOf(element: Element): Element | undefined {
+  const root = element.getRootNode();
 
-  return element.closest(EITHER_MARK)?.hasAttribute(UNMASK) === true;
+  return root instanceof ShadowRoot ? root.host : undefined;
+}
+
+export function showsInReplay(element: Element | null | undefined): boolean {
+  if (element === null || element === undefined) return false;
+
+  if (element.closest(PRIVATE) !== null) return false;
+  const host = hostOf(element);
+
+  return host === undefined || showsInReplay(host);
 }
