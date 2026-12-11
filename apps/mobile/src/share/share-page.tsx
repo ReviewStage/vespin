@@ -13,6 +13,7 @@ import {
   AGENT_ROW_STATE,
   AgentRow,
   AskNote,
+  type ChipPlace,
   COMPOSER_LOOK,
   Composer,
   type ComposerPills,
@@ -84,13 +85,26 @@ function DestinationRow({ row }: { readonly row: ShareDestination }) {
   }
 }
 
+function destinationPlace(row: ShareDestination): ChipPlace | undefined {
+  switch (row.kind) {
+    case SHARE_DESTINATION_KIND.MANAGER:
+      return { face: row.face };
+    case SHARE_DESTINATION_KIND.AGENT:
+      return { harness: row.harness };
+    case SHARE_DESTINATION_KIND.THREAD:
+      if (row.holderFace !== undefined) return { face: row.holderFace };
+
+      return row.holderStatus === undefined ? undefined : { status: row.holderStatus };
+  }
+}
+
 function ToChip({ picked }: { readonly picked: ShareDestination | undefined }) {
   if (picked === undefined) return null;
 
   return (
     <MenuChip
       look={MENU_CHIP_LOOK.COMPOSER}
-      symbol={KIND_GLYPH[picked.kind]}
+      place={destinationPlace(picked)}
       label={shareDestinationName(picked)}
       testId={SHARE_PAGE_TEST_ID.TO}
     />

@@ -16,7 +16,7 @@ export { LIST_LOOK, ListSection, RowList } from "./row-list.js";
 
 export { Screen } from "./screen.js";
 
-export { MENU_CHIP_LOOK, MenuChip } from "./start-page.js";
+export { type ChipPlace, MENU_CHIP_LOOK, MenuChip } from "./start-page.js";
 
 export { AGENT_ROW_STATE, AgentRow } from "./task-rows.js";
 
