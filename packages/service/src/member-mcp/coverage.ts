@@ -289,6 +289,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   dictation: { transcribe: SCREEN_ONLY },
   messages: {
+    attachmentUpload: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,
     chatSend: SCREEN_ONLY,
     chatReact: SCREEN_ONLY,

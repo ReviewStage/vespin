@@ -1628,9 +1628,13 @@ conversation's lock, so an agent's turns land as `turns` rows naming its model
 and effort and its `messages` rows as `UIMessage`s, and a batch posted again
 writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
-Sync. The runner stays warm past its turn, and the sandbox, its credential
-on the firewall, stops five minutes after anything last touched it
-(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
+Sync. The sandbox, its credential on the firewall, stops as soon as its turn
+ends unless an open chat, a Terminal, the browser, a shared port, or a
+repository copy holds it (`AGENT_SANDBOX_BEAT_KIND` and the terminal rows)
+(`sandboxStoppedIfUnheld` in `src/agents/coder-host/runner-sessions.ts`);
+the provider's timeout, five minutes past the last touch
+(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`), is only the backstop should that
+stop miss. The instructions (`src/agents/coder-host/instructions.ts`, worded for the
 harness and handed to it at every launch) tell the agent to read `AGENTS.md`
 and `CLAUDE.md` first, reread the code the description names and say where it no
 longer fits, run the repository's checks, work on an `agent/<slug>` branch and
@@ -2932,7 +2936,6 @@ The sweep ends what no request will. `MaintenanceSweeps`
 answers what each did; one that fails is logged and answered as failed while
 the rest still run, and any failure fails the cron's check-in. In order:
 
-- `syncLog`: the sync log's transactions older than its keep pruned.
 - `turns`: the coding agents' turns past their deadline failed with why
   (`src/agents/coder-host/reconcile.ts`), a sweep's worth of agents at a time.
 

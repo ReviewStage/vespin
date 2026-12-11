@@ -1258,9 +1258,17 @@ export interface TaskCommitted<A> {
   readonly txid?: string;
 }
 
+interface TaskReassigned {
+  readonly from: string | null;
+  readonly to: string | null;
+}
+
 export interface TaskChanged extends TaskCommitted<Task> {
   readonly archived: readonly TaskArchivedAgent[];
   readonly statusMoved: boolean;
+  readonly managerMoved: boolean;
+  readonly workspaceMoved: boolean;
+  readonly reassigned?: TaskReassigned;
 }
 
 export function createTask(
@@ -1983,13 +1991,30 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const changed = yield* taskOf(userId, row);
         const statusMoved = columns.status !== undefined;
+        const from = locked.value.assigneeId;
+
+        const managerMoved =
+          columns.managerAgentId !== undefined &&
+          columns.managerAgentId !== locked.value.managerAgentId;
+
+        const workspaceMoved = row.organizationId !== locked.value.organizationId;
+
+        const reassigned =
+          columns.assigneeId === undefined || columns.assigneeId === from
+            ? undefined
+            : { from, to: columns.assigneeId };
+
         yield* writeReceiptKept;
 
-        return Option.some(
-          txid === undefined
-            ? { task: changed, archived, statusMoved }
-            : { task: changed, txid, archived, statusMoved },
-        );
+        return Option.some({
+          task: changed,
+          ...(txid === undefined ? undefined : { txid }),
+          archived,
+          statusMoved,
+          managerMoved,
+          workspaceMoved,
+          ...(reassigned === undefined ? undefined : { reassigned }),
+        });
       }),
     ),
   );

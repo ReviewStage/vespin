@@ -218,11 +218,8 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
-import {
-  type ChatMarks,
-  useChatMessageActions,
-  useMessageActions,
-} from "./chat-message-actions.js";
+import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
+import { useChatRowActions } from "./chat-row-actions.js";
 import {
   AskResolvedMessage,
   ChatThreadMessage,
@@ -265,6 +262,7 @@ import {
   ManagerAsksProvider,
   useMessageResolve,
 } from "./manager-chat-ask.js";
+import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { useManagerChatReads } from "./manager-chat-reads.js";
@@ -1622,6 +1620,7 @@ function ThreadMessageLine({
   manager,
   models,
   readerId,
+  edit,
   react,
   pin,
   onOpenManager,
@@ -1636,6 +1635,7 @@ function ThreadMessageLine({
   manager: ListedAgent | undefined;
   models: AgentsControl["models"];
   readerId: string | undefined;
+  edit: ChatEdit;
   react: ChatReact;
   pin: ChatPin;
   onOpenManager: () => void;
@@ -1649,8 +1649,11 @@ function ThreadMessageLine({
   const resolve = useMessageResolve(message.id);
   const removeThread = useChatThreadDelete(thread.agentId);
 
-  const actions = useChatMessageActions({
+  const actions = useChatRowActions({
     message,
+    answer,
+    readerId,
+    edit,
     react,
     pin,
     onThread: onView,
@@ -1900,6 +1903,13 @@ function ManagerThreadCard({
   const react = useChatReact(thread.agentId);
   const pin = useChatPin(thread.agentId);
 
+  const editBox = useMemo(
+    () => ({ agentId: thread.agentId, keywords: agents.keywords, skills: agents.readSkills }),
+    [thread.agentId, agents.keywords, agents.readSkills],
+  );
+
+  const edit = useChatEdit(editBox);
+
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
 
@@ -1970,6 +1980,7 @@ function ManagerThreadCard({
       manager={manager}
       models={agents.models}
       readerId={readerId}
+      edit={edit}
       react={react}
       pin={pin}
       onOpenManager={openManager}

@@ -14,7 +14,8 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
-  agentMessageRequestSchema,
+  agentAttachmentsSchema,
+  fromMessageSchema,
   hasWordsOrFiles,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
@@ -145,6 +146,14 @@ export const INBOX_ASK = {
   DECIDE: "decide",
   DO: "do",
   ANSWER: "answer",
+  SETUP: "setup",
+} as const;
+
+export const SETUP_CARD = {
+  CONNECT: "connect",
+  MAC: "mac",
+  CONFIRM: "confirm",
+  HAND_OFF: "hand-off",
 } as const;
 
 export const INBOX_ASK_STATUS = {
@@ -516,6 +525,24 @@ const DO_FIELDS = {
 
 const ANSWER_FIELDS = answerFields(inboxFieldSchema);
 
+export const setupChangeSchema = EffectSchema.Struct({
+  from: inboxFieldValueSchema,
+  to: inboxFieldValueSchema,
+});
+
+export const SETUP_WORDS = {
+  key: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
+  title: filledText(INBOX_BOUNDS.MAX_TITLE_CHARS),
+  detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
+};
+
+const SETUP_FIELDS = {
+  type: EffectSchema.Literal(INBOX_ASK.SETUP),
+  card: EffectSchema.Literals(Object.values(SETUP_CARD)),
+  ...SETUP_WORDS,
+  change: EffectSchema.optionalKey(setupChangeSchema),
+};
+
 function answerFields<F extends EffectSchema.Top>(field: F) {
   return {
     type: EffectSchema.Literal(INBOX_ASK.ANSWER),
@@ -532,9 +559,12 @@ const inboxAskSchema = EffectSchema.Union([
   EffectSchema.Struct(DECIDE_FIELDS),
   EffectSchema.Struct(DO_FIELDS),
   EffectSchema.Struct(ANSWER_FIELDS),
+  EffectSchema.Struct(SETUP_FIELDS),
 ]);
 
 export type InboxAsk = typeof inboxAskSchema.Type;
+
+type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
 function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   pageVersion: V,
@@ -653,6 +683,12 @@ export const inboxReadAskSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...answerFields(inboxReadFieldSchema),
     type: itemKind(ANSWER_FIELDS.type),
+    ...ASK_STANDING_FIELDS,
+  }),
+  EffectSchema.Struct({
+    ...SETUP_FIELDS,
+    type: itemKind(SETUP_FIELDS.type),
+    card: literalsReadingUnknown(Object.values(SETUP_CARD), SETUP_CARD.HAND_OFF),
     ...ASK_STANDING_FIELDS,
   }),
   EffectSchema.Struct({
@@ -962,6 +998,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   answeredBy: EffectSchema.optionalKey(memberRefSchema),
   closedReason: EffectSchema.optionalKey(EffectSchema.String),
   closedBy: EffectSchema.optionalKey(memberRefSchema),
+  fromMessage: optionalReadingUnknown(fromMessageSchema),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
@@ -1039,7 +1076,7 @@ export const inboxCloseRequestSchema = EffectSchema.Struct({
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, clientKey, text, attachments }) =>
@@ -1078,7 +1115,7 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 export const inboxMessageRequestSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
@@ -1416,13 +1453,38 @@ function answerLines(header: string, reply: InboxReply, todo: InboxTodoTicks | u
   return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
 }
 
+const SETUP_CONNECTS: ReadonlySet<string> = new Set([SETUP_CARD.CONNECT, SETUP_CARD.MAC]);
+
+function setupChangedLine({ key, change }: InboxSetupAsk): string {
+  return change === undefined ? `changed: ${key}` : `changed: ${key} ${change.from} → ${change.to}`;
+}
+
+function setupAnswerLine(ask: InboxSetupAsk, reply: InboxReplyKind): string {
+  if (reply === INBOX_REPLY.DECLINED) return "declined: not now";
+
+  if (reply === INBOX_REPLY.APPROVED) return setupChangedLine(ask);
+
+  return SETUP_CONNECTS.has(ask.card) ? `connected: ${ask.key}` : `changed in Settings: ${ask.key}`;
+}
+
+function heardWords(
+  reply: InboxReply,
+  todo: InboxTodoTicks | undefined,
+  ask: InboxAsk | undefined,
+): string {
+  return ask?.type === INBOX_ASK.SETUP
+    ? setupAnswerLine(ask, reply.reply)
+    : answerWords(replyAnswered(reply, todo));
+}
+
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
+  ask?: InboxAsk,
 ): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
-  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${answerWords(replyAnswered(reply, todo))}.`;
+  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${heardWords(reply, todo, ask)}.`;
 
   return answerLines(header, reply, todo);
 }
@@ -1431,11 +1493,12 @@ export function chatAnswerMessage(
   item: Pick<InboxItem, "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
+  ask?: InboxAsk,
 ): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
 
   return answerLines(
-    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
+    `Answering your ask "${title}": ${heardWords(reply, todo, ask)}.`,
     reply,
     todo,
   );
@@ -1530,6 +1593,8 @@ function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined 
 
 const NOT_TAKEN = "The ask does not take that answer.";
 
+const SETUP_TAKES_NO_WORDS = "A setup card takes no words.";
+
 function stepsRefusal(
   ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>,
   answers: InboxAnswers,
@@ -1576,7 +1641,17 @@ export function inboxAnswersRefusal(
       return ask.fields !== undefined && answers.reply === INBOX_REPLY.SUBMITTED
         ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
         : NOT_TAKEN;
+    case INBOX_ASK.SETUP:
+      if (answers.reply !== INBOX_REPLY.DECLINED) return NOT_TAKEN;
+
+      return answers.values !== undefined || answers.choices !== undefined || saysAny(words, files)
+        ? SETUP_TAKES_NO_WORDS
+        : undefined;
   }
+}
+
+export function setupSettleRefusal(ask: InboxAsk, answers: InboxAnswers): string | undefined {
+  return ask.type === INBOX_ASK.SETUP && answers.reply === INBOX_REPLY.DONE ? undefined : NOT_TAKEN;
 }
 
 export function inboxAnswersReply(answers: InboxAnswers, words: string): InboxReply {

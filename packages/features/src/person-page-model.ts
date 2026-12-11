@@ -35,7 +35,7 @@ export interface PersonPage {
   readonly managers: readonly ListedAgent[];
 }
 
-function agentWorksForPerson(
+export function agentWorksForPerson(
   agent: Pick<ListedAgent, "worksFor" | "startedBy">,
   userId: string,
 ): boolean {

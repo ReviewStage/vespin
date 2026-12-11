@@ -70,7 +70,7 @@ const NAME_TAKEN_STATUS = 409;
 
 const SESSION_STOPPED = { STATUS: 410, CODE: "sandbox_stopped" } as const;
 
-const SNAPSHOT_GONE = { STATUS: 410, BODY: /snapshot/iu } as const;
+const SNAPSHOT_GONE = { STATUS: 410, BODY: /snapshot/iu, CODE: "snapshot_not_found" } as const;
 
 const SESSION_ENDING = {
   STATUS: 422,
@@ -183,7 +183,10 @@ function neutralOf(refusal: Refused): SandboxError {
     return new SandboxNameTaken({ call });
   }
 
-  if (status === SNAPSHOT_GONE.STATUS && SNAPSHOT_GONE.BODY.test(refusal.detail ?? "")) {
+  if (
+    code === SNAPSHOT_GONE.CODE ||
+    (status === SNAPSHOT_GONE.STATUS && SNAPSHOT_GONE.BODY.test(refusal.detail ?? ""))
+  ) {
     return new SnapshotGone({ call });
   }
 
@@ -351,10 +354,12 @@ function errorCode(text: string): string | undefined {
 }
 
 function snapshotGoneFailure(cause: unknown): boolean {
+  if (!(cause instanceof APIError)) return false;
+  const text = cause.text ?? "";
+
   return (
-    cause instanceof APIError &&
-    cause.response.status === SNAPSHOT_GONE.STATUS &&
-    SNAPSHOT_GONE.BODY.test(cause.text ?? "")
+    errorCode(text) === SNAPSHOT_GONE.CODE ||
+    (cause.response.status === SNAPSHOT_GONE.STATUS && SNAPSHOT_GONE.BODY.test(text))
   );
 }
 

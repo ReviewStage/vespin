@@ -358,3 +358,52 @@ test("a Manager's thread card says Slack, linking the Slack thread, only where t
   );
   assert.deepEqual(slackLinks("Hold the digest a day?"), []);
 });
+
+test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {
+  const thread = managerThread(3, "Which branch ships tonight?", APART);
+  const words = "Ship main tonight.";
+
+  const reply = {
+    ...thread.root,
+    id: "chat-3-reply",
+    seq: 4,
+    clientKey: "chat-3-reply",
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: words,
+    threadRoot: thread.rootId,
+    createdAt: 7_500,
+  };
+
+  handInbox([SUBJECT], [{ ...thread, latestSeq: 4, replyCount: 1, replies: [reply] }]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const said = [...cardTitled(thread.root.text).querySelectorAll<HTMLElement>("p")].find(
+    (each) => each.textContent === words,
+  );
+
+  assert.ok(said, "the card draws the reader's reply");
+  act(() => {
+    said.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (item) => item.textContent === "Edit",
+  );
+
+  assert.ok(edit, "the reply's menu offers Edit");
+  act(() => edit.click());
+  await settleWindow();
+
+  assert.ok(
+    [...cardTitled(thread.root.text).querySelectorAll<HTMLElement>("[contenteditable=true]")].some(
+      (editor) => editor.textContent === words,
+    ),
+    "the reply opens in an editor holding its words",
+  );
+});

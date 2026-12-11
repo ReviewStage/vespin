@@ -48,8 +48,6 @@ const SLACK_TEXT_BOUND = { BUTTON: 75, OPTION: 75 } as const;
 
 const SLACK_CHECKBOXES_PER_GROUP = 10;
 
-const MARKDOWN_SYNTAX = /[*_`~[\]<>]|https?:\/\//;
-
 const MRKDWN_MARKUP = /[*_`~]/g;
 
 const ZERO_WIDTH = "\u200B";
@@ -128,6 +126,21 @@ function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   }));
 }
 
+function stepTick(text: string, at: number): TickOption {
+  return { text: { type: "plain_text", text }, value: String(at) };
+}
+
+function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
+  if (steps.every((step) => step.length <= SLACK_TEXT_BOUND.OPTION)) {
+    return tickBlocks(steps.map(stepTick));
+  }
+
+  return [
+    ...boundedSections(steps.map((step, at) => `${at + 1}. ${slackMrkdwnLiteral(step)}`)),
+    ...tickBlocks(steps.map((_, at) => stepTick(`Step ${at + 1}`, at))),
+  ];
+}
+
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
   const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
     type: "button",
@@ -137,15 +150,8 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
     ...(primary ? { style: "primary" } : undefined),
   });
 
-  const options = steps.map(
-    (step, at): TickOption => ({
-      text: { type: "plain_text", text: slackClipped(step, SLACK_TEXT_BOUND.OPTION) },
-      value: String(at),
-    }),
-  );
-
   return {
-    blocks: tickBlocks(options),
+    blocks: stepBlocks(steps),
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
@@ -404,10 +410,6 @@ function contextBlock(line: string | undefined, link: string | undefined): reado
     : [{ type: "context", elements: [{ type: "mrkdwn", text: parts.join(" · ") }] }];
 }
 
-function fitsATick(step: string): boolean {
-  return step.length <= SLACK_TEXT_BOUND.OPTION && !MARKDOWN_SYNTAX.test(step);
-}
-
 function waitingLine(item: InboxItem): string | undefined {
   const name = inboxWaitsOn(item)?.name;
 
@@ -649,12 +651,10 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const known = knownAsk(asked.ask);
-
-  const ticks = known?.type === INBOX_ASK.DO && known.steps.every(fitsATick);
+  const drawsSteps = knownAsk(asked.ask)?.type === INBOX_ASK.DO;
 
   return [
-    ...(ticks ? [] : details),
+    ...(drawsSteps ? [] : details),
     ...controls.blocks,
     ...actions,
     ...contextBlock(waitingLine(item), link),

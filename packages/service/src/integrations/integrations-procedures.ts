@@ -32,6 +32,7 @@ import {
   hostedCarriesBearer,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   GITHUB_GRANT_REFUSAL,
@@ -184,7 +185,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly completed: boolean; readonly accountName?: string },
   HostedRefusal,
-  DatabaseServices
+  SetupSettleServices
 > {
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: true }));
 
@@ -206,6 +207,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (completed) {
+    yield* settleSetupAsks(row.userId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },
@@ -233,7 +235,7 @@ const standingStatus = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   connector: ConnectorService,
   row: IntegrationConnectionRow | undefined,
-): Effect.fn.Return<Standing, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<Standing, HostedRefusal, SetupSettleServices> {
   if (row === undefined) return { status: INTEGRATION_STATUS.DISCONNECTED };
 
   if (row.status === INTEGRATION_ROW_STATUS.CONNECTED)
@@ -364,7 +366,7 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: IntegrationProvider,
   rows: readonly IntegrationConnectionRow[],
   settles: boolean,
-): Effect.fn.Return<ProviderStanding, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+): Effect.fn.Return<ProviderStanding, HostedRefusal, SetupSettleServices> {
   const held = providerRows(rows, provider);
 
   const settled = yield* Effect.forEach(
@@ -411,7 +413,7 @@ export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   IntegrationStatusesRead,
   HostedRefusal,
-  DatabaseServices | IntegrationConnect | GitHubApp | HttpClient.HttpClient
+  SetupSettleServices | IntegrationConnect | GitHubApp
 > {
   const connect = yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId));
   heldReadsSwept(unnamed, seams.now());
@@ -423,20 +425,21 @@ export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     accounts: [],
   };
 
+  const standingOf = (
+    provider: IntegrationProvider,
+  ): Effect.Effect<ProviderStanding, HostedRefusal, SetupSettleServices | GitHubApp> =>
+    INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
+      ? Effect.map(
+          githubIntegrationStatus(userId),
+          (status): ProviderStanding => ({ status, accounts: [] }),
+        )
+      : connect[provider].configured
+        ? providerStanding(seams, unnamed, connect[provider], provider, rows, settles)
+        : Effect.succeed(unavailable);
+
   const standings = yield* Effect.forEach(
     INTEGRATION_PROVIDER_LIST,
-    (provider) =>
-      Effect.map(
-        INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
-          ? Effect.map(
-              githubIntegrationStatus(userId),
-              (status): ProviderStanding => ({ status, accounts: [] }),
-            )
-          : connect[provider].configured
-            ? providerStanding(seams, unnamed, connect[provider], provider, rows, settles)
-            : Effect.succeed(unavailable),
-        (standing) => ({ provider, ...standing }),
-      ),
+    (provider) => Effect.map(standingOf(provider), (standing) => ({ provider, ...standing })),
     { concurrency: "unbounded" },
   );
 
