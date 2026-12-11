@@ -204,7 +204,7 @@ type RowListProps = {
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
-  readonly searchStands?: boolean | undefined;
+  readonly barStands?: boolean | undefined;
   readonly newAbove?:
     | {
         readonly keys: readonly string[];
@@ -296,7 +296,7 @@ export function RowList({
   empty,
   onChooseStart,
   holdsRows = false,
-  searchStands = false,
+  barStands = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -404,8 +404,8 @@ export function RowList({
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
-        stackScrollEdge(),
-        ...(searchStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        stackScrollEdge({ inline: barStands }),
+        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
