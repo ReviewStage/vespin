@@ -61,7 +61,7 @@ import {
 } from "../sync/tail.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
-import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
+import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
   type BoundLiveRead,
   type PartOf,
@@ -476,7 +476,6 @@ function wholeBecause(standing: {
   readonly rows: number;
   readonly admissionMoved: boolean;
   readonly moved: boolean;
-  readonly firstPageHeld: boolean;
   readonly withheldHealedAt: number | undefined;
 }): WholeReason | undefined {
   if (standing.from === undefined) return WHOLE_REASON.NO_SYNC;
@@ -491,7 +490,6 @@ function wholeBecause(standing: {
 
   if (standing.moved) return WHOLE_REASON.MOVED;
 
-  if (standing.firstPageHeld) return WHOLE_REASON.FIRST_PAGE_HELD;
   const healedAt = standing.withheldHealedAt;
 
   return healedAt !== undefined && standing.from < healedAt && healedAt <= standing.settled
@@ -632,8 +630,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const reached = delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params));
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
-  const healedAt = yield* FirstPagesHealedAt;
-  const firstPageHeld = past !== undefined && delta.page !== undefined && past < healedAt;
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
   let from = past;
   const passed = new Set<string>();
@@ -689,7 +685,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         rows: window.rows.length,
         admissionMoved,
         moved: delta.wholeOnMove && window.rows.some((row) => row.reached),
-        firstPageHeld,
         withheldHealedAt,
       });
 

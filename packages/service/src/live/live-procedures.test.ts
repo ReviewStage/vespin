@@ -288,7 +288,6 @@ import {
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
-import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -2683,7 +2682,6 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    readonly healedAt?: number;
   },
   withheldHealedAt = 0,
 ) =>
@@ -2693,7 +2691,6 @@ const askHeld = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
-      Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
       Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
