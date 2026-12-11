@@ -1,17 +1,20 @@
 import { renameWorkspace, setWorkspaceLogo } from "@repo/database/models/organization-store";
+import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { setWorkspaceSlug } from "@repo/database/models/workspace-slug-store";
 import {
   WORKSPACE_SLUG_PROBLEM,
   type WorkspaceSlugProblem,
   workspaceSlugProblemOf,
 } from "@repo/features/workspace-wire";
-import { Effect } from "effect";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { Clock, Effect } from "effect";
 import { SERVER_WORKSPACE_MEMBER_ACTION, workspaceRenamed } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { answeredWorkspace, managedWorkspace, ownedWorkspace } from "./workspace-access.js";
 import { memberChanged } from "./workspace-member-operations.js";
 import { listFormerMembers, listMembers } from "./workspace-members.js";
@@ -51,6 +54,7 @@ export const workspaceSlugSet = Effect.fn("web/workspaceSlugSet")(function* (
   );
 
   if (!set) return yield* Effect.fail(SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.TAKEN]);
+  yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_SLUG);
 
   return { workspace: yield* answeredWorkspace(userId, workspace.id) };
 });
@@ -66,9 +70,23 @@ export const workspaceRename = Effect.fn("web/workspaceRename")(function* (
   yield* hostedStoreOrUnavailable(renameWorkspace(workspace.id, name));
   yield* workspaceRenamed(userId, workspace.id);
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.RENAME);
+  yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME);
 
   return { workspace: yield* answeredWorkspace(userId, workspace.id) };
 });
+
+export const workspacePullRequestFooterSet = Effect.fn("web/workspacePullRequestFooterSet")(
+  function* (userId: string, workspaceId: string, on: boolean) {
+    const workspace = yield* managedWorkspace(userId, workspaceId);
+    const now = new Date(yield* Clock.currentTimeMillis);
+    yield* hostedStoreOrUnavailable(
+      setWorkspacePullRequestFooter({ organizationId: workspace.id, on, changedBy: userId, now }),
+    );
+    yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS);
+
+    return { workspace: yield* answeredWorkspace(userId, workspace.id) };
+  },
+);
 
 export const workspacePhotoSet = Effect.fn("web/workspacePhotoSet")(function* (
   userId: string,

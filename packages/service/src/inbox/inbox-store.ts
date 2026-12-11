@@ -4008,7 +4008,7 @@ const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread."
 
 export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
 
-interface InboxAskAnswered {
+export interface InboxAskAnswered {
   readonly item: InboxItem;
   readonly outcome: InboxAskAnswer;
   readonly refusal?: string;

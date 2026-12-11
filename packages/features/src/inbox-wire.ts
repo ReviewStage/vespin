@@ -155,6 +155,8 @@ export const SETUP_CARD = {
   HAND_OFF: "hand-off",
 } as const;
 
+export type SetupCard = (typeof SETUP_CARD)[keyof typeof SETUP_CARD];
+
 export const INBOX_ASK_STATUS = {
   OPEN: "open",
   ANSWERED: "answered",
@@ -563,7 +565,7 @@ const inboxAskSchema = EffectSchema.Union([
 
 export type InboxAsk = typeof inboxAskSchema.Type;
 
-type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
+export type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
 function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   pageVersion: V,
@@ -614,12 +616,14 @@ const inboxAskInputSchema = askInputSchema(pageVersionNumberSchema, inboxFieldIn
 
 export type InboxAskInput = typeof inboxAskInputSchema.Type;
 
+export type InboxAskPosted = InboxAskInput | InboxSetupAsk;
+
 export type InboxPostOptionMedia = NonNullable<
   Extract<InboxAskInput, { type: typeof INBOX_ASK.DECIDE }>["options"][number]["media"]
 >[number];
 
 export function keptInboxAsk(
-  ask: InboxAskInput,
+  ask: InboxAskPosted,
   media: readonly (readonly InboxOptionMedia[] | undefined)[] = [],
 ): InboxAsk {
   if (ask.type !== INBOX_ASK.DECIDE) return ask;
@@ -1593,6 +1597,13 @@ const NOT_TAKEN = "The ask does not take that answer.";
 
 const SETUP_TAKES_NO_WORDS = "A setup card takes no words.";
 
+function setupTakes(ask: InboxSetupAsk, reply: InboxReplyKind): boolean {
+  return (
+    reply === INBOX_REPLY.DECLINED ||
+    (reply === INBOX_REPLY.APPROVED && ask.card === SETUP_CARD.CONFIRM)
+  );
+}
+
 function stepsRefusal(
   ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>,
   answers: InboxAnswers,
@@ -1640,7 +1651,7 @@ export function inboxAnswersRefusal(
         ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
         : NOT_TAKEN;
     case INBOX_ASK.SETUP:
-      if (answers.reply !== INBOX_REPLY.DECLINED) return NOT_TAKEN;
+      if (!setupTakes(ask, answers.reply)) return NOT_TAKEN;
 
       return answers.values !== undefined || answers.choices !== undefined || saysAny(words, files)
         ? SETUP_TAKES_NO_WORDS

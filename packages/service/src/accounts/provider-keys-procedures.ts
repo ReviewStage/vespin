@@ -44,6 +44,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
+import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { readsGemini } from "../providers/gemini-models.js";
 import {
@@ -290,6 +291,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           ),
         );
         yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+        yield* settleProviderKeyAsks(userId, provider);
 
         return yield* keysAnswer(context);
       }
@@ -321,6 +323,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         ),
       );
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
+      yield* settleProviderKeyAsks(userId, provider);
 
       return yield* keysAnswer(context);
     }),
