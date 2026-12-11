@@ -321,6 +321,22 @@ function agentsWorkingFor(userId: string, readerId: string) {
   return sql`(${ownedUnasked} union ${asked})`;
 }
 
+function agentAskedBy(userId: string, readerId: string): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: originLink.id })
+      .from(originLink)
+      .innerJoin(origin, eq(origin.id, originLink.originId))
+      .where(
+        and(
+          eq(originLink.agentId, agentTable.id),
+          eq(origin.requesterUserId, userId),
+          sourceReachedBy(readerId),
+        ),
+      ),
+  );
+}
+
 const RequesterRowSchema = Schema.Struct({ userId: Schema.String });
 
 const findAgentRequesters = SqlSchema.findAll({
@@ -527,6 +543,10 @@ export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {
 
 export function agentWorksFor(userId: string, readerId: string): SQL {
   return sql`${agentTable.id} in ${agentsWorkingFor(userId, readerId)}`;
+}
+
+export function agentRowWorksFor(userId: string, readerId: string): SQL {
+  return sql`((${eq(agentTable.userId, userId)} and ${not(trailNamesRequester(agentTable.id))}) or ${agentAskedBy(userId, readerId)})`;
 }
 
 export function listAgentRequesters(conversationId: string): OriginsEffect<readonly string[]> {

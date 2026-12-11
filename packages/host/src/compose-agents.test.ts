@@ -2246,6 +2246,7 @@ const RENAME_ITEM = olderItem("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e", "rename-fl
 const STANDUP_ITEM = olderItem("8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f", "standup", 41);
 const DEMO_ITEM = olderItem("9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "demo", 42);
 const RETRO_ITEM = olderItem("0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b", "retro", 43);
+const TRIAGE_ITEM = olderItem("1f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c", "triage", 41.5);
 
 function olderPage(items: readonly InboxItem[], next?: string) {
   return {
@@ -2267,6 +2268,133 @@ function olderTold(told: WireValue | undefined) {
     kept: isRecord(told) && told.kept === true,
   };
 }
+
+function olderTitles(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (Array.isArray(items) ? items : []).map((item) =>
+    isRecord(item) ? item.title : undefined,
+  );
+}
+
+it.effect(
+  "an older page read for a workspace the feed has since left draws nothing over the pages read after it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+
+      harness.answerOlder(
+        undefined,
+        olderPage([{ ...RENAME_ITEM, title: "Rename the flag, as it stood" }]),
+        Deferred.await(answered),
+      );
+
+      const left = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" }),
+      );
+
+      yield* settled;
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+
+      const shown = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-personal" }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(left);
+      yield* Fiber.join(shown);
+
+      assert.deepEqual(olderTitles(harness.olderItems().at(-1)), [RENAME_ITEM.title]);
+    }),
+);
+
+it.effect(
+  "each workspace keeps the older items its pages drew while the feed shows another, and coming back re-reads them, letting go of one gone from the service meanwhile",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM, STANDUP_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([DEMO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-2" });
+
+      harness.answerOlder(undefined, olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM, DEMO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        DEMO_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+    }),
+);
+
+it.effect(
+  "an older page asked with a cursor the window has moved past is still settled by the next read of its workspace's pages",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      harness.answerOlder("page-moved", olderPage([STANDUP_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-moved" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [RENAME_ITEM.id]);
+    }),
+);
+
+it.effect(
+  "an older item a workspace's earlier pages drew, past where coming back re-reads them, is still let go of by the page that reaches it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([DEMO_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([STANDUP_ITEM], "page-3"));
+      harness.answerOlder("page-3", olderPage([TRIAGE_ITEM], "page-4"));
+      harness.answerOlder("page-4", olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-4" });
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        STANDUP_ITEM.id,
+        TRIAGE_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+    }),
+);
 
 function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
@@ -2291,7 +2419,7 @@ function olderReadTwoPages(stateRoot: string) {
 }
 
 it.effect(
-  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
+  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, All pages on past them, and another workspace pages from its own first page",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
@@ -2328,6 +2456,13 @@ it.effect(
       assert.deepEqual(
         after.asked.filter((each) => each.startsWith("inbox-older:")),
         ["inbox-older:", "inbox-older:page-2", "inbox-older:page-3"],
+      );
+
+      yield* after.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-elsewhere" });
+      assert.deepEqual(
+        after.asked.filter((each) => each.startsWith("inbox-older:")).slice(3),
+        ["inbox-older:"],
+        "another workspace pages from its own first page, never past All's",
       );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),

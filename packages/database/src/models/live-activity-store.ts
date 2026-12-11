@@ -15,7 +15,7 @@ import { pushDevice } from "../schemas/push-device.js";
 import { turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentWorksFor } from "./origins.js";
+import { agentRowWorksFor } from "./origins.js";
 import type { PushDeviceToken } from "./push-device-store.js";
 import { agentReachableBy, agentVisibleTo, taskReachableBy } from "./workspace-store.js";
 
@@ -441,7 +441,7 @@ const findRunningAgentTurns = SqlSchema.findAll({
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
         .where(
           and(
-            agentWorksFor(userId, userId),
+            agentRowWorksFor(userId, userId),
             agentVisibleTo(userId),
             eq(turns.status, TURN_STATUS.RUNNING),
             isNull(agentTable.archivedAt),

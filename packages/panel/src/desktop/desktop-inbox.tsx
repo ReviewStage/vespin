@@ -413,6 +413,7 @@ const DrawnInbox = memo(function DrawnInbox({
                           keysAside={sideFocused}
                           onFeedKeys={feedKeys}
                           findable={view === INBOX_VIEW.FEED}
+                          pagesOlder={view === INBOX_VIEW.FEED && tasks.listRead}
                         />
                       </ThreadDoorsProvider>
                     </Fill>
