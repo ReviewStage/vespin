@@ -54,9 +54,9 @@ enum CommitWay: String {
 private enum Feel {
   static let threshold: CGFloat = 0.3
   static let flickSpeed: CGFloat = 650
-  static let fullTint: CGFloat = 0.88
-  static let fullTintAt: CGFloat = 0.28
-  static let fullLabelAt: CGFloat = 0.12
+  static let fullTint: CGFloat = 0.94
+  static let fullTintAt: CGFloat = 0.2
+  static let labelFromWash: CGFloat = 0.6
   static let tiltFar: CGFloat = 12 * .pi / 180
   static let tiltCurve: CGFloat = 2.45
   static let pivotBelowCenter: CGFloat = 0.8
@@ -69,12 +69,12 @@ private enum Feel {
 
 private enum Look {
   static let inset: CGFloat = 16
-  static let ring: CGFloat = 28
+  static let ring: CGFloat = 32
   static let ringLine: CGFloat = 2.5
   static let ringGap: CGFloat = 6
-  static let glyph: CGFloat = 14
+  static let glyph: CGFloat = 16
   static let faintRing: Float = 0.35
-  static let words: CGFloat = 17
+  static let words: CGFloat = 20
   static let dash: [NSNumber] = [3, 3]
   static let shadowOpacity: Float = 0.08
   static let shadowRadius: CGFloat = 9
@@ -196,6 +196,7 @@ final class AxisPan: UIGestureRecognizer {
     }
     guard hypot(across, down) >= AxisPan.decideDistance else { return }
     moved = abs(across) > abs(down)
+    if moved { claim(touch) }
     state = moved ? .began : .failed
   }
 
@@ -226,12 +227,28 @@ final class AxisPan: UIGestureRecognizer {
   }
 
   override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
-    guard let mine = view, let theirs = other.view, other is UIPanGestureRecognizer else { return false }
-    return theirs.isDescendant(of: mine) && theirs !== mine
+    other is UIPanGestureRecognizer && inside(other)
+  }
+
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+    !inside(other)
   }
 
   override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
     other is UIScreenEdgePanGestureRecognizer
+  }
+
+  private func inside(_ other: UIGestureRecognizer) -> Bool {
+    guard let mine = view, let theirs = other.view else { return false }
+    return theirs.isDescendant(of: mine) && theirs !== mine
+  }
+
+  private func claim(_ touch: UITouch) {
+    for other in touch.gestureRecognizers ?? [] where inside(other) && !(other is UIPanGestureRecognizer) {
+      guard other.isEnabled else { continue }
+      other.isEnabled = false
+      other.isEnabled = true
+    }
   }
 
   private func note(_ time: TimeInterval, _ x: CGFloat) {
@@ -285,11 +302,14 @@ final class SideMark: UIView {
     words.font = font
     words.textColor = side.ink
     words.text = [side.title, side.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     for layer in [track, stroke] {
       layer.strokeColor = side.ink.cgColor
       layer.lineDashPattern = dashed ? Look.dash : nil
     }
     fill.fillColor = side.ink.cgColor
+    CATransaction.commit()
     glyph.image = side.glyph.flatMap { name in
       (UIImage(named: name) ?? UIImage(systemName: name))?.withRenderingMode(.alwaysTemplate)
     }
@@ -318,8 +338,11 @@ final class SideMark: UIView {
       endAngle: leading ? 3 * .pi / 2 : -5 * .pi / 2,
       clockwise: leading
     ).cgPath
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     for layer in [track, stroke] { layer.path = path }
     fill.path = UIBezierPath(ovalIn: ring.bounds).cgPath
+    CATransaction.commit()
     let glyphOrigin = (Look.ring - Look.glyph) / 2
     glyph.frame = CGRect(x: glyphOrigin, y: glyphOrigin, width: Look.glyph, height: Look.glyph)
     let wordsTop = Look.ring + Look.ringGap
@@ -696,6 +719,10 @@ final class SwipeCardView: ExpoView {
     return reach < 0 ? -angle : angle
   }
 
+  private func easeOut(_ along: CGFloat) -> CGFloat {
+    1 - (1 - along) * (1 - along)
+  }
+
   private func render() {
     let width = max(bounds.width, 1)
     let reach = offset / width
@@ -713,10 +740,9 @@ final class SwipeCardView: ExpoView {
       let other = heldFull != nil && !held
       let fills = canCommit(direction) && (held || toward >= Feel.threshold)
       if fills && phase == .dragging { nowFilled = direction }
-      let tint: CGFloat = quiet || other ? 0 : held ? Feel.fullTint : min(toward / Feel.fullTintAt, 1) * Feel.fullTint
-      let label: CGFloat = quiet || other ? 0 : held ? 1 : min(toward / Feel.fullLabelAt, 1)
-      tints[direction]?.alpha = tint
-      marks[direction]?.alpha = label
+      let wash: CGFloat = quiet || other ? 0 : held ? 1 : easeOut(min(toward / Feel.fullTintAt, 1))
+      tints[direction]?.alpha = wash * Feel.fullTint
+      marks[direction]?.alpha = max(wash - Feel.labelFromWash, 0) / (1 - Feel.labelFromWash)
       marks[direction]?.draw(progress: held ? 1 : toward / Feel.threshold, filled: fills && !quiet)
     }
 

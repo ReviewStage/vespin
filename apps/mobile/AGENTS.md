@@ -424,7 +424,15 @@ none: the app keeps it in one Keychain item it and the extension alone share
 `issued-token-account-source.ts` on every sign-in and renewal and deleted on
 sign-out; the Keychain group is each target's `VespinShareKeychainGroup`),
 and it never enters the snapshot, a draft, a log, or a notification. The
-refresh token never leaves the app, since it rotates on every use. Where
+account's token pair, its refresh token with it, is kept in a second item
+of that group (`src/host/keychain-tokens.ts`), shared with the extension
+alone: where no current token stands, the page renews the pair itself as
+the `ios` client (`@repo/credentials/vault-tokens`), writes the rotated pair
+and its token back before it sends, only over a pair that still stands, and
+posts a Darwin notice the app hears, as it hears its own return to the
+front, by reading its pair from the Keychain again
+(`TokenVault.changedElsewhere`), since a rotated refresh token presented
+after the service's minute of grace revokes the sign-in. Where
 any place did not take it, or no token stood, the page
 keeps the share as a draft in the group naming the places it did not reach,
 its pictures as JPEGs beside it under fixed names

@@ -222,16 +222,24 @@ function earliest(edges: readonly (number | undefined)[]): number | undefined {
 }
 
 export function handedOnRuns(
-  rows: readonly { readonly id: string; readonly agentId: string | null }[],
+  rows: readonly {
+    readonly id: string;
+    readonly agentId: string | null;
+    readonly turnId?: string | null;
+  }[],
 ): ReadonlySet<string> {
-  const taken = new Set<string>();
+  const taken = new Map<string, Set<string | null | undefined>>();
   const handedOn = new Set<string>();
 
   for (const row of rows) {
     if (row.agentId === null) continue;
+    const turns = taken.get(row.agentId);
 
-    if (taken.has(row.agentId)) handedOn.add(row.id);
-    taken.add(row.agentId);
+    if (turns !== undefined && (row.turnId === undefined || turns.has(row.turnId))) {
+      handedOn.add(row.id);
+    }
+
+    taken.set(row.agentId, (turns ?? new Set()).add(row.turnId));
   }
 
   return handedOn;

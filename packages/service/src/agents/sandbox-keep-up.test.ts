@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
-import { recordAgentSandboxTerminalOpened } from "@repo/database/models/agent-sandbox-holds";
+import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -13,7 +14,7 @@ import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect } from "effect";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
-import { touchRunningTurnSandbox } from "./sandbox-use.js";
+import { touchedHeldSandbox, touchRunningTurnSandbox } from "./sandbox-use.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
 
@@ -85,7 +86,11 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
       for (const { name, endsIn } of kept) {
         sandboxes.stand({ name, expiresAt: now + endsIn * MINUTE });
         yield* recordAgentSandboxOpen(agentId, { sandboxName: name, ...use });
-        yield* recordAgentSandboxTerminalOpened(name, "terminal-1", new Date(now));
+        yield* recordAgentSandboxBeat(
+          name,
+          { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "relay" },
+          new Date(now),
+        );
       }
 
       yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));
@@ -95,6 +100,26 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         [now + 4 * MINUTE, now + 5 * MINUTE],
       );
     }),
+  );
+
+  it.effect(
+    "an attached terminal's beat keeps its sandbox up though no row of it was written",
+    () =>
+      Effect.gen(function* () {
+        const sandboxes = memorySandbox();
+        const now = yield* Clock.currentTimeMillis;
+        sandboxes.stand({ name: "sandbox-unrecorded", expiresAt: now + MINUTE });
+
+        yield* touchedHeldSandbox("sandbox-unrecorded", {
+          kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+          holder: "terminal-1",
+        }).pipe(Effect.provide(sandboxes.layer));
+
+        assert.equal(
+          sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
+          now + 5 * MINUTE,
+        );
+      }),
   );
 
   it.effect("the sweep keeps a running turn's host VM up, as it keeps a cloud sandbox", () =>

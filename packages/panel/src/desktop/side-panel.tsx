@@ -77,9 +77,9 @@ import {
   useResizeEdge,
   whileKeptShown,
 } from "@repo/ui";
-import { ListIcon } from "@repo/ui/icons";
+import { GLYPH, ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -165,11 +165,16 @@ import {
 } from "../tasks/cloud-browser-pane.js";
 import {
   type CloudBrowserDraft,
+  type CloudDesktop,
+  closeCloudDesktop,
   discardCloudDraft,
+  openCloudDesktop,
   startCloudDraft,
   useCloudBrowserDrafts,
   useCloudBrowserTabs,
+  useCloudDesktops,
 } from "../tasks/cloud-browser-tabs.js";
+import { CloudDesktopPane, DESKTOP_WORDS } from "../tasks/cloud-desktop-pane.js";
 import { editAgentsOf } from "../tasks/edit-ref.js";
 import { FileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
@@ -346,28 +351,30 @@ function BesideTaskCrumb({
   onOpen: () => void;
 }): React.JSX.Element {
   return (
-    <Breadcrumbs
-      label={BESIDE_WORDS.PATH}
-      crumbs={[
-        {
-          label: task.name,
-          glyph: <PlanGlyph status={task.status} />,
-          end: ONE_LINE_END.ELLIPSIS,
-          hint: task.name,
-          card: (
-            <TaskChipCard
-              taskId={task.id}
-              fallback={
-                <HoverCard data-task-card="">
-                  <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
-                </HoverCard>
-              }
-            />
-          ),
-          onPress: onOpen,
-        },
-      ]}
-    />
+    <ReplayPrivate>
+      <Breadcrumbs
+        label={BESIDE_WORDS.PATH}
+        crumbs={[
+          {
+            label: task.name,
+            glyph: <PlanGlyph status={task.status} />,
+            end: ONE_LINE_END.ELLIPSIS,
+            hint: task.name,
+            card: (
+              <TaskChipCard
+                taskId={task.id}
+                fallback={
+                  <HoverCard data-task-card="">
+                    <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
+                  </HoverCard>
+                }
+              />
+            ),
+            onPress: onOpen,
+          },
+        ]}
+      />
+    </ReplayPrivate>
   );
 }
 
@@ -547,6 +554,7 @@ const NEW_BROWSER_TAB = "New browser tab";
 type DrawnCloudBrowser = { readonly id: string; readonly owner: CloudBrowserOwner } & (
   | { readonly tab: AgentBrowserTab }
   | { readonly draft: CloudBrowserDraft }
+  | { readonly desktop: CloudDesktop }
 );
 
 const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
@@ -554,6 +562,8 @@ const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
 const NEW_CLOUD_TAB = "New tab";
 
 function cloudBrowserTitleOf(drawn: DrawnCloudBrowser): string {
+  if ("desktop" in drawn) return DESKTOP_WORDS.TITLE;
+
   if (!("tab" in drawn)) return NEW_CLOUD_TAB;
   const { tab } = drawn;
 
@@ -788,6 +798,47 @@ function browserEntries(
   return [...listed, { row: { ...base, submenu }, onPick: () => undefined }];
 }
 
+function desktopEntries(
+  browsers: Parameters<typeof panelEntries>[0]["browsers"],
+  cards: PanelCards | undefined,
+): AddEntry[] {
+  const [only, ...more] = browsers?.agents ?? [];
+
+  if (browsers === undefined || only === undefined) return [];
+
+  const base = {
+    id: DESKTOP_WORDS.TITLE,
+    icon: <GLYPH.COMPUTER_USE />,
+    label: DESKTOP_WORDS.TITLE,
+    section: ADD_SECTION.BROWSER,
+  };
+
+  if (more.length === 0) {
+    return [
+      {
+        row: { ...base, terms: [only.owner.name] },
+        onPick: () => browsers.onDesktop(only.agentId),
+      },
+    ];
+  }
+
+  const submenu = {
+    label: "Open the desktop of",
+    rows: browsers.agents.map(({ agentId, agent, owner }) => ({
+      id: agentId,
+      label: owner.name,
+      icon: owner.icon,
+      end: agentEndMark(agent, true),
+      card: agentRowCard(agent, owner.name, cards),
+      replayMasked: true,
+    })),
+    value: undefined,
+    onPick: browsers.onDesktop,
+  };
+
+  return [{ row: { ...base, submenu }, onPick: () => undefined }];
+}
+
 function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRow {
   return {
     id: tab,
@@ -812,6 +863,7 @@ function panelEntries(input: {
   browsers?: {
     readonly agents: readonly CloudBrowserOffer[];
     readonly onAgent: (agentId: string) => void;
+    readonly onDesktop: (agentId: string) => void;
     readonly listed?: readonly ListedCloudBrowser[] | undefined;
     readonly onOpen: (id: string) => void;
   };
@@ -933,8 +985,17 @@ function panelEntries(input: {
   }));
 
   const browserRows = browserEntries(input.browsers, cards);
+  const desktopRows = desktopEntries(input.browsers, cards);
 
-  return [...kinds, ...changesRows, ...pageRows, ...terminalRows, ...localRows, ...browserRows];
+  return [
+    ...kinds,
+    ...changesRows,
+    ...pageRows,
+    ...terminalRows,
+    ...localRows,
+    ...browserRows,
+    ...desktopRows,
+  ];
 }
 
 export function panelOffers(input: {
@@ -1012,6 +1073,8 @@ export function panelOffers(input: {
       agents: cloudOffers,
       onAgent: (agentId: string) =>
         panel.onChoose(cloudBrowserTab(startCloudDraft(account, { taskId }, agentId).id)),
+      onDesktop: (agentId: string) =>
+        panel.onChoose(cloudBrowserTab(openCloudDesktop(account, { taskId }, agentId).id)),
       listed: input.listedBrowsers,
       onOpen: (id: string) => panel.onChoose(cloudBrowserTab(id)),
     },
@@ -1266,6 +1329,8 @@ function stripTabs(input: {
           }),
           close: () => {
             if ("draft" in drawn) discardCloudDraft(input.account, input.cloudPlace, drawn.id);
+
+            if ("desktop" in drawn) closeCloudDesktop(input.account, input.cloudPlace, drawn.id);
             panel.onClose(tab);
           },
         },
@@ -2156,6 +2221,20 @@ function TabContent({
 
       if (drawn === undefined) return <SpinnerRegion delay label={loadingWords("the browser")} />;
 
+      if ("desktop" in drawn) {
+        return (
+          <CloudDesktopPane
+            key={drawn.id}
+            agentId={drawn.desktop.agentId}
+            agentName={drawn.owner.name}
+            shown={shown}
+            memberName={(userId) =>
+              directory.members?.find((member) => member.userId === userId)?.name
+            }
+          />
+        );
+      }
+
       if ("draft" in drawn) {
         return (
           <CloudBrowserDraftPane
@@ -2568,6 +2647,7 @@ function SidePanelBody({
   const cloudPlace = useMemo(() => ({ taskId }), [taskId]);
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudListing);
   const cloudDraftsHeld = useCloudBrowserDrafts(cloudPlace, cloudListing);
+  const cloudDesktopsHeld = useCloudDesktops(cloudPlace, cloudListing);
 
   const cloudBrowsers = useMemo(() => {
     const ownerOf = (agentId: string): CloudBrowserOwner => {
@@ -2585,10 +2665,15 @@ function SidePanelBody({
     const drawn: DrawnCloudBrowser[] = [
       ...(cloudListed ?? []).map((tab) => ({ id: tab.id, tab, owner: ownerOf(tab.agentId) })),
       ...cloudDraftsHeld.map((draft) => ({ id: draft.id, draft, owner: ownerOf(draft.agentId) })),
+      ...cloudDesktopsHeld.map((desktop) => ({
+        id: desktop.id,
+        desktop,
+        owner: ownerOf(desktop.agentId),
+      })),
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
+  }, [cloudListed, cloudDraftsHeld, cloudDesktopsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   const listedBrowsers = useMemo(
     () =>

@@ -148,7 +148,10 @@ export function composeDesktop(
         Effect.runPromiseWith(services)(Effect.withErrorReporting(effect, { defectsOnly: true }));
 
       const updateEngine =
-        config.packaged && config.runMode.sendsNetwork && config.platform === "darwin"
+        config.packaged &&
+        config.flavor.updates &&
+        config.runMode.sendsNetwork &&
+        config.platform === "darwin"
           ? createElectronUpdaterEngine()
           : undefined;
 

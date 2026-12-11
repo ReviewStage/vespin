@@ -232,6 +232,8 @@ export interface ThisMacHostSeam {
   readonly launcher: string;
   readonly runsHost: boolean;
   readonly registers: boolean;
+  readonly appName: string;
+  readonly inApplications: Effect.Effect<boolean>;
   readonly machine: Effect.Effect<
     {
       readonly name: string;

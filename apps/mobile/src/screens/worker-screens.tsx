@@ -13,6 +13,7 @@ import {
   NO_TOGGLES,
   openCuts,
   StackSubtitle,
+  sentByAgentIds,
   shownMediaIds,
   TRY_AGAIN_WORDS,
   type TranscriptToggles,
@@ -101,6 +102,7 @@ export function WorkerScreen() {
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
   const mediaIds = useMemo(() => shownMediaIds(items), [items]);
+  const senders = useMemo(() => sentByAgentIds(items), [items]);
   const media = useAgentMedia(id, mediaIds, call);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
@@ -113,6 +115,7 @@ export function WorkerScreen() {
     face: undefined,
     readerId,
     workspaceId: shown?.workspaceId,
+    senders,
   });
 
   const subtitle = [status === undefined ? undefined : agentStateWords(status), delegated?.pair]

@@ -5,9 +5,12 @@ import {
   automationReadableBy,
   readAutomation,
 } from "@repo/database/models/automation-store";
+import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { automation, automationRun } from "@repo/database/schemas/automation";
+import { origin, originLink } from "@repo/database/schemas/origin";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentBootSync,
@@ -26,11 +29,26 @@ import {
   AUTOMATIONS_READ,
 } from "@repo/features/automation-live";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
-import { and, desc, eq, inArray, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
+import { TURN_OPEN } from "@repo/wire";
+import { HOST_MINTED_ID_NAMESPACE, SENT_KIND } from "@repo/wire/host-ids";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
+import { sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
@@ -50,6 +68,89 @@ const AUTOMATION_READS = [
   memberSync,
 ];
 
+const runChild = alias(agentTable, "run_child");
+
+const openTurn = (status: SQLWrapper) =>
+  sql`${status} in (${sql.join(
+    TURN_OPEN.map((each) => sql`${each}`),
+    sql`, `,
+  )})`;
+
+function sentLineIdOf(clientKey: SQLWrapper): SQL<string> {
+  const named = sql`decode(${HOST_MINTED_ID_NAMESPACE.replaceAll("-", "")}, 'hex') || convert_to('["' || ${SENT_KIND}::text || '","' || ${clientKey}::text || '"]', 'UTF8')`;
+
+  return sql<string>`(select encode(set_byte(set_byte(digest.bytes, 6, (get_byte(digest.bytes, 6) & 15) | 128), 8, (get_byte(digest.bytes, 8) & 63) | 128), 'hex')::uuid::text from (select substring(sha256(${named}) from 1 for 16) as bytes) as digest)`;
+}
+
+function latestTurnIdIn(name: string, conversationId: SQLWrapper) {
+  const table = alias(turns, name);
+
+  return queryBuilder
+    .select({ id: table.id })
+    .from(table)
+    .where(eq(table.conversationId, sql`${conversationId}`))
+    .orderBy(desc(table.queuedAt), desc(table.id))
+    .limit(1);
+}
+
+function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
+  const runLine = and(
+    eq(messages.conversationId, agentTable.conversationId),
+    eq(messages.clientId, sentLineIdOf(runId)),
+  );
+
+  const lineTurn = queryBuilder
+    .select({ id: sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})` })
+    .from(messages)
+    .where(runLine);
+
+  const visibleAgents = queryBuilder
+    .select({ id: agentTable.id })
+    .from(agentTable)
+    .where(agentVisibleTo(userId));
+
+  const childTurns = queryBuilder
+    .select({ id: sql`(${latestTurnIdIn("child_turn", runChild.conversationId)})` })
+    .from(origin)
+    .innerJoin(originLink, eq(originLink.originId, origin.id))
+    .innerJoin(runChild, eq(runChild.id, originLink.agentId))
+    .where(
+      and(
+        eq(origin.automationRunId, sql`${runId}`),
+        ne(runChild.id, agentTable.id),
+        inArray(runChild.id, visibleAgents),
+      ),
+    );
+
+  const ownTurn = sql`coalesce((${lineTurn}), (${latestTurnIdIn("agent_turn", agentTable.conversationId)}))`;
+  const ownConversation = eq(turns.conversationId, agentTable.conversationId);
+  const working = sql`(${openTurn(turns.status)} and ${isNull(turns.cancelRequestedAt)})`;
+
+  return queryBuilder
+    .select({
+      id: turns.id,
+      status: turns.status,
+      failure: turns.failure,
+      failureDetail: turns.failureDetail,
+      cancelRequestedAt: turns.cancelRequestedAt,
+      queuedAt: turns.queuedAt,
+      startedAt: turns.startedAt,
+      settledAt: turns.settledAt,
+      leaseUntil: turns.leaseUntil,
+      waitsUntil: turns.waitsUntil,
+    })
+    .from(turns)
+    .where(
+      and(
+        sql`${turns.id} = any(array_append(array(${childTurns}), ${ownTurn}))`,
+        or(and(ownConversation, eq(turns.id, ownTurn)), working),
+      ),
+    )
+    .orderBy(desc(working), desc(ownConversation), desc(turns.queuedAt), desc(turns.id))
+    .limit(1)
+    .as(name);
+}
+
 interface ColumnGroup {
   readonly columns: Readonly<Record<string, SQLWrapper>>;
   readonly instants: Readonly<Record<string, SQLWrapper>>;
@@ -68,7 +169,7 @@ function inGroupOrder<Selection extends Readonly<Record<string, unknown>>>(
   return Object.fromEntries(keys.map((key) => [key, selection[key]])) as Selection;
 }
 
-function runAgentColumns(userId: string, latest: ReturnType<typeof latestTurnOf>) {
+function runAgentColumns(userId: string, latest: ReturnType<typeof runTurnOf>) {
   return {
     columns: {
       agentId: outerJoined(agentTable.id),
@@ -112,7 +213,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       .limit(1)
       .as("last_run");
 
-    const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
+    const latest = runTurnOf(userId, lastRun.id, "run_turn");
     const { nextRunAt, createdAt, updatedAt, ...columns } = AUTOMATION_COLUMNS;
 
     const own = {
@@ -177,7 +278,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
       .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
       .limit(AUTOMATION_WORKSPACE_RUNS_HELD);
 
-    const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
+    const latest = runTurnOf(userId, automationRun.id, "run_turn");
 
     const own = {
       columns: {
@@ -228,7 +329,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
       .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
       .limit(AUTOMATION_RUNS_HELD);
 
-    const latest = latestTurnOf(agentTable.conversationId, "latest_turn");
+    const latest = runTurnOf(userId, automationRun.id, "run_turn");
 
     const own = {
       columns: {

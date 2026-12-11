@@ -116,7 +116,11 @@ import {
   withClosedTab,
   withUndrawnPassed,
 } from "./closed-tabs.js";
-import { useCloudBrowserDrafts, useCloudBrowserTabs } from "./cloud-browser-tabs.js";
+import {
+  useCloudBrowserDrafts,
+  useCloudBrowserTabs,
+  useCloudDesktops,
+} from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { MessageReveal } from "./message-links.js";
@@ -805,6 +809,7 @@ export function useTasksTab(input: {
 
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudPlace !== undefined);
   const cloudDrafts = useCloudBrowserDrafts(cloudPlace, cloudPlace !== undefined);
+  const cloudDesktops = useCloudDesktops(cloudPlace, cloudPlace !== undefined);
 
   const cloudBrowsers = useMemo(
     () =>
@@ -812,8 +817,8 @@ export function useTasksTab(input: {
         ? NO_IDS
         : cloudListed === undefined
           ? undefined
-          : [...cloudListed.map((each) => each.id), ...cloudDrafts.map((each) => each.id)],
-    [cloudPlace, cloudListed, cloudDrafts],
+          : [...cloudListed, ...cloudDrafts, ...cloudDesktops].map((each) => each.id),
+    [cloudPlace, cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const panelTaskId =
@@ -857,9 +862,11 @@ export function useTasksTab(input: {
   const cloudBrowserAgents = useMemo(
     () =>
       new Map(
-        [...(cloudListed ?? []), ...cloudDrafts].map((each) => [each.id, each.agentId] as const),
+        [...(cloudListed ?? []), ...cloudDrafts, ...cloudDesktops].map(
+          (each) => [each.id, each.agentId] as const,
+        ),
       ),
-    [cloudListed, cloudDrafts],
+    [cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);

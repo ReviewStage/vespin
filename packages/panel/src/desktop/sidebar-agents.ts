@@ -68,22 +68,6 @@ export function useShownAgent(): string | undefined {
   return useSidebarOpen(shownAgentOf);
 }
 
-function listedIds(
-  groups: {
-    readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
-    readonly other: readonly ListedAgent[];
-  },
-  beside: Iterable<string>,
-): ReadonlySet<string> {
-  const listed = new Set(beside);
-
-  for (const agent of groups.other) listed.add(agent.id);
-
-  for (const agents of groups.byManager.values()) for (const agent of agents) listed.add(agent.id);
-
-  return listed;
-}
-
 export function useSidebarAgents({
   tasks,
   folds,
@@ -158,24 +142,16 @@ export function useSidebarAgents({
   const grouped = useMemo(() => {
     const apart = new Set([...pinned.map(({ agent }) => agent.id), ...sectioned.agentIds]);
 
-    const groups = sidebarAgentGroups({
+    return sidebarAgentGroups({
       agents,
       managerIds,
       taskById: groupedTasksOf(looks.values()),
       readerId: me,
       apart,
     });
-
-    return { groups, listed: listedIds(groups, [...managerIds, ...apart]) };
   }, [agents, managerIds, looks, me, pinned, sectioned]);
 
-  const shown = useSidebarOpen((open) => {
-    const agentId = shownAgentOf(open);
-
-    return agentId === undefined || (!folds.agentsFolded && grouped.listed.has(agentId))
-      ? undefined
-      : agentId;
-  });
+  const shown = useShownAgent();
 
   const rows = useMemo(
     (): SidebarAgentRows => ({ pullRequests, waits, onOpen }),
@@ -184,9 +160,9 @@ export function useSidebarAgents({
 
   const groups = useMemo(
     (): SidebarAgentGroups => ({
-      byManager: grouped.groups.byManager,
-      folded: folds.folded,
-      onToggle: folds.toggle,
+      byManager: grouped.byManager,
+      folded: (managerId) => !folds.managerOpened(managerId),
+      onToggle: folds.toggleManager,
       shown,
       rows,
     }),
@@ -198,7 +174,7 @@ export function useSidebarAgents({
     pinned,
     sections: sectioned.sections,
     sectioned: sectioned.agentIds,
-    other: grouped.groups.other,
+    other: grouped.other,
     agentOf: (agentId) => byId.get(agentId),
   };
 }

@@ -131,8 +131,7 @@ export function useMessageActs(input: {
       const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] => {
         const edit = item.answer?.edit;
 
-        const answer =
-          edit === undefined ? undefined : { edit, title: item.answer?.ask?.title ?? "" };
+        const answer = edit === undefined ? undefined : { edit, title: item.answer?.title ?? "" };
 
         return standing &&
           !item.received &&

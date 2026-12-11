@@ -113,7 +113,6 @@ import {
 import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   soundAddRequestSchema,
@@ -402,6 +401,9 @@ export const thisMacHostSetAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...hostDoneAnswerViewSchema.members[1].fields,
     anotherAccount: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+    outsideApplications: EffectSchema.optionalKey(
+      EffectSchema.Struct({ appName: EffectSchema.String }),
+    ),
   }),
 ]);
 
@@ -551,10 +553,6 @@ export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
 
 export type SlackManagerAppInstallUrlAnswerView =
   typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
-
-export const slackManagerAppParamsSchema = slackManagerAppRequestSchema;
-
-export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
 
 export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
 

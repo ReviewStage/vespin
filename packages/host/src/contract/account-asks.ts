@@ -46,7 +46,6 @@ import {
   slackManagerAppInstallUrlAnswerViewSchema,
   slackManagerAppListAnswerViewSchema,
   slackManagerAppListParamsSchema,
-  slackManagerAppParamsSchema,
   soundAddAnswerViewSchema,
   soundAddParamsSchema,
   soundChoiceAnswerViewSchema,
@@ -248,7 +247,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   SLACK_MANAGER_APP_INSTALL_URL: hostAct({
-    input: slackManagerAppParamsSchema,
+    input: slackManagerAppCreateParamsSchema,
     output: slackManagerAppInstallUrlAnswerViewSchema,
     portOutput: slackManagerAppInstallOpenedSchema,
     refusal: "Could not open Slack to install this Manager's app on this system.",

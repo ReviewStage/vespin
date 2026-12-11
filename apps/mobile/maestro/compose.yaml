@@ -19,6 +19,9 @@ env:
 - takeScreenshot: compose-idle
 - tapOn:
     id: "composer-field"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: compose-focused
 - inputText: "Show the expiry"
 - assertVisible: "Send"
 - waitForAnimationToEnd:

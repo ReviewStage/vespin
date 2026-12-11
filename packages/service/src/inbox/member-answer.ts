@@ -48,6 +48,13 @@ import {
   withdrawInboxAnswer,
 } from "./inbox-store.js";
 
+const ANSWER_SETTLED = {
+  UNDONE_ON_REFUSAL: "undone-on-refusal",
+  KEPT: "kept",
+} as const;
+
+type AnswerSettled = (typeof ANSWER_SETTLED)[keyof typeof ANSWER_SETTLED];
+
 export function retiredRefusal(refusal: HostedRefusal): boolean {
   return refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error;
 }
@@ -114,6 +121,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   counted: Effect.Effect<void, never, DatabaseServices>,
   asChat?: ChatSaid,
   heardFrom?: HeardFrom,
+  settled: AnswerSettled = ANSWER_SETTLED.UNDONE_ON_REFUSAL,
 ) {
   const { text, clientKey, attachments } = message;
   const { id: itemId, agentId } = item;
@@ -141,15 +149,20 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     });
   });
 
-  yield* handedOver.pipe(
-    Effect.catchIf(retiredRefusal, () => Effect.void),
-    Effect.onError(() =>
-      waiterRefreshedAround(
-        itemId,
-        withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
-      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
-    ),
-  );
+  const handed = Effect.catchIf(handedOver, retiredRefusal, () => Effect.void);
+
+  yield* settled === ANSWER_SETTLED.KEPT
+    ? Effect.catch(handed, (refusal) =>
+        Effect.logWarning("a settled setup card's agent was not woken", {
+          refusal: refusal.error,
+        }),
+      )
+    : Effect.onError(handed, () =>
+        waiterRefreshedAround(
+          itemId,
+          withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
+        ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+      );
   yield* counted;
   yield* settledForAgent(agentId, itemId);
 });
@@ -232,13 +245,14 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
+  const setup = asked?.type === INBOX_ASK.SETUP;
 
   const mirrored =
     sent.inSlack !== true
       ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
       : Effect.void;
 
-  if (asked?.type !== INBOX_ASK.SETUP && !inboxAnswerHeard(item, reply, attachments)) {
+  if (!setup && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
     yield* mirrored;
@@ -258,6 +272,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     counted,
     asChat,
     heardFrom,
+    setup ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
   );
   yield* mirrored;
 

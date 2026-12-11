@@ -182,9 +182,13 @@ async function drawnTab(
       pressInComposer(container, "Enter");
       await settle();
     },
-    paste: async (files: readonly File[]) => {
+    paste: async (files: readonly File[], words = "") => {
       const pasting = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
-        clipboardData: { files, types: ["Files"], getData: () => "" },
+        clipboardData: {
+          files,
+          types: files.length === 0 ? ["text/plain"] : ["Files"],
+          getData: (type: string) => (type === "text/plain" ? words : ""),
+        },
       });
 
       act(() => void composerEditor(container).dispatchEvent(pasting));
@@ -387,4 +391,28 @@ test("Edit takes a message that did not go back into the box, ahead of the words
     ["Rebase on main", "Rebase on main\n\nThen fix CI"],
   );
   assert.notEqual(tab.sent[1]?.clientKey, tab.sent[0]?.clientKey, "as a message of its own");
+});
+
+test("a file pasted over the whole message stands as a chip in its words, and words pasted over the whole message send without it", async () => {
+  const tab = await drawnTab([]);
+  const editor = composerEditor(tab.container);
+  const selectAll = () => act(() => void editor.editor?.commands.selectAll());
+
+  typeInComposer(tab.container, "Old words");
+  selectAll();
+  await tab.paste([new File(["# Notes"], "notes.md", { type: "text/markdown" })]);
+
+  assert.ok(editor.textContent?.includes("notes.md"), "the file stands in the words");
+  assert.equal(
+    tab.container.querySelector('[aria-label="Attached files"]:not([hidden])'),
+    null,
+    "and nowhere beside them",
+  );
+
+  selectAll();
+  await tab.paste([], "Fresh words");
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  assert.deepEqual(tab.sent, [{ text: "Fresh words", clientKey: tab.sent[0]?.clientKey }]);
 });

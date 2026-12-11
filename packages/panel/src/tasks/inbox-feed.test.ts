@@ -2,7 +2,12 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  FROM_MESSAGE_HOW,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -13,7 +18,7 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -215,6 +220,7 @@ function handInbox(
   threads: readonly ManagerThreadView[] = [],
   landed = true,
   tasks: ListedTasksView = TASKS,
+  chat: readonly ManagerChatLiveMessage[] = [],
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -236,6 +242,7 @@ function handInbox(
       },
       ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
       [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
     },
   );
 }
@@ -625,4 +632,50 @@ test("an inbox with nothing handled yet pages its workspace's older items until 
   await settleWindow();
 
   assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
+});
+
+test("a card answering the reader's own line draws that line's picture and mention as chips in its pill, which stays one press", async () => {
+  const line: ManagerChatLiveMessage = {
+    ...managerThread(5, "", APART).root,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: `[Picture 1] Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about [the logo](https://example.com/logo)`,
+    attachments: [{ id: "picture-logo", mediaType: "image/png", name: "Picture 1" }],
+  };
+
+  const answer: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000007", "Logo fixed", [8_000]),
+    agentId: MANAGER.id,
+    fromMessage: {
+      agentId: MANAGER.id,
+      chatId: line.id,
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: READER,
+    },
+  };
+
+  handInbox([answer], [], true, TASKS, [line]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const pill = cardTitled("Logo fixed").querySelector<HTMLElement>("[data-thread-from-message]");
+
+  assert.ok(pill, "the card names the line it answers");
+  assert.doesNotMatch(pill.textContent ?? "", /\[Picture 1\]/u);
+
+  const chips = (within: HTMLElement) =>
+    [...within.querySelectorAll<HTMLElement>(".ui-inline-ref .ui-inline-ref")].map(
+      (chip) => chip.textContent,
+    );
+
+  assert.deepEqual(chips(pill), ["picture Picture 1", "agent Digest"]);
+
+  const presses = [...pill.querySelectorAll("button, a[href], [tabindex]")].filter(
+    (press) => press.closest("[inert]") === null,
+  );
+
+  assert.equal(presses.length, 1, "the pill is the line's one press and its one stop");
 });

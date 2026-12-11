@@ -229,7 +229,7 @@ export function answerEditOf(
 ): AnswerEdit | undefined {
   if (answers === undefined) return undefined;
   const message = thread.find((each) => each.id === answers.ask);
-  const answered = threadAnsweredAsk(thread, answers);
+  const answered = threadAnsweredAsk(thread, answers) ?? threadAnsweredInWords(thread, answers);
 
   if (message?.ask === undefined || answered === undefined) return undefined;
   const { draft } = answered;
@@ -252,19 +252,23 @@ function repicked(edit: AnswerEdit, draft: InboxDraft): boolean {
   return !Equal.equals(picksOf(edit.answered.draft), picksOf(draft));
 }
 
+function keepsPicks(edit: AnswerEdit): boolean {
+  return !answerPicksNothing(edit.answers);
+}
+
 export function answerEdited(
   edit: AnswerEdit,
   draft: InboxDraft,
   words: string,
 ): InboxAnswers | undefined {
-  if (!repicked(edit, draft)) return words === "" ? edit.answers : undefined;
+  if (!repicked(edit, draft)) return words === "" && keepsPicks(edit) ? edit.answers : undefined;
   const answers = editedAnswers(edit.asking, { ...draft, note: words });
 
   return answers === undefined || Equal.equals(answers, edit.answers) ? undefined : answers;
 }
 
 export function answerEditSaves(edit: AnswerEdit, draft: InboxDraft, words: string): boolean {
-  return (
-    !repicked(edit, draft) || editedAnswers(edit.asking, { ...draft, note: words }) !== undefined
-  );
+  if (!repicked(edit, draft)) return words !== "" || keepsPicks(edit);
+
+  return editedAnswers(edit.asking, { ...draft, note: words }) !== undefined;
 }

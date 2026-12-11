@@ -155,7 +155,7 @@ export function standLiveSocket(
 
     yield* standRelay({
       server: options.server,
-      sockets: { maxPayload: MAXIMUM_FRAME_BYTES },
+      sockets: { maxPayload: MAXIMUM_FRAME_BYTES, perMessageDeflate: true },
       admit: (request) => admitLiveSocketUpgrade(request.url, request.headers, options.ownOrigins),
       accept: (admitted): Effect.Effect<{ readonly status: number } | AdmittedUpgrade> =>
         Effect.match(options.resolveUserId(admitted.credential), {

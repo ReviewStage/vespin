@@ -28,6 +28,7 @@ import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
+import { TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -482,6 +483,58 @@ it.effect(
         drawn(paging),
         firedAts(61, 0),
         "the newest run lands atop and every run drawn stands where it stood",
+      );
+
+      const working = (run: ReturnType<typeof runAt>, turnId: string) => ({
+        ...run.row,
+        agentId: "agent-1",
+        agentCreatedAt: 0,
+        ownKey: true,
+        turnId,
+        turnStatus: TURN_STATUS.RUNNING,
+        cancelRequested: false,
+        turnQueuedAt: run.summary.firedAt,
+      });
+
+      const fired = firedDown(62, 13);
+      const [newest, behind] = fired;
+      const bottom = fired.at(-1);
+
+      if (newest === undefined || behind === undefined || bottom === undefined) {
+        return assert.fail("no runs fired");
+      }
+
+      const between = fired.slice(2, -1).map((run) => run.row);
+      paging.live.runsLive?.set({
+        runs: [
+          working(newest, "turn-newest"),
+          working(behind, "turn-older"),
+          ...between,
+          working(bottom, "turn-bottom"),
+        ],
+      });
+      yield* polledAgain;
+      assert.deepEqual(
+        held(paging)
+          ?.slice(0, 2)
+          .map((run) => run.agent?.status),
+        [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING],
+        "two runs the live read finds each at work on one agent are both drawn working",
+      );
+
+      paging.live.runsLive?.set({
+        runs: [
+          runAt(63).row,
+          working(newest, "turn-newest"),
+          working(behind, "turn-older"),
+          ...between,
+        ],
+      });
+      yield* polledAgain;
+      assert.equal(
+        held(paging)?.find((run) => run.id === bottom.id)?.agent?.status,
+        AGENT_STATUS.RUNNING,
+        "a run the live read found at work keeps that standing once a newer run pushes it off the live page",
       );
     }),
 );

@@ -16,12 +16,16 @@ import {
 
 const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-const FOLDERS_TO_AGENT = [
-  `for folder in ${WORKSPACE}/*; do`,
-  `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${WORKSPACE}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
-  `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
-  "done",
-];
+const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
+
+function foldersToAgent(root: string): readonly string[] {
+  return [
+    `for folder in ${root}/*; do`,
+    `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${root}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
+    `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
+    "done",
+  ];
+}
 
 export const WORKSPACE_TO_AGENT: CommandAsk = {
   command: "sudo",
@@ -33,7 +37,11 @@ export const WORKSPACE_TO_AGENT: CommandAsk = {
       "set -e",
       `chown ${AGENT_USER} ${WORKSPACE}`,
       "git config --system --add safe.directory '*'",
-      ...FOLDERS_TO_AGENT,
+      ...foldersToAgent(WORKSPACE),
+      `if mountpoint -q ${SEED}; then`,
+      `  chown ${AGENT_USER} ${SEED}`,
+      ...foldersToAgent(SEED),
+      "fi",
     ].join("\n"),
   ],
 };

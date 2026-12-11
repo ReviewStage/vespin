@@ -99,6 +99,7 @@ const TurnSchema = Schema.Struct({
   compactionFailed: Schema.optionalKey(Schema.String),
   limited: Schema.optionalKey(Schema.Boolean),
   refused: Schema.optionalKey(Schema.Boolean),
+  planExcludesModel: Schema.optionalKey(Schema.Boolean),
   retrying: Schema.optionalKey(Schema.Boolean),
   sessionLost: Schema.optionalKey(Schema.Boolean),
   replayed: Schema.optionalKey(Schema.Boolean),
@@ -690,6 +691,7 @@ class Fold {
           turn.limited === true ||
           rateLimit !== undefined ||
           refusal ||
+          turn.planExcludesModel === true ||
           turn.reconnecting !== undefined,
         refused: turn.refused === true,
       });
@@ -783,8 +785,9 @@ class Fold {
     this.#setTurn({ ...turn, usage: addModelUsage(turn.usage, grown) });
   }
 
-  #result(failure: string | undefined): void {
-    this.#setTurn(settledModelTurn(this.#closed(this.turn()), failure));
+  #result(failure: string | undefined, planExcludesModel: boolean): void {
+    const settled = settledModelTurn(this.#closed(this.turn()), failure);
+    this.#setTurn(planExcludesModel ? { ...settled, planExcludesModel } : settled);
   }
 
   fold(moment: NativeMoment): void {
@@ -896,7 +899,7 @@ class Fold {
 
         return;
       case NATIVE_MOMENT.RESULT:
-        this.#result(moment.failure);
+        this.#result(moment.failure, moment.planExcludesModel === true);
 
         return;
       case NATIVE_MOMENT.REFUSED: {

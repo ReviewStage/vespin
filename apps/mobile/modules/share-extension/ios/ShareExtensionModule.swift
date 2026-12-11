@@ -6,6 +6,8 @@ public protocol ShareExtensionHost: AnyObject {
   func sharedItems() async -> [String: Any]
   func snapshot() -> String?
   func accessToken() -> String?
+  func accountTokens() -> String?
+  func keepRenewed(_ tokens: String, token: String, expiresAt: Double) -> Bool
   func picture(_ path: String) -> String?
   func keepDraft(_ json: String, pictures: [String]) -> Bool
   func setBar(title: String, search: String, close: String)
@@ -59,6 +61,14 @@ public final class ShareExtensionModule: Module {
 
     AsyncFunction("accessToken") { () async -> String? in
       await ShareExtensionBridge.host?.accessToken()
+    }
+
+    AsyncFunction("accountTokens") { () async -> String? in
+      await ShareExtensionBridge.host?.accountTokens()
+    }
+
+    AsyncFunction("keepRenewed") { (tokens: String, token: String, expiresAt: Double) async -> Bool in
+      await ShareExtensionBridge.host?.keepRenewed(tokens, token: token, expiresAt: expiresAt) ?? false
     }
 
     AsyncFunction("picture") { (path: String) async -> String? in

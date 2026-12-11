@@ -25,6 +25,12 @@ export const SANDBOX_FILE_ENCODING = {
 
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
 
+export const SANDBOX_SEED = {
+  EMPTY_BASE: "vespin-seed-empty-v1.qcow2",
+  BASE_SUFFIX: ".qcow2",
+  BASE_CHARS: 120,
+} as const;
+
 export const SANDBOX_REQUEST_KIND = {
   CREATE: "create",
   START: "start",
@@ -42,6 +48,8 @@ export const SANDBOX_REQUEST_KIND = {
   WRITE_FILES: "write_files",
   SET_BRANCH_POINT: "set_branch_point",
   REPORT: "report",
+  PUBLISH_SEED: "publish_seed",
+  DELETE_SEED: "delete_seed",
 } as const;
 
 export type SandboxRequestKind = (typeof SANDBOX_REQUEST_KIND)[keyof typeof SANDBOX_REQUEST_KIND];
@@ -82,6 +90,13 @@ const vmPath = EffectSchema.String.check(
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
   EffectSchema.makeFilter((path: string) => !LONE_SURROGATE.test(path) || "well-formed UTF-16"),
 );
+
+const seedBaseSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(SANDBOX_SEED.BASE_CHARS),
+  EffectSchema.isPattern(/^[a-z0-9][a-z0-9-]*\.qcow2$/u),
+);
+
+const seedSchema = EffectSchema.Struct({ base: seedBaseSchema, mountPath: vmPath });
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
 
@@ -186,6 +201,7 @@ export const sandboxRequestSchema = EffectSchema.Union([
     source: EffectSchema.optionalKey(sandboxNameSchema),
     branchable: EffectSchema.Boolean,
     env: EffectSchema.optionalKey(environmentSchema),
+    seed: EffectSchema.optionalKey(seedSchema),
   }),
   request(SANDBOX_REQUEST_KIND.START, nothing),
   request(SANDBOX_REQUEST_KIND.STOP, nothing),
@@ -237,6 +253,8 @@ export const sandboxRequestSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
   request(SANDBOX_REQUEST_KIND.REPORT, { vms: listedAtMost(heldVmSchema) }),
+  request(SANDBOX_REQUEST_KIND.PUBLISH_SEED, { base: seedBaseSchema }),
+  request(SANDBOX_REQUEST_KIND.DELETE_SEED, { base: seedBaseSchema }),
 ]);
 
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
@@ -272,6 +290,10 @@ const sandboxAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.WRITE_FILES, nothing),
   answer(SANDBOX_REQUEST_KIND.SET_BRANCH_POINT, nothing),
   answer(SANDBOX_REQUEST_KIND.REPORT, { wanted: listedAtMost(wantedVmSchema) }),
+  answer(SANDBOX_REQUEST_KIND.PUBLISH_SEED, {
+    sizeBytes: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
+  }),
+  answer(SANDBOX_REQUEST_KIND.DELETE_SEED, nothing),
 ]);
 
 const unsupportedSchema = EffectSchema.Struct({

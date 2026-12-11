@@ -404,6 +404,43 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+test("tokens another process rotated in the vault are read again once the vault says so, so the rotated-away pair is never presented", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const kept = memoryVault();
+  const listeners: Array<() => void> = [];
+
+  const vault: TokenVault = {
+    ...kept,
+    changedElsewhere: (heard) => {
+      listeners.push(heard);
+
+      return () => undefined;
+    },
+  };
+
+  const store = storeIn(directory, { tokenVault: vault });
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+
+  await Effect.runPromise(
+    kept.write(
+      JSON.stringify({
+        accessToken: "rotated-access",
+        refreshToken: "rotated-refresh",
+        accountEmail: TEST_ACCOUNT.email,
+      }),
+    ),
+  );
+
+  for (const heard of listeners) heard();
+
+  assert.deepEqual(await store.readAccount(), {
+    ...TEST_ACCOUNT,
+    accessToken: "rotated-access",
+    refreshToken: "rotated-refresh",
+  });
+});
+
 test("tokens a failed sign-out or an uninstall left in the vault are cleared by the next read that finds no one signed in", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const vault = memoryVault();
