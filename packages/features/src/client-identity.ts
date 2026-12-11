@@ -4,7 +4,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
 
-export const HOSTED_API_VERSION = 21;
+export const HOSTED_API_VERSION = 22;
 
 export const CLIENT_HEADER = {
   CLIENT: "vespin-client",
