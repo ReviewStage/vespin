@@ -525,7 +525,7 @@ index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4
    }
  }
 diff --git a/ios/DataListForEachView.swift b/ios/DataListForEachView.swift
-index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae13dcbc5d 100644
+index 54537d46a6cca2858468222db5378de244d3327f..e44f2fc05a55207addc3f009fc28e386dbaece30 100644
 --- a/ios/DataListForEachView.swift
 +++ b/ios/DataListForEachView.swift
 @@ -66,7 +66,11 @@ struct DataListForEachItemView: ExpoSwiftUI.View {
@@ -561,22 +561,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
    }
  
    // A `Group`, not a stack, so the row's traits reach `List`.
-@@ -167,10 +173,12 @@ private struct DataListForEachPlaceholder: View {
-   let size: CGFloat
-   let axis: DataListForEachAxis
- 
--  // Sized along the scroll axis only, so it never stretches a lazy stack across it.
-+  // Sized along the scroll axis only, so it never stretches a lazy stack across it. Note that it
-+  // stands one point across rather than none (patched): a placeholder of no area stood at a list's
-+  // least row height whatever its size, so a row leaving the window shrank the rows above the view.
-   var body: some View {
-     Color.clear
--      .frame(width: axis == .horizontal ? size : 0, height: axis == .horizontal ? 0 : size)
-+      .frame(width: axis == .horizontal ? size : 1, height: axis == .horizontal ? 1 : size)
-       .accessibilityHidden(true)
-   }
- }
-@@ -186,8 +194,31 @@ private struct DataListForEachSlotContent: View {
+@@ -186,8 +192,31 @@ private struct DataListForEachSlotContent: View {
    // we use this state so swiftui re-layouts when the slot is reused for a different item
    @State private var showsContent = false
  
@@ -609,7 +594,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
    }
  
    var body: some View {
-@@ -211,7 +242,7 @@ private struct DataListForEachSlotContent: View {
+@@ -211,7 +240,7 @@ private struct DataListForEachSlotContent: View {
          )
        }
      }
@@ -618,7 +603,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
      .onChange(of: matches) { showsContent = $0 }
    }
  }
-@@ -238,8 +269,10 @@ private final class DataListForEachWindow: ObservableObject {
+@@ -238,8 +267,10 @@ private final class DataListForEachWindow: ObservableObject {
        return
      }
      revision = props.revision
