@@ -853,7 +853,12 @@ function SidebarColumn({
             onOpenInTab={placeDoors.onInboxInTab}
           />
         ) : null}
-        <HeldDraftsRow current={inDrafts} disabled={!tasks.signedIn} onOpen={placeDoors.onDrafts} />
+        <HeldDraftsRow
+          workspaceId={tasks.workspace?.id}
+          current={inDrafts}
+          disabled={!tasks.signedIn}
+          onOpen={placeDoors.onDrafts}
+        />
         <HeldTasksRow
           current={inBoard}
           disabled={!tasks.signedIn}

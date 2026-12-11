@@ -55,7 +55,7 @@ const sayToAgent = (userId: string, conversationId: string, text: string, now: D
       seq: 1,
       clientId: randomUUID(),
       role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text }],
+      parts: text === "" ? [] : [{ type: "text", text }],
       metadata: { channel: MESSAGE_CHANNEL.TYPED },
       createdAt: now,
       placedAt: now,
@@ -96,5 +96,17 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         ]);
         assert.deepEqual(yield* wordsOf(teammate, workspaceId), [[SENT_PLACE.CHAT, "Me too"]]);
       }),
+  );
+
+  it.effect("list a message sent with no text, such as files alone", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const conversationId = yield* openAgentConversation(owner, workspaceId);
+
+      yield* sayToAgent(owner, conversationId, "", FIRST);
+
+      assert.deepEqual(yield* wordsOf(owner, workspaceId), [[SENT_PLACE.TRANSCRIPT, ""]]);
+    }),
   );
 });

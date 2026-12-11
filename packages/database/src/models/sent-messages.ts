@@ -91,7 +91,6 @@ const findSentLines = SqlSchema.findAll({
             eq(inboxMessage.userId, userId),
             eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
             isNull(inboxMessage.slackAuthor),
-            sql`${inboxMessage.text} <> ''`,
             eq(agentTable.organizationId, workspaceId),
             agentVisibleTo(userId),
           ),
@@ -154,23 +153,15 @@ export function listSentMessages(
 
     const said: readonly SentMessage[] = [
       ...lines.map((row) => ({ ...row, place: placeOf(row) })),
-      ...transcript.flatMap((row) => {
-        const text = row.text.trim();
-
-        return text === ""
-          ? []
-          : [
-              {
-                ...row,
-                text,
-                place: SENT_PLACE.TRANSCRIPT,
-                itemId: null,
-                itemTitle: null,
-                chatId: null,
-                threadRoot: null,
-              },
-            ];
-      }),
+      ...transcript.map((row) => ({
+        ...row,
+        text: row.text.trim(),
+        place: SENT_PLACE.TRANSCRIPT,
+        itemId: null,
+        itemTitle: null,
+        chatId: null,
+        threadRoot: null,
+      })),
     ];
 
     return said.toSorted(newestFirst).slice(0, limit);

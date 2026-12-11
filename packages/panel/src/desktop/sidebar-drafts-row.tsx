@@ -1,20 +1,22 @@
 import { NAV_CURRENT, NavItem } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useListedDraftCount } from "../composer-drafts.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
+import { useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const DRAFTS_NOUN = "drafts";
 
 export function SidebarDraftsRow({
+  workspaceId,
   current,
   disabled,
   onOpen,
 }: {
+  workspaceId: string | undefined;
   current: boolean;
   disabled: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
-  const drafts = useListedDraftCount();
+  const drafts = useWorkspaceDrafts(workspaceId).length;
 
   return (
     <NavItem

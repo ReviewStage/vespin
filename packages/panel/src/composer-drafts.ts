@@ -1160,7 +1160,3 @@ function sameListed(
 export function useListedDrafts(): readonly KeptDraft<ListedDraftPlace>[] {
   return useSelector(draftsStore, listedDrafts, { compare: sameListed });
 }
-
-export function useListedDraftCount(): number {
-  return useSelector(draftsStore, (drafts) => drafts.filter(isListed).filter(holds).length);
-}

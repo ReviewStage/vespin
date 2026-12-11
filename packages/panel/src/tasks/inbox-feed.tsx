@@ -34,7 +34,6 @@ import {
   INBOX_FEED_WORDS,
   inboxFeedEntries,
   limitGroupedEntries,
-  moreRepliesWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -135,7 +134,6 @@ import {
   IconButton,
   KEPT_SCROLL,
   type KeptPlace,
-  MoreRepliesRow,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
@@ -206,7 +204,6 @@ import {
   managerChatLoaded,
 } from "../desktop/pages-on-demand.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { chatSlackAuthor } from "../member-directory.js";
@@ -230,6 +227,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
 import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
 import { useChatRowActions } from "./chat-row-actions.js";
+import { EarlierFold } from "./earlier-fold.js";
 import {
   AskResolvedMessage,
   ChatThreadMessage,
@@ -290,6 +288,7 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { PlaceMark } from "./place-mark.js";
 import { SetupAskCard } from "./setup-card.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
@@ -306,7 +305,6 @@ import { useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useItemThread } from "./use-item-thread.js";
-import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
@@ -551,39 +549,6 @@ function readEntry(
   readSeen(entry, READ_BY.HAND, acts, drafted);
 }
 
-function EarlierFold({
-  count,
-  onOpen,
-  busy = false,
-  failed = false,
-}: {
-  count: number;
-  onOpen: () => void;
-  busy?: boolean | undefined;
-  failed?: boolean | undefined;
-}): ReactNode {
-  if (count <= 0) return null;
-
-  if (failed) {
-    return (
-      <div className="ps-channel-text">
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={onOpen}>
-          {FEED_WORDS.EARLIER_NOT_READ}
-        </ErrorState>
-      </div>
-    );
-  }
-
-  return (
-    <MoreRepliesRow
-      words={moreRepliesWords(count)}
-      onOpen={onOpen}
-      busy={busy}
-      busyLabel={FEED_WORDS.READING_EARLIER}
-    />
-  );
-}
-
 function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   const [place, { near }] = useNearView();
   const { load } = older;
@@ -685,12 +650,6 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
-}
-
-function PlaceMark({ entity, name }: { entity: Entity; name: string }): ReactNode {
-  const known = useKnownNames();
-
-  return entityMark(entity, { name, known, workspace: "", tiles: undefined, standing: undefined });
 }
 
 function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
