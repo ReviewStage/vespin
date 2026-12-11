@@ -287,6 +287,13 @@
                       },
                       "required": {
                         "type": "boolean"
+                      },
+                      "recommended": {
+                        "type": "string",
+                        "enum": [
+                          "Yes",
+                          "No"
+                        ]
                       }
                     },
                     "required": [
