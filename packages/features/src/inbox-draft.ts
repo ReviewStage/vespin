@@ -244,7 +244,14 @@ function attachedAnswers(
 ): InboxAnswers | undefined {
   const picked = pickedAnswers(asking, draft);
 
-  if (picked !== undefined || !wordsAnswer || !knownAsk(asking.ask)) return picked;
+  if (
+    picked !== undefined ||
+    !wordsAnswer ||
+    !knownAsk(asking.ask) ||
+    asking.ask.type === INBOX_ASK.SETUP
+  ) {
+    return picked;
+  }
 
   return draft.note.trim() === "" && draft.attachments.length === 0
     ? undefined
