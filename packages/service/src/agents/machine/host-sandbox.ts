@@ -57,7 +57,7 @@ import {
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
-  SANDBOX_IDLE,
+  SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxCall,
@@ -127,7 +127,7 @@ const VMS_UNAVAILABLE_WHY: Readonly<Record<DeviceVmsUnavailable, string>> = {
   [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
 };
 
-export const HOST_SANDBOX_IDLE = SANDBOX_IDLE;
+export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
