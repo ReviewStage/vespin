@@ -2081,6 +2081,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           savePlan,
           builds,
         );
+
         const sent = yield* writtenLine(agent, "Push a branch.");
         const opened = yield* deliveredOpen(sessions, sent);
         assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
