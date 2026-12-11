@@ -53,6 +53,7 @@ import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
+import { resolvedChiefOfStaffCheckInPrompt } from "../agents/chief-of-staff.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -240,9 +241,10 @@ function automationStart(
   run: ActedRun,
   access: GitHubAccess,
   taskName?: string,
+  prompt: string = automation.action.prompt,
 ): AutomationStart {
   const lines = [
-    automation.action.prompt,
+    prompt,
     "---",
     `${PRODUCT_NAME} started this run for the automation "${automation.name}" because ${firingSentence(automation, run)}. No one is watching it as it runs: decide on your own, and post a thread only for what needs the developer.`,
     ...githubEventLines(run, access),
@@ -262,7 +264,7 @@ function automationStart(
     origin: {
       name: automation.name,
       firing: run.firing,
-      prompt: automation.action.prompt,
+      prompt,
       ...(body == null ? undefined : { body: handedBody(body, room) }),
       ...(taskName === undefined ? undefined : { taskName }),
     },
@@ -363,6 +365,8 @@ const steerClaimed = Effect.fnUntraced(function* (
     ? cause.success.origins.map((each) => each.originId)
     : [];
 
+  const prompt = resolvedChiefOfStaffCheckInPrompt(automation, found.value);
+
   const sent = yield* Effect.result(
     steerAgent(
       agentSessions.success,
@@ -370,8 +374,8 @@ const steerClaimed = Effect.fnUntraced(function* (
       automation.userId,
       found.value,
       {
-        text: automationStart(automation, run, found.value.githubAccess).prompt,
-        serverWords: automation.action.prompt,
+        text: automationStart(automation, run, found.value.githubAccess, undefined, prompt).prompt,
+        serverWords: prompt,
         clientKey: run.id,
         sender: {
           kind: MESSAGE_SENDER.AUTOMATION,
