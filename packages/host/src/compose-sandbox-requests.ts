@@ -37,12 +37,14 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import type { GatewayDecider } from "./daemon/gateway-decider.js";
 import {
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
   HOST_VM_GUEST_SUBNET,
   type HostVmsServe,
   hostVmEgressRulesKept,
+  hostVmReachesGateways,
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
 import { blankQcow2, SEED_DISK } from "./daemon/seed-disk.js";
@@ -61,6 +63,7 @@ import {
   type SmolvmExecAsk,
   type SmolvmExecSession,
   type SmolvmFailure,
+  type SmolvmInterceptor,
   type SmolvmMachine,
   smolvmCreate,
   smolvmDelete,
@@ -172,6 +175,7 @@ interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
+  readonly decider: GatewayDecider;
   readonly seeds: string;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
@@ -484,7 +488,7 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
-const commandAnswers = (socket: string, following: CommandFollowing) => {
+const commandAnswers = (socket: string, decider: GatewayDecider, following: CommandFollowing) => {
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
       smolvmExec(socket, name, {
@@ -599,13 +603,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
         const { args } = request;
 
         return Effect.map(
-          smolvmExec(socket, name, {
-            command: args.command,
-            user: args.user,
-            env: args.env,
-            cwd: args.cwd,
-            timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
-          }),
+          Effect.flatMap(decider.envFor(name, args.env), (env) =>
+            smolvmExec(socket, name, {
+              command: args.command,
+              user: args.user,
+              env,
+              cwd: args.cwd,
+              timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
+            }),
+          ),
           (exec) =>
             done({
               kind: SANDBOX_REQUEST_KIND.RUN,
@@ -619,13 +625,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       case SANDBOX_REQUEST_KIND.START_COMMAND: {
         const { args } = request;
 
-        return smolvmExecSessionStart(socket, name, {
-          execId: args.commandId,
-          command: args.command,
-          user: args.user,
-          env: args.env,
-          cwd: args.cwd,
-        }).pipe(
+        return Effect.flatMap(decider.envFor(name, args.env), (env) =>
+          smolvmExecSessionStart(socket, name, {
+            execId: args.commandId,
+            command: args.command,
+            user: args.user,
+            env,
+            cwd: args.cwd,
+          }),
+        ).pipe(
           Effect.andThen(following.followed(name, args.commandId)),
           Effect.as(done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND })),
         );
@@ -715,6 +723,7 @@ const seedFilesIn = (fileSystem: FileSystem.FileSystem, folder: string): SeedFil
 
 const vmAnswers = (
   socket: string,
+  decider: GatewayDecider,
   arch: DeviceArch,
   capacity: HostCapacity,
   following: CommandFollowing,
@@ -763,6 +772,7 @@ const vmAnswers = (
           Effect.sync(() => report("a VM whose create failed was not deleted")),
         ),
       ),
+      Effect.andThen(decider.forget(name)),
     );
 
   const stood = (acted: SmolvmActed) =>
@@ -770,8 +780,11 @@ const vmAnswers = (
 
   const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
 
-  const startedNow = (name: string) =>
-    Effect.flatMap(smolvmStart(socket, name), (machine) =>
+  const interceptorOf = (name: string, machine: SmolvmMachine) =>
+    hostVmReachesGateways(machine) ? decider.interceptorFor(name) : Effect.undefined;
+
+  const startedNow = (name: string, interceptor: SmolvmInterceptor | undefined) =>
+    Effect.flatMap(smolvmStart(socket, name, interceptor), (machine) =>
       machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
@@ -842,7 +855,9 @@ const vmAnswers = (
       ),
       Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
-        startedNow(name).pipe(
+        Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
+          startedNow(name, interceptor),
+        ).pipe(
           Effect.catchTag("VmMissing", () =>
             Effect.fail(new VmStepFailed({ reason: REASON.VANISHED })),
           ),
@@ -929,15 +944,16 @@ const vmAnswers = (
       discard: true,
     }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
 
-  const startedFromStopped = (name: string) =>
+  const startedFromStopped = (name: string, interceptor: SmolvmInterceptor | undefined) =>
     following.forgotten(name).pipe(
-      Effect.andThen(startedNow(name)),
+      Effect.andThen(startedNow(name, interceptor)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
     (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
-      Effect.andThen(startedFromStopped(name)),
+      Effect.andThen(interceptorOf(name, machine)),
+      Effect.flatMap((interceptor) => startedFromStopped(name, interceptor)),
     );
 
   const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
@@ -946,34 +962,37 @@ const vmAnswers = (
       Effect.catch(() => startedAfresh(name, machine)),
     );
 
-  const resumedNatively = (name: string) =>
-    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
-      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
-        Effect.flatMap(smolvmResume(socket, name), (resumed) => {
-          if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
-            return resumedClean(name, leftAcrossPause, resumed.machine);
-          }
+  const resumedNatively = (name: string, paused: SmolvmMachine) =>
+    Effect.flatMap(
+      Effect.all([unendedExecsOf(name), interceptorOf(name, paused)]),
+      ([leftAcrossPause, interceptor]) => {
+        const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
+          Effect.flatMap(smolvmResume(socket, name, interceptor), (resumed) => {
+            if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
+              return resumedClean(name, leftAcrossPause, resumed.machine);
+            }
 
-          if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+            if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
 
-          return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
-            gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
-          );
-        });
+            return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
+              gaveUp ? startedFromStopped(name, interceptor) : settledAfterConflict(tries),
+            );
+          });
 
-      const settledAfterConflict = (tries: number) =>
-        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-          if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
+        const settledAfterConflict = (tries: number) =>
+          Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+            if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
-          if (!isPausedOrPausing(now)) return startedAfresh(name, now);
+            if (!isPausedOrPausing(now)) return startedAfresh(name, now);
 
-          return tries > 1
-            ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
-            : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
-        });
+            return tries > 1
+              ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
+              : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
+          });
 
-      return resumedWithin(RESUME_HELD.TRIES);
-    });
+        return resumedWithin(RESUME_HELD.TRIES);
+      },
+    );
 
   const woken = (name: string) =>
     Effect.flatMap(
@@ -981,7 +1000,9 @@ const vmAnswers = (
       (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
         if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-        return isPausedOrPausing(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+        return isPausedOrPausing(machine)
+          ? resumedNatively(name, machine)
+          : startedAfresh(name, machine);
       },
     );
 
@@ -1074,10 +1095,16 @@ const vmAnswers = (
     );
 
   const deleted = (name: string) =>
-    Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
-      outcome: SANDBOX_OUTCOME.DONE,
-      answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
-    } satisfies SandboxOutcome);
+    Effect.as(
+      Effect.andThen(
+        smolvmDelete(socket, name),
+        Effect.andThen(following.forgotten(name), decider.forget(name)),
+      ),
+      {
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+      } satisfies SandboxOutcome,
+    );
 
   const syncedAndStopped = (name: string) =>
     ran(name, "flushing the seed to its disk", {
@@ -1091,7 +1118,11 @@ const vmAnswers = (
 
     if (!isPaused(machine)) return Effect.void;
 
-    return Effect.flatMap(smolvmResume(socket, name), (resumed) => {
+    const resumedNow = Effect.flatMap(interceptorOf(name, machine), (interceptor) =>
+      smolvmResume(socket, name, interceptor),
+    );
+
+    return Effect.flatMap(resumedNow, (resumed) => {
       if (resumed.kind === SMOLVM_RESUMED.RESUMED) return syncedAndStopped(name);
 
       if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
@@ -1152,7 +1183,7 @@ const vmAnswers = (
       }),
     );
 
-  const commandAnswered = commandAnswers(socket, following);
+  const commandAnswered = commandAnswers(socket, decider, following);
 
   const stepAnswered = (
     name: string,
@@ -1191,7 +1222,9 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient | FileSystem.FileSystem> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, seeds, arch, capacity, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, decider, seeds, arch, capacity, serve, switchedOn } =
+      dependencies;
+
     const fileSystem = yield* FileSystem.FileSystem;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
@@ -1304,6 +1337,7 @@ export function composeSandboxRequests(
 
       const outcomeOf = vmAnswers(
         socket,
+        decider,
         arch,
         capacity,
         commandFollowing(socket, followers),

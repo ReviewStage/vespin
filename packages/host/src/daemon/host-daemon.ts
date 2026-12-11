@@ -106,6 +106,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           deviceId,
           client,
           socket: vms.socket,
+          decider: vms.decider,
           seeds: vms.seeds,
           arch: platform.deviceArch,
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },

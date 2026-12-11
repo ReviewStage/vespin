@@ -27,23 +27,35 @@ const NON_PUBLIC_V4: readonly (readonly [readonly [number, number, number, numbe
   [[240, 0, 0, 0], 4],
 ];
 
+const THROUGH_HOST_V4: readonly (readonly [readonly [number, number, number, number], number])[] = [
+  [[127, 0, 0, 0], 8],
+  [[100, 64, 0, 0], 10],
+];
+
+const THROUGH_HOST_NAME = /^(?:localhost|\[::1\]|\[fd7a:115c:a1e0:[0-9a-f:]*\]|.+\.ts\.net)$/u;
+
 const DOTTED_QUAD = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u;
 
 const v4Number = (octets: readonly number[]): number =>
   octets.reduce((sum, octet) => sum * 256 + octet, 0);
 
-function isNonPublicV4(hostname: string): boolean {
+function inV4Blocks(
+  hostname: string,
+  blocks: readonly (readonly [readonly [number, number, number, number], number])[],
+): boolean {
   const octets = DOTTED_QUAD.exec(hostname)?.slice(1).map(Number);
 
   if (octets === undefined) return false;
   const address = v4Number(octets);
 
-  return NON_PUBLIC_V4.some(([network, prefix]) => {
+  return blocks.some(([network, prefix]) => {
     const block = 2 ** (32 - prefix);
 
     return Math.floor(address / block) === Math.floor(v4Number(network) / block);
   });
 }
+
+const isNonPublicV4 = (hostname: string): boolean => inV4Blocks(hostname, NON_PUBLIC_V4);
 
 const isHostOnly = (hostname: string): boolean =>
   HOST_ONLY_NAME.test(hostname) || isNonPublicV4(hostname);
@@ -71,4 +83,14 @@ export function gatewayReach(baseUrl: string): GatewayReach {
   return url?.protocol === "https:" && !isHostOnly(url.hostname.replace(/\.$/u, ""))
     ? GATEWAY_REACH.CLOUD
     : GATEWAY_REACH.HOST_ONLY;
+}
+
+export function gatewayThroughHost(baseUrl: string): boolean {
+  const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+  const hostname = url?.hostname.toLowerCase().replace(/\.$/u, "") ?? "";
+
+  return (
+    url?.protocol === "http:" &&
+    (THROUGH_HOST_NAME.test(hostname) || inV4Blocks(hostname, THROUGH_HOST_V4))
+  );
 }

@@ -30,9 +30,16 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
+import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
-import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm/smolvm-client.js";
+import {
+  SMOLVM_EGRESS_ACTION,
+  SMOLVM_MACHINE_STATE,
+  SMOLVM_STREAM,
+  SMOLVM_TRANSPORT,
+} from "./node/smolvm/smolvm-client.js";
+import { ENV_KEPT_DECIDER, SMOLVM_INTERCEPTOR } from "./testing/smolvm-answering.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -90,20 +97,28 @@ const decodeMade = Schema.decodeUnknownSync(
   Schema.Struct({ name: Schema.String, egressRules: Schema.Array(Schema.Unknown) }),
 );
 
-const HOST_VM_DENIED = [
-  "127.0.0.0/8",
-  "::1/128",
-  "10.0.0.0/8",
-  "172.16.0.0/12",
-  "192.168.0.0/16",
-  "fc00::/7",
-  "169.254.0.0/16",
-  "fe80::/10",
-  "100.64.0.0/10",
-  "224.0.0.0/4",
-  "ff00::/8",
-  "255.255.255.255/32",
-].map((cidr) => ({ cidr, action: "deny" }));
+const HOST_VM_RULES = [
+  {
+    transport: SMOLVM_TRANSPORT.TCP,
+    cidr: `${HOST_VM_GATEWAY_STAND_IN}/32`,
+    action: SMOLVM_EGRESS_ACTION.REDIRECT,
+  },
+  ...[
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+    "169.254.0.0/16",
+    "fe80::/10",
+    "100.64.0.0/10",
+    "224.0.0.0/4",
+    "ff00::/8",
+    "255.255.255.255/32",
+  ].map((cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY })),
+  { action: SMOLVM_EGRESS_ACTION.ALLOW },
+];
 
 interface FakeMachine {
   readonly name: string;
@@ -295,7 +310,7 @@ const sessionAnswer = (
 };
 
 const egressOf = (vm: FakeVm, name: string) => {
-  const rules = vm.rules.get(name) ?? HOST_VM_DENIED;
+  const rules = vm.rules.get(name) ?? HOST_VM_RULES;
 
   return Array.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
 };
@@ -652,6 +667,7 @@ const answeringAll = (
       deviceId: DEVICE_ID,
       client,
       socket,
+      decider: ENV_KEPT_DECIDER,
       seeds: folder,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
@@ -812,6 +828,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       deviceId: DEVICE_ID,
       client,
       socket,
+      decider: ENV_KEPT_DECIDER,
       seeds: folder,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
@@ -895,7 +912,7 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         env: { NO_COLOR: "1" },
-        egressRules: HOST_VM_DENIED,
+        egressRules: HOST_VM_RULES,
         storageGb: 50,
         overlayGb: 10,
         diskVolumes: ["/var/lib/docker"],
@@ -1060,6 +1077,14 @@ describe("composeSandboxRequests", () => {
       expect(outcome).toEqual(done(answer));
       expect(touched(calls)).toEqual(sent);
       expect(machines.get(SANDBOX)).toBe(after);
+
+      expect(
+        calls.filter((call) => /\/(start|resume)$/u.test(call.path)).map((call) => call.body),
+      ).toEqual(
+        sent
+          .filter((each) => /\/(start|resume)$/u.test(each))
+          .map(() => ({ egressInterceptor: { ...SMOLVM_INTERCEPTOR, mediated: true } })),
+      );
     }),
   );
 
@@ -1083,6 +1108,29 @@ describe("composeSandboxRequests", () => {
         ]);
         expect(touched(calls)).toEqual([`GET ${MACHINES}/${SANDBOX}`]);
         expect(vm.machines.get(SANDBOX)).toBe(standing);
+      }),
+  );
+
+  it.effect.each([
+    { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
+    { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
+  ] as const)(
+    "wakes a VM made before the gateway rule on its deny rules alone, binding no interceptor ($kind)",
+    ({ kind, standing }) =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        vm.rules.set(
+          SANDBOX,
+          HOST_VM_RULES.filter((rule) => rule.action === SMOLVM_EGRESS_ACTION.DENY),
+        );
+
+        const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], standing);
+
+        expect(outcomes.map((each) => each.outcome)).toEqual([SANDBOX_OUTCOME.DONE]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+        expect(
+          calls.filter((call) => /\/(start|resume)$/u.test(call.path)).map((call) => call.body),
+        ).toEqual([undefined]);
       }),
   );
 
