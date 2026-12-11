@@ -1618,6 +1618,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(
           hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
         );
+        assert.ok(runner.args.env[RUNNER_ENV.LINES_URL]?.startsWith(LINES_URL));
+        assert.ok(
+          commands.every((line) => !line.includes(hostBearer) && !line.includes(LINES_URL)),
+        );
         assert.deepEqual(onHostApi.policies, []);
         assert.ok(gitconfig?.text.includes(`authorization: ${writeHeader}`));
         assert.ok(gitconfig?.text.includes("path = clones.gitconfig"));

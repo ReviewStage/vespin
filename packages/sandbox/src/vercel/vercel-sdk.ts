@@ -137,7 +137,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
   [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
   [SANDBOX_CALL.CMD]: "web/sandboxCommand",
-  [SANDBOX_CALL.STDIN]: "web/sandboxWriteStdin",
   [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
   [SANDBOX_CALL.KILL]: "web/sandboxKill",
   [SANDBOX_CALL.TAGS]: "web/sandboxUpdateTags",

@@ -23,11 +23,7 @@ import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/data
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import {
-  SANDBOX_REQUEST_BOUNDS,
-  SANDBOX_REQUEST_KIND,
-  SANDBOX_VM_STATE,
-} from "@repo/features/sandbox-request-wire";
+import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -152,7 +148,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           answering,
         );
 
-        const commandId = yield* answeredUntilDone(
+        yield* answeredUntilDone(
           api.start(opened, {
             command: "node",
             args: ["runner.mjs"],
@@ -161,8 +157,6 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           }),
           answering,
         );
-
-        yield* answeredUntilDone(api.writeStdin(opened, commandId, `${SECRET}\n`), answering);
 
         const create = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.CREATE);
         const started = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
@@ -180,31 +174,6 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           Option.some([userId, deviceId]),
         );
       }),
-  );
-
-  it.effect("hands a command stdin longer than one frame whole and in order", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, answering } = yield* openHostAgent(true);
-      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
-      const text = Array.from({ length: 200_000 }, (_, line) => `${line} é\n`).join("");
-
-      const commandId = yield* answeredUntilDone(
-        api.start(opened, { command: "node", args: ["runner.mjs"], env: {}, user: "agent" }),
-        answering,
-      );
-
-      yield* answeredUntilDone(api.writeStdin(opened, commandId, text), answering);
-
-      const frames = mac.seen.flatMap((each) => {
-        const request = requestOf(each);
-
-        return request.kind === SANDBOX_REQUEST_KIND.WRITE_STDIN ? [request.args.data] : [];
-      });
-
-      assert.ok(frames.length > 1);
-      assert.ok(frames.every((frame) => frame.length <= SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES));
-      assert.equal(Buffer.concat(frames).toString("utf8"), text);
-    }),
   );
 
   it.effect("makes no VM for an agent that was not started on its Mac's VMs", () =>
