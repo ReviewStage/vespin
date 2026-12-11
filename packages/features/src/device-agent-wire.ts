@@ -26,6 +26,7 @@ export const DEVICE_AGENT_LINE_KIND = {
   LAUNCH: "launch",
   MESSAGE: "message",
   STOP: "stop",
+  RETUNE: "retune",
   FILES: "files",
   DISCARD: "discard",
   RESTORE: "restore",
