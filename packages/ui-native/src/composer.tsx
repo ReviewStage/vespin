@@ -80,7 +80,7 @@ import {
   ROW_INSET,
   SPACE,
 } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
@@ -172,12 +172,6 @@ const FIELD_ROW_GAP = BAR_FOOT_GAP;
 const FIELD_TRAILING = SPACE.S1;
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
-
-const WRAPPED_LINES = 1.5;
-
-function wrapsPast(height: number, textScale: number): boolean {
-  return height > PROSE_SIZE * LINE_HEIGHT_SCALE * textScale * WRAPPED_LINES;
-}
 
 const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
 
@@ -720,11 +714,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 
   const empty = words.trim() === "" && !sendable;
-  const [wrapped, setWrapped] = useState(false);
-  useEffect(() => {
-    if (words === "") setWrapped(false);
-  }, [words]);
-  const textScale = useTextScale();
+  const [focused, setFocused] = useState(props.autoFocus === true);
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
@@ -785,11 +775,12 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const pill = standsAsPill(props.look);
   const wraps = pill && !oneLine;
-  const apart = wraps && wrapped && words !== "";
+  const apart = wraps && (focused || words !== "" || sendable);
   const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
 
-  const heardHeight = (height: number) => {
-    if (wrapsPast(height, textScale)) setWrapped(true);
+  const focusChanged = (now: boolean) => {
+    setFocused(now);
+    pills?.onFocusChange?.(now);
   };
 
   const room = page
@@ -821,8 +812,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           placeholder={placeholder}
           maxLines={lines}
           onAtWord={pills?.onAtWord}
-          onFocusChange={pills?.onFocusChange}
-          onHeight={wraps ? heardHeight : undefined}
+          onFocusChange={focusChanged}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
