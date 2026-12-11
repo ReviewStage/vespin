@@ -559,7 +559,7 @@ export const SETUP_WORDS = {
 
 const setupWireName = filledText(INBOX_BOUNDS.MAX_LABEL_CHARS);
 
-export const setupDestinationSchema = EffectSchema.Struct({
+const setupDestinationSchema = EffectSchema.Struct({
   page: setupWireName,
   sub: EffectSchema.optionalKey(setupWireName),
   anchor: EffectSchema.optionalKey(setupWireName),
