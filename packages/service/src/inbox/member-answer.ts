@@ -245,13 +245,14 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
+  const setup = asked?.type === INBOX_ASK.SETUP;
 
   const mirrored =
     sent.inSlack !== true
       ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
       : Effect.void;
 
-  if (asked?.type !== INBOX_ASK.SETUP && !inboxAnswerHeard(item, reply, attachments)) {
+  if (!setup && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
     yield* mirrored;
@@ -271,7 +272,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     counted,
     asChat,
     heardFrom,
-    asked?.type === INBOX_ASK.SETUP ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
+    setup ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
   );
   yield* mirrored;
 
