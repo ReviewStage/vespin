@@ -629,7 +629,7 @@ vespin agent tabs hand-back <id> <tab>
 
 ## vespin agent shell
 
-Attach to one of an agent's run action shells in its sandbox; Ctrl-] detaches
+Follow the output of one of an agent's run actions in its sandbox until it ends; Ctrl-C stops following
 
 ```sh
 vespin agent shell [flags] <agent> <shell>
@@ -641,7 +641,7 @@ vespin agent shell [flags] <agent> <shell>
 | `shell string` | The shell's id, from vespin agent shells |
 
 ```sh
-# Attach to a run action's shell, from vespin agent shells
+# Follow a run action's output, from vespin agent shells
 vespin agent shell <id> <shell>
 ```
 
@@ -658,7 +658,7 @@ vespin agent shells [flags] <agent>
 | `agent string` | The agent's id |
 
 ```sh
-# The shells to attach to
+# The shells to follow
 vespin agent shells <id>
 ```
 

@@ -89,6 +89,7 @@ function world(options: {
     kill: () => Effect.die("the relay kills nothing"),
     run: () => Effect.die("the relay runs no run action"),
     stop: () => Effect.die("the relay stops no run action"),
+    output: () => Effect.die("the relay reads no run action's output"),
     resume: () =>
       Effect.sync(() => {
         asked.resumed += 1;
