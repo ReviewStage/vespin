@@ -9,6 +9,7 @@ import {
   integrationRenameRequestSchema,
 } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { workspaceInviteRequestSchema } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, removesMember } from "@repo/features/workspace-role";
 import {
@@ -26,6 +27,7 @@ import {
 } from "@repo/features/workspace-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -213,7 +215,7 @@ interface Reach {
 interface Card {
   readonly key:
     | WorkspaceSetupKey
-    | typeof SETTINGS_PAGE.ENVIRONMENT
+    | typeof SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES
     | typeof SETTINGS_PAGE.CONNECTED_ACCOUNTS;
   readonly title: string;
   readonly text: string;
@@ -310,7 +312,7 @@ const memberCard = Effect.fnUntraced(function* (
 
   return {
     key: WORKSPACE_SETUP_KEY.MEMBER_ROLE,
-    title: `${member.name}'s role`,
+    title: member.name,
     subject: member.userId,
     change: { from: member.role, to: role ?? member.role },
     text: `Make ${member.name} ${role === WORKSPACE_ROLE.ADMIN ? "an admin" : "a member"}?`,
@@ -453,7 +455,7 @@ const clientCard = Effect.fnUntraced(function* (reach: Reach, id: string, server
 
 const HAND_OFF = {
   [S.ENVIRONMENT]: {
-    key: SETTINGS_PAGE.ENVIRONMENT,
+    key: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
     title: "Add an environment variable",
     text: "Add the variable in Settings, since its value is a secret.",
   },
@@ -536,6 +538,78 @@ const UNAVAILABLE: HostedRefusal = { error: HOSTED_API_ERROR.UNAVAILABLE };
 
 const NOT_TAKEN: HostedRefusal = { error: HOSTED_API_ERROR.METHOD_NOT_ALLOWED };
 
+const DONE_WORDS = {
+  PINNED: "pinned",
+  NOT_PINNED: "not pinned",
+  GRANTED: "granted to the App",
+  NOT_GRANTED: "not granted to the App",
+  ADDED: "added to the token",
+  NOT_ADDED: "not on the token",
+  JOINED: "joined",
+  NOT_JOINED: "not joined",
+  NO_REPOSITORY: "no repository",
+} as const;
+
+interface DoneCard {
+  readonly key: WorkspaceSetupKey;
+  readonly title: string;
+  readonly subject: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+function withDoneCard<A extends object>(work: SetupWork<A>, card: DoneCard): SetupWork<object> {
+  const { key, title, subject, from, to } = card;
+
+  return Effect.map(work, (answer) => ({
+    ...answer,
+    setup: { kind: SETUP_RESULT.DONE, key, title: titled(title), subject, change: { from, to } },
+  }));
+}
+
+function turned(on: boolean, words: { readonly on: string; readonly off: string }) {
+  return on ? { from: words.off, to: words.on } : { from: words.on, to: words.off };
+}
+
+const channelChanged = Effect.fnUntraced(function* (
+  reach: Reach,
+  action: WorkspaceSetupAction,
+  id: string,
+  repository: string | null | undefined,
+) {
+  const before = yield* readSlackBot(reach.userId, reach.workspaceId);
+  const was = before.channels?.find((each) => each.id === id);
+
+  const after = yield* updateSlackBot(reach.userId, reach.workspaceId, {
+    channel: {
+      channelId: id,
+      ...(action === A.CHANGE ? undefined : { member: action === A.ADD }),
+      ...(repository === undefined || action === A.REMOVE ? undefined : { repository }),
+    },
+  });
+
+  const name = after.channels?.find((each) => each.id === id)?.name ?? was?.name ?? id;
+
+  const change =
+    action === A.CHANGE
+      ? {
+          from: was?.repository ?? DONE_WORDS.NO_REPOSITORY,
+          to: repository ?? DONE_WORDS.NO_REPOSITORY,
+        }
+      : turned(action === A.ADD, { on: DONE_WORDS.JOINED, off: DONE_WORDS.NOT_JOINED });
+
+  return {
+    ...after,
+    setup: {
+      kind: SETUP_RESULT.DONE,
+      key: WORKSPACE_SETUP_KEY.SLACK_CHANNEL,
+      title: titled(`#${name}`),
+      subject: id,
+      change,
+    },
+  };
+});
+
 function slackChange(
   reach: Reach,
   action: WorkspaceSetupAction,
@@ -556,13 +630,7 @@ function slackChange(
 
   if (id === undefined || (action === A.CHANGE && repository === undefined)) return undefined;
 
-  return updateSlackBot(reach.userId, reach.workspaceId, {
-    channel: {
-      channelId: id,
-      ...(action === A.CHANGE ? undefined : { member: action === A.ADD }),
-      ...(repository === undefined || action === A.REMOVE ? undefined : { repository }),
-    },
-  });
+  return channelChanged(reach, action, id, repository);
 }
 
 function doneAtOnce(
@@ -602,22 +670,46 @@ function doneAtOnce(
       if (action === A.CHANGE) {
         return input.checked === undefined
           ? undefined
-          : setWorkspaceAppRepository(userId, {
-              workspaceId,
-              repository: input.id,
-              checked: input.checked,
-            });
+          : withDoneCard(
+              setWorkspaceAppRepository(userId, {
+                workspaceId,
+                repository: input.id,
+                checked: input.checked,
+              }),
+              {
+                key: WORKSPACE_SETUP_KEY.APP_REPOSITORY,
+                title: input.id,
+                subject: input.id,
+                ...turned(input.checked, {
+                  on: DONE_WORDS.GRANTED,
+                  off: DONE_WORDS.NOT_GRANTED,
+                }),
+              },
+            );
       }
 
-      return pinRepository(userId, input.id, action === A.ADD);
+      return withDoneCard(pinRepository(userId, input.id, action === A.ADD), {
+        key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+        title: input.id,
+        subject: input.id,
+        ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
+      });
     case S.TOKEN_REPOSITORIES:
       return input.id === undefined || !isRepositoryName(input.id) || action === A.CHANGE
         ? undefined
-        : setWorkspaceTokenRepository(userId, {
-            workspaceId,
-            repository: input.id,
-            added: action === A.ADD,
-          });
+        : withDoneCard(
+            setWorkspaceTokenRepository(userId, {
+              workspaceId,
+              repository: input.id,
+              added: action === A.ADD,
+            }),
+            {
+              key: WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY,
+              title: input.id,
+              subject: input.id,
+              ...turned(action === A.ADD, { on: DONE_WORDS.ADDED, off: DONE_WORDS.NOT_ADDED }),
+            },
+          );
     default:
       return undefined;
   }

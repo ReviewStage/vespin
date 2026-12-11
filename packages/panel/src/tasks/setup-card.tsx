@@ -1,4 +1,5 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import {
@@ -14,21 +15,26 @@ import {
 } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
   SETUP_CARD_WORDS,
+  SETUP_NAMED,
   SETUP_STANDING,
   type SetupAsked,
   type SetupCardView,
+  type SetupNamed,
   setupAskCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
   APP_SETTING_SCHEMA,
   type SettingsRowsInput,
@@ -46,6 +52,9 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  INLINE_REF_LOOK,
+  INLINE_REF_NAME,
+  InlineRef,
   MacDownloadLink,
   ProviderMark,
   SetupCard,
@@ -55,6 +64,7 @@ import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -68,6 +78,8 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { linkChip } from "./mention-chip.js";
+import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -82,6 +94,19 @@ const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
   [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETTINGS_VIEW.SKILLS],
   [SKILL_SETUP_KEY.INSTALL_WORKSPACE, SETTINGS_VIEW.SKILLS],
   [SKILL_SETUP_KEY.REMOVE, SETTINGS_VIEW.SKILLS],
+  [WORKSPACE_SETUP_KEY.MEMBER_REMOVE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.MEMBER_ROLE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITATION_CANCEL, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INTEGRATION_DISCONNECT, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETTINGS_VIEW.ENVIRONMENT],
+  [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETTINGS_VIEW.MCP],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.WORKSPACE],
 ]);
 
 interface SetupDestined {
@@ -190,6 +215,59 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
   );
 }
 
+function PersonChip({ named }: { named: SetupNamed }): ReactNode {
+  const doors = useMentionDoors();
+
+  const target = encodeMention(
+    { kind: MENTION_KIND.PERSON, userId: named.id },
+    { workspace: doors.place.workspace, repository: null },
+  );
+
+  return linkChip(target, `@${named.name}`, doors) ?? named.name;
+}
+
+function NamedChip({ named }: { named: SetupNamed }): ReactNode {
+  switch (named.kind) {
+    case SETUP_NAMED.PERSON:
+      return <PersonChip named={named} />;
+    case SETUP_NAMED.REPOSITORY:
+      return (
+        <InlineRef
+          look={INLINE_REF_LOOK.PILL}
+          glyph={<EntityGlyph kind={ENTITY_KIND.REPOSITORY} />}
+          label={named.name}
+          name={INLINE_REF_NAME.WHOLE}
+          onPress={undefined}
+        />
+      );
+    case SETUP_NAMED.SLACK_CHANNEL:
+      return (
+        <InlineRef
+          look={INLINE_REF_LOOK.PILL}
+          glyph={<ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />}
+          label={named.name}
+          name={INLINE_REF_NAME.WHOLE}
+          onPress={undefined}
+        />
+      );
+  }
+}
+
+function TitleWords({ card }: { card: SetupCardView }): ReactNode {
+  const { named, title } = card;
+  const at = named === undefined ? -1 : title.indexOf(named.name);
+
+  if (named === undefined || at === -1) return title;
+
+  return (
+    <>
+      {title.slice(0, at)}
+      <NamedChip named={named} />
+      {title.slice(at + named.name.length)}
+    </>
+  );
+}
+
 function SetupCardDrawn({
   card,
   destination,
@@ -208,10 +286,10 @@ function SetupCardDrawn({
         leading={leadingOf(card, destination)}
         title={
           card.account === undefined ? (
-            card.title
+            <TitleWords card={card} />
           ) : (
             <>
-              {card.title} · <ReplayWords masked>{card.account}</ReplayWords>
+              <TitleWords card={card} /> · <ReplayWords masked>{card.account}</ReplayWords>
             </>
           )
         }

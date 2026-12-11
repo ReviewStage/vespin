@@ -337,6 +337,7 @@ const setupResultSchema = Schema.Union([
     kind: Schema.Literal(SETUP_RESULT.DONE),
     ...SETUP_WORDS,
     change: setupChangeSchema,
+    subject: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal(SETUP_RESULT.CANT), ...SETUP_WORDS, reason: Schema.String }),
 ]);

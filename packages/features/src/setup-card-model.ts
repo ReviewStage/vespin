@@ -120,7 +120,31 @@ const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
   [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETUP_ACT.REVOKE],
 ]);
 
+export const SETUP_NAMED = {
+  PERSON: "person",
+  REPOSITORY: "repository",
+  SLACK_CHANNEL: "slack-channel",
+} as const;
+
+export type SetupNamedKind = (typeof SETUP_NAMED)[keyof typeof SETUP_NAMED];
+
+const KEY_NAMED: ReadonlyMap<string, SetupNamedKind> = new Map([
+  [WORKSPACE_SETUP_KEY.MEMBER_REMOVE, SETUP_NAMED.PERSON],
+  [WORKSPACE_SETUP_KEY.MEMBER_ROLE, SETUP_NAMED.PERSON],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETUP_NAMED.REPOSITORY],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETUP_NAMED.REPOSITORY],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETUP_NAMED.REPOSITORY],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETUP_NAMED.SLACK_CHANNEL],
+]);
+
+export interface SetupNamed {
+  readonly kind: SetupNamedKind;
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface SetupCardView {
+  readonly named: SetupNamed | undefined;
   readonly key: string;
   readonly provider: IntegrationProvider | undefined;
   readonly standing: SetupStanding;
@@ -144,6 +168,15 @@ interface SetupCardFacts {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly change?: { readonly from: InboxFieldValue; readonly to: InboxFieldValue } | undefined;
+  readonly subject?: string | undefined;
+}
+
+function namedOf(facts: SetupCardFacts): SetupNamed | undefined {
+  const kind = KEY_NAMED.get(facts.key);
+
+  return kind === undefined || facts.subject === undefined
+    ? undefined
+    : { kind, id: facts.subject, name: facts.title };
 }
 
 function valueWords(words: SetupCardWords, key: string, value: InboxFieldValue): string {
@@ -167,11 +200,12 @@ function changeWords(facts: SetupCardFacts, words: SetupCardWords): string | und
 function cardOf(
   facts: SetupCardFacts,
   standing: SetupStanding,
-  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account" | "gear"> & {
+  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account" | "gear" | "named"> & {
     readonly account?: string | undefined;
   },
 ): SetupCardView {
   return {
+    named: namedOf(facts),
     key: facts.key,
     provider: integrationProviderFromWire(facts.key),
     standing,
@@ -347,8 +381,10 @@ export function setupResultCard(result: SetupResult, words: SetupCardWords = {})
     });
   }
 
+  const to = valueWords(words, result.key, result.change.to);
+
   return cardOf(facts, SETUP_STANDING.DONE, {
-    title: `${result.title}: ${valueWords(words, result.key, result.change.to)}`,
+    title: namedOf(facts) === undefined ? `${result.title}: ${to}` : `${result.title} ${to}`,
     detail: result.detail ?? `Was ${valueWords(words, result.key, result.change.from)}`,
     act: SETUP_ACT.UNDO,
     quiet: false,
