@@ -1,5 +1,5 @@
 import { agentAtWork } from "./agent-status.js";
-import type { ListedAgent } from "./agent-wire.js";
+import { agentWorksForPerson, type ListedAgent } from "./agent-wire.js";
 import { automationOwner } from "./automation-list-model.js";
 import { AUTOMATION_SCOPE, type AutomationSummary } from "./automation-wire.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -33,15 +33,6 @@ export interface PersonPage {
   readonly created: readonly TaskSummary[];
   readonly agents: readonly PersonAgent[];
   readonly managers: readonly ListedAgent[];
-}
-
-export function agentWorksForPerson(
-  agent: Pick<ListedAgent, "worksFor" | "startedBy">,
-  userId: string,
-): boolean {
-  return agent.worksFor === undefined
-    ? agent.startedBy?.userId === userId
-    : agent.worksFor.includes(userId);
 }
 
 function agentsOf(

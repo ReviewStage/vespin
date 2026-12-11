@@ -10,7 +10,6 @@ import {
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
-  type AgentAttachment,
   type AgentFailure,
   type AgentPayer,
   type AgentPullRequest,
@@ -23,6 +22,8 @@ import {
   type AgentTurn,
   type AgentUsage,
   CONTEXT_WINDOW,
+  isUploadedAttachment,
+  type MessageAttachment,
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
@@ -680,7 +681,7 @@ export interface SentLine {
   readonly id: string;
   readonly clientKey: string;
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly steers: boolean;
   readonly sentAt: number;
   readonly state: SentLineState;
@@ -699,7 +700,7 @@ function sentLineMessage(line: SentLine): AgentTranscriptMessage {
     type: "file",
     mediaType: file.mediaType,
     filename: file.name,
-    url: `data:${file.mediaType};base64,${file.data}`,
+    url: isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 
   return {

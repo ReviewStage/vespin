@@ -133,6 +133,7 @@ function DrawnComposerDock({
           <ComputerAppsProvider value={place.computerApps}>
             <AgentComposer
               {...box}
+              uploadsMedia
               talksIn={talks && !archived ? agent.taskId : undefined}
               takesFocus={takesFocus}
               sendable={sendable}

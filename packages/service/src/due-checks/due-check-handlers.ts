@@ -4,6 +4,7 @@ import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-chec
 import { heldPushDueCheck, laterReminderDueCheck } from "../push/inbox-pushes.js";
 import { liveActivityDueCheck } from "../push/live-activities.js";
 import { attachmentBlobPurgeDueCheck } from "../storage/attachment-blob-purge.js";
+import { quietTaskDueCheck } from "../tasks/quiet-task-nudges.js";
 import { COMMANDS_AWAY_CHECK, HOST_AWAY_CHECK } from "./device-away-checks.js";
 import type { DueCheckHandlers } from "./due-check-handler.js";
 
@@ -17,4 +18,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.HELD_PUSH]: heldPushDueCheck,
   [DUE_CHECK_KIND.ATTACHMENT_BLOB_PURGE]: attachmentBlobPurgeDueCheck,
   [DUE_CHECK_KIND.LATER_REMINDER]: laterReminderDueCheck,
+  [DUE_CHECK_KIND.QUIET_TASK]: quietTaskDueCheck,
 };

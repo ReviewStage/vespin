@@ -46,7 +46,6 @@ const PATH = {
   LINES: "/api/device-agents/lines",
   LINE_CLAIM: "/api/device-agents/lines/claim",
   LINE_STEP: "/api/device-agents/lines/step",
-  LIVE_AGENTS: "/api/device-agents/live-agents",
   ENROLL_OWN: "/api/device-agents/devices/enroll",
   LEAVE: "/api/device-agents/devices/leave",
   HOSTS: "/api/hosts",
@@ -292,41 +291,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
           { kind: "this_mac" },
         ]);
       }),
-  );
-
-  it.effect("a host reads the live agents of its own device alone", () =>
-    Effect.gen(function* () {
-      const owner = yield* account();
-      const other = yield* account();
-      const host = yield* pairedHost(owner);
-      const otherHost = yield* pairedHost(other);
-      const task = yield* startTask(owner, { name: "Invitations" });
-
-      const started = yield* createAgent(owner, {
-        taskId: task.id,
-        idempotencyKey: randomUUID(),
-        model: "anthropic/claude-opus-5.5",
-        effort: "high",
-        descriptionSnapshot: "# Invitations\n",
-        prompt: null,
-        repository: null,
-        machine: AGENT_MACHINE.DEVICE,
-        deviceId: host.deviceId,
-        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      });
-
-      const live = (secret: string, deviceId: string) =>
-        answerOf(request(secret, PATH.LIVE_AGENTS, { deviceId, version: HOST_VERSION.FLOOR }));
-
-      const own = yield* live(host.secret, host.deviceId);
-      const othersDevice = yield* live(otherHost.secret, host.deviceId);
-
-      assert.deepEqual(own, {
-        status: HOSTED_HTTP_STATUS.OK,
-        body: { agentIds: [Option.getOrThrow(started).agent.id] },
-      });
-      assert.equal(othersDevice.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-    }),
   );
 
   it.effect(

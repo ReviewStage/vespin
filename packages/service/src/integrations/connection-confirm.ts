@@ -14,6 +14,7 @@ import {
   APPROVAL_SETTLED_BY,
   APPROVAL_STATUS,
   type ApprovalStatus,
+  CONNECTION_CHOICE,
 } from "@repo/features/agent-approval-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
@@ -28,23 +29,18 @@ export const CONNECTION_CONFIRM = {
   POLL: Duration.seconds(1),
 } as const;
 
-const CONFIRMATION_CHOICE = {
-  ALLOW_ONCE: "ALLOW_ONCE",
-  DENY_ONCE: "DENY_ONCE",
-} as const;
-
 const CHOICE_OF_STATUS = {
   [APPROVAL_STATUS.PENDING]: undefined,
-  [APPROVAL_STATUS.ALLOWED]: CONFIRMATION_CHOICE.ALLOW_ONCE,
-  [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: CONFIRMATION_CHOICE.ALLOW_ONCE,
-  [APPROVAL_STATUS.DENIED]: CONFIRMATION_CHOICE.DENY_ONCE,
+  [APPROVAL_STATUS.ALLOWED]: CONNECTION_CHOICE.ALLOW_ONCE,
+  [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS,
+  [APPROVAL_STATUS.DENIED]: CONNECTION_CHOICE.DENY_ONCE,
   [APPROVAL_STATUS.EXPIRED]: undefined,
 } as const satisfies Record<ApprovalStatus, string | undefined>;
 
 const KEPT_STATUS = {
   [APPROVAL_STATUS.PENDING]: APPROVAL_STATUS.EXPIRED,
   [APPROVAL_STATUS.ALLOWED]: APPROVAL_STATUS.ALLOWED,
-  [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: APPROVAL_STATUS.ALLOWED,
+  [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
   [APPROVAL_STATUS.DENIED]: APPROVAL_STATUS.DENIED,
   [APPROVAL_STATUS.EXPIRED]: APPROVAL_STATUS.EXPIRED,
 } as const satisfies Record<ApprovalStatus, ApprovalStatus>;
@@ -62,6 +58,16 @@ function titleOf(call: ConfirmedCall, confirming: McpConfirmation): string {
     confirming.question ?? `${INTEGRATION_NAME[call.provider]} asks you to confirm this`;
 
   return cutText(markdownPlainText(asked), APPROVAL_BOUNDS.MAX_TEXT_CHARS);
+}
+
+function offeredStatus(status: ApprovalStatus, confirming: McpConfirmation): ApprovalStatus {
+  const always = CHOICE_OF_STATUS[APPROVAL_STATUS.ALLOWED_FOR_AGENT];
+
+  if (status !== APPROVAL_STATUS.ALLOWED_FOR_AGENT || confirming.choices.includes(always)) {
+    return status;
+  }
+
+  return APPROVAL_STATUS.ALLOWED;
 }
 
 function settledOf(read: Option.Option<AskedApprovalAnswer>): boolean {
@@ -114,11 +120,12 @@ export function memberChoice(
       input: keptApprovalInput(call.input),
       commandPrefix: null,
       connection: call.connectionName,
+      choices: confirming.choices,
       at,
     });
 
     if (!asked) return undefined;
-    const status = yield* answerOf(conversationId, requestId);
+    const status = offeredStatus(yield* answerOf(conversationId, requestId), confirming);
 
     yield* settleApprovalByRunner({
       conversationId,

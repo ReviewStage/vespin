@@ -697,6 +697,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  CatchUpCard,
+  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,

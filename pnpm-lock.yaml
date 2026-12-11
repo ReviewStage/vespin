@@ -1851,6 +1851,9 @@ importers:
       lucide-react:
         specifier: 'catalog:'
         version: 1.53.0(@types/react@19.2.18)(react@19.2.8)
+      mdast-util-newline-to-break:
+        specifier: 2.0.0
+        version: 2.0.0
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

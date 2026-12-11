@@ -157,6 +157,7 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { AnyLiveRead } from "@repo/features/live-read";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
@@ -237,7 +238,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -287,7 +288,6 @@ import {
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
-import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -2682,7 +2682,6 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    readonly healedAt?: number;
   },
   withheldHealedAt = 0,
 ) =>
@@ -2692,7 +2691,6 @@ const askHeld = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
-      Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
       Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
@@ -3086,6 +3084,65 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.deepEqual(
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
           [[itemId], undefined, [itemId], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "an unread item past the recent window is carried to a recent build until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const read = yield* openItem(dana);
+        const handed = yield* openItem(dana);
+        const now = yield* Clock.currentTimeMillis;
+        const settledAt = new Date(now - 2 * INBOX_RECENT.WINDOW_MILLIS);
+        const db = yield* Database;
+
+        const [handedRow] = yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(inArray(inboxItem.id, [read, handed]))
+          .returning({
+            id: inboxItem.id,
+            taskId: inboxItem.taskId,
+            workspaceId: inboxItem.organizationId,
+          })
+          .pipe(Effect.map((rows) => rows.filter((row) => row.id === handed)));
+
+        assert.ok(handedRow?.taskId != null);
+        yield* joinWorkspace(handedRow.workspaceId, eli);
+
+        const build = {
+          [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const ask = (sync: string) =>
+          Effect.map(
+            askHeld(dana, "/api/live/inbox-items", sync, undefined, { build }),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* ask("");
+        assert.deepEqual(idsOf(whole.stamps), [read, handed].toSorted());
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* markInboxItemRead(dana, read);
+        yield* db.update(task).set({ assigneeId: eli }).where(eq(task.id, handedRow.taskId));
+        const moved = yield* ask(past);
+
+        // SAFETY: an items part's rows are the read's own rows, each naming whom it waits on.
+        const waitsOn = (moved.items.rows ?? []).map(
+          (row) => (row as { readonly waitsOn: string }).waitsOn,
+        );
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
+          [[handed], [read], [handed], [read], [eli]],
         );
       }),
   );
