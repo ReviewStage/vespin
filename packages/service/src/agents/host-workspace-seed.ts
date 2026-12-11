@@ -182,7 +182,7 @@ const prunedIn = (api: SandboxService, place: SandboxRunning, folders: readonly 
     const ran = yield* api.run(place, {
       command: "bash",
       args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
-      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
     });
 
     if (ran.exitCode !== 0) {
@@ -315,7 +315,14 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     }),
   );
 
-  yield* copiesStarted(yield* Sandbox, runningOf(builder), builder.mark, copies);
+  yield* copiesStarted(
+    yield* Sandbox,
+    runningOf(builder),
+    builder.mark,
+    copies,
+    COPY_HELD.REFRESH,
+    REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
+  );
   const now = (yield* DateTime.nowAsDate).getTime();
 
   return {

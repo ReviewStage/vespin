@@ -1229,7 +1229,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
             user: { name: AGENT_USER, homeFolders: [] },
           },
           { ...owner, kind: HOST_SANDBOX_KIND.WORKSPACE_SOURCE },
-          { base, mountPath: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE },
+          { base, mountPath: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
         ),
         openedOf,
       ),

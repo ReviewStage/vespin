@@ -141,6 +141,10 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
           (yield* hostWorkspaceSeedFailures(key, EPOCH)).map((each) => each.repository),
           ["acme/monolith"],
         );
+        assert.deepEqual(
+          sandbox.state.commands.flatMap((command) => (command.detached ? [command.ask.cwd] : [])),
+          ["/seed"],
+        );
         assert.ok(sandbox.state.deleted.includes(builder.name));
       }),
   );

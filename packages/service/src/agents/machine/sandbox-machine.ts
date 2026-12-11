@@ -794,13 +794,19 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     agent: WithRepository<Agent>,
     sandbox: RepositorySandbox,
     read: AgentRepositoryRead,
-    from: CreatedFrom,
+    attempt: CreateAttempt,
   ) =>
     Effect.gen(function* () {
+      const { from } = attempt;
+
       if (from === CREATED_FROM.IMAGE) return yield* cloneAgentRepository(agent, sandbox, read);
 
       if (from === CREATED_FROM.WORKSPACE) {
-        return yield* claimAgentCheckout(agent, sandbox, read, workspaceFolderOf(read.fullName));
+        const folder = workspaceFolderOf(read.fullName);
+        const root = attempt.drive?.at ?? WORKSPACE_DRIVE.MOUNT;
+        const heldAt = root === WORKSPACE_DRIVE.MOUNT ? folder : `${root}/${folder}`;
+
+        return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
       }
 
       const holds = yield* runInSandbox(
@@ -914,7 +920,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     context: Context.Context<DatabaseServices>,
     later: Option.Option<AfterResponse["Service"]>,
     checkout: AgentCheckoutReads,
-    from: CreatedFrom,
+    attempt: CreateAttempt,
     opened: SandboxRunning,
   ) =>
     Effect.gen(function* () {
@@ -929,7 +935,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
       );
-      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
+      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt);
       yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
     });
 
@@ -974,7 +980,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             parent,
             (checkout === undefined
               ? workspaceHanded(runningOf(opened))
-              : checkedOutIn(context, later, checkout, attempt.from, runningOf(opened))
+              : checkedOutIn(context, later, checkout, attempt, runningOf(opened))
             ).pipe(
               Effect.tapError((failure) =>
                 Effect.sync(() => {
@@ -1096,7 +1102,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
               {
                 from: CREATED_FROM.WORKSPACE,
                 snapshot: undefined,
-                drive: { fork: { base: seed }, at: WORKSPACE_DRIVE.MOUNT },
+                drive: { fork: { base: seed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
               },
             ]),
         FROM_IMAGE,
