@@ -82,6 +82,7 @@ export interface AccountPreferencesFollowDependencies {
   readonly pool: EntityPool;
   readonly tell: (held: AppAccountPreferences) => void;
   readonly kept?: HeldKept<string, AccountPreferencesLive> | undefined;
+  readonly storedMoved?: Effect.Effect<void> | undefined;
 }
 
 function poolRowOf(
@@ -111,6 +112,17 @@ function followPreferences(
   answers: HeldAnswers<AppHostReads[typeof LIVE_READ.ACCOUNT_PREFERENCES]>,
   confirmed: (preferences: AccountPreferencesLive) => void,
 ): Effect.Effect<void> {
+  let storedDigest: string | undefined;
+
+  const storedTaken = (rows: readonly AccountPreferencesLiveRow[]) =>
+    Effect.suspend(() => {
+      const next = rows[0]?.storedDigest;
+      const moved = storedDigest !== undefined && next !== undefined && next !== storedDigest;
+      storedDigest = next ?? storedDigest;
+
+      return moved ? (dependencies.storedMoved ?? Effect.void) : Effect.void;
+    });
+
   const seal = (poll: boolean, after?: string) =>
     dependencies.gate()
       ? dependencies.seal(userId, poll, after)
@@ -177,7 +189,7 @@ function followPreferences(
               ),
               row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
             ),
-            Effect.suspend(() => {
+            Effect.andThen(storedTaken(rows.preferences), () => {
               answered = true;
 
               return drawn;
