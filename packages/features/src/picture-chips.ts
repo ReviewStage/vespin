@@ -1,6 +1,8 @@
-import { nextPictureName, writtenMarkers } from "@repo/features/file-marker";
+import { fileMarkers, nextPictureName, writtenMarkers } from "./file-marker.js";
 
 const SPACE = " ";
+
+const LINE_BREAK = "\n";
 
 export interface PendingPicture {
   readonly id: string;
@@ -33,16 +35,21 @@ export const NO_CHIPS_SEEN: ChipsSeen = {
   letGo: new Set(),
 };
 
+function opensGap(words: string, at: number): boolean {
+  const before = words[at - 1];
+
+  return before === undefined || before === SPACE || before === LINE_BREAK;
+}
+
 function withoutMarkers(words: string, names: ReadonlySet<string>): string {
   let kept = "";
   let at = 0;
 
-  for (const marker of writtenMarkers(words)) {
-    if (!names.has(marker.name) || marker.start < at) continue;
-    const spacedAfter = words[marker.end] === SPACE;
-    const spacedBefore = !spacedAfter && marker.start > at && words[marker.start - 1] === SPACE;
-    kept += words.slice(at, spacedBefore ? marker.start - 1 : marker.start);
-    at = spacedAfter ? marker.end + 1 : marker.end;
+  for (const marker of fileMarkers(words)) {
+    if (!names.has(marker.name)) continue;
+    const doubled = opensGap(words, marker.start) && words[marker.end] === SPACE;
+    kept += words.slice(at, marker.start);
+    at = doubled ? marker.end + 1 : marker.end;
   }
 
   return kept + words.slice(at);
@@ -77,9 +84,14 @@ export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen
     [...seen.reading, ...seen.letGo].filter((name) => !held.has(name) && inWords.has(name)),
   );
 
-  const place = [...held].filter(
-    (name) => !inWords.has(name) && !seen.placing.has(name) && !seen.written.has(name),
-  );
+  const stripped = letGo.size === 0 ? words : withoutMarkers(words, letGo);
+
+  const place =
+    stripped === words
+      ? [...held].filter(
+          (name) => !inWords.has(name) && !seen.placing.has(name) && !seen.written.has(name),
+        )
+      : [];
 
   const written = new Set([...inWords].filter((name) => held.has(name)));
 
@@ -91,6 +103,6 @@ export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen
     seen: { written, placing, reading, letGo },
     detach,
     place,
-    words: letGo.size === 0 ? undefined : withoutMarkers(words, letGo),
+    words: stripped === words ? undefined : stripped,
   };
 }

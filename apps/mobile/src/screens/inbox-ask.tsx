@@ -51,6 +51,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
+import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -94,7 +95,7 @@ import {
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -109,7 +110,6 @@ import {
 } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenLink } from "../open-link.js";
-import type { PendingPicture } from "../picture-chips.js";
 import {
   attachedFiles,
   dropPictures,
@@ -702,13 +702,14 @@ export function ThreadComposer({
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
-  const reservations = usePendingPictures();
+  const reservations = usePendingPictures(answer.itemId);
+  const heldNames = useRef<readonly string[]>([]);
 
-  const reserve = (count: number) =>
-    reservations.reserve(
-      draft.attachments.map((file) => file.name),
-      count,
-    );
+  useEffect(() => {
+    heldNames.current = draft.attachments.map((file) => file.name);
+  }, [draft.attachments]);
+
+  const reserve = (count: number) => reservations.reserve(heldNames.current, count);
 
   const take = (picked: PickedPictures, reserved: readonly PendingPicture[]) => {
     const still = new Set(reservations.waiting().map(({ id }) => id));

@@ -1,4 +1,5 @@
 import { fileMarker } from "@repo/features/file-marker";
+import { chipMoves, NO_CHIPS_SEEN } from "@repo/features/picture-chips";
 import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
@@ -11,7 +12,6 @@ import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cachedPicture } from "./cached-media.js";
-import { chipMoves, NO_CHIPS_SEEN } from "./picture-chips.js";
 import type { AttachedPictures } from "./use-attached-pictures.js";
 import type { MentionPills } from "./use-mention-offer.js";
 

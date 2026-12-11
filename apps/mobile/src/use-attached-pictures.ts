@@ -11,6 +11,7 @@ import {
 import { chipSize } from "@repo/features/attachment-model";
 import { nextPictureName, pictureName } from "@repo/features/file-marker";
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
+import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
 import type { AttachedPicture } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -19,7 +20,6 @@ import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { type ImagePickerAsset, launchImageLibraryAsync } from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { type PendingPicture, reservedPictures } from "./picture-chips.js";
 
 const PICTURE_QUALITY = 0.8;
 
@@ -288,14 +288,23 @@ export interface PendingPictures {
   readonly settle: (ids: readonly string[]) => void;
 }
 
-export function usePendingPictures(): PendingPictures {
-  const [pending, setPending] = useState<readonly PendingPicture[]>([]);
-  const waiting = useRef(pending);
+interface ScopedPicture extends PendingPicture {
+  readonly scope: string | undefined;
+}
 
-  const hold = (next: readonly PendingPicture[]) => {
+export function usePendingPictures(scope?: string): PendingPictures {
+  const [held, setHeld] = useState<readonly ScopedPicture[]>([]);
+  const waiting = useRef(held);
+
+  const hold = (next: readonly ScopedPicture[]) => {
     waiting.current = next;
-    setPending(next);
+    setHeld(next);
   };
+
+  const pending = useMemo(
+    () => held.flatMap((each) => (each.scope === scope ? [{ id: each.id, name: each.name }] : [])),
+    [held, scope],
+  );
 
   return {
     pending,
@@ -308,7 +317,7 @@ export function usePendingPictures(): PendingPictures {
         ids,
       );
 
-      hold([...waiting.current, ...reserved]);
+      hold([...waiting.current, ...reserved.map((each) => ({ ...each, scope }))]);
 
       return reserved;
     },
