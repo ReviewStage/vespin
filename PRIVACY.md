@@ -268,10 +268,17 @@ account.
 
 ### Agents on your own machines
 
-Agents can run directly on This Mac, once you turn on its toggle in Machines,
-or on another machine you add, with full access to everything that machine's account
-can reach. Their work stays on that machine, though their transcripts are
-stored like any other, and, on a machine running host 0.11.0 or later, so is
+Agents can run on This Mac, once you turn on its toggle in Machines, or on
+another machine you add. On an Apple silicon Mac, or a Linux machine with KVM,
+each agent runs in a VM of its own on that machine, which we hand what we hand
+a cloud agent's sandbox: your model credentials or their stand-in, your
+workspace's environment variables, and its GitHub access. That VM can reach the
+internet but not the machine's own services, its local network, or its files,
+and it is deleted when the agent is archived or the machine is removed.
+
+A machine that can't run VMs runs its agents directly, with full access to
+everything that machine's account can reach. Their work stays on that
+machine, though their transcripts are stored like any other, and, on a machine running host 0.11.0 or later, so is
 their harness's own session, its thinking text included, as a cloud agent's
 is. A teammate who can see such an agent may continue or fork it, unless it
 works on your own GitHub token: the new agent is handed that session where we
