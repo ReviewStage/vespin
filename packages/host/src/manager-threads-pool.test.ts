@@ -605,7 +605,7 @@ it.effect(
       yield* held.answered({ threads: firstPage, next: "10" });
       const asked = yield* held.paged({ threads: [thread("old", 5)], next: "11" });
 
-      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
+      assert.equal(asked.before, "950");
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
@@ -749,7 +749,7 @@ it.effect(
         next: "12",
       });
 
-      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
+      assert.equal(asked.before, "950");
       yield* held.drawnAs([...FIRST_DRAWN, "between", "marked"]);
       yield* Fiber.join(older);
 
@@ -778,7 +778,7 @@ it.effect(
       const older = yield* Effect.forkChild(held.threads.older);
       const asked = yield* held.paged({ threads: [thread("gained", 1)], next: "21" });
 
-      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
+      assert.equal(asked.before, "950");
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
