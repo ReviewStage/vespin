@@ -1,3 +1,4 @@
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -24,6 +25,7 @@ import { Predicate } from "effect";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -36,6 +38,9 @@ import {
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
+import { InboxFocus } from "../tasks/inbox-focus.js";
+import { InboxPriority, InboxTriage } from "../tasks/inbox-priority.js";
+import { InboxSplit } from "../tasks/inbox-split.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
@@ -74,6 +79,10 @@ function inboxPaneTab(tab: SidePanelTab | undefined): InboxPaneTab | undefined {
 
 const INBOX_VIEW = {
   FEED: "feed",
+  SPLIT: "split",
+  FOCUS: "focus",
+  PRIORITY: "priority",
+  TRIAGE: "triage",
   LATER: "later",
 } as const;
 
@@ -82,12 +91,36 @@ type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   [INBOX_VIEW.FEED]: "Inbox",
+  [INBOX_VIEW.SPLIT]: "List",
+  [INBOX_VIEW.FOCUS]: "Focus",
+  [INBOX_VIEW.PRIORITY]: "Priority",
+  [INBOX_VIEW.TRIAGE]: "Triage",
   [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const;
 
 function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
   return [
     { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
+    {
+      value: INBOX_VIEW.SPLIT,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.SPLIT],
+      icon: <EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />,
+    },
+    {
+      value: INBOX_VIEW.FOCUS,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.FOCUS],
+      icon: <GLYPH.CARD_STACK />,
+    },
+    {
+      value: INBOX_VIEW.PRIORITY,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.PRIORITY],
+      icon: <GLYPH.GOAL />,
+    },
+    {
+      value: INBOX_VIEW.TRIAGE,
+      label: INBOX_VIEW_WORDS[INBOX_VIEW.TRIAGE],
+      icon: <GLYPH.DECIDE />,
+    },
     {
       value: INBOX_VIEW.LATER,
       label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
@@ -417,6 +450,65 @@ const DrawnInbox = memo(function DrawnInbox({
                         />
                       </ThreadDoorsProvider>
                     </Fill>
+                    {view === INBOX_VIEW.SPLIT ? (
+                      <Fill
+                        as={FILL_ELEMENT.SECTION}
+                        aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.SPLIT]}
+                      >
+                        <ThreadDoorsProvider value={threadDoors}>
+                          <InboxSplit
+                            tasks={tasks}
+                            agents={named}
+                            groups={shownGroups}
+                            whole={shownWhole}
+                            marks={marks}
+                            reading={reading}
+                            failed={failed}
+                            onRetry={onRetry}
+                            shown={tasks.shown}
+                            workspaceId={tasks.workspace?.id}
+                            head={head}
+                            onViewThread={viewThread}
+                          />
+                        </ThreadDoorsProvider>
+                      </Fill>
+                    ) : null}
+                    {view === INBOX_VIEW.FOCUS ? (
+                      <Fill
+                        as={FILL_ELEMENT.SECTION}
+                        aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.FOCUS]}
+                      >
+                        <InboxFocus
+                          groups={shownGroups}
+                          whole={shownWhole}
+                          tasks={tasks}
+                          agents={named}
+                          marks={marks}
+                          reading={reading}
+                          failed={failed}
+                          onRetry={onRetry}
+                          shown={tasks.shown && !sideFocused}
+                          head={head}
+                          onLeave={() => setView(INBOX_VIEW.FEED)}
+                        />
+                      </Fill>
+                    ) : null}
+                    {view === INBOX_VIEW.PRIORITY ? (
+                      <Fill
+                        as={FILL_ELEMENT.SECTION}
+                        aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.PRIORITY]}
+                      >
+                        <InboxPriority head={head} shown={tasks.shown} />
+                      </Fill>
+                    ) : null}
+                    {view === INBOX_VIEW.TRIAGE ? (
+                      <Fill
+                        as={FILL_ELEMENT.SECTION}
+                        aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.TRIAGE]}
+                      >
+                        <InboxTriage head={head} shown={tasks.shown && !sideFocused} />
+                      </Fill>
+                    ) : null}
                     {view === INBOX_VIEW.LATER ? (
                       <Fill
                         as={FILL_ELEMENT.SECTION}
