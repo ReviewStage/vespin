@@ -256,6 +256,7 @@
     "./link-preview-view": "./src/link-preview-view.js",
     "./label-fill": "./src/label-fill.js",
     "./link-preview-wire": "./src/link-preview-wire.js",
+    "./message-preview-wire": "./src/message-preview-wire.js",
     "./link-site": "./src/link-site.js",
     "./link-open": "./src/link-open.js",
     "./link-grammar": "./src/link-grammar.js",

@@ -222,6 +222,7 @@ import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
+import { isMessageLink, MessageLinkCard } from "./message-link-card.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
@@ -310,6 +311,13 @@ const LONE_LINK_ELEMENT = {
   WORDS: "words",
 } as const;
 
+const MESSAGE_CARD_ELEMENT = {
+  TAG: "app-message-card",
+  TARGET: "to",
+} as const;
+
+const MAX_MESSAGE_CARDS = 3;
+
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
   CLASS: "transcript-pictures",
@@ -321,6 +329,7 @@ const MENTION_TAGS = {
   [PICTURE_ELEMENT.TAG]: [PICTURE_ELEMENT.ADDRESS, PICTURE_ELEMENT.WORDS, PICTURE_ELEMENT.CAPTION],
   [LONE_LINK_ELEMENT.TAG]: [LONE_LINK_ELEMENT.TARGET, LONE_LINK_ELEMENT.WORDS],
   [PICTURE_ROW_ELEMENT.TAG]: [],
+  [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET],
 };
 
 interface WordsNode {
@@ -526,10 +535,53 @@ function markTaskKeysStep(): (tree: MarkdownNode) => void {
   return markTaskKeys;
 }
 
+function messageLinksIn(
+  node: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): readonly string[] {
+  const target =
+    node.type === "link"
+      ? node.url
+      : node.type === "linkReference" && node.identifier !== undefined
+        ? definitions.get(node.identifier)?.url
+        : undefined;
+
+  if (target !== undefined) return isMessageLink(target) ? [target] : [];
+
+  return (node.children ?? []).flatMap((child) => messageLinksIn(child, definitions));
+}
+
+function messageCard(target: string): MarkdownNode {
+  return {
+    type: "paragraph",
+    children: [],
+    data: {
+      hName: MESSAGE_CARD_ELEMENT.TAG,
+      hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: target },
+    },
+  };
+}
+
+function markMessageCards(
+  tree: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): void {
+  let left = MAX_MESSAGE_CARDS;
+
+  tree.children = (tree.children ?? []).flatMap((block) => {
+    if (block.type !== "paragraph" || left === 0) return [block];
+    const targets = [...new Set(messageLinksIn(block, definitions))].slice(0, left);
+    left -= targets.length;
+
+    return [block, ...targets.map(messageCard)];
+  });
+}
+
 function markLinks(tree: MarkdownNode): void {
   const definitions = definitionsIn(tree);
   markMentions(tree, definitions);
   markPictures(tree, definitions);
+  markMessageCards(tree, definitions);
 }
 
 function markDocument(tree: MarkdownNode): void {
@@ -538,6 +590,7 @@ function markDocument(tree: MarkdownNode): void {
   markPictures(tree, definitions);
   markPictureRows(tree);
   markLoneLinks(tree, definitions);
+  markMessageCards(tree, definitions);
 }
 
 const UNNAMED_PICTURE = "Picture";
@@ -651,6 +704,25 @@ function LoneLinkElement({
   return <LoneLinkCard target={target} words={words} fallback={<p>{children}</p>} />;
 }
 
+const InsideMessageCard = createContext(false);
+
+function quotedWords(text: string): ReactNode {
+  return (
+    <InsideMessageCard value={true}>
+      <TranscriptWords text={text} />
+    </InsideMessageCard>
+  );
+}
+
+function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
+  const inside = useContext(InsideMessageCard);
+  const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
+
+  if (inside) return null;
+
+  return <MessageLinkCard target={target} words={quotedWords} />;
+}
+
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   return (
     <div
@@ -737,6 +809,7 @@ const TRANSCRIPT_COMPONENTS: MarkdownComponents = {
   [PICTURE_ELEMENT.TAG]: PictureElement,
   [LONE_LINK_ELEMENT.TAG]: LoneLinkElement,
   [PICTURE_ROW_ELEMENT.TAG]: PictureRowElement,
+  [MESSAGE_CARD_ELEMENT.TAG]: MessageCardElement,
   img: () => null,
 };
 

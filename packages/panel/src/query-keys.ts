@@ -30,6 +30,7 @@ export const QUERY_ROOT = {
   WORKSPACE_AGENTS: "workspace-agents",
   AGENT_PART: "agent-part",
   CHAT_VERSIONS: "chat-versions",
+  MESSAGE_PREVIEW: "message-preview",
   APP_STATE: "appState",
   LINK_PREVIEW: "link-preview",
   REPLY_BUTTON: "reply-button",
