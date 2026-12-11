@@ -1,6 +1,6 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { TASK_PAGE_READ, type TaskListLiveRows } from "@repo/features/task-list-live";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type PlacedInboxItem, placedInboxItemSchema } from "./inbox-collections.js";
 import type { OlderInboxItems } from "./inbox-older-items.js";
@@ -141,7 +141,9 @@ interface Holding {
 
 export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxOlderKeep {
   const { older, kept } = dependencies;
-  let holding: Holding | undefined;
+  let holdings = new Map<string | undefined, Holding>();
+
+  const current = (held: Holding) => holdings.get(held.workspaceId) === held;
 
   const reachedRow = (row: PlacedInboxItem, holders: Holders) => {
     const task =
@@ -157,7 +159,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     Effect.suspend(() => {
       const { window, holders } = held;
 
-      if (kept === undefined || holding !== held || window === undefined) return Effect.void;
+      if (kept === undefined || !current(held) || window === undefined) return Effect.void;
 
       const run = windowOfStanding(keptPages(window, KEPT_ITEMS_ROOM), (row) => {
         const now = older.heldNow(row.id);
@@ -176,15 +178,14 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     Effect.gen(function* () {
       const stored = kept === undefined ? undefined : yield* kept.loaded(held.userId);
 
-      if (stored === undefined || holding !== held || stored.workspaceId !== held.workspaceId)
-        return;
+      if (stored === undefined || !current(held) || stored.workspaceId !== held.workspaceId) return;
       const { holders, workspaceId: _workspaceId, ...window } = stored;
       const drawn = windowOfStanding(window, (row) => (reachedRow(row, holders) ? row : undefined));
 
       if (drawn.rows.length === 0) return;
       yield* drawHolders(holdersOf(drawn.rows, holders));
 
-      if (holding !== held) return;
+      if (!current(held)) return;
       older.took(drawn.rows, true);
       held.window = drawn;
       held.holders = holders;
@@ -197,7 +198,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     before: string | undefined,
   ) =>
     Effect.map(read(before), (landed) => {
-      if (landed === undefined || holding !== held) return undefined;
+      if (landed === undefined || !current(held)) return undefined;
       held.holders = holdersWith(held.holders, landed.holders);
       const answered = new Set(landed.items.map((item) => item.id));
       held.unverified = held.unverified.filter((item) => !answered.has(item.id));
@@ -206,27 +207,33 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       return landed;
     });
 
-  const page: InboxOlderKeep["page"] = (userId, workspaceId, before, read, drawHolders) =>
+  const reading = Semaphore.makeUnsafe(1);
+
+  const holdingFor = (userId: string, workspaceId: string | undefined): Holding => {
+    const [first] = holdings.values();
+
+    if (first !== undefined && first.userId !== userId) holdings = new Map();
+    const standing = holdings.get(workspaceId);
+
+    if (standing !== undefined) return standing;
+
+    const held: Holding = {
+      userId,
+      workspaceId,
+      window: undefined,
+      holders: { tasks: [], agents: [] },
+      unverified: [],
+      apart: [],
+    };
+
+    holdings.set(workspaceId, held);
+
+    return held;
+  };
+
+  const pageNow: InboxOlderKeep["page"] = (userId, workspaceId, before, read, drawHolders) =>
     Effect.gen(function* () {
-      if (holding?.userId !== userId || holding.workspaceId !== workspaceId) {
-        const left = holding?.userId === userId ? holding : undefined;
-
-        if (left !== undefined) {
-          const drawn = [...(left.window?.rows ?? []), ...left.unverified, ...left.apart];
-          older.gone(drawn.map((row) => row.id));
-        }
-
-        holding = {
-          userId,
-          workspaceId,
-          window: undefined,
-          holders: { tasks: [], agents: [] },
-          unverified: [],
-          apart: [],
-        };
-      }
-
-      const held = holding;
+      const held = holdingFor(userId, workspaceId);
 
       if (before !== undefined) {
         const landed = yield* readInto(held, read, before);
@@ -243,6 +250,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
           held.unverified = unverified.unverified;
           held.apart = apart.unverified;
           older.gone([...unverified.gone, ...apart.gone]);
+        } else {
+          held.apart = rowsJoined(landed.items, held.apart);
         }
 
         older.took(landed.items, held.unverified.length > 0);
@@ -281,8 +290,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         movedAt,
       );
 
-      if (span === undefined || holding !== held) {
-        if (holding === held) held.apart = rowsJoined(landedRows, held.apart);
+      if (span === undefined || !current(held)) {
+        if (current(held)) held.apart = rowsJoined(landedRows, held.apart);
 
         return UNANSWERED;
       }
@@ -299,10 +308,13 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       return span.window.before === undefined ? {} : { next: span.window.before };
     });
 
+  const page: InboxOlderKeep["page"] = (userId, workspaceId, before, read, drawHolders) =>
+    Semaphore.withPermits(reading, 1)(pageNow(userId, workspaceId, before, read, drawHolders));
+
   return {
     page,
     clear: () => {
-      holding = undefined;
+      holdings = new Map();
     },
   };
 }

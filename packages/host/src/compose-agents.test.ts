@@ -2316,7 +2316,7 @@ it.effect(
 );
 
 it.effect(
-  "older items a workspace's pages drew are let go once the feed moves to another workspace, so coming back reads them afresh and one gone from the service meanwhile never draws",
+  "each workspace keeps the older items its pages drew while the feed shows another, and coming back re-reads them, letting go of one gone from the service meanwhile",
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
@@ -2336,7 +2336,33 @@ it.effect(
       harness.answerOlder(undefined, olderPage([RENAME_ITEM, DEMO_ITEM]));
       yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
 
-      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [RENAME_ITEM.id, DEMO_ITEM.id]);
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        DEMO_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+    }),
+);
+
+it.effect(
+  "an older page asked with a cursor the window has moved past is still settled by the next read of its workspace's pages",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      harness.answerOlder("page-moved", olderPage([STANDUP_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-moved" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [RENAME_ITEM.id]);
     }),
 );
 
