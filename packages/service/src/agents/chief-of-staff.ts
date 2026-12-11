@@ -37,7 +37,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { providerModelOf } from "../providers/model-catalog.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
-import { introduceMadeManager, MANAGER_MAKER } from "./coder-host/manager-intro.js";
+import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
@@ -183,12 +183,7 @@ export function chiefOfStaffEnsured(
             catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
               Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
             ),
-            introduceMadeManager(
-              routedSessions<TypedTurn>(userId),
-              made.value,
-              userId,
-              MANAGER_MAKER.MEMBER,
-            ),
+            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
           ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),

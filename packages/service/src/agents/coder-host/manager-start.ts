@@ -12,7 +12,7 @@ import {
 } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import type { WorkCause } from "./from-message.js";
-import { introduceMadeManager, type ManagerMaker } from "./manager-intro.js";
+import { introduceMadeManager } from "./manager-intro.js";
 import { type RequestedStart, type StartServices, startAgent } from "./start.js";
 import { summaryOf } from "./stop.js";
 
@@ -24,7 +24,6 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   >,
   userId: string,
   request: ManagerCreateRequest,
-  maker: ManagerMaker,
   cause?: WorkCause,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { workspaceId } = request;
@@ -59,7 +58,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     cause,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  if (created) yield* introduceMadeManager(agentSessions, agent.id, agent.userId, maker);
+  if (created) yield* introduceMadeManager(agentSessions, agent.id, agent.userId);
 
   const summary = yield* summaryOf(userId, agent);
 

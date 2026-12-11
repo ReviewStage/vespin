@@ -71,7 +71,6 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
-import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
 
@@ -284,20 +283,15 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         }).pipe(Effect.provide(services));
 
         const manager = yield* Effect.result(
-          startManager(
-            agentSessions,
-            owner,
-            {
-              id,
-              idempotencyKey: randomUUID(),
-              workspaceId,
-              name: "Billing",
-              runsOn: { machine: AGENT_MACHINE.VERCEL },
-              model: AGENT_DEFAULT_CHOICE.model,
-              effort: "high",
-            },
-            MANAGER_MAKER.MEMBER,
-          ).pipe(Effect.provide(services)),
+          startManager(agentSessions, owner, {
+            id,
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name: "Billing",
+            runsOn: { machine: AGENT_MACHINE.VERCEL },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+          }).pipe(Effect.provide(services)),
         );
 
         assert.deepEqual(
@@ -333,9 +327,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const made = (userId: string) =>
           Effect.result(
-            startManager(agentSessions, userId, request, MANAGER_MAKER.MEMBER).pipe(
-              Effect.provide(services),
-            ),
+            startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
           );
 
         const outside = yield* made(outsider);
@@ -395,78 +387,20 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(
           String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
           [
-            "Before you write anything, read what this workspace did over the last 30 days with the tools you already have: `gh` in its repositories for pull requests and CI runs in that window, filtered by date, skipping any repository it cannot read; `list_agents` and `list_tasks` for what its members are working on, which carry no dates, so count nothing from them as recent; and the workspace's issue trackers and error monitors among its integrations, such as Linear or Sentry.",
-            "Never read a member's own mail, files, calendar, or notes for this, and quote nothing private: this chat is read by the workspace.",
-            "From it, choose three jobs you could own from today, each a standing responsibility drawn from where work piled up, broke, or waited.",
-            "Keep each job within what your instructions have you own.",
-            "Where the workspace has no history to read, choose the jobs your instructions describe.",
-            "Then send exactly these as separate messages in your chat, filling in the braces:",
-            "Hi, I'm Billing.",
-            "{one line on what you read, with its numbers}",
-            "What should I own first?",
-            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose three options are the jobs: each option's label names its job in a few words, and its detail is one line of the evidence you read for it. Recommend none; the member may also answer in their own words.",
-            "Send nothing else: no welcome, and no list of what you can do.",
-            "When the member who made you answers, picking one of the jobs or naming one in their own words, that job is yours: set yourself up for it in that same turn, without asking first and with no line before these calls. Another member's answer is ordinary chat, not this setup.",
-            "Write your own instructions with `update_agent` on your own agentId, the whole text, replacing any a template gave you: the job you now own and what stays outside it, how and when you report to the member, and whom you ask when a call is not yours to make.",
-            "Make one standing check for it with `create_automation`, its runs landing on your own agentId, on a schedule that fits the job, such as every weekday at 10 for a daily sweep, after `list_automations` with your agentId shows none already does; give it your own model and effort, personal scope, and no Slack delivery.",
-            "Then reply in one `chat_send` line naming the job and the check in plain words, as the tools accepted them, such as \"I'll check every weekday at 10\", and that they can change either in your settings or by telling you, and start the job's first pass at once. Where a call was refused, say what stands and what did not instead.",
-          ].join("\n"),
-          "the kickoff reads the workspace, asks which of three jobs within its instructions to own first, its name filled in, and has the answer write its instructions and standing check",
-        );
-
-        const delegated = yield* startManager(
-          agentSessions,
-          owner,
-          { ...request, idempotencyKey: randomUUID(), name: "Payments" },
-          MANAGER_MAKER.MANAGER,
-        ).pipe(Effect.provide(services));
-
-        const delegatedAgent = Option.getOrThrow(yield* readAgent(owner, delegated.agent.id));
-
-        assert.equal(
-          String(
-            opened.find((each) => each.conversationId === delegatedAgent.conversationId)?.message,
-          ),
-          [
             "Send exactly these as separate messages in your chat, filling in the braces:",
-            "Hi, I'm Payments.",
+            "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
             "Call `chat_send` once per line, in this order, each with no ask.",
           ].join("\n"),
-          "a Manager another Manager made introduces itself and asks the member nothing",
+          "a new Manager says hi and the charge its instructions give it, asking the member nothing",
         );
 
-        yield* writeAccountPreferences(owner, { inbox: false });
-
-        const unasking = yield* startManager(
-          agentSessions,
-          owner,
-          { ...request, idempotencyKey: randomUUID(), name: "Ledger" },
-          MANAGER_MAKER.MEMBER,
-        ).pipe(Effect.provide(services));
-
-        const unaskingAgent = Option.getOrThrow(yield* readAgent(owner, unasking.agent.id));
-
-        assert.ok(
-          String(
-            opened.find((each) => each.conversationId === unaskingAgent.conversationId)?.message,
-          ).includes(
-            "Call `chat_send` once per line, in this order. Send each with no ask, the last followed on its own lines by the three jobs",
-          ),
-          "with the Inbox off, which refuses an ask, the kickoff writes its jobs out rather than asking",
-        );
-
-        const templated = yield* startManager(
-          agentSessions,
-          owner,
-          {
-            ...request,
-            idempotencyKey: randomUUID(),
-            name: MANAGER_TEMPLATE_DRAFT.backend.name,
-            instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
-          },
-          MANAGER_MAKER.MEMBER,
-        ).pipe(Effect.provide(services));
+        const templated = yield* startManager(agentSessions, owner, {
+          ...request,
+          idempotencyKey: randomUUID(),
+          name: MANAGER_TEMPLATE_DRAFT.backend.name,
+          instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
+        }).pipe(Effect.provide(services));
 
         const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
         assert.equal(templatedAgent.managerTemplate, "backend");
@@ -474,14 +408,14 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(
           String(
             opened.find((each) => each.conversationId === templatedAgent.conversationId)?.message,
-          ).includes("Keep each job within what your instructions have you own."),
-          "an untouched template Manager stores its template key and still kicks off with instructed scope",
+          ).includes("I'll be in charge of {one line on what your instructions have you own}."),
+          "an untouched template Manager stores its template key and still introduces its charge",
         );
       }),
   );
 
   it.effect(
-    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its kickoff",
+    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its introduction",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -495,29 +429,24 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
         const { opened, agentSessions } = fakeAgentSessions();
 
-        const started = yield* startManager(
-          agentSessions,
-          owner,
-          {
-            idempotencyKey: randomUUID(),
-            workspaceId,
-            name: "Billing",
-            repositories: [],
-            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-            model: AGENT_DEFAULT_CHOICE.model,
-            effort: "high",
-            face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
-            instructions: "",
-          },
-          MANAGER_MAKER.MEMBER,
-        ).pipe(Effect.provide(services));
+        const started = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          repositories: [],
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "",
+        }).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
 
         assert.deepEqual([agent.userId, agent.deviceId], [teammate, studio]);
         assert.ok(
           opened.some((each) => each.conversationId === agent.conversationId),
-          "its kickoff opened its first turn",
+          "its introduction opened its first turn",
         );
       }),
   );

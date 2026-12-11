@@ -29,7 +29,6 @@ import {
 } from "../agent-tools.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { causeOfCall } from "./from-message.js";
-import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
 
@@ -192,7 +191,6 @@ export function runCreateManager(
           ...(made.face === undefined ? undefined : { face: made.face }),
           ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
         },
-        MANAGER_MAKER.MANAGER,
         cause.success,
       ).pipe(Effect.result);
 
