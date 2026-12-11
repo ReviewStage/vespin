@@ -140,7 +140,7 @@ export const SCENES: readonly Scene[] = [
     sidebar: true,
     steps: [
       { kind: STEP.CLICK, role: "button", name: "More" },
-      { kind: STEP.CLICK, role: "menuitemcheckbox", name: "Tasks" },
+      { kind: STEP.CLICK, role: "menuitem", name: "Tasks" },
     ],
     phoneSteps: PHONE_TO_LIST,
   },
