@@ -214,6 +214,7 @@ function handInbox(
   items: readonly InboxItem[],
   threads: readonly ManagerThreadView[] = [],
   landed = true,
+  tasks: ListedTasksView = TASKS,
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -221,7 +222,7 @@ function handInbox(
     {},
     {
       account,
-      tasks: TASKS,
+      tasks,
       inbox: {
         waiting: [],
         tasks: [
@@ -578,6 +579,30 @@ test("an inbox landing after the window draws, with Handled folded, reads nothin
 
   cardTitled(SUBJECT.title);
   assert.deepEqual(asked, []);
+});
+
+test("an inbox drawn from a kept task list reads nothing older until the live list is read", async () => {
+  handInbox([SUBJECT], [], true, { ...TASKS, listStatus: TASKS_READ.READING, listKept: true });
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  cardTitled(SUBJECT.title);
+  assert.deepEqual(asked, [], "nothing older is asked before the live list is read");
+
+  await layAppState(() => ({ tasks: TASKS }));
+  await settleWindow();
+
+  assert.deepEqual(asked, [undefined]);
 });
 
 test("an inbox with nothing handled yet pages its workspace's older items until one draws, with no Handled to open", async () => {
