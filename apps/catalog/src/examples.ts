@@ -20,6 +20,7 @@ import { BREADCRUMBS_EXAMPLE } from "./examples/breadcrumbs";
 import { BUTTONS_EXAMPLE } from "./examples/buttons";
 import { CALENDAR_EXAMPLE } from "./examples/calendar";
 import { CALL_CONTROLS_EXAMPLE } from "./examples/call-controls";
+import { CAPTION_CHIPS_EXAMPLE } from "./examples/caption-chips";
 import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
 import { CARDS_EXAMPLE } from "./examples/cards";
@@ -270,6 +271,7 @@ export const EXAMPLES: readonly Example[] = [
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
+  CAPTION_CHIPS_EXAMPLE,
   CAPTION_FIELDS_EXAMPLE,
   TEXT_LINKS_EXAMPLE,
   LINE_BUTTONS_EXAMPLE,

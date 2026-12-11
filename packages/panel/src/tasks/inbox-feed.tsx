@@ -285,6 +285,7 @@ import {
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { ThreadFromMessage } from "./thread-from-message.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
@@ -1428,6 +1429,7 @@ function TaskThreadBody({
     <InboxPictures itemId={item.id} control={images}>
       {frame(
         <div ref={scope} className="contents">
+          <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
           {root !== undefined && newFrom === 0 ? (
             <NewRule unread={lineUnread} lands={allReplies} />
           ) : null}
