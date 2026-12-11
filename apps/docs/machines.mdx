@@ -62,7 +62,7 @@ If the script stops with `✗`, its message explains what's missing and how to f
 
 ## How agents work on a machine
 
-An Apple silicon Mac, or a Linux server with KVM, runs each agent in a VM of its own, as a cloud agent runs in a sandbox. The agent gets your workspace's [cloud environment](/cloud-environment) variables and setup scripts, and the model and GitHub access a cloud agent gets. It can reach the internet and any model gateway you set, but not the machine's other services, its local network, or its files. The VM stops when the agent is idle, and is deleted when the agent is archived. An agent in a VM doesn't have [Ports](/ports-and-terminal) or a terminal yet, and can't be continued or forked from somewhere else.
+An Apple silicon Mac, or a Linux server with KVM, runs each agent in a VM of its own, as a cloud agent runs in a sandbox. The agent gets your workspace's [cloud environment](/cloud-environment) variables and setup scripts, and the model and GitHub access a cloud agent gets. It can reach the internet and any model gateway you set, but not the machine's files, its local network, or a service it serves only on a private or loopback address. The VM stops when the agent is idle, and is deleted when the agent is archived. An agent in a VM doesn't have [Ports](/ports-and-terminal) or a terminal yet, and can't be continued or forked from somewhere else.
 
 A machine that can't run VMs runs its agents in folders instead. That includes a Linux server without KVM, a Mac where the VM fails to start, and a machine whose Vespin hasn't updated yet. Each agent gets its own folder in `~/.vespin/agents` with a worktree of the repository. It runs as the machine's user and can reach anything that user can. Claude Code and Codex use the logins on the machine, and `git` and `gh` use that user's GitHub sign-in and SSH keys. These agents don't get your workspace's cloud environment variables, and their dev servers run on the machine itself.
 
@@ -80,7 +80,7 @@ Commands from a teammate's agent reach your Mac too. That happens when you're as
 
 ## Remove a machine
 
-Click **Remove** in the machine's settings. Vespin stops sending it agents and uninstalls itself from the machine. Its agents' VMs are deleted, any agent folders stay in `~/.vespin/agents`, and tasks and transcripts stay in Vespin. If the machine is offline, it uninstalls the next time it comes online.
+Click **Remove** in the machine's settings. Vespin stops sending it agents and uninstalls itself from the machine. Its agents' VMs are deleted where the machine can delete them, any agent folders stay in `~/.vespin/agents`, and tasks and transcripts stay in Vespin. If the machine is offline, it uninstalls the next time it comes online.
 
 You can also run `~/.local/bin/vespin-host uninstall` on the machine. That deletes the agent folders too, unless you add `--keep-agents`.
 
