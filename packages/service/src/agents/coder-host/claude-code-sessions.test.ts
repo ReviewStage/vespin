@@ -52,7 +52,12 @@ import {
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
-import { SANDBOX_LEASE_TTL, Sandbox, type SandboxCreate, type SandboxGetOrCreate } from "@repo/sandbox";
+import {
+  SANDBOX_LEASE_TTL,
+  Sandbox,
+  type SandboxCreate,
+  type SandboxGetOrCreate,
+} from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
@@ -120,7 +125,7 @@ import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { providedSandboxLayer } from "../machine/sandbox-providers.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { recordedSandboxUse } from "../sandbox-use.js";
+import { touchAgentSandbox } from "../sandbox-use.js";
 import {
   KEY_REFUSAL,
   RUNTIME_REFUSAL,
@@ -2103,12 +2108,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   it.effect("the sweep leaves a sandbox running that was used after the sweep claimed it", () =>
     Effect.gen(function* () {
       const { api, sessionId } = yield* openedIdle;
-      yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
       const after = keptAfterResponse();
       const now = yield* Clock.currentTimeMillis;
 
       yield* putAwayIdleSandboxes(now).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
-      yield* withRecordedSandbox(sessionId, recordedSandboxUse).pipe(Effect.provide(api.layer));
+      yield* withRecordedSandbox(sessionId, (name) => touchAgentSandbox(name)).pipe(
+        Effect.provide(api.layer),
+      );
       yield* after.run;
 
       assert.equal(api.memory.state.snapshots.length, 0);
