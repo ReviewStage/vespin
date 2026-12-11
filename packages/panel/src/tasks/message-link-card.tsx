@@ -15,18 +15,18 @@ const MESSAGE_SOURCE_WORDS = {
   THREAD: (thread: string) => `Thread: ${thread}`,
 } as const;
 
-const LINKED_PREVIEW = {
+export const LINKED_PREVIEW = {
   READING: "reading",
   SHOWN: "shown",
   REFUSED: "refused",
 } as const;
 
-interface LinkedMessage {
+export interface LinkedMessage {
   readonly agentId: string;
   readonly messageId: string;
 }
 
-type LinkedPreview =
+export type LinkedPreview =
   | { readonly state: typeof LINKED_PREVIEW.READING }
   | { readonly state: typeof LINKED_PREVIEW.REFUSED }
   | {
@@ -59,7 +59,7 @@ export function isMessageLink(target: string): boolean {
 
 const NO_MESSAGE: LinkedMessage = { agentId: "", messageId: "" };
 
-const messagePreviewQuery = (linked: LinkedMessage) =>
+export const messagePreviewQuery = (linked: LinkedMessage) =>
   queryOptions({
     queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, linked.agentId, linked.messageId],
     queryFn: () =>
@@ -71,21 +71,28 @@ const messagePreviewQuery = (linked: LinkedMessage) =>
     retry: false,
   });
 
-function useLinkedPreview(target: string): LinkedPreview {
-  const linked = linkedMessageOf(target);
+export function useMessagePreview(
+  linked: LinkedMessage | undefined,
+  enabled = true,
+): LinkedPreview {
+  const active = enabled && linked !== undefined;
 
   const { data, isPending } = useQuery({
     ...messagePreviewQuery(linked ?? NO_MESSAGE),
-    enabled: linked !== undefined,
+    enabled: active,
   });
 
-  if (linked === undefined) return REFUSED;
+  if (!active) return REFUSED;
 
   if (isPending) return { state: LINKED_PREVIEW.READING };
 
   return data !== undefined && "preview" in data
     ? { state: LINKED_PREVIEW.SHOWN, linked, preview: data.preview }
     : REFUSED;
+}
+
+function useLinkedPreview(target: string): LinkedPreview {
+  return useMessagePreview(linkedMessageOf(target));
 }
 
 function sourceLine(preview: MessagePreview): string {

@@ -39,7 +39,7 @@ function HoverCardContent({
           render={(frame) => <MenuCardFrame {...frame} />}
           className={cn(
             TOOLTIP_SURFACE,
-            "ui-tooltip-card pointer-events-auto flex w-tooltip-card cursor-default flex-col items-stretch gap-1 px-tooltip-card-inline py-1.5 font-text text-popover-foreground wrap-normal select-text",
+            "ui-tooltip-card pointer-events-auto flex w-tooltip-card cursor-default flex-col items-stretch gap-1 px-tooltip-card-inline py-1.5 font-text text-popover-foreground wrap-normal select-text empty:hidden",
             className,
           )}
           {...props}
