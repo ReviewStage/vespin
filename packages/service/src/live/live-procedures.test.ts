@@ -12,6 +12,7 @@ import {
   upsertBrowserTab,
 } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
+import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
 import {
   actOnDescriptionCommentThread,
@@ -156,6 +157,7 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { AnyLiveRead } from "@repo/features/live-read";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
@@ -236,7 +238,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -1148,6 +1150,16 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok(Option.isSome(started));
         const { agent } = started.value;
 
+        yield* reactAgentMessage({
+          senderAgentId: agent.id,
+          lineId: "line-1",
+          reactorAgentId: agent.id,
+          kind: "thumbsup",
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-12-09T12:00:00Z"),
+        });
+
         const own = yield* askTranscript({ bearer: owner, agentId: agent.id });
         assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
         const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(own.body);
@@ -1160,10 +1172,14 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           "launch",
           "messages",
           "queueRevision",
+          "reactions",
           "turns",
           "window",
           "windowParts",
           "workers",
+        ]);
+        assert.deepEqual(answer.queries.reactions?.rows, [
+          { lineId: "line-1", reactorAgentId: agent.id, kind: "thumbsup" },
         ]);
 
         const idsOf = (rows: readonly unknown[] | undefined) =>
@@ -3071,6 +3087,65 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.deepEqual(
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
           [[itemId], undefined, [itemId], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "an unread item past the recent window is carried to a recent build until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const read = yield* openItem(dana);
+        const handed = yield* openItem(dana);
+        const now = yield* Clock.currentTimeMillis;
+        const settledAt = new Date(now - 2 * INBOX_RECENT.WINDOW_MILLIS);
+        const db = yield* Database;
+
+        const [handedRow] = yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(inArray(inboxItem.id, [read, handed]))
+          .returning({
+            id: inboxItem.id,
+            taskId: inboxItem.taskId,
+            workspaceId: inboxItem.organizationId,
+          })
+          .pipe(Effect.map((rows) => rows.filter((row) => row.id === handed)));
+
+        assert.ok(handedRow?.taskId != null);
+        yield* joinWorkspace(handedRow.workspaceId, eli);
+
+        const build = {
+          [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const ask = (sync: string) =>
+          Effect.map(
+            askHeld(dana, "/api/live/inbox-items", sync, undefined, { build }),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* ask("");
+        assert.deepEqual(idsOf(whole.stamps), [read, handed].toSorted());
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* markInboxItemRead(dana, read);
+        yield* db.update(task).set({ assigneeId: eli }).where(eq(task.id, handedRow.taskId));
+        const moved = yield* ask(past);
+
+        // SAFETY: an items part's rows are the read's own rows, each naming whom it waits on.
+        const waitsOn = (moved.items.rows ?? []).map(
+          (row) => (row as { readonly waitsOn: string }).waitsOn,
+        );
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
+          [[handed], [read], [handed], [read], [eli]],
         );
       }),
   );

@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { archiveAgent } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
+import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -11,7 +13,13 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { AgentSandbox, type AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
+import { vi } from "vitest";
+import {
+  AgentSandbox,
+  type AgentSandboxService,
+  PREVIEW_STANDING,
+} from "../agents/terminal/agent-sandbox.js";
+import { NOT_RUNNING_HEADER } from "../agents/terminal/preview-relay.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewProxyApp, previewSignInApp } from "./preview-app.js";
@@ -40,27 +48,28 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-const previewRoute = Effect.gen(function* () {
-  const services = Layer.mergeAll(
-    Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-    Layer.succeed(Database, yield* Database),
-    Layer.succeed(Clock.Clock, yield* Clock.Clock),
-    Layer.succeed(PageLinks, { sandbox: SANDBOX }),
-    memorySandbox().layer,
-  );
+// SAFETY: an archived agent is refused before its sandbox is asked anything, so no call of it is ever made.
+const UNASKED_SANDBOX = Layer.succeed(AgentSandbox, {} as AgentSandboxService);
 
-  // SAFETY: an archived agent is refused before its sandbox is asked anything, so no call of it is ever made.
-  const sandbox = Layer.succeed(AgentSandbox, {} as AgentSandboxService);
+const previewRoute = (sandbox: Layer.Layer<AgentSandbox> = UNASKED_SANDBOX) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      Layer.succeed(PageLinks, { sandbox: SANDBOX }),
+      memorySandbox().layer,
+    );
 
-  const route = HttpRouter.toWebHandler(
-    previewProxyApp({ sandbox }).pipe(HttpRouter.provideRequest(services)),
-    { disableLogger: true },
-  );
+    const route = HttpRouter.toWebHandler(
+      previewProxyApp({ sandbox }).pipe(HttpRouter.provideRequest(services)),
+      { disableLogger: true },
+    );
 
-  yield* Effect.addFinalizer(() => Effect.promise(() => route.dispose()));
+    yield* Effect.addFinalizer(() => Effect.promise(() => route.dispose()));
 
-  return (request: Request) => Effect.promise(() => route.handler(request));
-});
+    return (request: Request) => Effect.promise(() => route.handler(request));
+  });
 
 const signInRoute = (userId: string) =>
   Effect.gen(function* () {
@@ -84,7 +93,7 @@ const signInRoute = (userId: string) =>
   });
 
 const standing = Effect.gen(function* () {
-  const route = yield* previewRoute;
+  const route = yield* previewRoute();
 
   return (
     userId: string,
@@ -147,7 +156,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
     "an unfurler's signed-out read of a preview link is answered the site's card, naming nothing of the task, with a link to sign in",
     () =>
       Effect.gen(function* () {
-        const route = yield* previewRoute;
+        const route = yield* previewRoute();
 
         const name: PreviewName = {
           kind: PREVIEW_NAME_KIND.TASK,
@@ -215,6 +224,72 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
 
         assert.equal(signIn.pathname, "/sign-in");
         assert.equal(signIn.searchParams.get("return"), step);
+      }),
+  );
+
+  it.effect(
+    "a preview whose sandbox runs but whose dev server isn't answering keeps polling, rather than reporting ready into a page that never retries",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* openAccount;
+        const task = yield* startTask(member, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(member, task.workspaceId, task.id);
+        const db = yield* Database;
+
+        const [agent] = yield* db
+          .select({ conversationId: agentTable.conversationId })
+          .from(agentTable)
+          .where(eq(agentTable.id, agentId));
+
+        yield* db
+          .update(conversations)
+          .set({ runtimeSessionId: "session-dev-server-down" })
+          .where(eq(conversations.id, agent?.conversationId ?? ""));
+
+        const preview: Pick<AgentSandboxService, "preview"> = {
+          preview: () =>
+            Effect.succeed({
+              kind: PREVIEW_STANDING.READY,
+              url: "https://sb-dev-server-down.vercel.run",
+              name: "agent-sandbox-dev-server-down",
+            }),
+        };
+
+        // SAFETY: a ready preview's proxy asks its sandbox nothing but where its preview stands.
+        const route = yield* previewRoute(
+          Layer.succeed(AgentSandbox, preview as AgentSandboxService),
+        );
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+          async () => new Response(null, { status: 502, headers: { [NOT_RUNNING_HEADER]: "1" } }),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
+
+        const cookie = mintPreviewSession(
+          SANDBOX,
+          { userId: member, agentId },
+          yield* Clock.currentTimeMillis,
+        );
+
+        const origin = previewOrigin(SANDBOX, { kind: PREVIEW_NAME_KIND.AGENT, agentId });
+
+        const ask = (path: string, navigate: boolean) =>
+          route(
+            new Request(`${origin}${PREVIEW_LINK.PROXY_PATH}${path}`, {
+              headers: {
+                cookie: `${PREVIEW_LINK.COOKIE}=${cookie}`,
+                ...(navigate && { "sec-fetch-mode": "navigate" }),
+              },
+            }),
+          );
+
+        const status = yield* ask(PREVIEW_LINK.STATUS_PATH, false);
+        assert.deepEqual(yield* Effect.promise(() => status.json()), { ready: false });
+
+        const page = yield* ask("/app.html?fixture=inbox", true);
+        assert.equal(page.status, HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE);
+        assert.ok(page.headers.has("retry-after"));
+        assert.match(yield* Effect.promise(() => page.text()), /dev server/u);
       }),
   );
 });

@@ -17,6 +17,7 @@ import {
   readNewestAgentPlace,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -31,6 +32,7 @@ import { isWorkspaceMember, readAccountNames } from "@repo/database/models/works
 import {
   type AwaitingLineMetadata,
   automationLineMetadata,
+  type ConversationTarget,
   type LineSender,
 } from "@repo/database/models/writer";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
@@ -56,6 +58,8 @@ import {
   type AgentStartFrom,
   type AgentStartRequest,
   type AgentSummary,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
@@ -127,6 +131,7 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
+import { handedFilesOf } from "../uploaded-files.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -182,6 +187,7 @@ export type StartAsk = StartPlace & {
   readonly idempotencyKey: string;
   readonly choice: ModelChoice | undefined;
   readonly attachments?: readonly AgentAttachment[] | undefined;
+  readonly keptFiles?: KeptFiles | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly automationId?: string | undefined;
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
@@ -205,6 +211,10 @@ export type StartAsk = StartPlace & {
   readonly byTool?: boolean | undefined;
   readonly forTeammate?: boolean | undefined;
 };
+
+export type KeptFiles = (
+  target: ConversationTarget,
+) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
 
 export interface StartReach {
   readonly repository: string;
@@ -1058,11 +1068,28 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
       asked = true;
 
+      const kept =
+        ask.keptFiles === undefined
+          ? []
+          : yield* ask
+              .keptFiles({ userId: agent.userId, conversationId: agent.conversationId })
+              .pipe(
+                Effect.tapError((refusal) =>
+                  discardedAt(
+                    userId,
+                    agent,
+                    `a Start's attached files could not be kept: ${refusal.error}`,
+                    refusal.error,
+                    { failure: SERVER_AGENT_START_FAILURE.FIRST_LINE, startedBy: starterOf(ask) },
+                  ),
+                ),
+              );
+
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
         sendKey: randomUUID(),
         text: handed,
-        attachments,
+        attachments: [...(attachments ?? []), ...kept],
         line: {
           ...openingOf(agent, ask, brief, rules.startLine),
           ...(serverWords === undefined ? undefined : { serverWords }),
@@ -1207,6 +1234,12 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { note } = request;
   const choice = yield* requestedChoice(request);
+  const files = request.attachments ?? [];
+  const uploads = files.some(isUploadedAttachment);
+
+  const keptFiles: KeptFiles | undefined = uploads
+    ? (target) => handedFilesOf(userId, target, files)
+    : undefined;
 
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     ...whereOf(where),
@@ -1214,7 +1247,11 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     idempotencyKey: request.idempotencyKey,
     choice,
     prompt: request.prompt,
-    attachments: request.attachments,
+    attachments:
+      request.attachments === undefined || uploads
+        ? undefined
+        : inlineAttachmentsOf(request.attachments),
+    keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
     note: note === "" ? undefined : note,

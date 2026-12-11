@@ -325,6 +325,71 @@ export function ShownPictures({
   return <ShownSet door={door} shown={all} />;
 }
 
+interface ChatPictureDoor {
+  readonly door: AgentPictureDoor;
+  readonly byKey: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
+  readonly open: (key: string) => void;
+}
+
+const ChatPicturesContext = createContext<ChatPictureDoor | undefined>(undefined);
+
+export function ChatPictures({
+  shown,
+  children,
+}: {
+  shown: readonly (ShownPicture & { readonly key: string })[];
+  children: ReactNode;
+}): ReactNode {
+  const door = useContext(AgentPicturesContext);
+  const { open, viewer } = useViewer(door);
+
+  const chat = useMemo(() => {
+    if (door === undefined) return undefined;
+
+    const kept = shown.flatMap((each) =>
+      each.picture === undefined ? [] : [{ ...each, picture: each.picture }],
+    );
+
+    const items = kept.map((each) => ({
+      picture: each.picture,
+      words: each.caption === "" ? each.name : each.caption,
+    }));
+
+    return {
+      door,
+      byKey: new Map(kept.map((each) => [each.key, each] as const)),
+      open: (key: string) => {
+        const id = kept.find((each) => each.key === key)?.picture.id;
+
+        if (id !== undefined) open(items, id);
+      },
+    };
+  }, [door, shown, open]);
+
+  return (
+    <ChatPicturesContext value={chat}>
+      {children}
+      {viewer}
+    </ChatPicturesContext>
+  );
+}
+
+export function useChatPictureDrawer(): ((address: string) => ReactNode | undefined) | undefined {
+  const chat = useContext(ChatPicturesContext);
+
+  return useMemo(() => {
+    if (chat === undefined) return undefined;
+
+    return (address: string) => {
+      const shown = chat.byKey.get(address);
+
+      return shown === undefined ? undefined : (
+        <ShownOne door={chat.door} shown={shown} onOpen={() => chat.open(address)} />
+      );
+    };
+  }, [chat]);
+}
+
 export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
 
@@ -608,6 +673,10 @@ export function useLineAttachments(message: AgentTranscriptMessage): UseLineAtta
   return { attachments, reading };
 }
 
+function playsInLine(chip: FileChip): boolean {
+  return isVideoDataUrl(chip.url) || isAudioDataUrl(chip.url);
+}
+
 function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
   const door = useContext(AgentPicturesContext);
 
@@ -658,6 +727,31 @@ export function KeptFileChips({
   const drawn = new Set(useContext(WordFilesContext)?.names);
   const chips = useKeptChips(files.filter((file) => !drawn.delete(file.name)));
   const addToDescription = useAddToDescription();
+  const [viewing, setViewing] = useState<number | undefined>(undefined);
+  const played = chips.filter(playsInLine);
+  const rest = chips.filter((chip) => !playsInLine(chip));
 
-  return <AttachedFileChips files={chips} uploading={sending} action={addToDescription} />;
+  return (
+    <>
+      {played.map((chip, index) => (
+        <PictureBlock
+          key={index}
+          state={{ kind: PICTURE_STATE.READY, url: chip.url }}
+          alt={chip.name}
+          caption={undefined}
+          onOpen={() => setViewing(index)}
+        />
+      ))}
+      {viewing === undefined ? null : (
+        <AttachmentViewer
+          files={played}
+          at={viewing}
+          onAt={setViewing}
+          onClose={() => setViewing(undefined)}
+          action={addToDescription}
+        />
+      )}
+      <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />
+    </>
+  );
 }

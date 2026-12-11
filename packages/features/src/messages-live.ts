@@ -104,6 +104,8 @@ const messageRowSchema = EffectSchema.Struct({
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackMessageUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
   settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -214,6 +216,8 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     pinnedById: row.pinnedById ?? null,
     slackMirrored: row.slackMirrored,
     slackThreadUrl: row.slackThreadUrl ?? null,
+    ...(row.slackWritten === undefined ? undefined : { slackWritten: row.slackWritten }),
+    slackMessageUrl: row.slackMessageUrl ?? null,
     slackAuthorPicture: row.slackAuthorPicture ?? null,
   });
 

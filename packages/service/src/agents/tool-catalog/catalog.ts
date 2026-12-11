@@ -102,6 +102,7 @@ import {
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
 import { MESSAGE_AGENT_TOOL, runMessageAgent } from "../coder-host/agent-message.js";
+import { REACT_TO_AGENT_TOOL, runReactToAgent } from "../coder-host/agent-react.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -374,7 +375,6 @@ function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValu
     browserSession: session,
     conversationId: admitted.target.conversationId,
     transcript: admitted.target,
-    openSandbox: () => Promise.resolve(),
   };
 
   return runBrowserTool(call, input);
@@ -537,6 +537,7 @@ const CATALOG = [
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, LOADED),
+  agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(ADD_SUGGESTION_TOOL, runAddSuggestion, {
     gates: [TOOL_GATE.TASK, TOOL_GATE.REPLY_BUTTONS],
     alwaysLoad: true,

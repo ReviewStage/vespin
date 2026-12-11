@@ -4,7 +4,7 @@ import {
   forksOf,
   messageOpening,
 } from "@repo/features/agent-fork-model";
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, MessageAttachment } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
@@ -41,7 +41,7 @@ interface ForkDoors {
   readonly onSuggest?: SuggestDoor | undefined;
 }
 
-export type ContinueDoor = (words: string, attachments: readonly AgentAttachment[]) => void;
+export type ContinueDoor = (words: string, attachments: readonly MessageAttachment[]) => void;
 
 export type SuggestDoor = (
   suggestion: DraftSuggestion,
@@ -115,7 +115,7 @@ export function agentForkDoors(input: {
   control: Pick<AgentsControl, "agents" | "archived">;
   onFork: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   onSuggest?: SuggestDoor | undefined;
   cards: TranscriptCards | undefined;

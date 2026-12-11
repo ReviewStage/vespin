@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { type WordChange, wordChanges } from "./description-diff.js";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
@@ -107,7 +108,7 @@ export function chatMessageLanding(
 
 export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
-  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
+  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored" | "slackWritten" | "slackMessageUrl"
 > & {
   readonly authorHandle?: string | undefined;
 };
@@ -124,8 +125,14 @@ function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 }
 
+function slackMarked(mark: ChatRunMark): boolean {
+  return mark.slackWritten === true || mark.slackMessageUrl !== undefined;
+}
+
 function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   if (next.slackMirrored === true) return false;
+
+  if (slackMarked(before) || slackMarked(next)) return false;
 
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
@@ -144,7 +151,7 @@ export function inboxRunMark(message: InboxMessage): ChatRunMark {
   return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
     ? {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: message.member?.userId ?? null,
+        authorUserId: message.slackAuthor === undefined ? (message.member?.userId ?? null) : null,
         createdAt: message.createdAt,
       }
     : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
@@ -266,11 +273,54 @@ export function chatPinnedWords(message: {
     : CHAT_PIN_WORDS.PINNED_BY;
 }
 
+export const EDIT_HISTORY_READ = {
+  READING: "reading",
+  FAILED: "failed",
+  READ: "read",
+} as const;
+
+export interface EditVersion {
+  readonly text: string;
+  readonly writtenAt: number;
+}
+
+export type EditHistoryRead =
+  | { readonly state: typeof EDIT_HISTORY_READ.READING }
+  | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
+  | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
+
+export function editHistoryVersions(
+  current: EditVersion,
+  earlier: readonly EditVersion[],
+): readonly EditVersion[] {
+  return earlier.length === 0 ? [] : [current, ...earlier];
+}
+
+export function editVersionChanges(
+  versions: readonly EditVersion[],
+  at: number,
+): readonly WordChange[] | undefined {
+  const version = versions[at];
+  const before = versions[at + 1];
+
+  if (version === undefined || before === undefined) return undefined;
+
+  return wordChanges(before.text, version.text);
+}
+
 export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",
   SAVE: "Save",
   CANCEL: "Cancel",
   REFUSED: "Could not edit the message.",
+  HISTORY: "Edit history",
+  HISTORY_SHOW: "Edited. Show earlier versions",
+  HISTORY_FAILED: "Could not read the earlier versions.",
+  HISTORY_NONE: "No earlier versions were kept for this message.",
+  HISTORY_ORIGINAL: "Original",
+  HISTORY_CLOSE: "Close",
+  HISTORY_OLDER: "Older version",
+  HISTORY_NEWER: "Newer version",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";

@@ -24,6 +24,19 @@ env:
       DIRECTION: UP
 - assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"
+- runFlow:
+    when:
+      visible:
+        id: "agent-ports-chip"
+      notVisible:
+        text: "3 replies.*"
+        above:
+          id: "agent-ports-chip"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
+          duration: 800
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-chat-summaries
@@ -32,7 +45,7 @@ env:
     visible: "Which pull request is it?"
     timeout: 3000
 - assertNotVisible: "Loading the thread"
-- assertVisible: "#128, Invite a teammate by email.*"
+- assertVisible: "Merge #128 now, or wait for the audit log line\\?.*"
 - takeScreenshot: manager-thread-kept
 - runFlow:
     file: subflows/leave-thread.yaml

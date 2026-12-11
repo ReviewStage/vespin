@@ -21,6 +21,7 @@ import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
+import { LATER_SUBJECT } from "../../later-vocabulary.js";
 import { accountSoundChoice } from "../../schemas/account-sound.js";
 import { accountViewChoice } from "../../schemas/account-view-choice.js";
 import {
@@ -31,6 +32,7 @@ import {
   oauthRefreshToken,
   user,
 } from "../../schemas/auth.js";
+import { inboxMessage } from "../../schemas/inbox-message.js";
 import { MAC_APP_ICON_STANDING } from "../../schemas/mac-app-icon.js";
 import { turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -39,6 +41,7 @@ import {
   getTestDB,
   openAccount,
   openAccounts,
+  openInboxItem,
   openWorkspace,
   startTask,
 } from "../../testing/index.js";
@@ -88,13 +91,16 @@ import {
   saveGitHubToken,
   setGitHubTokenStatus,
 } from "../github-token-store.js";
+import { putLaterItem } from "../later-items.js";
 import {
   claimLiveActivityStart,
   endLiveActivityOnPhone,
   forgetLiveActivityToken,
   LIVE_ACTIVITY_TOKEN,
   listLiveActivityPhones,
+  pullLiveActivityRefreshDue,
   readAgentManagers,
+  readNextSnoozeEnd,
   recordAgentsWidgetPushed,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
@@ -1094,6 +1100,35 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         }),
     );
 
+    it.effect("an account's next snooze end is its own, never another's", () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, other } = yield* openAccounts;
+        const now = new Date(yield* Clock.currentTimeMillis);
+        const ends = new Date(now.getTime() + Duration.toMillis(Duration.hours(1)));
+        const { agentId, taskId } = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, now);
+
+        const [own] = yield* db
+          .select({ workspaceId: task.organizationId })
+          .from(task)
+          .where(eq(task.id, taskId));
+
+        assert.ok(own);
+        const itemId = yield* openInboxItem(owner, own.workspaceId, taskId, agentId, true);
+
+        const [message] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, itemId));
+
+        assert.ok(message);
+        yield* putLaterItem(owner, { kind: LATER_SUBJECT.MESSAGE, messageId: message.id }, ends);
+
+        assert.deepEqual(yield* readNextSnoozeEnd(owner, now), ends);
+        assert.equal(yield* readNextSnoozeEnd(other, now), null);
+      }),
+    );
+
     it.effect("one account neither records nor forgets another's activity by its phone id", () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
@@ -1139,6 +1174,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           }),
           false,
         );
+        assert.equal(yield* pullLiveActivityRefreshDue(other, new Date(1_000)), false);
         yield* recordAgentsWidgetPushed(other, before.pushDeviceId, {
           sentAt: new Date(1_000),
           sentState: "theirs",

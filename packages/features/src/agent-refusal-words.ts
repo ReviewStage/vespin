@@ -53,6 +53,8 @@ const HOST_REMOVED = "This machine was removed. Start a new agent in the cloud o
 
 const MESSAGE_NOT_SENT = "The message could not be sent.";
 
+const UPLOAD_NOT_KEPT = "A file you attached couldn't be uploaded. Attach it again.";
+
 export const STOP_FAILED = "The agent could not be stopped. Try again.";
 
 export const ARCHIVE_FAILED = "The agent could not be archived.";
@@ -126,7 +128,7 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.PERMISSION_MODES:
       return `${name} runs an older version of ${PRODUCT_NAME}, which would run this agent without asking. Update ${PRODUCT_NAME} on this machine to use Ask for approval, or switch this agent to Full access.`;
     case LOCAL_AGENT_REFUSAL.PAUSED:
-      return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Machines, ${RUN_IN_CLOUD}.`;
+      return `${name} is paused, so it isn't picked to run agents. Turn on Run agents here when picked in Settings › Your machines, ${RUN_IN_CLOUD}.`;
     case undefined:
       return `${name} couldn't take this agent. Try again, ${RUN_IN_CLOUD}.`;
   }
@@ -195,6 +197,8 @@ export function startFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
     case AGENT_CALL_FAILURE.ID_TAKEN:
       return "The agent could not be started.";
+    case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
+      return UPLOAD_NOT_KEPT;
     case AGENT_CALL_FAILURE.AGENT_RETIRED:
       return START_RETIRED;
     case AGENT_CALL_FAILURE.DEVICE_REMOVED:
@@ -253,6 +257,7 @@ export function chooseFailureNote(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
     case AGENT_CALL_FAILURE.ID_TAKEN:
+    case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
       return MODEL_CHANGE_FAILED;
   }
 }
@@ -284,6 +289,8 @@ export function messageFailureWords(failure: AgentCallFailure): string {
       return FILES_NOT_RESTORED;
     case AGENT_CALL_FAILURE.ID_TAKEN:
       return MESSAGE_NOT_SENT;
+    case AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT:
+      return UPLOAD_NOT_KEPT;
     case AGENT_CALL_FAILURE.GITHUB_UNANSWERED:
       return `${SHARED_FAILURE_NOTE[failure]} Try again.`;
     case AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE:

@@ -7,6 +7,7 @@ import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
+import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
 import { agentQueue } from "@repo/database/schemas/agent-queue";
 import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
@@ -17,6 +18,7 @@ import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentBootSync,
   agentDelegationSync,
+  agentMessageReactionSync,
   agentQueueSync,
   agentSync,
   conversationsSync,
@@ -504,6 +506,30 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
         ),
   );
 
+  const reactions = liveRowsStatement(
+    AGENT_TRANSCRIPT_READ.parts.reactions,
+    {
+      ordered: false,
+      columns: {
+        lineId: agentMessageReaction.lineId,
+        reactorAgentId: agentMessageReaction.reactorAgentId,
+        kind: agentMessageReaction.kind,
+      },
+    },
+    (selection) =>
+      queryBuilder
+        .select(selection)
+        .from(agentMessageReaction)
+        .innerJoin(agentTable, eq(agentTable.id, agentMessageReaction.senderAgentId))
+        .where(
+          and(
+            eq(agentTable.conversationId, conversationId),
+            eq(agentTable.userId, userId),
+            reached,
+          ),
+        ),
+  );
+
   return {
     messages: written,
     turns: run,
@@ -514,6 +540,7 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
     launch,
     boot,
     calls,
+    reactions,
     window: windowOf(target, reached, past, params.slackSender === SLACK_SENDER_ROWS.SHOWN),
     windowParts: windowPartsOf(target, reached, past),
   };
@@ -569,6 +596,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     deviceAgentLineSync,
     agentBootSync,
     voiceCallSync,
+    agentMessageReactionSync,
   ],
   topics: ({ conversationId, parentConversationId, agentId, userId }) => {
     const parent: readonly SyncTopic[] =

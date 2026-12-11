@@ -10,7 +10,7 @@ import {
   NodePath,
   NodeRuntime,
 } from "@effect/platform-node";
-import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import { HOST_INSTALL_PATH, HOST_SMOLVM } from "@repo/features/host-release";
 import { HOST_COMMAND, HOST_WIRE, hostInstallCommand } from "@repo/features/host-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -24,6 +24,7 @@ import {
   HOST_LEAVE_OUTCOME,
   HOST_LOCK,
   HOST_SERVICE,
+  HOST_VMS_COMMAND,
   type HostPairingCode,
   type HostReleases,
   type HostRuntime,
@@ -36,12 +37,17 @@ import {
   hostRefusedRest,
   hostRuntime,
   hostServiceOf,
+  hostVms,
+  hostVmsDeleted,
+  hostVmsStopped,
   LINUX_HOST,
   leaveHostDevice,
   readHostDevice,
   readSetupStatus,
   SETUP_STEP,
   type SetupStatus,
+  SMOLVM_SERVE_ROUTE,
+  type SmolvmServeRoute,
 } from "@repo/host/daemon";
 import { Environment, type ReportAttributes, reporterLayer } from "@repo/host/effect";
 import { armedWatchLayer, reportedLine, reportToStderr } from "@repo/host/node";
@@ -56,10 +62,14 @@ const VERSION = process.env.APP_HOST_VERSION ?? "0.0.0";
 
 const SENTRY_DSN = process.env.APP_HOST_SENTRY_DSN ?? "";
 
+const LOG_FOLDER = path.join(os.homedir(), "Library", "Logs", `${PRODUCT_NAME} Host`);
+
 const LOG_FILE =
   process.platform === "darwin" && process.argv.includes("--bundled")
-    ? path.join(os.homedir(), "Library", "Logs", `${PRODUCT_NAME} Host`, "vespin-host.log")
+    ? path.join(LOG_FOLDER, "vespin-host.log")
     : undefined;
+
+const SMOLVM_SERVE_LOG = path.join(LOG_FOLDER, "smolvm-serve.log");
 
 const DEFAULT_SERVICE_ORIGIN = LINK_ORIGIN;
 
@@ -101,6 +111,8 @@ const COMMAND = {
   VERSION: "version",
   STATUS: "status",
   CURSOR_LOGIN: "cursor-login",
+  STOP_VMS: HOST_VMS_COMMAND.STOP,
+  DELETE_VMS: HOST_VMS_COMMAND.DELETE,
 } as const;
 
 const STATUS_WAIT = Duration.minutes(10);
@@ -208,14 +220,18 @@ const arch = ({ os: hostOs }: HostRuntime) =>
       : Effect.succeed(read);
   });
 
-const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
+const follow = (
+  runtime: HostRuntime,
+  releases: HostReleases | undefined,
+  route: SmolvmServeRoute,
+) =>
   Effect.gen(function* () {
     const { stateRoot } = runtime;
     const device = yield* readHostDevice(stateRoot);
 
     if (Option.isNone(device)) {
       reportToStderr(
-        `${PRODUCT_NAME} host: this box is not connected. Run ${HOST_COMMAND} connect, or the install command from Settings › Machines › Add a machine (${DEFAULT_INSTALL_COMMAND}), and approve the code it shows in ${PRODUCT_NAME}.`,
+        `${PRODUCT_NAME} host: this box is not connected. Run ${HOST_COMMAND} connect, or the install command from Settings › Your machines › Add a machine (${DEFAULT_INSTALL_COMMAND}), and approve the code it shows in ${PRODUCT_NAME}.`,
       );
       yield* hostDeviceWhen(stateRoot, Option.isSome);
 
@@ -251,6 +267,15 @@ const follow = (runtime: HostRuntime, releases: HostReleases | undefined) =>
       platform,
       releases,
       pid: process.pid,
+      vms: hostVms({
+        platform: runtime.os.platform,
+        route,
+        smolvm: path.join(installFolder, HOST_SMOLVM.FOLDER),
+        stateRoot,
+        home: os.homedir(),
+        uid: process.getuid?.() ?? 0,
+        log: SMOLVM_SERVE_LOG,
+      }),
     });
 
     if (ended === HOST_DAEMON_END.REMOVED) {
@@ -277,6 +302,12 @@ const serviceRunning = (runtime: HostRuntime) =>
       launchdLabel: process.env.XPC_SERVICE_NAME,
     });
   });
+
+const serveRouteOf = (service: HostService | undefined): SmolvmServeRoute => {
+  if (service === HOST_SERVICE.LAUNCH_AGENT) return SMOLVM_SERVE_ROUTE.LAUNCHD;
+
+  return service === HOST_SERVICE.UNIT ? SMOLVM_SERVE_ROUTE.SYSTEMD : SMOLVM_SERVE_ROUTE.CHILD;
+};
 
 const restartAsked = (service: HostService | undefined) =>
   service !== HOST_SERVICE.UNIT
@@ -353,7 +384,7 @@ const uninstallApart = (service: HostService | undefined) => {
 const removeItself = (service: HostService | undefined) =>
   Effect.gen(function* () {
     reportToStderr(
-      `${PRODUCT_NAME} host: this machine was removed in Settings › Machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
+      `${PRODUCT_NAME} host: this machine was removed in Settings › Your machines, so the host is uninstalling its service, state, and releases. Agent folders and this log are kept.`,
     );
 
     if (!(yield* uninstallApart(service))) {
@@ -373,9 +404,9 @@ const run = (runtime: HostRuntime, bundled: boolean) =>
       return 0;
     }
 
-    if (bundled) return yield* Effect.as(follow(runtime, undefined), 0);
+    if (bundled) return yield* Effect.as(follow(runtime, undefined, SMOLVM_SERVE_ROUTE.APP), 0);
     const service = yield* serviceRunning(runtime);
-    const ended = yield* follow(runtime, accountReleases());
+    const ended = yield* follow(runtime, accountReleases(), serveRouteOf(service));
 
     if (ended === HOST_DAEMON_END.UPDATED) yield* restartAsked(service);
 
@@ -527,6 +558,18 @@ const status = (runtime: HostRuntime, wait: boolean) =>
     );
   });
 
+const vmsReleased = <E, R>(released: Effect.Effect<void, E, R>) =>
+  released.pipe(
+    Effect.as(0),
+    Effect.catch((failure) =>
+      Effect.sync(() => {
+        process.stderr.write(`${PRODUCT_NAME} host: smolVM did not answer: ${String(failure)}\n`);
+
+        return 1;
+      }),
+    ),
+  );
+
 type HostServices = Layer.Success<typeof nodeServices>;
 
 function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServices> {
@@ -555,6 +598,10 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
   }
 
   if (command === COMMAND.LEAVE) return leave(runtime);
+
+  if (command === COMMAND.STOP_VMS) return vmsReleased(hostVmsStopped(runtime.stateRoot));
+
+  if (command === COMMAND.DELETE_VMS) return vmsReleased(hostVmsDeleted(runtime.stateRoot));
 
   if (command === COMMAND.STATUS) {
     const { values } = parseArgs({ args: [...rest], options: { wait: { type: "boolean" } } });
@@ -594,7 +641,7 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   return Effect.sync(() =>
     process.stderr.write(
-      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | version | uninstall [--keep-agents]\n",
+      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | version | uninstall [--keep-agents]\n",
     ),
   ).pipe(Effect.as(CONNECT_EXIT.USAGE));
 }

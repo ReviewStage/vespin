@@ -2,16 +2,19 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
@@ -54,6 +57,13 @@ const AGENT: ListedAgent = {
   turnId: null,
 };
 
+const MANAGER: ListedAgent = {
+  ...AGENT,
+  id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
+  title: "Release manager",
+  kind: AGENT_KIND.MANAGER,
+};
+
 const TASKS: ListedTasksView = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -69,7 +79,7 @@ const TASKS: ListedTasksView = {
       agents: { total: 1, working: 0, pullRequestTotal: 0 },
     },
   ],
-  taskAgents: [AGENT],
+  taskAgents: [AGENT, MANAGER],
 };
 
 function note(id: string, title: string, said: readonly number[]): InboxItem {
@@ -120,6 +130,56 @@ const SENDER: InboxItem = {
   updatedAt: 6_000,
 };
 
+const SLACK_THREAD = "https://slack.com/archives/C0123/p1700000000000100";
+
+const IN_SLACK = { slackMirrored: true, slackThreadUrl: SLACK_THREAD } as const;
+
+const APART = {} as const;
+
+function managerThread(
+  seq: number,
+  text: string,
+  slack: typeof IN_SLACK | typeof APART,
+): ManagerThreadView {
+  const id = `chat-${String(seq)}`;
+
+  return {
+    agentId: MANAGER.id,
+    rootId: id,
+    rootSeq: seq,
+    latestSeq: seq,
+    replyCount: 0,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: 7_000,
+    unread: true,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: {
+      agentId: MANAGER.id,
+      id,
+      seq,
+      clientKey: id,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text,
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 7_000,
+      editedAt: null,
+      ...slack,
+    },
+    replies: [],
+    askedEarlier: [],
+  };
+}
+
 function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
@@ -140,15 +200,7 @@ function drawnTitles(): readonly string[] {
   );
 }
 
-function foldOf(card: HTMLElement): HTMLElement {
-  const fold = card.querySelector<HTMLElement>("[data-feed-card-fold] button");
-
-  assert.ok(fold, "the card can be folded");
-
-  return fold;
-}
-
-function handInbox(items: readonly InboxItem[]): void {
+function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
   handState(
@@ -168,7 +220,7 @@ function handInbox(items: readonly InboxItem[]): void {
         failedRuns: [],
       },
       [LIVE_READ.INBOX_ITEMS]: itemsRead(items),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
     },
   );
 }
@@ -218,17 +270,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a window return lays new activity afresh in place, keeping a card the reader folded folded", async () => {
+test("a window return leaves the feed in the order the reader left it, though activity came in while away", async () => {
   handInbox([SUBJECT, BUTTON]);
 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
 
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
-  act(() => foldOf(cardTitled(BUTTON.title)).click());
-
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
 
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
   act(() => window.dispatchEvent(new Event("blur")));
@@ -240,14 +288,11 @@ test("a window return lays new activity afresh in place, keeping a card the read
 
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
-
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   act(() => window.dispatchEvent(new Event("focus")));
   await settleWindow();
 
-  assert.deepEqual(drawnTitles(), [SUBJECT.title, BUTTON.title]);
-  assert.equal(foldOf(cardTitled(BUTTON.title)).getAttribute("aria-expanded"), "false");
+  assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
@@ -263,4 +308,195 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   await settleWindow();
 
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
+});
+
+test("a card's title draws the agent its stored title mentions as its chip, keeping a leading number", async () => {
+  handInbox([
+    note(
+      "a1b2c3d4-0000-4000-8000-000000000004",
+      `1. Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about the sender`,
+      [7_000],
+    ),
+  ]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const title = cardTitled("about the sender").querySelector<HTMLElement>(".ui-feed-card-title");
+
+  assert.ok(title, "the card draws its title");
+  assert.match(title.textContent ?? "", /^1\. Ask .*Digest.* about the sender$/u);
+  assert.ok(
+    [...title.querySelectorAll("button, a, [role=button]")].some((press) =>
+      press.textContent?.includes("Digest"),
+    ),
+    "the mention stands as a chip that opens the agent",
+  );
+});
+
+test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
+  handInbox(
+    [SUBJECT],
+    [
+      managerThread(1, "Cut the release tonight?", IN_SLACK),
+      managerThread(2, "Hold the digest a day?", APART),
+    ],
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const slackLinks = (title: string) =>
+    [...cardTitled(title).querySelectorAll<HTMLAnchorElement>("a")].filter(
+      (link) => link.textContent === "Slack",
+    );
+
+  assert.deepEqual(
+    slackLinks("Cut the release tonight?").map((link) => link.href),
+    [SLACK_THREAD],
+  );
+  assert.deepEqual(slackLinks("Hold the digest a day?"), []);
+});
+
+test("the reader's own reply on a Manager's thread card offers Edit, which opens it in place", async () => {
+  const thread = managerThread(3, "Which branch ships tonight?", APART);
+  const words = "Ship main tonight.";
+
+  const reply = {
+    ...thread.root,
+    id: "chat-3-reply",
+    seq: 4,
+    clientKey: "chat-3-reply",
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: words,
+    threadRoot: thread.rootId,
+    createdAt: 7_500,
+  };
+
+  handInbox([SUBJECT], [{ ...thread, latestSeq: 4, replyCount: 1, replies: [reply] }]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const said = [...cardTitled(thread.root.text).querySelectorAll<HTMLElement>("p")].find(
+    (each) => each.textContent === words,
+  );
+
+  assert.ok(said, "the card draws the reader's reply");
+  act(() => {
+    said.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (item) => item.textContent === "Edit",
+  );
+
+  assert.ok(edit, "the reply's menu offers Edit");
+  act(() => edit.click());
+  await settleWindow();
+
+  assert.ok(
+    [...cardTitled(thread.root.text).querySelectorAll<HTMLElement>("[contenteditable=true]")].some(
+      (editor) => editor.textContent === words,
+    ),
+    "the reply opens in an editor holding its words",
+  );
+});
+
+test("Edit on the reader's answer on a Manager's thread card opens the ask's picks, though only the thread's read holds the ask", async () => {
+  const thread = managerThread(5, "Which branch ships tonight?", APART);
+  const root = { ...thread.root, id: "c0ffee05", clientKey: "c0ffee05" };
+  const asked = "e5a1c2d3-0000-4000-8000-000000000001";
+  const answered = "e5a1c2d3-0000-4000-8000-000000000002";
+  const answers = { ask: asked, reply: INBOX_REPLY.CHOSE, choices: ["main"] };
+
+  const item: InboxItem = {
+    ...note("e5a1c2d3-0000-4000-8000-000000000005", "Tonight's branch", []),
+    agentId: MANAGER.id,
+    key: root.id,
+    status: INBOX_STATUS.ANSWERED,
+    thread: [
+      {
+        id: asked,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: root.text,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "main" }, { label: "release-candidate" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+        createdAt: 7_000,
+      },
+      {
+        id: answered,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: "Ship main tonight.",
+        answers,
+        createdAt: 7_500,
+      },
+    ],
+    postedAt: 7_000,
+    updatedAt: 7_500,
+  };
+
+  const reply = {
+    ...root,
+    id: "c0ffee06",
+    seq: 6,
+    clientKey: "c0ffee06",
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: "Ship main tonight.",
+    threadRoot: root.id,
+    inboxMessageId: answered,
+    answers,
+    createdAt: 7_500,
+  };
+
+  handInbox(
+    [SUBJECT],
+    [{ ...thread, rootId: root.id, root, latestSeq: 6, replyCount: 1, replies: [reply] }],
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await layAppState(() => ({
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
+    },
+  }));
+  await settleWindow();
+
+  const said = [...cardTitled(root.text).querySelectorAll<HTMLElement>("p")].find(
+    (each) => each.textContent === reply.text,
+  );
+
+  assert.ok(said, "the card draws the reader's answer");
+  act(() => {
+    said.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await settleWindow();
+
+  const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (each) => each.textContent === "Edit",
+  );
+
+  assert.ok(edit, "the answer's menu offers Edit");
+  act(() => edit.click());
+  await settleWindow();
+
+  assert.match(
+    cardTitled(root.text).textContent ?? "",
+    /release-candidate/u,
+    "the editor offers the ask's other pick",
+  );
 });

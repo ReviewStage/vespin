@@ -66,6 +66,7 @@ export function TextButton({
   "aria-label"?: string | undefined;
   "aria-expanded"?: boolean | undefined;
   "aria-controls"?: string | undefined;
+  "aria-haspopup"?: ButtonHTMLAttributes<HTMLButtonElement>["aria-haspopup"];
   children: ReactNode;
 }): React.JSX.Element {
   const linkAddress = useLinkAddress(linkHref);
@@ -81,6 +82,7 @@ export function TextButton({
       aria-label={props["aria-label"]}
       aria-expanded={props["aria-expanded"]}
       aria-controls={props["aria-controls"]}
+      aria-haspopup={props["aria-haspopup"]}
       aria-describedby={props["aria-describedby"]}
       aria-keyshortcuts={props["aria-keyshortcuts"]}
       onPointerEnter={props.onPointerEnter}

@@ -9,6 +9,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
+import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -21,12 +22,25 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
+import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { DateTime, Duration, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
@@ -222,6 +236,210 @@ const postHogServer = fakeHttpClientLayer(async (url, init) => {
     : new Response("not found", { status: 404 });
 });
 
+const GMAIL = INTEGRATION_PROVIDER.GMAIL;
+
+const GMAIL_TOKEN = "fixture-gmail-access";
+
+const GMAIL_CONNECT = integrationConnectOf((provider) =>
+  provider === GMAIL
+    ? {
+        ...CONNECTOR_ASKED_NOTHING,
+        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN), expiresAt: Infinity }),
+      }
+    : { ...CONNECTOR_ASKED_NOTHING, configured: false },
+);
+
+const SEND_STATE = "bound-to-these-arguments";
+
+const SENT = {
+  content: [{ type: "text", text: "Sent." }],
+  structuredContent: { id: "sent-message" },
+};
+
+const GoogleParamsSchema = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  _meta: Schema.optionalKey(Schema.Unknown),
+  requestState: Schema.optionalKey(Schema.String),
+  inputResponses: Schema.optionalKey(Schema.Unknown),
+});
+
+const decodeRpc = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
+      method: Schema.String,
+      params: Schema.optionalKey(GoogleParamsSchema),
+    }),
+  ),
+);
+
+const GOOGLE_ASKS = new Map([
+  [
+    "send_message",
+    {
+      message: "Send an email to **sam@example.com**, outside your organization?",
+      title: "Allow Vespin to send this email?",
+      choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+    },
+  ],
+  [
+    "get_thread",
+    {
+      message: "This agent wants to read **Invoice** from an external user.",
+      title: "Allow Vespin to use get_thread?",
+      choices: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "DENY_ONCE"],
+    },
+  ],
+]);
+
+function googleAnswer(params: typeof GoogleParamsSchema.Type) {
+  const meta = JSON.stringify(params._meta ?? {});
+  const asks = GOOGLE_ASKS.get(params.name ?? "");
+
+  if (!meta.includes('"elicitation":{"form":{}}')) {
+    return { error: { code: -32021, message: "MissingRequiredClientCapability" } };
+  }
+
+  if (asks === undefined) return { error: { code: -32602, message: "Unknown tool" } };
+
+  if (params.requestState === undefined) {
+    return {
+      result: {
+        resultType: "input_required",
+        requestState: SEND_STATE,
+        inputRequests: {
+          approval_choice: {
+            method: "elicitation/create",
+            params: {
+              mode: "form",
+              message: asks.message,
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approval_choice: { type: "string", title: asks.title, enum: asks.choices },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+  }
+
+  const allowed =
+    params.requestState === SEND_STATE &&
+    asks.choices
+      .filter((choice) => choice !== "DENY_ONCE")
+      .some(
+        (choice) =>
+          JSON.stringify(params.inputResponses) ===
+          JSON.stringify({
+            approval_choice: { action: "accept", content: { approval_choice: choice } },
+          }),
+      );
+
+  return {
+    result: allowed
+      ? { resultType: "complete", ...SENT }
+      : { resultType: "complete", content: [{ type: "text", text: "Denied." }], isError: true },
+  };
+}
+
+const LISTED_PAGE = { resultType: "complete", ttlMs: 0, cacheScope: "public" } as const;
+
+const DISCOVERED = {
+  ...LISTED_PAGE,
+  supportedVersions: ["2025-06-18", "2026-07-28"],
+  capabilities: { tools: { listChanged: false } },
+  _meta: { "io.modelcontextprotocol/serverInfo": { name: "gmailmcp", version: "1" } },
+};
+
+const TOOLS_PAGE = {
+  ...LISTED_PAGE,
+  tools: [
+    {
+      name: "send_message",
+      inputSchema: { type: "object" },
+      outputSchema: { type: "object", properties: { id: { type: "string" } } },
+    },
+    { name: "get_thread", inputSchema: { type: "object" } },
+  ],
+};
+
+const GOOGLE_LISTED = new Map<string, object>([
+  ["server/discover", DISCOVERED],
+  ["tools/list", TOOLS_PAGE],
+]);
+
+function googleServer(calls: unknown[]) {
+  return fakeHttpClientLayer(async (url, init) => {
+    const request = decodeRpc(String(init.body));
+    const params = request.params ?? {};
+
+    if (url !== INTEGRATION[GMAIL].MCP_URL || request.method === "initialize") {
+      return new Response("not found", { status: 404 });
+    }
+
+    const headers = new Headers(init.headers);
+
+    if (
+      headers.get("mcp-method") !== request.method ||
+      (request.method === "tools/call" && headers.get("mcp-name") !== params.name)
+    ) {
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id: request.id ?? null,
+          error: { code: -32020, message: "Header mismatch" },
+        },
+        { status: 400 },
+      );
+    }
+
+    const listed = GOOGLE_LISTED.get(request.method);
+    const answer = listed === undefined ? googleAnswer(params) : { result: listed };
+
+    if (request.method === "tools/call") calls.push(params);
+
+    return Response.json({ jsonrpc: "2.0", id: request.id ?? null, ...answer });
+  });
+}
+
+function googleServices(calls: unknown[]) {
+  return Layer.mergeAll(NO_GITHUB, LOCAL_AGENT_ENVIRONMENT, GMAIL_CONNECT, googleServer(calls));
+}
+
+const ASK_TRIES = 30;
+
+function askedOf(member: { readonly userId: string; readonly agentId: string }) {
+  return Effect.gen(function* () {
+    for (let tries = 0; tries < ASK_TRIES; tries += 1) {
+      const asked = yield* listPendingApprovals(member.userId, member.agentId);
+
+      if (asked.length > 0) return asked;
+      yield* TestClock.adjust(Duration.seconds(1));
+    }
+
+    return assert.fail("Google's confirmation never reached the agent's approvals");
+  });
+}
+
+const decodeReplay = Schema.decodeUnknownSync(
+  Schema.Struct({
+    inputResponses: Schema.Struct({
+      approval_choice: Schema.Struct({
+        content: Schema.Struct({ approval_choice: Schema.String }),
+      }),
+    }),
+  }),
+);
+
+function replayedChoice(calls: readonly unknown[]): string {
+  return decodeReplay(calls[1]).inputResponses.approval_choice.content.approval_choice;
+}
+
+const sendInput = { to: ["sam@example.com"], subject: "Invitations are live" };
+
 function hearing(): Heard {
   return { calls: [], bearers: [] };
 }
@@ -386,5 +604,98 @@ it.layer(SUITE)("the integrations' door", (it) => {
       );
       assert.ok(keys.length > 0 && keys.every((key) => key === TRACKER_KEY));
     }),
+  );
+
+  it.effect(
+    "a Gmail call Google holds for confirmation runs once the member allows it in the agent's approval",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: unknown[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "send_message", sendInput, "toolu_send").pipe(
+            Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        const [ask] = yield* askedOf(member);
+        assert.equal(ask?.ask.toolUseId, "toolu_send");
+        assert.equal(ask?.ask.connection, GMAIL);
+        assert.equal(ask?.ask.title, "Allow Vespin to send this email?");
+        assert.equal(
+          ask?.ask.description,
+          "Send an email to sam@example.com, outside your organization?",
+        );
+
+        yield* answerApproval({
+          userId: member.userId,
+          agentId: member.agentId,
+          approvalId: ask?.id ?? "",
+          status: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+          at: yield* DateTime.nowAsDate,
+        });
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
+        assert.equal(replayedChoice(calls), "ALLOW_ONCE");
+      }),
+  );
+
+  it.effect(
+    "a Gmail read Google holds offers Google's own per-sender Always allow and hands that choice back to Google",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: unknown[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "get_thread", { id: "t1" }).pipe(
+            Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        const [ask] = yield* askedOf(member);
+        assert.ok(ask !== undefined && alwaysAllowOf(ask.ask) === ALWAYS_ALLOW.SENDERS);
+
+        yield* answerApproval({
+          userId: member.userId,
+          agentId: member.agentId,
+          approvalId: ask.id,
+          status: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+          at: yield* DateTime.nowAsDate,
+        });
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
+        assert.equal(replayedChoice(calls), "ALLOW_OWNER_ALWAYS");
+      }),
+  );
+
+  it.effect(
+    "a Gmail call Google holds for confirmation that no member answers runs nothing and says so",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: unknown[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "send_message", sendInput).pipe(
+            Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        yield* askedOf(member);
+        yield* TestClock.adjust(Duration.minutes(5));
+        const answered = yield* Fiber.join(called);
+
+        assert.ok(Result.isFailure(answered));
+        assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
+        assert.equal(calls.length, 1);
+        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+      }),
   );
 });

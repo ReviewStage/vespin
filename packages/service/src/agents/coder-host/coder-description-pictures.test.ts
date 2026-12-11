@@ -16,6 +16,7 @@ import { descriptionAttachmentOf } from "@repo/features/description-attachment-l
 import { descriptionSections } from "@repo/features/description-sections";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
+import { m4aBytes, mp4Padded } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { Base64 } from "effect/encoding";
 import { ACTION_RESULT_STATUS } from "../../core.js";
@@ -169,5 +170,22 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("edit_description's pictures", (
           [[agentId, 2]],
         );
       }),
+  );
+
+  it.effect("a sound clip of tens of MB is kept as the description's clip", () =>
+    Effect.gen(function* () {
+      const { owner, taskId, agentId } = yield* openAgentTask;
+      const sandbox = sandboxWith({ "clips/voice.m4a": mp4Padded(m4aBytes(), 10_000_000) });
+
+      const answer = yield* recordDescriptionEdit(
+        { userId: owner, taskId },
+        { agentId },
+        unparsedWire(pictureCall("clips/voice.m4a")),
+        0,
+        sandbox,
+      );
+
+      assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
+    }),
   );
 });

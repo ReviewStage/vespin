@@ -1,4 +1,9 @@
-import { AGENT_BOUNDS, type AgentAttachment, base64Bytes } from "@repo/features/agent-wire";
+import {
+  AGENT_BOUNDS,
+  base64Bytes,
+  inlineAttachmentsOf,
+  type MessageAttachment,
+} from "@repo/features/agent-wire";
 import { STATUS_TONE } from "@repo/ui";
 import { showToast } from "../toast.js";
 
@@ -10,7 +15,7 @@ const NO_ROOM = {
 
 export interface BoxHeld {
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 export type HeldUpdate = (next: (now: BoxHeld) => BoxHeld | undefined) => void;
@@ -32,8 +37,8 @@ export interface RefusedSend {
   readonly update: HeldUpdate;
 }
 
-function filesFit(files: readonly AgentAttachment[]): boolean {
-  const bytes = files.reduce((sum, file) => sum + base64Bytes(file.data), 0);
+function filesFit(files: readonly MessageAttachment[]): boolean {
+  const bytes = inlineAttachmentsOf(files).reduce((sum, file) => sum + base64Bytes(file.data), 0);
 
   return (
     files.length <= AGENT_BOUNDS.MAX_ATTACHMENTS && bytes <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES

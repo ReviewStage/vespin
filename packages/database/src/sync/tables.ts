@@ -7,6 +7,7 @@ import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -245,6 +246,10 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
 });
 
+export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
+  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
+});
+
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
@@ -339,6 +344,7 @@ export const deviceSync = defineSyncTable(device, {
     device.agyExecutable,
     device.capabilities,
     device.setupFailure,
+    device.vmsUnavailable,
     device.updateFailure,
     device.secretHash,
     device.lastSeenAt,
@@ -601,7 +607,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
-  ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
@@ -631,6 +636,7 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
     },
   ],
   log: LOG.EVERY,
+  logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
 export const attachmentSync = defineSyncTable(attachment, {
@@ -894,6 +900,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
+  agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,

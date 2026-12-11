@@ -7,7 +7,9 @@ ACCOUNT_STATE=".local/state/vespin-host"
 ACCOUNT_LINK=".local/bin/vespin-host"
 ACCOUNT_UNIT_FOLDER=".config/systemd/user"
 ACCOUNT_UNIT="vespin-host.service"
+ACCOUNT_SMOLVM_UNIT="vespin-host-smolvm.service"
 MAC_LABEL="dev.vespin.host.standalone"
+MAC_SMOLVM_LABEL="dev.vespin.host.standalone.smolvm"
 MAC_LOG_FOLDER="Library/Logs/Vespin Host"
 OWNED_AGENTS="owned-agents"
 AGENTS_FOLDER=".vespin/agents"
@@ -20,19 +22,20 @@ account_home() {
 }
 
 remove_user_unit() {
-  unit_file="$HOME/$ACCOUNT_UNIT_FOLDER/$ACCOUNT_UNIT"
-  systemctl --user disable --now "$ACCOUNT_UNIT" >/dev/null 2>&1 || true
-  standing="$(systemctl --user is-active "$ACCOUNT_UNIT" 2>/dev/null)" || true
+  unit="$1"
+  unit_file="$HOME/$ACCOUNT_UNIT_FOLDER/$unit"
+  systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+  standing="$(systemctl --user is-active "$unit" 2>/dev/null)" || true
   case "$standing" in
     inactive | failed | unknown) ;;
     "")
       if [ -e "$unit_file" ]; then
-        printf 'Could not reach the systemd of %s to stop %s, so nothing was removed. Run this again from a login of that account, over SSH or at its console, rather than through su or sudo.\n' "$(id -un)" "$ACCOUNT_UNIT" >&2
+        printf 'Could not reach the systemd of %s to stop %s, so nothing was removed. Run this again from a login of that account, over SSH or at its console, rather than through su or sudo.\n' "$(id -un)" "$unit" >&2
         exit 1
       fi
       ;;
     *)
-      printf 'Could not stop %s, so nothing was removed. Stop it with systemctl --user stop %s, then run this again.\n' "$ACCOUNT_UNIT" "$ACCOUNT_UNIT" >&2
+      printf 'Could not stop %s, so nothing was removed. Stop it with systemctl --user stop %s, then run this again.\n' "$unit" "$unit" >&2
       exit 1
       ;;
   esac
@@ -43,9 +46,10 @@ remove_user_unit() {
 }
 
 remove_launch_agent() {
-  keep_log="$1"
-  plist="$HOME/Library/LaunchAgents/$MAC_LABEL.plist"
-  agent="gui/$(id -u)/$MAC_LABEL"
+  label="$1"
+  keep_log="$2"
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  agent="gui/$(id -u)/$label"
   launchctl bootout "$agent" >/dev/null 2>&1 || true
   if launchctl print "$agent" >/dev/null 2>&1; then
     printf 'Could not stop Vespin host, so nothing was removed. Stop it with launchctl bootout %s, then run this again.\n' "$agent" >&2
@@ -89,8 +93,15 @@ uninstall_account() {
   fi
   kernel="$(uname -s)"
   case "$kernel" in
-    Darwin) remove_launch_agent "$keep_agents" ;;
-    *) remove_user_unit ;;
+    Darwin) remove_launch_agent "$MAC_LABEL" yes ;;
+    *) remove_user_unit "$ACCOUNT_UNIT" ;;
+  esac
+  if ! APP_HOST_STATE_ROOT="$HOME/$ACCOUNT_STATE" "$root/node/bin/node" "$root/lib/vespin-host.mjs" delete-vms; then
+    printf 'Could not delete the VMs Vespin host ran here; they stop with smolVM.\n' >&2
+  fi
+  case "$kernel" in
+    Darwin) remove_launch_agent "$MAC_SMOLVM_LABEL" "$keep_agents" ;;
+    *) remove_user_unit "$ACCOUNT_SMOLVM_UNIT" ;;
   esac
   left=no
   if APP_HOST_STATE_ROOT="$HOME/$ACCOUNT_STATE" "$root/node/bin/node" "$root/lib/vespin-host.mjs" leave; then
@@ -128,7 +139,7 @@ uninstall_account() {
   if [ "$left" = yes ]; then
     printf 'Vespin host is removed from this account and from Vespin.\n'
   else
-    printf 'Vespin host is removed from this account. Remove it in Settings › Machines too, if it is still listed.\n'
+    printf 'Vespin host is removed from this account. Remove it in Settings › Your machines too, if it is still listed.\n'
   fi
 }
 

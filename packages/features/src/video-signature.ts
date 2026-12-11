@@ -10,11 +10,7 @@ export type PlayableVideoType = (typeof PLAYABLE_VIDEO_TYPE)[keyof typeof PLAYAB
 
 export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VIDEO_TYPE));
 
-export const MAX_VIDEO_BYTES = 4_000_000;
-
-export const PHONE_VIDEO_BOUNDS = {
-  MAX_BYTES: MAX_VIDEO_BYTES,
-} as const;
+export const MAX_MEDIA_FILE_BYTES = 100_000_000;
 
 const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3] as const;
 
@@ -115,6 +111,8 @@ function docTypeOf(bytes: Uint8Array): string | undefined {
       let end = child.end;
 
       while (end > child.body && bytes[end - 1] === 0) end -= 1;
+
+      if (end - child.body > WEBM_DOC_TYPE.length) return undefined;
 
       return String.fromCharCode(...bytes.subarray(child.body, end));
     }

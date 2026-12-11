@@ -14,16 +14,19 @@ import {
 import {
   AGENT_ATTACHMENT_TYPE,
   agentQueueAnswerSchema,
+  attachmentUploadAnswerSchema,
   MANAGER_ROLE,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { noNetwork } from "@repo/wire/testing";
+import { mp4Bytes, noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
+import { vi } from "vitest";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
+  AGENT_ATTACHMENT_UPLOADS,
   AGENT_PICTURE,
   AGENT_QUEUE,
   type Answer,
@@ -145,6 +148,59 @@ it.layer(SUITE)("an agent's queue", (it) => {
 
         assert.deepEqual(handedFiles(agentSessions), ["spec.pdf"]);
       }),
+  );
+
+  it.effect("a queued video kept by upload is read by its id as the stored video, whole", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("BETTER_AUTH_SECRET", "fixture-auth-secret-of-thirty-two-characters");
+
+      const { agent, ask, fetch, owner, blobs } = yield* messagedAgent(fakeAgentSessions(), {
+        running: true,
+      });
+
+      const video = new Uint8Array(5_000_000);
+      video.set(mp4Bytes(4, 3));
+
+      const presigned = readAnswer(
+        attachmentUploadAnswerSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* ask(
+          request(AGENT_ATTACHMENT_UPLOADS, owner, {
+            method: "POST",
+            body: { mediaType: "video/mp4", byteCount: video.byteLength },
+          }),
+        ),
+      );
+
+      blobs.acceptUpload(presigned.url, "video/mp4", video);
+
+      const [message] = (yield* queueChanged(ask, owner, agent.id, {
+        change: QUEUE_CHANGE.ADD,
+        text: "Watch this.",
+        id: randomUUID(),
+        attachments: [
+          {
+            name: "Screen Recording.mov",
+            mediaType: "video/mp4",
+            upload: presigned.upload,
+            byteCount: video.byteLength,
+          },
+        ],
+      })).messages;
+
+      const fileId = message?.files?.[0]?.id;
+      assert.ok(fileId !== undefined, "the queue names the file by an id");
+
+      const asked = request(AGENT_PICTURE, owner, { id: agent.id, picture: fileId });
+      asked.headers.set("sec-fetch-mode", "cors");
+      const served = yield* fetch(asked);
+
+      assert.equal(served.status, HOSTED_HTTP_STATUS.OK);
+      assert.equal(
+        (yield* Effect.promise(() => served.arrayBuffer())).byteLength,
+        video.byteLength,
+      );
+    }),
   );
 
   const queuedBehindEndedTurn = (

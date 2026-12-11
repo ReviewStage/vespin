@@ -689,6 +689,7 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
+    attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),
@@ -750,6 +751,12 @@ function fakeService() {
         asked.push(`chatEdit:${agentId}:${messageId}:${request.text}`);
 
         return editAnswer;
+      }),
+    chatVersions: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatVersions:${agentId}:${messageId}`);
+
+        return { versions: [] };
       }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {

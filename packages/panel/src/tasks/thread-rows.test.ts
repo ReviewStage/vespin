@@ -113,6 +113,25 @@ const REFUSED = message("local-refused", UNSEQUENCED, {
   text: "And tag it.",
   createdAt: 1_800_000_000_004,
   refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  attachments: [
+    { name: "shot.png", mediaType: "image/png", url: "data:image/png;base64,AAAA" },
+    { name: "Screen Recording.mov", mediaType: "video/mp4", url: "" },
+    { name: "Screen Recording.mov", mediaType: "video/mp4", url: "" },
+  ],
+  uploads: [
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-first",
+      byteCount: 52_428_800,
+    },
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-second",
+      byteCount: 31_457_280,
+    },
+  ],
 });
 
 type ChatOlder = { readonly agentId: string; readonly before: number };
@@ -162,7 +181,7 @@ async function drawn(rows: readonly Message[]): Promise<ThreadRows<ChatOlder>[]>
   return draws;
 }
 
-test("a Manager's chat draws its kept messages newest first, a queued send as pending and a refused one as failed", async () => {
+test("a Manager's chat draws its kept messages newest first, a queued send as pending and a refused one as failed with the files it sends again", async () => {
   fakeActPort({
     [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined),
   });
@@ -184,6 +203,21 @@ test("a Manager's chat draws its kept messages newest first, a queued send as pe
       { clientKey: "key-refused", failed: true },
     ],
   );
+  assert.deepEqual(chat?.sending?.[1]?.attachments, [
+    { name: "shot.png", mediaType: "image/png", data: "AAAA" },
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-first",
+      byteCount: 52_428_800,
+    },
+    {
+      name: "Screen Recording.mov",
+      mediaType: "video/mp4",
+      upload: "signed-second",
+      byteCount: 31_457_280,
+    },
+  ]);
   assert.equal(chat?.before, 1);
 });
 

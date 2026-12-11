@@ -748,9 +748,6 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    move: signedIn.move.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-    }),
     rewind: signedIn.rewind.effect(function* ({ input, context }) {
       return {
         agent: yield* inSandbox(

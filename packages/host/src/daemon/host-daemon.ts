@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { HostedDeviceAgentClient } from "@repo/features";
-import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_CAPABILITY,
+  DEVICE_PLATFORM,
+  type DeviceVmsUnavailable,
+} from "@repo/features/device-agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Clock, Effect, Layer, Option, SubscriptionRef } from "effect";
+import { Clock, Effect, Layer, Option, type Scope, SubscriptionRef } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { composeLocalAgents } from "../compose-local-agents.js";
 import { LocalAgentPlatform, type LocalAgentPlatformSeam, Reporter } from "../effect/seams.js";
@@ -12,8 +16,12 @@ import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
+import type { HostVms, HostVmsServices } from "./host-vms.js";
 
-export const HOST_DAEMON_END = { REMOVED: "removed", UPDATED: "updated" } as const;
+export const HOST_DAEMON_END = {
+  REMOVED: "removed",
+  UPDATED: "updated",
+} as const;
 
 export interface HostDaemonOptions {
   readonly stateRoot: string;
@@ -22,6 +30,19 @@ export interface HostDaemonOptions {
   readonly platform: LocalAgentPlatformSeam;
   readonly releases?: HostReleases | undefined;
   readonly pid: number;
+  readonly vms: Effect.Effect<HostVms, never, Scope.Scope | HostVmsServices>;
+}
+
+function vmsReported(
+  platform: LocalAgentPlatformSeam,
+  unavailable: DeviceVmsUnavailable | undefined,
+): LocalAgentPlatformSeam {
+  return unavailable === undefined
+    ? {
+        ...platform,
+        deviceCapabilities: [...platform.deviceCapabilities, DEVICE_CAPABILITY.RUNS_VMS],
+      }
+    : { ...platform, deviceVmsUnavailable: unavailable };
 }
 
 export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOptions) {
@@ -48,6 +69,8 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           : yield* hostUpdate({ releases, version: options.version, target });
 
       const working = yield* SubscriptionRef.make(false);
+      const vms = yield* options.vms;
+      const probed = vmsReported(platform, vms.unavailable);
 
       if (platform.devicePlatform === DEVICE_PLATFORM.DARWIN) {
         yield* Effect.forkScoped(
@@ -70,16 +93,16 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         update: update?.follower,
         working,
       }).pipe(
-        Effect.provide(Layer.succeed(LocalAgentPlatform, platform)),
+        Effect.provide(Layer.succeed(LocalAgentPlatform, probed)),
         Effect.updateService(HttpClient.HttpClient, standing.client),
       );
 
       return yield* Effect.andThen(
         composer.lifetime,
-        Effect.race(
+        Effect.raceAll([
           Effect.as(standing.secretRefused, HOST_DAEMON_END.REMOVED),
           Effect.as(update?.ended ?? Effect.never, HOST_DAEMON_END.UPDATED),
-        ),
+        ]),
       );
     }),
   );

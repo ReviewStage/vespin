@@ -1872,7 +1872,7 @@ const TURN_CHANGES_WORDS = {
   GONE: "These changes are no longer available.",
   GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",
   EMPTY: "This turn changed no files.",
-  TRUNCATED: "Only the first files are shown; this turn changed more.",
+  TRUNCATED: "This turn's changes are too large to show whole; some files or lines are left out.",
 } as const;
 
 const NO_TURN_FILES: readonly AgentChangedFile[] = [];

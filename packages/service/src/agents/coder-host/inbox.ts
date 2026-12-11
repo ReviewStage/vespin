@@ -48,6 +48,7 @@ import {
 } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -82,6 +83,7 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.js";
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
@@ -104,7 +106,7 @@ import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
-const MAX_VIDEO_MB = (INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000).toFixed(1);
+const MAX_VIDEO_MB = MAX_MEDIA_FILE_BYTES / 1_000_000;
 
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
@@ -1160,8 +1162,13 @@ function postReady(
     );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { item, replaced } = posted.success;
+    const { item, replaced, waitedOn } = posted.success;
     const { taskId } = agent;
+
+    if (waitedOn !== null && waitedOn !== item.waitsOn?.userId) {
+      yield* refreshLiveActivitiesAfterResponse([waitedOn]);
+    }
+
     yield* afterResponse(
       "a thread's push",
       pushThreadPost({

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
@@ -8,6 +9,7 @@ import {
   AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
+  type AgentTurn,
 } from "@repo/features/agent-wire";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -24,11 +26,12 @@ import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
-import { fakeActPortCalls } from "../testing/app-bridge.js";
+import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -616,7 +619,7 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
   );
 });
 
-test("a Manager's message it edited says (edited), as a member's edited message does", async () => {
+test("a Manager's message it edited says (edited), whose press opens on the newest version's changed words and an arrow key steps to the original", async () => {
   installScrollIntoView();
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
@@ -649,7 +652,112 @@ test("a Manager's message it edited says (edited), as a member's edited message 
   );
   await settle();
 
-  const text = container.textContent ?? "";
-  assert.ok(text.includes("Edit test C"), text);
-  assert.ok(text.includes(CHAT_EDIT_WORDS.EDITED), text);
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_CHAT_VERSIONS]: () =>
+      Promise.resolve({ versions: [{ text: "Edit test B", writtenAt: 2_000 }] }),
+  });
+
+  const edited = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.EDITED,
+  );
+
+  assert.ok(edited !== undefined, container.innerHTML);
+  await act(async () => edited.click());
+  await settle();
+
+  const dialog = document.querySelector("[role=dialog]");
+
+  const marked = () => ({
+    struck: [...(dialog?.querySelectorAll("del") ?? [])].map((word) => word.textContent),
+    added: [...(dialog?.querySelectorAll("ins") ?? [])].map((word) => word.textContent),
+  });
+
+  assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
+
+  const newest = document.activeElement;
+
+  assert.ok(newest instanceof HTMLElement && newest.closest(".ui-edit-history-version") !== null);
+  await act(async () =>
+    newest.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
+  );
+  await settle();
+
+  assert.deepEqual(
+    { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
+    { struck: [], added: [], words: "Edit test B" },
+  );
+});
+
+test("a connection's call a member answered stands while its turn works, a follow-up queued behind it included, and folds once the turn ends for good", async () => {
+  installScrollIntoView();
+  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID] } } } });
+  pushedTranscripts(() => []);
+
+  const ask = {
+    id: "6a1f0c47-2d0e-4a51-9f1e-0c1c7a3b9e10",
+    toolUseId: "call-search",
+    toolName: "mcp__gmail__search_threads",
+    title: "Search your mail?",
+    input: { query: "billing" },
+    askedAt: 1_500,
+    connection: "gmail",
+  };
+
+  const turnOf = (id: string, queuedAt: number, status: TurnStatus): AgentTurn => ({
+    id,
+    queuedAt,
+    status,
+  });
+
+  const working = (
+    turn: AgentTurn,
+    pendingApprovals: readonly AgentPendingApproval[],
+  ): AgentSummary => ({
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    turnId: turn.id,
+    turn,
+    pendingApprovals,
+  });
+
+  const first = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e01";
+  const followUp = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e02";
+  const second = "0b7f3c2e-5d41-4c8a-9e2f-1a6b7c8d9e03";
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  const draw = async (agent: AgentSummary) => {
+    await act(async () =>
+      root.render(
+        withQueryClient(
+          createElement(ManagerChatTab, {
+            agent,
+            control: agentsControl({ agents: [agent] }),
+            shown: true,
+          }),
+        ),
+      ),
+    );
+    await settle();
+  };
+
+  await draw(working(turnOf(first, 1_000, TURN_STATUS.RUNNING), [ask]));
+  assert.ok((container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
+
+  await draw(working(turnOf(followUp, 2_000, TURN_STATUS.QUEUED), []));
+  assert.ok((container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
+
+  await draw({
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.COMPLETED,
+    turn: turnOf(followUp, 2_000, TURN_STATUS.SETTLED),
+    pendingApprovals: [],
+  });
+  assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
+
+  await draw(working(turnOf(second, 3_000, TURN_STATUS.RUNNING), []));
+  assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });

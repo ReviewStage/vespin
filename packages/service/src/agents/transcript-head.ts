@@ -1,3 +1,4 @@
+import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import type { Agent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
@@ -6,6 +7,7 @@ import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { agentName } from "@repo/features/model-label";
 import { Clock, Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
@@ -42,7 +44,7 @@ export function transcriptHeadOfPage(page: TranscriptPage, title: string | null)
   };
 }
 
-export const standingCallsOf = (userId: string, agentId: string) =>
+const standingCallsOf = (userId: string, agentId: string) =>
   Effect.map(listStandingVoiceCalls(userId, agentId), (rows) =>
     rows.length === 0
       ? undefined
@@ -53,6 +55,31 @@ export const standingCallsOf = (userId: string, agentId: string) =>
             startedAt: row.startedAt.getTime(),
           })),
         },
+  );
+
+const messageReactionsOf = (readerId: string, agentId: string) =>
+  Effect.map(readAgentMessageReactions(readerId, agentId), (rows) =>
+    rows.length === 0
+      ? undefined
+      : {
+          reactions: rows.map((row) => ({
+            messageId: row.lineId,
+            kind: row.kind,
+            emoji: row.emoji,
+            agentId: row.reactorAgentId,
+            name: agentName({ title: row.reactorTitle, model: row.reactorModel }),
+            model: row.reactorModel,
+            ...(row.reactorFace === null ? undefined : { face: row.reactorFace }),
+          })),
+        },
+  );
+
+export const agentBesideOf = (readerId: string, agentId: string) =>
+  Effect.map(
+    Effect.all([standingCallsOf(readerId, agentId), messageReactionsOf(readerId, agentId)], {
+      concurrency: "unbounded",
+    }),
+    ([calls, reactions]) => ({ ...calls, ...reactions }),
   );
 
 export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -67,7 +94,7 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
       {
         head: transcriptHeadOf(target, CODER_TOOL_SET, standing, agent),
         rewound: readRewoundRevision(target),
-        calls: standingCallsOf(userId, agent.id),
+        calls: agentBesideOf(userId, agent.id),
       },
       { concurrency: "unbounded" },
     ),

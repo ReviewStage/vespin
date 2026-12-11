@@ -79,7 +79,7 @@ export const ASK_GLYPH = {
   [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
   [INBOX_ASK.DO]: GLYPH.DO,
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
-} as const satisfies Record<InboxAsk["type"], Glyph>;
+} as const satisfies Record<Exclude<InboxAsk["type"], typeof INBOX_ASK.SETUP>, Glyph>;
 
 export const ROW_MARK = {
   BARE: "bare",
@@ -147,8 +147,6 @@ export type AnswerField = {
   readonly recommended?: string | undefined;
   readonly maxLength?: number | undefined;
 };
-
-function heldStill(): void {}
 
 export type AskAct = {
   readonly label: string;
@@ -246,7 +244,7 @@ export function AskActs({
         look={look}
         selected={act.pressed === true}
         disabled={act.onPress === undefined}
-        onPress={act.onPress ?? heldStill}
+        onPress={act.onPress}
       />
     );
 

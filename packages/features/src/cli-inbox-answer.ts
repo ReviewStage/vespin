@@ -57,6 +57,8 @@ function formValues(
   return values;
 }
 
+const SETUP_ON_ITS_CARD = "A setup card is answered on its card in the app.";
+
 function answerOf(ask: InboxAsk, id: string, given: CliAnswerInput): CliAnswer {
   switch (ask.type) {
     case INBOX_ASK.DECIDE: {
@@ -120,6 +122,9 @@ function answerOf(ask: InboxAsk, id: string, given: CliAnswerInput): CliAnswer {
 
       return { text: "", answers: { ask: id, reply: INBOX_REPLY.SUBMITTED, values } };
     }
+
+    case INBOX_ASK.SETUP:
+      return { refusal: SETUP_ON_ITS_CARD };
   }
 }
 

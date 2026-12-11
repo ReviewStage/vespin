@@ -36,6 +36,8 @@ import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { runEditChat } from "./manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -229,6 +231,95 @@ it.layer(getTestDB())("chat_edit", (it) => {
             words: [Option.some("On it"), Option.some("On it"), Option.some("On it")],
           },
         );
+      }),
+  );
+
+  it.effect(
+    "a member's reply carrying a video kept by upload is shared in its Slack thread from storage",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, manager } = yield* openChat;
+        const calls: SlackCall[] = [];
+        const completed: unknown[] = [];
+        const sent: number[] = [];
+        const blobs = memoryBlobStore();
+        const video = new Uint8Array(6_000_000);
+
+        const api: SlackWebApi = (method, args) => {
+          switch (method) {
+            case "files.getUploadURLExternal":
+              return Effect.succeed({
+                ok: true,
+                upload_url: "https://files.slack.test/1",
+                file_id: "F1",
+              });
+            case "files.completeUploadExternal":
+              completed.push(JSON.parse(args.files ?? "[]"));
+
+              return Effect.succeed({ ok: true, files: [{ id: "F1" }] });
+            case "files.info":
+              return Effect.succeed({
+                ok: true,
+                file: {
+                  shares: { public: { [SLACK_THREAD.channelId]: [{ ts: "1700000000.000300" }] } },
+                },
+              });
+            default:
+              return recordedSlack(calls)(method, args);
+          }
+        };
+
+        const transfer = slackFileTransferFake({}, (_url, body) =>
+          Effect.sync(() => void sent.push(body.byteCount)),
+        );
+
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        yield* recordSlackAgentThread({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* written(manager, "r0r0r0r0", { person: owner });
+        yield* claimSlackThreadChatRoot({
+          organizationId: workspaceId,
+          ...SLACK_THREAD,
+          agentId: manager.id,
+          root: "r0r0r0r0",
+        });
+        blobs.objects.set("attachments/kept-video", {
+          bytes: video,
+          contentType: "video/mp4",
+          etag: '"1"',
+        });
+
+        yield* postChatReplyToSlack(manager, "r0r0r0r0", "Watch the recording.", {
+          member: "Ada Lovelace",
+          attachments: [
+            {
+              name: "recording.mov",
+              mediaType: "video/mp4",
+              data: "",
+              stored: {
+                id: "kept-video",
+                blobKey: "attachments/kept-video",
+                byteCount: video.byteLength,
+              },
+            },
+          ],
+        }).pipe(
+          Effect.provide(Layer.succeed(SlackBot, slackBotOver(api, transfer))),
+          Effect.provide(blobs.layer),
+        );
+
+        assert.deepEqual(sent, [video.byteLength]);
+        assert.deepEqual(completed, [[{ id: "F1", title: "recording.mov" }]]);
       }),
   );
 

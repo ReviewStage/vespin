@@ -124,7 +124,7 @@ type ButtonProps = {
   readonly destructive?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
-  readonly onPress: () => void;
+  readonly onPress?: (() => void) | undefined;
 };
 
 const FILLED_LOOKS: ReadonlySet<ButtonLook> = new Set([
@@ -174,7 +174,7 @@ export function Button(props: ButtonProps) {
           }
         : actContent(label, symbol))}
       role={props.destructive === true ? "destructive" : "default"}
-      onPress={props.onPress}
+      {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
         ...lookModifiers(look, colors, accent, filled),
         controlSize(size),

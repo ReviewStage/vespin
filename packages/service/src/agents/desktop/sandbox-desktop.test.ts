@@ -1,0 +1,98 @@
+import { describe, expect, it } from "@effect/vitest";
+import type { CommandRun } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { Effect } from "effect";
+import { FAKE_IMAGE } from "../../testing/agent-browser-fake.js";
+import { agentSandboxName } from "../agent-sandbox-open.js";
+import { DESKTOP_REFUSAL, DESKTOP_UNREACHABLE, sandboxDesktopOver } from "./sandbox-desktop.js";
+
+const SESSION = "wrun_desktop_fixture";
+
+const BUS = "unix:path=/tmp/dbus-fixture,guid=0123456789abcdef";
+
+function desktopAnswering(answer: CommandRun) {
+  const sandbox = memorySandbox({ run: () => answer });
+  sandbox.stand({ name: agentSandboxName(SESSION) });
+
+  return {
+    desktop: sandboxDesktopOver(sandbox.service, FAKE_IMAGE),
+    lastArg: () => sandbox.state.commands.at(-1)?.ask.args.at(-1),
+    ranCount: () => sandbox.state.commands.length,
+  };
+}
+
+const ok = (stdout: string): CommandRun => ({ exitCode: 0, stdout, stderr: "" });
+
+describe("sandbox desktop", () => {
+  it.effect.each([
+    ["started", true],
+    ["attached", false],
+  ] as const)("answers %s with the display's environment", ([word, started]) =>
+    Effect.gen(function* () {
+      const { desktop } = desktopAnswering(ok(`${word}\n${BUS}\n`));
+
+      const standing = yield* desktop.ensure(SESSION);
+
+      expect(standing.started).toBe(started);
+      expect(standing.environment).toEqual({
+        DISPLAY: ":78",
+        ELECTRON_DISABLE_SANDBOX: "1",
+        DBUS_SESSION_BUS_ADDRESS: BUS,
+      });
+    }),
+  );
+
+  it.effect("says the window manager did not start", () =>
+    Effect.gen(function* () {
+      const { desktop } = desktopAnswering({ exitCode: 5, stdout: "", stderr: "" });
+
+      const failure = yield* Effect.flip(desktop.ensure(SESSION));
+
+      expect(failure).toMatchObject({ reason: DESKTOP_UNREACHABLE.NO_WINDOW_MANAGER });
+    }),
+  );
+
+  it.effect.each([
+    ["cmd+shift+page_up", "ctrl+shift+Prior"],
+    ["Return", "Return"],
+    ["option+F4", "alt+F4"],
+    ["control+;", "ctrl+semicolon"],
+  ] as const)("presses %s as the keysym chord %s", ([key, chord]) =>
+    Effect.gen(function* () {
+      const { desktop, lastArg } = desktopAnswering(ok(""));
+
+      yield* desktop.pressKey(SESSION, key);
+
+      expect(lastArg()).toBe(chord);
+    }),
+  );
+
+  it.effect("refuses a key it does not know without running anything", () =>
+    Effect.gen(function* () {
+      const { desktop, ranCount } = desktopAnswering(ok(""));
+
+      const failure = yield* Effect.flip(desktop.pressKey(SESSION, "hyper+x"));
+
+      expect(failure).toMatchObject({ reason: DESKTOP_REFUSAL.UNKNOWN_KEY, subject: "hyper" });
+      expect(ranCount()).toBe(0);
+    }),
+  );
+
+  it.effect("lists windows with titles that hold spaces or nothing", () =>
+    Effect.gen(function* () {
+      const { desktop } = desktopAnswering(
+        ok(
+          "0x0040000c  0 3487   electron.Electron     sandbox Vespin — Task one\n" +
+            "0x00600003  0 0      N/A                   N/A\n",
+        ),
+      );
+
+      const windows = yield* desktop.listWindows(SESSION);
+
+      expect(windows).toEqual([
+        { id: "0x0040000c", pid: 3487, wmClass: "electron.Electron", title: "Vespin — Task one" },
+        { id: "0x00600003", pid: 0, wmClass: "N/A", title: "" },
+      ]);
+    }),
+  );
+});

@@ -596,7 +596,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
         },
       ),
     ],
-    { unread: true },
+    { unread: true, fromMessage: fromManagerChat(MANAGER_ASKED.INVITES) },
   ),
   item(2, AGENT.INVITES, "preview-migration", "Run the memberships migration on preview?", [
     agentSaid(
@@ -1038,11 +1038,16 @@ const AGENT_INBOXES = {
       "c81f0b37",
       "Merge #128 now?",
       [
-        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Merge now" }, { label: "Wait" }],
-          status: INBOX_ASK_STATUS.ANSWERED,
-        }),
+        agentSaid(
+          620,
+          114 * MINUTE,
+          "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Merge now" }, { label: "Wait" }],
+            status: INBOX_ASK_STATUS.ANSWERED,
+          },
+        ),
         adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
           ask: fixtureId(620),
           reply: INBOX_REPLY.CHOSE,
@@ -3030,7 +3035,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
+      text: "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
       attachments: [
         {
           id: FIXTURE_DIALOG_PICTURE_ID,
@@ -5314,6 +5319,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
+  [ACT_KIND.AGENTS_CHAT_VERSIONS]: ({ messageId }) => ({
+    versions:
+      messageId === MANAGER_ASKED.INVITES
+        ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
+        : [],
+  }),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

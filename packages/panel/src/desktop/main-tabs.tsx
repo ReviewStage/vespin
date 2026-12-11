@@ -2,9 +2,9 @@ import type { AgentFork } from "@repo/features/agent-fork-model";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentStatus,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, type NumberedAddress } from "@repo/features/link-grammar";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
@@ -21,7 +21,6 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
-  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -732,7 +731,6 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
-            mark={TABS_MARK.UNDERLINE}
             onMove={(from, to) => {
               const entry = strip[from];
 
@@ -843,7 +841,7 @@ export function MainTabContent({
   cards: TaskCards;
   onFork?: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   onSuggest?: SuggestDoor | undefined;
   threads?: AgentThreads | undefined;

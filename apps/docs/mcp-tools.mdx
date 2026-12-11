@@ -141,6 +141,7 @@ Creates a task you own, with a description to start from where given, and no age
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled`, required | Where the task stands: todo for work to start, backlog for work filed for later. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/&lt;workspace&gt;/person/&lt;id&gt;)`, or its address alone; a member of the task's workspace. null for no one. |
+| `manager` | string or null | The Manager the task is under, apart from its assignee, by its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1–2000 characters) |
 | `parentTaskId` | string | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace, whose repository it works in. Left out, it stands at the top. (1–64 characters) |
 | `subTaskIds` | array of string | Its sub-tasks (the tasks it is the parent of), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace with no parent yet, working in one repository with it, which it takes, so leave repository out. Left out, it has none. (up to 50 items) |
 | `blockedBy` | array of string | Its blocked-by (the tasks it waits on), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace, such as a sibling whose work comes first. Left out, it waits on none. (up to 50 items) |
@@ -148,7 +149,7 @@ Creates a task you own, with a description to start from where given, and no age
 
 ### update_task
 
-Changes a task's name, repository, status, priority, assignee, pin, section, parent, or blocks. Marking it done or canceled withdraws its open asks and archives its agents: idle ones at once, and working ones as their turns end. Moving it off done or canceled brings those agents back, but their asks stay withdrawn.
+Changes a task's name, repository, status, priority, assignee, Manager, pin, section, parent, or blocks. Marking it done or canceled withdraws its open asks and archives its agents: idle ones at once, and working ones as their turns end. Moving it off done or canceled brings those agents back, but their asks stay withdrawn.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -160,6 +161,7 @@ Changes a task's name, repository, status, priority, assignee, pin, section, par
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Where the task now stands. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/&lt;workspace&gt;/person/&lt;id&gt;)`, or its address alone; a member of the task's workspace. null for no one. |
+| `manager` | string or null | The Manager the task is under, apart from its assignee, by its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/&lt;workspace&gt;/agent/&lt;id&gt;)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1–2000 characters) |
 | `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. |
 | `parentTaskId` | string or null | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace working in the same repository, and neither this task nor one of its sub-tasks; where its agents run stays its own. null takes it out from under its parent, to stand at the top. |
 | `blockedBy` | object | Its blocked-by (the tasks it waits on), changed: tasks to add and tasks to take away, each a task of your workspace. |
@@ -185,6 +187,46 @@ Deletes a task for good. Its sub-tasks stay, moved to the top level. It stops no
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task to delete, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+
+### edit_description
+
+Edits a task's description as you: adds a point under a heading, or replaces text copied exactly from it, or deletes it. A call's notes land together or not at all, and every save is kept in the description's history.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `notes` | array of object, required | The notes to take, in order: `add` with the `section` heading to add under and its `text`, or `replace` with the `find` text copied exactly from the description and the `text` it becomes, empty to delete it. (up to 40 items) |
+
+### list_description_revisions
+
+The history of a task's description, newest first, 50 a page: each revision's number, its writer, and when it was made. Saves one writer makes one after another are one revision.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `before` | integer | The earlier a page answered, to read the next older page; leave it out for the newest. (at least 1) |
+
+### read_description_revision
+
+The whole description as it stood after one revision, cut at 40000 characters. Read the revision before it to see what it changed.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `taskId` | string, required | The task whose description's history to read, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `seq` | integer, required | The revision to read, by the number list_description_revisions answered. (at least 1) |
+
+### restore_description_revision
+
+Puts a revision back as the description's text. A restore that changes the text is kept as a revision of its own, so restoring the revision before it undoes it.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `taskId` | string, required | The task whose description to restore, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `seq` | integer, required | The revision to put back, by the number list_description_revisions answered. (at least 1) |
 
 ### create_section
 
@@ -328,7 +370,7 @@ Stops the agent's turn. Its work so far stands. Every stop also cancels a wakeup
 
 ### update_agent
 
-Changes an agent's title, model, effort, context window, pin, or MCP servers, or a Manager's face.
+Changes an agent's title, model, effort, context window, pin, or MCP servers, or a Manager's face or instructions.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -340,6 +382,7 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | `pinned` | boolean | Whether the member keeps it pinned in their sidebar, the pin theirs alone. |
 | `disabledServers` | array of string | The MCP servers switched off for the agent, by connection name, the whole list, which replaces the one standing; empty switches every server back on. Its next turn reads it. (up to 32 items) |
 | `face` | object | A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent. |
+| `instructions` | string | A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; empty clears them. Refused for a coding agent. (up to 20000 characters) |
 
 ### archive_agent
 
@@ -664,6 +707,17 @@ The comment threads on a task's description, or on one of its pages where you na
 | `page` | string | One of the task's pages, by the id a mention of it or a link to it names, to read its threads instead of the description's. (1–36 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
 
+### comment_on_description
+
+Starts a comment thread on words of a task's description, as you. Every agent of the task the comment mentions joins the thread and is sent it.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
+| `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
+| `quote` | string, required | The words of the description the thread stands on, copied exactly from the description as read_task reads it, as much as stands there exactly once. (1–2000 characters) |
+| `words` | string, required | The comment, in plain words, as the member's own: every member of the workspace reads it under the member's name. (up to 8000 characters) |
+
 ### reply_to_comment
 
 Replies in a thread. Every agent in it is sent the reply.
@@ -729,6 +783,15 @@ Lists a folder of a repository on GitHub.
 | `path` | string | The folder's path from the repository's root, such as src; the root where left out. (up to 1024 characters) |
 | `recursive` | boolean | true to list everything under the folder, each entry by its path from the folder; false or left out for the folder's own entries. |
 | `ref` | string, required | The branch or commit to read at: a branch by its name, such as the defaultBranch list_repositories answers, read at its head, or a commit by its full SHA, such as the head a pull request stands on. (1–255 characters) |
+
+### list_repository_skills
+
+The skills you can choose by name for an agent, as the composer's `/` list offers them: a repository's, then your enabled installed skills.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
+| `repository` | string | The repository whose skills lead the list, by its full name (owner/name); the member's installed skills alone where left out. (up to 140 characters) |
 
 ### read_github_issue
 
@@ -817,6 +880,52 @@ Deletes an environment variable. Owners and admins only.
 | --- | --- | --- |
 | `workspace` | string, required | The workspace whose environment variables to act on, by the slug list_workspaces answered. (1–48 characters) |
 | `name` | string, required | The variable's name: a letter or underscore, then letters, digits, and underscores, such as DATABASE_URL. (up to 256 characters) |
+
+## Skills
+
+### list_installed_skills
+
+The skills installed in the workspace that your agents load, as **Settings › Skills** lists them: the workspace's, then your personal ones.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+
+### read_installed_skill
+
+One installed skill: its whole SKILL.md, and every file it holds with its size.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `skillId` | string, required | The installed skill's id, as list_installed_skills answered it. |
+
+### preview_skill_install
+
+What installing from a source would install. It installs nothing.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+| `source` | string, required | What to install from, as the member would paste it into Add skill: a GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line naming one, or a skill's own SKILL.md text. (up to 131072 characters) |
+
+### install_skill
+
+Installs skills from a source for your agents. Call `preview_skill_install` first, and install only what you chose from it. Every skill asked is installed, or none is.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace whose skills to list or whose GitHub installation reads a source, by the slug list_workspaces answered. (1–48 characters) |
+| `source` | string, required | What to install from, as the member would paste it into Add skill: a GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line naming one, or a skill's own SKILL.md text. (up to 131072 characters) |
+| `scope` | `personal` \| `workspace`, required | Whose the skills are: personal, the member's alone in every workspace they belong to; or workspace, offered to the agents of every member of the workspace, never in the member's personal workspace. |
+| `install` | object, required | What to install, by the kind preview_skill_install answered for the source: source with the skills and the commit sha it answered, or text with the name and summary to install the skill by. |
+
+### remove_installed_skill
+
+Removes an installed skill with its files. Agents started afterwards no longer load it. You can remove your personal skills, and a workspace skill you installed; an owner or admin can remove any.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `skillId` | string, required | The installed skill's id, as list_installed_skills answered it. |
 
 ## Automations
 
@@ -1025,3 +1134,13 @@ Disconnects an app. Its access ends within 15 minutes.
 | Input | Type | Description |
 | --- | --- | --- |
 | `clientId` | string, required | The client, by the id list_mcp_clients answered. (1–2048 characters) |
+
+## Feedback
+
+### send_feedback
+
+Sends product feedback to the people who make Vespin, signed with your name and email and marked as sent by an agent.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `feedback` | string, required | What to tell the people who make Vespin, in plain words: what you were doing, which tool it was about, what got in the way, and what would have worked better. (1–8000 characters) |

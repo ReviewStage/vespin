@@ -192,6 +192,8 @@ export {
   MentionFoot,
 } from "./document-page.js";
 
+export { EditHistorySheet } from "./edit-history-sheet.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -217,13 +219,6 @@ export {
   type FeedReadFailure,
   type FeedSwipes,
 } from "./feed-card.js";
-
-export {
-  FEED_REPLIES_SHOWN,
-  type FeedCardBody,
-  type FeedThread,
-  feedCardBody,
-} from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -260,9 +255,11 @@ export { BUZZ, type Buzz, buzz } from "./haptics.js";
 
 export {
   HELD_ANSWER,
+  HELD_OFFER,
   type HeldAnswer,
   type HeldCall,
   HeldCallBanner,
+  type HeldOffer,
 } from "./held-call.js";
 
 export {
@@ -738,6 +735,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type EditedMessage,
   GAP_STANDING,
   type GapReads,
   type GapStanding,
