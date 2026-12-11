@@ -434,7 +434,7 @@ export function failedCallRefusal(failed: {
 }): HostedRefusal {
   if (failed.keyRefusal === KEY_REFUSAL.UNREADABLE) return HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE;
 
-  if (failed.keyRefusal === KEY_REFUSAL.MISSING) return HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING;
+  if (failed.keyRefusal !== undefined) return HOSTED_REFUSAL.AGENT_CREDENTIAL_MISSING;
 
   if (failed.planRefusal === PLAN_REFUSAL.UNREACHABLE) {
     return HOSTED_REFUSAL.AGENT_PLAN_UNREACHABLE;

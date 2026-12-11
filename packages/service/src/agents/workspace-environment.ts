@@ -1,3 +1,4 @@
+import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
@@ -11,6 +12,9 @@ import { takesPreviews, takesWorkspaceSetup } from "./machine/in-sandbox.js";
 import { PREVIEW_ORIGIN_VARIABLE } from "./terminal/preview-relay.js";
 
 const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
+
+const withoutHandoff = (sealed: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(sealed).filter(([name]) => name !== RUNNER_ENV.GATEWAY));
 
 function sealedEnvironmentOf(agent: Agent) {
   return Effect.gen(function* () {
@@ -53,6 +57,6 @@ export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) 
       { concurrency: "unbounded" },
     );
 
-    return { ...sealed, ...preview };
+    return { ...withoutHandoff(sealed), ...preview };
   });
 }

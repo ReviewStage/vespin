@@ -485,7 +485,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     );
 
     it.effect(
-      "a gateway's base URL is kept on its own account's key, unverified, and is cleared by a save without one",
+      "a gateway's base URL is kept on its own account's key, unverified even after a failed run, and is cleared by a save without one",
       () =>
         Effect.gen(function* () {
           const { owner, other } = yield* openAccounts;
@@ -518,6 +518,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             "…d",
             null,
             new Date(2),
+          );
+
+          yield* setPlanStatus(
+            owner,
+            ANTHROPIC,
+            API_KEY,
+            PROVIDER_KEY_STATUS.INVALID,
+            undefined,
+            new Date(2),
+            new Date(2),
+            id,
           );
 
           assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, API_KEY)), [
