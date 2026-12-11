@@ -43,11 +43,15 @@ env:
       - scrollUntilVisible:
           element: "Chief of Staff"
           direction: UP
+      - assertNotVisible: "Docs manager"
       - waitForAnimationToEnd
       - takeScreenshot: dms-unread-only
       - tapOn: "More"
       - tapOn: "Show"
       - tapOn: "All"
+      - extendedWaitUntil:
+          visible: "Docs manager"
+          timeout: 10000
       - scrollUntilVisible:
           element: "Release manager"
           direction: DOWN

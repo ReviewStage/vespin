@@ -58,11 +58,11 @@ const AGENTS = [
   listed("archived", 97, { archivedAt: 98 }),
 ];
 
-function dms(needsYou: ReadonlyMap<string, number>) {
+function dms(needsYou: ReadonlyMap<string, number>, chief: ListedAgent = CHIEF) {
   return dmsOf({
     agents: AGENTS,
     managers: [RELEASE, DOCS],
-    chief: CHIEF,
+    chief,
     readerId: READER.userId,
     needsYou,
     taskById: new Map([
@@ -92,8 +92,8 @@ it("counts the Chief and each row that is unread or waits on the reader", () => 
   }).toEqual({ unread: ["docs", "ledger"], ledgerNeedsYou: 2, unreadCount: 3 });
 });
 
-it("keeps the Chief first and only the unread rows when showing unread alone", () => {
-  const shown = dmsShown(dms(new Map([[LEDGER.id, 2]])), true);
+it("keeps the Chief first, even read, and only the unread rows when showing unread alone", () => {
+  const shown = dmsShown(dms(new Map([[LEDGER.id, 2]]), { ...CHIEF, readThrough: 95 }), true);
 
   expect(shown.map((row) => row.agent.title)).toEqual(["chief", "docs", "ledger"]);
 });
