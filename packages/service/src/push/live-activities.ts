@@ -753,6 +753,16 @@ function dueRecordedOn(
   });
 }
 
+const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
+  Effect.flatMap(SqlClient.SqlClient, (client) =>
+    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
+      Context.omit(client.transactionService)(context),
+    ),
+  );
+
+const armedFor = (userId: string, dueAt: number) =>
+  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
+
 function refreshedLiveActivity(
   userId: string,
   cause: LiveActivityCause,
@@ -788,26 +798,17 @@ function refreshedLiveActivity(
       pushed.map(({ next }) => next),
     );
 
-    const pulled =
-      followUp !== null && (yield* pullLiveActivityRefreshDue(userId, new Date(followUp)));
+    if (followUp !== null && (yield* pullLiveActivityRefreshDue(userId, new Date(followUp)))) {
+      yield* armedFor(userId, followUp);
+    }
 
     return {
-      dueAt: earliestOf([...nexts.map((next) => next.dueAt), followUp]),
-      moved: pulled || nexts.some((next) => next.moved),
+      dueAt: earliestOf(nexts.map((next) => next.dueAt)),
+      moved: nexts.some((next) => next.moved),
       wasDue: earliestOf(phones.map((phone) => phone.refreshDueAt?.getTime() ?? null)),
     };
   });
 }
-
-const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
-
-const armedFor = (userId: string, dueAt: number) =>
-  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
 
 function refreshedAndArmed(
   userId: string,

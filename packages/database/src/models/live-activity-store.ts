@@ -371,8 +371,13 @@ const pullOwnRefreshDue = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(liveActivity)
-        .set({ refreshDueAt: sql`least(${liveActivity.refreshDueAt}, ${dueAt})` })
-        .where(inArray(liveActivity.pushDeviceId, ownPhones(userId)))
+        .set({ refreshDueAt: dueAt })
+        .where(
+          and(
+            inArray(liveActivity.pushDeviceId, ownPhones(userId)),
+            or(isNull(liveActivity.refreshDueAt), gt(liveActivity.refreshDueAt, dueAt)),
+          ),
+        )
         .returning({ pushDeviceId: liveActivity.pushDeviceId }),
     ),
 });
