@@ -2680,14 +2680,12 @@ export function ManagerTaskRow({
   agent,
   asking,
   among = MANAGER_ROW_AMONG.OTHERS,
-  needsYou,
   unread = managerChatUnread(agent),
   fold,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
-  readonly needsYou?: number | undefined;
   readonly unread?: boolean | undefined;
   readonly fold?: RowFold | undefined;
 }) {
@@ -2711,7 +2709,6 @@ export function ManagerTaskRow({
         working: state === GLYPH_STATE.WORKING,
       }}
       unread={unread}
-      needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
@@ -2759,7 +2756,6 @@ export function AgentListRow({
       agent={agent}
       asking={asking}
       among={MANAGER_ROW_AMONG.MANAGERS}
-      needsYou={line.needsYou}
       unread={line.unread}
       fold={line.fold}
     />
@@ -2793,7 +2789,6 @@ function AgentLineRow({
         working: state === GLYPH_STATE.WORKING,
       }}
       unread={unread}
-      needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
