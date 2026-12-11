@@ -1951,17 +1951,24 @@ export interface OlderItemsPast {
   readonly id: string;
 }
 
-function accountOlderItems(reader: AccountItemsReader): SQL {
-  return and(itemVisibleTo(reader.userId), not(withinWindow(reader))) ?? sql`false`;
+function accountOlderItems(reader: AccountItemsReader, workspaceId?: string): SQL {
+  const inWorkspace =
+    workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId);
+
+  return and(itemVisibleTo(reader.userId), not(withinWindow(reader)), inWorkspace) ?? sql`false`;
 }
 
-function olderItemsPast(reader: AccountItemsReader, past: OlderItemsPast | undefined): SQL {
+function olderItemsPast(
+  reader: AccountItemsReader,
+  past: OlderItemsPast | undefined,
+  workspaceId: string | undefined,
+): SQL {
   const beyond =
     past === undefined
       ? undefined
       : sql`(${inboxItem.updatedAt}, ${inboxItem.id}) < (${past.updatedAt}::timestamptz, ${past.id}::uuid)`;
 
-  return and(accountOlderItems(reader), beyond) ?? sql`false`;
+  return and(accountOlderItems(reader, workspaceId), beyond) ?? sql`false`;
 }
 
 const OLDER_FIRST = [desc(inboxItem.updatedAt), desc(inboxItem.id)] as const;
@@ -1981,14 +1988,11 @@ export function accountOlderItemsPage(
   past: OlderItemsPast | undefined,
   workspaceId: string | undefined,
 ): InboxStoreEffect<OlderItemsPage> {
-  const inWorkspace =
-    workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId);
-
   const read = Database.use((db) =>
     db
       .select(OLDER_PLACE)
       .from(inboxItem)
-      .where(and(olderItemsPast(reader, past), inWorkspace))
+      .where(olderItemsPast(reader, past, workspaceId))
       .orderBy(...OLDER_FIRST)
       .limit(INBOX_OLDER_PAGE_SIZE + 1),
   );
@@ -2004,20 +2008,25 @@ export function accountOlderItemsPage(
   });
 }
 
-export function accountOlderItemsKeyed(reader: AccountItemsReader, keys: readonly string[]): SQL {
+export function accountOlderItemsKeyed(
+  reader: AccountItemsReader,
+  keys: readonly string[],
+  workspaceId: string | undefined,
+): SQL {
   return sql`${queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
-    .where(and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)))}`;
+    .where(and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader, workspaceId)))}`;
 }
 
 export function accountOlderItemsPageStatements(
   reader: AccountItemsReader,
   keys: readonly string[],
+  workspaceId: string | undefined,
 ) {
   return stampsAndItemsOf(
     reader,
-    and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)),
+    and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader, workspaceId)),
   );
 }
 

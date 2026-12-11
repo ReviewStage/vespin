@@ -46,16 +46,21 @@ function keysOf(pageKeys: string): readonly string[] {
 
 const encodeKeys = Schema.encodeSync(PageKeys);
 
+function namedWorkspace(workspaceId: string | undefined): string | undefined {
+  return workspaceId === undefined || workspaceId === "" ? undefined : workspaceId;
+}
+
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
   reads: [...new Set([...SCOPE_INBOX_READS, ...TASK_LIST_TABLES])],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) => {
     const reader = itemsReaderOf(params);
     const keys = keysOf(params.pageKeys);
+    const workspaceId = namedWorkspace(params.workspaceId);
 
     return {
-      ...accountOlderItemsPageStatements(reader, keys),
-      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys)),
+      ...accountOlderItemsPageStatements(reader, keys, workspaceId),
+      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys, workspaceId)),
     };
   },
   serve: (
@@ -80,7 +85,7 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
         accountOlderItemsPage(
           itemsReaderOf({ userId, ...window, wordless }),
           past.value,
-          workspaceId === "" ? undefined : workspaceId,
+          namedWorkspace(workspaceId),
         ),
       );
 
