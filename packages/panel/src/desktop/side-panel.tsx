@@ -251,6 +251,7 @@ import {
   type AddEntry,
   AddTabButton,
   CHOSEN_TAB_KEYS,
+  DoorsHead,
   DoorsTab,
   entryRow,
   HandTabActionsContext,
@@ -1511,14 +1512,34 @@ function PanelTabs({
     };
   };
 
+  const activityList =
+    activity?.slot && activity.onListed !== undefined
+      ? createPortal(
+          <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
+          activity.slot,
+        )
+      : null;
+
+  if (holder === SIDE_PANEL_HOLDER.INBOX) {
+    return (
+      <PanelTabsRow>
+        {activityList}
+        {chosen === undefined ? null : (
+          <DoorsHead
+            key={tabKey(chosen.tab)}
+            thing={PANEL_THING}
+            look={chosen.look}
+            doors={doorsOf(chosen, strip.indexOf(chosen))}
+            onShown={activity?.onShown}
+          />
+        )}
+      </PanelTabsRow>
+    );
+  }
+
   return (
     <PanelTabsRow>
-      {activity?.slot && activity.onListed !== undefined
-        ? createPortal(
-            <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
-            activity.slot,
-          )
-        : null}
+      {activityList}
       <TabStrip
         label="Panel"
         onMove={(from, to) => {
@@ -2385,6 +2406,14 @@ function FullScreenToggle({
   );
 }
 
+function PanelItemClose({ onClose }: { onClose: () => void }): React.JSX.Element {
+  return (
+    <Tooltip label={PANEL_ITEM_CLOSE} command={APP_COMMAND.CLOSE_TAB}>
+      <IconButton icon={<CloseIcon />} label={PANEL_ITEM_CLOSE} onClick={onClose} />
+    </Tooltip>
+  );
+}
+
 export interface SidePanelDrawing {
   panel: SidePanelControl | undefined;
   edge: ResizeEdgeHandle;
@@ -2494,7 +2523,14 @@ function SidePanelBody({
     );
   }, []);
 
-  const { tab } = panel;
+  const { tab, strip: openTabs, onClose: closeTab } = panel;
+  const single = holder === SIDE_PANEL_HOLDER.INBOX;
+
+  useEffect(() => {
+    if (!single || tab === undefined) return;
+
+    for (const other of openTabs) if (!sameTab(other, tab)) closeTab(other);
+  }, [single, tab, openTabs, closeTab]);
 
   const pullRequestNames = usePullRequestNames(taskId, workspaceId, panel.changes);
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
@@ -2735,7 +2771,10 @@ function SidePanelBody({
 
   const tabId = useId();
   const panelId = useId();
-  const wiring: PanelWiring | undefined = listing ? undefined : { tab: tabId, panel: panelId };
+
+  const wiring: PanelWiring | undefined =
+    listing || single ? undefined : { tab: tabId, panel: panelId };
+
   const openTerminal = useOpenTerminal(panel, noFocusMove);
   const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, panel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(taskId);
@@ -2788,6 +2827,11 @@ function SidePanelBody({
       holder={holder}
       banner={banner}
       switched={switched}
+      close={
+        !single || listing || tab === undefined ? undefined : (
+          <PanelItemClose onClose={closesPanel(() => closeTab(tab), panel)} />
+        )
+      }
       onLeavingHere={carryToAgent}
       head={
         <>
@@ -2857,10 +2901,10 @@ function SidePanelBody({
       ) : (
         <FindScope
           className="side-panel-content"
-          role="tabpanel"
+          role={single ? "region" : "tabpanel"}
           id={panelId}
           aria-label={label}
-          aria-labelledby={tabId}
+          aria-labelledby={single ? undefined : tabId}
           active={keys && focused && stripTabTakesFind(tab)}
           subject={{ task: taskId, tab }}
         >
@@ -2950,6 +2994,8 @@ const PANEL_THING = "Panel";
 
 const PANEL_LABEL = "Panel";
 
+const PANEL_ITEM_CLOSE = "Close";
+
 function PanelPhoneHead({
   back,
   title,
@@ -3023,6 +3069,7 @@ function PanelFrame({
   tabs,
   banner,
   switched = false,
+  close,
   head,
   onLeavingHere,
   children,
@@ -3036,6 +3083,7 @@ function PanelFrame({
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
+  close?: React.ReactNode;
   head?: React.ReactNode;
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
@@ -3077,6 +3125,7 @@ function PanelFrame({
           {tabs}
           <div ref={setBarRoom} className="contents" />
           {beside === null ? fullScreenToggle : null}
+          {close}
         </div>
         {head}
         {panel.fullScreen ? banner : null}

@@ -8,8 +8,19 @@ import { MoreButton, moreLabel } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
 import { wholeWordsHint } from "../tooltip/hint.js";
 
-const BAR =
-  "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground";
+export const PANE_BAR_FRAME = {
+  RULED: "ruled",
+  BARE: "bare",
+} as const;
+
+export type PaneBarFrame = (typeof PANE_BAR_FRAME)[keyof typeof PANE_BAR_FRAME];
+
+const BAR = {
+  [PANE_BAR_FRAME.RULED]:
+    "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground",
+  [PANE_BAR_FRAME.BARE]:
+    "ui-pane-bar-bare flex min-w-0 flex-auto items-center gap-control-gap font-sans text-caption text-muted-foreground",
+} as const satisfies Record<PaneBarFrame, string>;
 
 export const PANE_BAR_SIZE = {
   REGULAR: "regular",
@@ -99,6 +110,7 @@ type PaneBarHeading =
   | { readonly title?: never; readonly path?: ReactNode };
 
 export function PaneBar({
+  frame: barFrame = PANE_BAR_FRAME.RULED,
   size = PANE_BAR_SIZE.REGULAR,
   start,
   mark,
@@ -111,6 +123,7 @@ export function PaneBar({
   menu,
   end,
 }: PaneBarHeading & {
+  frame?: PaneBarFrame | undefined;
   size?: PaneBarSize | undefined;
   start?: ReactNode;
   mark?: ReactNode;
@@ -141,7 +154,7 @@ export function PaneBar({
   return (
     <header
       ref={frame}
-      className={cn(BAR, wrapped && WRAPPED)}
+      className={cn(BAR[barFrame], wrapped && WRAPPED)}
       data-wrapped={wrapped ? "true" : undefined}
       {...(menu === undefined ? undefined : drop.contextMenu())}
     >

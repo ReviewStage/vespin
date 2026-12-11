@@ -1289,7 +1289,8 @@ export function ShellPlaces(): React.JSX.Element {
 
   const agentPageShown = tasks.agentView.agentId !== undefined && !inboxOpen;
 
-  const panelToggle = (descriptionToggle || agentPageShown) && room !== SHELL_ROOM.NARROW;
+  const agentItemOpen = agentPageShown && tasks.sidePanel.strip.length > 0;
+  const panelToggle = (descriptionToggle || agentItemOpen) && room !== SHELL_ROOM.NARROW;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
