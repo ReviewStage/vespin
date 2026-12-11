@@ -14,6 +14,7 @@ const terminalContract = {
   openTerminal: agentsContract.openTerminal,
   renameTerminal: agentsContract.renameTerminal,
   endTerminal: agentsContract.endTerminal,
+  runActionOutput: agentsContract.runActionOutput,
   sandboxResume: agentsContract.sandboxResume,
 };
 
