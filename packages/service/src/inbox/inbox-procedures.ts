@@ -1,4 +1,4 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   readAgent,
@@ -69,7 +69,10 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import {
+  refreshItemWaitersAfterResponse,
+  refreshLiveActivitiesAfterResponse,
+} from "../push/live-activities.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   acknowledgeInboxItem,
@@ -147,11 +150,19 @@ function settledForAgent(agentId: string, itemId: string) {
 function waiterRefreshedAround<A, E, R>(
   itemId: string,
   write: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
+): Effect.Effect<A, E, R | DatabaseServices> {
   return Effect.gen(function* () {
-    const waiter = yield* inboxItemWaitsOn(itemId);
+    const waiter = yield* inboxItemWaitsOn(itemId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`an inbox item's waiter was not read: ${failure._tag}`),
+          Option.none<string>(),
+        ),
+      ),
+    );
+
     const written = yield* write;
-    yield* refreshLiveActivitiesAfterResponse([Option.getOrNull(waiter)]);
+    yield* refreshItemWaitersAfterResponse(itemId, Option.getOrNull(waiter));
 
     return written;
   });
