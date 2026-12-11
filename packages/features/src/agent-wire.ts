@@ -1506,6 +1506,8 @@ export type ReactionGroup = typeof reactionGroupSchema.Type;
 
 const editableSchema = EffectSchema.optionalKey(EffectSchema.Boolean);
 
+const editedAtSchema = EffectSchema.optionalKey(countedNumber);
+
 const reactionsSchema = arrayReadingKnown(reactionGroupSchema).check(
   EffectSchema.isMaxLength(Object.values(REACTION).length),
 );
@@ -1520,6 +1522,7 @@ const reviewThreadCommentSchema = EffectSchema.Struct({
   reactions: EffectSchema.optionalKey(reactionsSchema),
   subject: reactionSubjectSchema,
   editable: editableSchema,
+  editedAt: editedAtSchema,
 });
 
 const diffSideSchema = literalsReadingUnknown(Object.values(DIFF_SIDE), DIFF_SIDE.RIGHT);
@@ -1589,6 +1592,7 @@ const conversationEntrySchema = EffectSchema.Struct({
   reactions: EffectSchema.optionalKey(reactionsSchema),
   subject: reactionSubjectSchema,
   editable: editableSchema,
+  editedAt: editedAtSchema,
 });
 
 export type ConversationEntry = typeof conversationEntrySchema.Type;
@@ -1720,6 +1724,7 @@ export const agentOverviewConversationAnswerSchema = EffectSchema.Struct({
       ),
       descriptionReactions: EffectSchema.optionalKey(reactionsSchema),
       descriptionSubject: reactionSubjectSchema,
+      descriptionEditedAt: editedAtSchema,
       pendingReview: EffectSchema.optionalKey(
         EffectSchema.NullOr(
           EffectSchema.Struct({
@@ -1735,6 +1740,30 @@ export const agentOverviewConversationAnswerSchema = EffectSchema.Struct({
     }),
   ),
 });
+
+export const EDIT_HISTORY_BOUNDS = {
+  MAX_EDITS: 50,
+  MAX_TEXT_CHARS: 262_144,
+} as const;
+
+const contentEditSchema = EffectSchema.Struct({
+  text: EffectSchema.NullOr(
+    EffectSchema.String.check(EffectSchema.isMaxLength(EDIT_HISTORY_BOUNDS.MAX_TEXT_CHARS)),
+  ),
+  at: countedNumber,
+  by: EffectSchema.optionalKey(overviewName),
+  deletedBy: EffectSchema.optionalKey(overviewName),
+});
+
+export type ContentEdit = typeof contentEditSchema.Type;
+
+export const pullRequestEditHistoryAnswerSchema = EffectSchema.Struct({
+  edits: EffectSchema.Array(contentEditSchema).check(
+    EffectSchema.isMaxLength(EDIT_HISTORY_BOUNDS.MAX_EDITS),
+  ),
+});
+
+export type PullRequestEditHistory = typeof pullRequestEditHistoryAnswerSchema.Type;
 
 export type AgentOverviewConversation = NonNullable<
   (typeof agentOverviewConversationAnswerSchema.Type)["pullRequest"]

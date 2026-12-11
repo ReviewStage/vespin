@@ -6,6 +6,7 @@ import {
   type EditVersion,
   editHistoryVersions,
   editVersionChanges,
+  editVersionDeletedWords,
 } from "@repo/features/manager-chat-view";
 import { callHeading } from "@repo/features/time-format";
 import { useId, useRef, useState } from "react";
@@ -86,7 +87,7 @@ function VersionRow({
             as={ONE_LINE_ELEMENT.SPAN}
             end={ONE_LINE_END.FADE}
           >
-            {version.text}
+            {version.deleted === undefined ? version.text : CHAT_EDIT_WORDS.HISTORY_DELETED}
           </ClippedLine>
         }
         onClick={onPick}
@@ -164,7 +165,7 @@ function ChangedWords({
 }
 
 function versionHeading(by: string, version: EditVersion, original: boolean): string {
-  const when = `${by}, ${callHeading(version.writtenAt, Date.now())}`;
+  const when = `${version.by ?? by}, ${callHeading(version.writtenAt, Date.now())}`;
 
   return original ? `${CHAT_EDIT_WORDS.HISTORY_ORIGINAL} · ${when}` : when;
 }
@@ -191,6 +192,9 @@ function Shown({
   if (read.state !== EDIT_HISTORY_READ.READ) return <Note words={CHAT_EDIT_WORDS.HISTORY_FAILED} />;
 
   if (version === undefined) return <Note words={CHAT_EDIT_WORDS.HISTORY_NONE} />;
+
+  if (version.deleted !== undefined)
+    return <Note words={editVersionDeletedWords(version.deleted.by)} />;
 
   return <ChangedWords text={version.text} changes={editVersionChanges(versions, picked)} />;
 }

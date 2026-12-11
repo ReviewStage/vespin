@@ -451,6 +451,7 @@ export type PullRequestClient = Pick<
   HostedPullRequestClient,
   | "pullRequest"
   | "changes"
+  | "editHistory"
   | "overviewPullRequest"
   | "overviewChecks"
   | "overviewConversation"
@@ -2362,6 +2363,7 @@ function composed(
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
+    PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
     PULL_REQUESTS_ACTION: ({ request, ...key }) =>
       Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
