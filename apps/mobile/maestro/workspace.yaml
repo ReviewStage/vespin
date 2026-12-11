@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -37,11 +39,15 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: workspace-switched-tasks
 - runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Agents
-- waitForAnimationToEnd
-- takeScreenshot: workspace-switched-home
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+      - waitForAnimationToEnd
+      - takeScreenshot: workspace-switched-home
 - stopApp
 - launchApp:
     arguments:
