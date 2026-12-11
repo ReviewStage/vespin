@@ -2277,6 +2277,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const held = yield* writer.holdQueuedTurns(
           { userId, conversationId: agent.conversationId },
           new Date(failure.planResetsAt),
+          Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
         );
 
         return Result.isSuccess(held) && held.success.length > 0;
