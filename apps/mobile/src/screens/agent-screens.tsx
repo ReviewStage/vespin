@@ -110,6 +110,7 @@ import {
   Screen,
   SettingsForm,
   StackSubtitle,
+  sentByAgentIds,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -1142,6 +1143,7 @@ const AgentConversation = memo(function AgentConversation({
   useEffect(() => whole.ask(cuts), [whole, cuts]);
 
   const usagePause = useMemo(() => standsUsagePause(items), [items]);
+  const senders = useMemo(() => sentByAgentIds(items), [items]);
   const resetCredit = useResetCredit(transcript?.word?.payerSubscriptionId, usagePause);
 
   const inUse = useMemo(
@@ -1292,6 +1294,7 @@ const AgentConversation = memo(function AgentConversation({
     face: shown?.face,
     readerId,
     workspaceId: shown?.workspaceId,
+    senders,
   });
 
   useScreenActivity((workspaces) =>

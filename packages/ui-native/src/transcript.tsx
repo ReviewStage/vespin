@@ -1646,6 +1646,7 @@ export interface TranscriptWriters {
   };
   readonly reader: { readonly name: string; readonly userId: string | undefined };
   readonly faces: MessageFaces;
+  readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
 }
 
 interface RowDrawing {
@@ -2083,13 +2084,7 @@ function LineSaid({
     <View style={styles.message}>
       <MessageRow
         name={name ?? ""}
-        face={
-          <SenderFace
-            sender={{ name: name ?? "", manager: false, userId }}
-            faces={writers?.faces ?? NO_FACES}
-            size={MARK_SIZE.MESSAGE_FACE}
-          />
-        }
+        face={<SaidFace item={item} name={name ?? ""} userId={userId} writers={writers} />}
         address={item.senderAddress}
         opens={opens}
         stamp={item.stamp}
@@ -2141,6 +2136,38 @@ function LineSaid({
         <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </MessageRow>
     </View>
+  );
+}
+
+function SaidFace({
+  item,
+  name,
+  userId,
+  writers,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly name: string;
+  readonly userId: string | undefined;
+  readonly writers: TranscriptWriters | undefined;
+}) {
+  const agent = item.received ? item.agent : undefined;
+
+  if (agent === undefined) {
+    return (
+      <SenderFace
+        sender={{ name, manager: false, userId }}
+        faces={writers?.faces ?? NO_FACES}
+        size={MARK_SIZE.MESSAGE_FACE}
+      />
+    );
+  }
+
+  const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
+
+  return (
+    <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
+      <AgentTile harness={agent.harness} face={face} size={MARK_SIZE.MESSAGE_FACE} />
+    </FaceHost>
   );
 }
 
