@@ -15,12 +15,12 @@ import {
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  commandKeyshortcuts,
   dropBelowStart,
+  EllipsisIcon,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   Fill,
@@ -40,7 +40,6 @@ import {
   reachedKey,
   rovingItemIn,
   ScrollArea,
-  Shortcut,
   SidebarPlaces,
   SidebarRule,
   STATUS_TONE,
@@ -324,78 +323,86 @@ function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-function SidebarTasksRow({
-  current,
-  disabled,
-  onOpen,
-  onOpenInTab,
-  onPreload,
-}: {
-  current: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-  onOpenInTab: (() => void) | undefined;
-  onPreload: (() => void) | undefined;
-}): React.JSX.Element {
-  const preload = usePlacePreload(disabled ? undefined : onPreload);
+const MORE_WORDS = {
+  ROW: "More",
+  MENU: "More places",
+  TASKS: "Tasks",
+  AUTOMATIONS: "Automations",
+} as const;
 
-  return (
-    <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.BOARD} />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.TASKS)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.TASKS].chord} />}
-      disabled={disabled}
-      onPointerEnter={preload}
-      onClick={onOpen}
-      onOpenInTab={onOpenInTab}
-    >
-      Tasks
-    </NavItem>
-  );
-}
-
-function SidebarAutomationsRow({
-  current,
+function SidebarMoreRow({
+  inSight,
+  inTasks,
+  inAutomations,
   failed,
   running,
   disabled,
-  onOpen,
-  onOpenInTab,
+  onTasks,
+  onAutomations,
   onPreload,
 }: {
-  current: boolean;
+  inSight: boolean;
+  inTasks: boolean;
+  inAutomations: boolean;
   failed: boolean;
   running: number;
   disabled: boolean;
-  onOpen: () => void;
-  onOpenInTab: (() => void) | undefined;
+  onTasks: () => void;
+  onAutomations: () => void;
   onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const preload = usePlacePreload(disabled ? undefined : onPreload);
+  const menu = useMenu(inSight && !disabled);
+
+  const groups: (readonly MenuAction[])[] = [
+    [
+      {
+        label: MORE_WORDS.TASKS,
+        icon: <EntityGlyph kind={ENTITY_KIND.BOARD} />,
+        checked: inTasks,
+        command: APP_COMMAND.TASKS,
+        onSelect: onTasks,
+      },
+      {
+        label: MORE_WORDS.AUTOMATIONS,
+        icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
+        detail: running > 0 ? `${running} ${RUNNING_NOUN}` : undefined,
+        checked: inAutomations,
+        command: APP_COMMAND.AUTOMATIONS,
+        onSelect: onAutomations,
+      },
+    ],
+  ];
 
   return (
-    <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      count={{ value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING }}
-      mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.AUTOMATIONS)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.AUTOMATIONS].chord} />}
-      disabled={disabled}
-      onPointerEnter={preload}
-      onClick={onOpen}
-      onOpenInTab={onOpenInTab}
-    >
-      Automations
-    </NavItem>
+    <>
+      <NavItem
+        icon={<EllipsisIcon />}
+        current={inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
+        count={{ value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING }}
+        mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
+        disabled={disabled}
+        onPointerEnter={preload}
+        menu={menu.trigger(dropBelowStart)}
+      >
+        {MORE_WORDS.ROW}
+      </NavItem>
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={MORE_WORDS.MENU}
+          replayUnmasked
+          menu={menu.drawn}
+          groups={groups}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }
 
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldDraftsRow = memo(SidebarDraftsRow);
-const HeldTasksRow = memo(SidebarTasksRow);
-const HeldAutomationsRow = memo(SidebarAutomationsRow);
+const HeldMoreRow = memo(SidebarMoreRow);
 const HeldSidebarFoot = memo(SidebarFoot);
 
 interface PlaceDoors {
@@ -657,6 +664,12 @@ function SidebarColumn({
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
   const preloadAutomations = () => doors.current?.automations.preload();
+
+  const preloadMore = () => {
+    preloadBoard();
+    preloadAutomations();
+  };
+
   const preloadSettings = () => doors.current?.settings.preload();
 
   const openManager = (agentId: string, home?: string, landed?: () => void) =>
@@ -830,11 +843,8 @@ function SidebarColumn({
     onInboxInTab: inTab({ kind: LINK_DESTINATION.INBOX }),
     onDrafts: chosen(openDrafts),
     onBoard: chosen(openBoard),
-    onBoardInTab: inTab({ kind: LINK_DESTINATION.BOARD }),
-    onBoardPreload: preloadBoard,
     onAutomations: chosen(openAutomations),
-    onAutomationsInTab: inTab({ kind: LINK_DESTINATION.AUTOMATIONS }),
-    onAutomationsPreload: preloadAutomations,
+    onMorePreload: preloadMore,
     onSettings: chosen(() => onTabChange(PANEL_TAB.SETTINGS)),
     onSettingsPreload: preloadSettings,
     onSignOut,
@@ -859,21 +869,16 @@ function SidebarColumn({
           disabled={!tasks.signedIn}
           onOpen={placeDoors.onDrafts}
         />
-        <HeldTasksRow
-          current={inBoard}
-          disabled={!tasks.signedIn}
-          onOpen={placeDoors.onBoard}
-          onOpenInTab={placeDoors.onBoardInTab}
-          onPreload={placed ? placeDoors.onBoardPreload : undefined}
-        />
-        <HeldAutomationsRow
-          current={inAutomations}
+        <HeldMoreRow
+          inSight={overlay.inSight}
+          inTasks={inBoard}
+          inAutomations={inAutomations}
           failed={automationFailed}
           running={automationsRunning}
           disabled={!tasks.signedIn}
-          onOpen={placeDoors.onAutomations}
-          onOpenInTab={placeDoors.onAutomationsInTab}
-          onPreload={placed ? placeDoors.onAutomationsPreload : undefined}
+          onTasks={placeDoors.onBoard}
+          onAutomations={placeDoors.onAutomations}
+          onPreload={placed ? placeDoors.onMorePreload : undefined}
         />
       </SidebarPlaces>
       <SidebarRule />
