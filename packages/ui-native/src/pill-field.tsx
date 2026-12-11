@@ -73,6 +73,7 @@ interface PillFieldProps {
   readonly files?: ReadonlySet<string> | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
   readonly onPicturePress?: ((name: string) => void) | undefined;
+  readonly onPastePictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   readonly repository?: string | null | undefined;
   readonly placeholder?: string | undefined;
   readonly maxLines?: number | undefined;
@@ -93,6 +94,7 @@ export function PillField({
   files = NO_FILES,
   thumbnails = NO_THUMBNAILS,
   onPicturePress,
+  onPastePictures,
   repository = null,
   placeholder,
   maxLines,
@@ -240,8 +242,14 @@ export function PillField({
       placeholder={placeholder}
       maxLines={maxLines}
       editable={editable}
+      pastesPictures={onPastePictures !== undefined}
       testID={testID}
       onWords={onWords}
+      onPastePictures={({ nativeEvent }) => {
+        const unreadable = Math.max(0, nativeEvent.dropped - nativeEvent.uris.length);
+
+        if (nativeEvent.dropped > 0) onPastePictures?.(nativeEvent.uris, unreadable);
+      }}
       onHeight={({ nativeEvent }) => {
         onHeight?.(nativeEvent.height);
 

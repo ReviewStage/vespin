@@ -818,6 +818,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           files={pills?.files}
           thumbnails={pills?.thumbnails}
           onPicturePress={pills?.onPicturePress}
+          onPastePictures={props.onDropPictures}
           placeholder={placeholder}
           maxLines={lines}
           onAtWord={pills?.onAtWord}
@@ -1189,7 +1190,7 @@ function GlassComposer({
 
 type PageFieldProps = Pick<
   ComposerProps,
-  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk"
+  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk" | "onDropPictures"
 > & {
   readonly words: string;
   readonly onWords: (words: string) => void;

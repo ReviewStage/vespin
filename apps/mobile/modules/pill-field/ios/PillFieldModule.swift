@@ -7,7 +7,7 @@ public final class PillFieldModule: Module {
     Name("PillField")
 
     View(PillFieldView.self) {
-      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer")
+      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer", "onPastePictures")
 
       Prop("value") { (view: PillFieldView, value: ValueRecord) in
         view.take(joinedRuns(value.runs), seen: value.seen)
@@ -27,6 +27,10 @@ public final class PillFieldModule: Module {
 
       Prop("editable") { (view: PillFieldView, editable: Bool?) in
         view.editable = editable ?? true
+      }
+
+      Prop("pastesPictures") { (view: PillFieldView, pastes: Bool?) in
+        view.pastesPictures = pastes ?? false
       }
 
       Prop("offer") { (view: PillFieldView, json: String?) in
@@ -562,6 +566,15 @@ final class PillTextView: UITextView {
     field.copySelection()
   }
 
+  override func paste(_ sender: Any?) {
+    guard let field, isEditable, field.pasted(from: UIPasteboard.general) else { return super.paste(sender) }
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    let picture = action == #selector(paste(_:)) && isEditable && field?.pastesPictures == true
+    return (picture && UIPasteboard.general.hasImages) || super.canPerformAction(action, withSender: sender)
+  }
+
   override func cut(_ sender: Any?) {
     guard let field, selectedRange.length > 0, isEditable else { return super.cut(sender) }
     field.copySelection()
@@ -604,6 +617,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onFocusChange = EventDispatcher()
   let onPillPress = EventDispatcher()
   let onOffer = EventDispatcher()
+  let onPastePictures = EventDispatcher()
+
+  var pastesPictures = false
 
   private lazy var offerList: OfferController = {
     let list = OfferController()
@@ -1201,6 +1217,18 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     default:
       return
     }
+  }
+
+  func pasted(from board: UIPasteboard) -> Bool {
+    guard let plan = pastePlan(pastedItems(board)) else { return false }
+
+    if !plan.words.isEmpty { textView.insertText(plan.words) }
+    guard pastesPictures else { return true }
+
+    keepPastedPictures(plan, from: board) { [weak self] uris, pasted in
+      self?.onPastePictures(["uris": uris, "dropped": pasted])
+    }
+    return true
   }
 
   func copySelection() {
