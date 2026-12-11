@@ -145,22 +145,29 @@ final class FrameClock: NSObject {
 
 final class AxisPan: UIGestureRecognizer {
   static let decideDistance: CGFloat = 4
-  static let velocityWindow: TimeInterval = 0.1
+  static let velocityWindow: TimeInterval = 0.05
+  static let restBeforeLift: TimeInterval = 0.05
 
   private(set) var translation: CGFloat = 0
   private var start: CGPoint = .zero
   private weak var tracked: UITouch?
   private var samples: [(time: TimeInterval, x: CGFloat)] = []
   private var moved = false
+  private var liftedAt: TimeInterval?
 
   var onDown: (() -> Void)?
   var onLetGo: ((Bool) -> Void)?
 
   var velocity: CGFloat {
-    guard let last = samples.last else { return 0 }
-    let recent = samples.filter { last.time - $0.time <= AxisPan.velocityWindow }
-    guard let first = recent.first, last.time - first.time > 0.004 else { return 0 }
-    return (last.x - first.x) / CGFloat(last.time - first.time)
+    guard samples.count >= 2, let last = samples.last else { return 0 }
+    if let liftedAt, liftedAt - last.time > AxisPan.restBeforeLift { return 0 }
+    let moving = samples.count > 2 ? Array(samples.dropFirst()) : samples
+    let earlier = moving.dropLast()
+    guard let fallback = earlier.last else { return 0 }
+    let reference = earlier.first { last.time - $0.time <= AxisPan.velocityWindow } ?? fallback
+    let span = last.time - reference.time
+    guard span > 0 else { return 0 }
+    return (last.x - reference.x) / CGFloat(span)
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -196,7 +203,8 @@ final class AxisPan: UIGestureRecognizer {
     super.touchesEnded(touches, with: event)
     guard let touch = tracked, touches.contains(touch) else { return }
     let point = touch.location(in: view)
-    note(touch.timestamp, point.x)
+    liftedAt = touch.timestamp
+    if point.x != samples.last?.x { note(touch.timestamp, point.x) }
     translation = point.x - start.x
     state = moved ? .ended : .failed
   }
@@ -211,6 +219,7 @@ final class AxisPan: UIGestureRecognizer {
     super.reset()
     tracked = nil
     samples.removeAll()
+    liftedAt = nil
     translation = 0
     moved = false
     onLetGo?(began)

@@ -244,7 +244,7 @@ export default function GuardedScreens() {
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
           </Stack.Protected>
           <Stack.Protected guard={launchSwipeCard()}>
-            <Stack.Screen name="swipe-card" options={{ headerShown: true, title: "Swipe card" }} />
+            <Stack.Screen name="swipe-card" options={{ headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={launchSharePage()}>
             <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
