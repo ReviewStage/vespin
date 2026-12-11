@@ -88,6 +88,7 @@ export interface ShareService {
 
 export interface ShareSent {
   readonly failed: readonly string[];
+  readonly signedOut: boolean;
 }
 
 interface PlaceSent {
@@ -146,7 +147,7 @@ export function sendShare(
   service: ShareService,
 ): Effect.Effect<ShareSent, never, HttpClient.HttpClient> {
   if (token === undefined) {
-    return Effect.succeed({ failed: sends.map(({ to }) => to) });
+    return Effect.succeed({ failed: sends.map(({ to }) => to), signedOut: true });
   }
 
   const target = { serviceBaseUrl: service.origin, credential: fixedBearer(token) };
@@ -159,7 +160,7 @@ export function sendShare(
       concurrency: "unbounded",
     }).pipe(Effect.provideService(HttpClient.HttpClient, http));
 
-    return { failed: sent.filter(({ went }) => !went).map(({ to }) => to) };
+    return { failed: sent.filter(({ went }) => !went).map(({ to }) => to), signedOut: false };
   });
 }
 
@@ -167,8 +168,15 @@ export const SHARE_EXTENSION_WORDS = {
   SIGNED_OUT: `Open ${PRODUCT_NAME} and sign in to share from here.`,
   LEFT_OUT: "Some pictures couldn't be attached.",
   NOT_KEPT: `It didn't go, and it couldn't be saved for ${PRODUCT_NAME}. Try again.`,
+  SIGN_IN_AGAIN: `${PRODUCT_NAME} needs you to sign in again. Open it to send this from there.`,
   kept: (count: number) =>
     count === 1
       ? `It didn't go to one place. Open ${PRODUCT_NAME} to send it from there.`
       : `It didn't go to ${count} places. Open ${PRODUCT_NAME} to send it from there.`,
 } as const;
+
+export function shareKeptNote({ failed, signedOut }: ShareSent): string {
+  return signedOut
+    ? SHARE_EXTENSION_WORDS.SIGN_IN_AGAIN
+    : SHARE_EXTENSION_WORDS.kept(failed.length);
+}
