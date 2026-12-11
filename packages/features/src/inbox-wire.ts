@@ -15,6 +15,7 @@ import {
   AGENT_BOUNDS,
   type AgentAttachment,
   agentAttachmentsSchema,
+  fromMessageSchema,
   hasWordsOrFiles,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
@@ -997,6 +998,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   answeredBy: EffectSchema.optionalKey(memberRefSchema),
   closedReason: EffectSchema.optionalKey(EffectSchema.String),
   closedBy: EffectSchema.optionalKey(memberRefSchema),
+  fromMessage: optionalReadingUnknown(fromMessageSchema),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),

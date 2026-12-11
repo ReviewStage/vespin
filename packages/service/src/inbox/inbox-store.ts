@@ -19,6 +19,7 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
@@ -62,7 +63,12 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentAttachment,
+  type AgentKind,
+  fromMessageSchema,
+} from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
@@ -147,6 +153,7 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
+import { causeOfThread, linkCause } from "../agents/coder-host/from-message.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -413,6 +420,7 @@ const SETTLED_AT = sql<
 function inboxColumns(readerId: string) {
   return {
     ...INBOX_ITEM_COLUMNS,
+    fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
@@ -528,6 +536,7 @@ const InboxRowSchema = Schema.Struct({
   closedReason: Schema.NullOr(Schema.String),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
+  fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
   postedAt: InstantColumnSchema,
@@ -571,6 +580,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.closedBy === null || row.closedByName === null
         ? undefined
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
+      ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
@@ -599,6 +609,8 @@ const lockAgent = SqlSchema.findOneOption({
     id: Schema.String,
     organizationId: Schema.String,
     workspaceStep: Schema.String,
+    kind: Schema.Literals(Object.values(AGENT_KIND)),
+    conversationId: Schema.String,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -607,6 +619,8 @@ const lockAgent = SqlSchema.findOneOption({
           id: agentTable.id,
           organizationId: agentTable.organizationId,
           workspaceStep: AGENT_WORKSPACE_STEP,
+          kind: agentTable.kind,
+          conversationId: agentTable.conversationId,
         })
         .from(agentTable)
         .where(
@@ -1054,7 +1068,7 @@ function dropWordlessClose(agentId: string, key: string): InboxStoreEffect<void>
 
 const upsertItem = SqlSchema.findOne({
   Request: PostWriteSchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, revision: Schema.Number }),
   execute: (write) => {
     const posted = {
       version: INBOX_WIRE_VERSION,
@@ -1089,7 +1103,7 @@ const upsertItem = SqlSchema.findOne({
           set: { ...posted, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED },
           setWhere: itemMovesTo(write.status),
         })
-        .returning({ id: inboxItem.id }),
+        .returning({ id: inboxItem.id, revision: inboxItem.revision }),
     );
   },
 });
@@ -1773,6 +1787,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         closedBy: inboxItem.closedBy,
         closedByName: INBOX_ITEM_COLUMNS.closedByName,
         openAskMessageId: inboxItem.openAskMessageId,
+        fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
         touched: inboxItem.touched,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
@@ -2856,6 +2871,11 @@ interface LockedWorkspace {
   readonly workspaceStep: string;
 }
 
+interface LockedAgent extends LockedWorkspace {
+  readonly kind: AgentKind;
+  readonly conversationId: string;
+}
+
 function itemPlace(agent: InboxAgent, itemId: string): InboxItemPlace {
   return { kind: LINK_DESTINATION.INBOX_ITEM, agentId: agent.agentId, itemId };
 }
@@ -2967,9 +2987,26 @@ function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<
   );
 }
 
+function linkThreadToCause(
+  agent: InboxAgent,
+  locked: LockedAgent,
+  messageId: string,
+): InboxStoreEffect<void> {
+  const poster = {
+    id: agent.agentId,
+    userId: agent.userId,
+    conversationId: locked.conversationId,
+    kind: locked.kind,
+  };
+
+  return Effect.flatMap(causeOfThread(poster), (cause) =>
+    linkCause({ kind: ORIGIN_SUBJECT.MESSAGE, messageId }, cause),
+  );
+}
+
 function keepPost(
   agent: InboxAgent,
-  workspace: LockedWorkspace,
+  workspace: LockedAgent,
   post: PostWrite,
   now: Date,
 ): InboxStoreEffect<InboxThreadPosted> {
@@ -2978,7 +3015,7 @@ function keepPost(
   return Effect.gen(function* () {
     yield* dropWordlessClose(agent.agentId, post.key);
 
-    const { id: itemId } = yield* upsertItem({
+    const { id: itemId, revision } = yield* upsertItem({
       ...agent,
       organizationId,
       key: post.key,
@@ -3012,6 +3049,8 @@ function keepPost(
       withdrawnReason: null,
       withdrawnAt: null,
     });
+
+    if (revision === 1) yield* linkThreadToCause(agent, workspace, message.id);
 
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
