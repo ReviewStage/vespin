@@ -451,7 +451,6 @@ export interface ComposerEditorHandle extends EditorFormatting {
   readonly setInput: (input: ComposerInput) => void;
   readonly setAria: (aria: EditorAria) => void;
   readonly blur: () => void;
-  readonly focusAtEnd: () => void;
   readonly composing: () => boolean;
   readonly park: (owner: string) => void;
   readonly holds: (owner: string) => boolean;

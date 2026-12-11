@@ -1513,10 +1513,6 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       if (!editor.view.composing) editor.view.updateState(editor.state);
     },
     blur: () => editor.view.dom.blur(),
-    focusAtEnd: () => {
-      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
-      editor.view.focus();
-    },
     composing: () => editor.view.composing,
     park: (owner) => parkedAway(editor, state, parked, owner),
     holds: (owner) => parked.has(owner),

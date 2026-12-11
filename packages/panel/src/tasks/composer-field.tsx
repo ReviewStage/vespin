@@ -78,10 +78,10 @@ function typingElsewhere(): boolean {
   );
 }
 
-function focusedOutside(room: HTMLElement): boolean {
+function nothingFocused(): boolean {
   const active = document.activeElement;
 
-  return active instanceof HTMLElement && active !== document.body && !room.contains(active);
+  return active === null || active === document.body;
 }
 
 interface DrawnChip {
@@ -560,22 +560,15 @@ export function ComposerField({
 
     const focused = deferred
       ? afterPaint(() => {
-          if (!pending) {
-            field.handle.focus();
-
-            return;
-          }
-
+          if (!pending || nothingFocused()) field.handle.focus();
           pending = false;
-
-          if (!focusedOutside(room)) field.handle.focusAtEnd();
         })
       : undefined;
 
     editor.current = field.handle;
 
     return () => {
-      const handsOn = room.contains(document.activeElement) || (pending && !focusedOutside(room));
+      const handsOn = room.contains(document.activeElement) || (pending && nothingFocused());
 
       if (carry !== undefined && handsOn) carry.carried = true;
       focused?.();
