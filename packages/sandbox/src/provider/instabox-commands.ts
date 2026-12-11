@@ -6,13 +6,7 @@ import {
   type Sandbox as InstaboxSandbox,
 } from "@insforge/instabox-sdk";
 import { Duration } from "effect";
-import {
-  commandLine,
-  commandWords,
-  outerEnv,
-  runsInPlace,
-  SUDO_IDENTITY,
-} from "../command-line.js";
+import { commandLine, commandWords, outerEnv, runsInPlace } from "../command-line.js";
 import {
   abortedWith,
   BOUND_PASSED_EXIT,
@@ -49,13 +43,13 @@ function finished(cause: unknown) {
 }
 
 function envOf(ask: DetachedCommandAsk) {
-  const env = outerEnv(ask, SUDO_IDENTITY.FROM_TARGET);
+  const env = outerEnv(ask);
 
   return env === undefined ? undefined : { envs: { ...env } };
 }
 
 function lineOf(ask: DetachedCommandAsk) {
-  return commandLine(commandWords(ask, SUDO_IDENTITY.FROM_TARGET));
+  return commandLine(commandWords(ask));
 }
 
 function ranAttached(box: InstaboxSandbox, ask: DetachedCommandAsk, within: Duration.Duration) {

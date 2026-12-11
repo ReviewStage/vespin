@@ -6,7 +6,7 @@ import {
   SailboxHostLostError,
 } from "@sailresearch/sdk";
 import { Duration } from "effect";
-import { commandLine, commandWords, runsInPlace } from "../command-line.js";
+import { commandLine, commandWords, outerEnv, runsInPlace } from "../command-line.js";
 import {
   abortedWith,
   COMMAND_SIGNAL,
@@ -93,7 +93,7 @@ function launched(
   return box
     .exec(SAIL_LAUNCHER, {
       ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
-      env: { ...ask.env, [SAIL_LAUNCH.VARIABLE]: commandLine(commandWords(ask)) },
+      env: { ...outerEnv(ask), [SAIL_LAUNCH.VARIABLE]: commandLine(commandWords(ask)) },
       idempotencyKey: id,
       ...(ask.stdin === true ? { openStdin: true } : undefined),
       ...(within === undefined

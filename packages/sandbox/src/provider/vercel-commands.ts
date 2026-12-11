@@ -1,6 +1,6 @@
 import type { Command, Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Duration } from "effect";
-import { commandWords, runsInPlace } from "../command-line.js";
+import { commandWords, outerEnv, runsInPlace } from "../command-line.js";
 import {
   endWithin,
   NATIVE_BACKSTOP,
@@ -44,6 +44,7 @@ function started(
   timeoutMs: number | undefined,
 ) {
   const [cmd = "", ...args] = commandWords(ask);
+  const env = outerEnv(ask);
   const stdin = ask.stdin === true;
 
   return box
@@ -51,7 +52,7 @@ function started(
       cmd,
       args,
       ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
-      ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
+      ...(env === undefined ? undefined : { env: { ...env } }),
       detached: true,
       ...(stdin ? { stdin: true } : undefined),
       ...(timeoutMs === undefined ? undefined : { timeoutMs }),

@@ -261,7 +261,7 @@ function startedOf(id: string) {
 }
 
 it.effect(
-  "a command as another user hands Vercel its env values, identity included, in the env field, never its argv",
+  "a command as another user hands Vercel its env values in the env field, never its argv, and lets sudo set its identity",
   () =>
     Effect.gen(function* () {
       const box = runningBox();
@@ -283,9 +283,10 @@ it.effect(
         {
           argv: [
             "sudo",
+            "-H",
             "-u",
             "agent",
-            "--preserve-env=TOKEN,HOME,USER,LOGNAME",
+            "--preserve-env=TOKEN",
             "--",
             "bash",
             "-c",
@@ -295,7 +296,7 @@ it.effect(
             "node",
             "runner.js",
           ],
-          env: { TOKEN: SECRET, ...AGENT_IDENTITY },
+          env: { TOKEN: SECRET },
         },
       );
     }),

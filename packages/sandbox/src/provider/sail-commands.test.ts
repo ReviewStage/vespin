@@ -69,7 +69,7 @@ it("a reattach Sail answers by starting its launcher afresh reads as gone, never
   );
 });
 
-it("a command as another user on Sail keeps its identity env in the env field and sudo's preserve list", async () => {
+it("a command as another user on Sail hands its env values in the env field and lets sudo set its identity", async () => {
   const box: Sailbox = Object.create(Sailbox.prototype);
   const exec = vi.spyOn(box, "exec").mockImplementation(async () => ranHere(["true"]));
   const identity = { HOME: "/home/agent", USER: "agent", LOGNAME: "agent" };
@@ -85,9 +85,9 @@ it("a command as another user on Sail keeps its identity env in the env field an
   assert.deepEqual(
     { env, launch },
     {
-      env: { TOKEN: SECRET, ...identity },
+      env: { TOKEN: SECRET },
       launch:
-        "exec 'sudo' '-u' 'agent' '--preserve-env=TOKEN,HOME,USER,LOGNAME' '--' 'bash' '-c' 'cd \"$1\" || exit 1; shift; exec \"$@\"' 'bash' '/home/agent' 'node' 'runner.js'",
+        "exec 'sudo' '-H' '-u' 'agent' '--preserve-env=TOKEN' '--' 'bash' '-c' 'cd \"$1\" || exit 1; shift; exec \"$@\"' 'bash' '/home/agent' 'node' 'runner.js'",
     },
   );
 });
