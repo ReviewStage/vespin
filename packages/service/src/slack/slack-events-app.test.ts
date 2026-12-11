@@ -1594,10 +1594,56 @@ it.layer(SUITE)("our Slack route", (it) => {
           [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
+        const longStep =
+          "Check that the settled post keeps the to-do's layout, with nothing after Waiting on.";
+
+        const overlongStep =
+          "Open the task in Vespin and check that the to-do shows as done there too: both steps ticked, the Send reply recorded under your name, no second copy of the ask left open in the thread, and the Slack post and the Vespin thread showing the same answer after you reload both.";
+
+        const postedDo = calls.length;
         yield* ask("call-do", "Turn on the Enterprise flag.", {
           type: INBOX_ASK.DO,
-          steps: ["Flip the flag"],
+          steps: ["Flip the flag", longStep, overlongStep],
         });
+
+        const [mirroredDo = ""] = calls
+          .slice(postedDo)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        const ticksOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      options: Schema.optionalKey(
+                        Schema.Array(
+                          Schema.Struct({ text: Schema.Struct({ text: Schema.String }) }),
+                        ),
+                      ),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const ticksIn = (blocks: string) =>
+          ticksOf(blocks).flatMap((block) =>
+            (block.elements ?? []).flatMap((element) =>
+              (element.options ?? []).map(({ text }) => text.text),
+            ),
+          );
+
+        assert.deepEqual(ticksIn(mirroredDo), ["Step 1", "Step 2", "Step 3"]);
+        assert.deepEqual(
+          ["Flip the flag", longStep, overlongStep].map(
+            (step) => mirroredDo.split(step).length - 1,
+          ),
+          [1, 1, 1],
+        );
         yield* answer(
           bot,
           threadReply(slackUserId, "Sent before the ask.", "1700000007.000050", thread),
@@ -1621,6 +1667,20 @@ it.layer(SUITE)("our Slack route", (it) => {
             text === "Flipped it on staging only." ? [author] : [],
           ),
           [owner],
+        );
+
+        const shortSteps = ["Bump the version", "Tag the commit"];
+        const postedShort = calls.length;
+        yield* ask("call-short", "Cut the release.", { type: INBOX_ASK.DO, steps: shortSteps });
+
+        const [mirroredShort = ""] = calls
+          .slice(postedShort)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(ticksIn(mirroredShort), shortSteps);
+        assert.deepEqual(
+          shortSteps.map((step) => mirroredShort.split(step).length - 1),
+          [1, 1],
         );
       });
     },
