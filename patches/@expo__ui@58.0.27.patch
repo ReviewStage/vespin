@@ -525,7 +525,7 @@ index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4
    }
  }
 diff --git a/ios/DataListForEachView.swift b/ios/DataListForEachView.swift
-index 54537d46a6cca2858468222db5378de244d3327f..685af7c8108e4076cc5f73d205ac3194f25f9093 100644
+index 54537d46a6cca2858468222db5378de244d3327f..236cbd9bd1782c40169a225f02e50791e055f426 100644
 --- a/ios/DataListForEachView.swift
 +++ b/ios/DataListForEachView.swift
 @@ -66,7 +66,11 @@ struct DataListForEachItemView: ExpoSwiftUI.View {
@@ -569,7 +569,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..685af7c8108e4076cc5f73d205ac3194
    }
  
    // A `Group`, not a stack, so the row's traits reach `List`.
-@@ -167,10 +174,12 @@ private struct DataListForEachPlaceholder: View {
+@@ -167,7 +174,9 @@ private struct DataListForEachPlaceholder: View {
    let size: CGFloat
    let axis: DataListForEachAxis
  
@@ -579,11 +579,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..685af7c8108e4076cc5f73d205ac3194
 +  // least row height whatever its size, so a row leaving the window shrank the rows above the view.
    var body: some View {
      Color.clear
--      .frame(width: axis == .horizontal ? size : 0, height: axis == .horizontal ? 0 : size)
-+      .frame(width: axis == .horizontal ? size : 1, height: axis == .horizontal ? 1 : size)
-       .accessibilityHidden(true)
-   }
- }
+       .frame(width: axis == .horizontal ? size : 0, height: axis == .horizontal ? 0 : size)
 @@ -186,8 +195,31 @@ private struct DataListForEachSlotContent: View {
    // we use this state so swiftui re-layouts when the slot is reused for a different item
    @State private var showsContent = false
