@@ -2483,7 +2483,7 @@ function InboxSections({
   };
   slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
 }): React.JSX.Element {
-  const { needsYou, fresh, earlier } = laidOut;
+  const { needsYou, needing, fresh, earlier } = laidOut;
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
   const handledPlace = useMemo(() => ({ folds, openAtFirst: false }), [folds]);
@@ -2519,7 +2519,7 @@ function InboxSections({
           <GroupHeader
             look={GROUP_LOOK.SECTION}
             label={FEED_WORDS.NEEDS_YOU}
-            count={sectionCount(needsYou)}
+            count={needing === 0 ? undefined : { value: needing }}
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
