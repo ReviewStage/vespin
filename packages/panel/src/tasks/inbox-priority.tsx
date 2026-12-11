@@ -34,7 +34,7 @@ import {
 import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -139,15 +139,31 @@ function byRecent(asks: readonly PriorityAsk[]): readonly PriorityAsk[] {
   return [...asks].sort((one, other) => one.minutesAgo - other.minutesAgo);
 }
 
+interface BundleParts {
+  readonly done: ReadonlySet<string>;
+  readonly onDone: (id: string) => void;
+}
+
+const BundlePartsContext = createContext<BundleParts>({
+  done: new Set(),
+  onDone: () => undefined,
+});
+
 function useSettledAsks() {
   const [settled, setSettled] = useState<ReadonlyMap<string, Settled>>(() => new Map());
+  const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
 
   const settle = (ask: PriorityAsk, by: SettledBy, choice?: string) =>
-    setSettled((was) => new Map(was).set(ask.id, { by, choice }));
+    setSettled((was) => (was.has(ask.id) ? was : new Map(was).set(ask.id, { by, choice })));
 
-  const reset = () => setSettled(new Map());
+  const reset = () => {
+    setSettled(new Map());
+    setDone(new Set());
+  };
 
-  return { settled, settle, reset };
+  const parts: BundleParts = { done, onDone: (id) => setDone((was) => new Set(was).add(id)) };
+
+  return { settled, settle, reset, parts };
 }
 
 function useArrival(shown: boolean): boolean {
@@ -195,7 +211,7 @@ function AskAnswer({
   settled: Settled | undefined;
   onAnswer: (choice: string) => void;
 }): ReactNode {
-  const [parts, setParts] = useState<ReadonlySet<string>>(() => new Set());
+  const { done: parts, onDone } = useContext(BundlePartsContext);
 
   if (settled !== undefined) {
     return <QuietWords>{settledWords(settled)}</QuietWords>;
@@ -204,9 +220,9 @@ function AskAnswer({
   if (ask.parts.length > 0) {
     const doPart = (id: string) => {
       const next = new Set(parts).add(id);
-      setParts(next);
+      onDone(id);
 
-      if (next.size === ask.parts.length) onAnswer(PRIORITY_WORDS.ALL_DONE);
+      if (ask.parts.every((part) => next.has(part.id))) onAnswer(PRIORITY_WORDS.ALL_DONE);
     };
 
     return (
@@ -382,7 +398,7 @@ export function InboxPriority({
   shown: boolean;
 }): React.JSX.Element {
   const asksAt = useAsksAt();
-  const { settled, settle } = useSettledAsks();
+  const { settled, settle, parts } = useSettledAsks();
   const arrived = useArrival(shown);
   const [sort, setSort] = useState<Sort>(SORT.PRIORITY);
   const [frozen, setFrozen] = useState<readonly PriorityAsk[]>(() => ranked(PRIORITY_ASKS));
@@ -390,8 +406,9 @@ export function InboxPriority({
   const [handledOpen, setHandledOpen] = useState(false);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
 
-  const pending =
-    arrived && !frozen.some((ask) => ask.id === ARRIVING_ASK.id) ? [ARRIVING_ASK] : [];
+  const arriving = arrived && !frozen.some((ask) => ask.id === ARRIVING_ASK.id);
+  const pending = arriving && !settled.has(ARRIVING_ASK.id) ? [ARRIVING_ASK] : [];
+  const settledArrival = arriving && settled.has(ARRIVING_ASK.id) ? [ARRIVING_ASK] : [];
 
   const reprioritize = () => {
     const open = frozen.filter((ask) => !settled.has(ask.id));
@@ -401,7 +418,11 @@ export function InboxPriority({
     setRankedAt(Date.now());
   };
 
-  const listed = sort === SORT.PRIORITY ? frozen : byRecent([...frozen, ...pending]);
+  const listed =
+    sort === SORT.PRIORITY
+      ? [...frozen, ...settledArrival]
+      : byRecent([...frozen, ...pending, ...settledArrival]);
+
   const open = listed.filter((ask) => !settled.has(ask.id));
   const handled = listed.filter((ask) => settled.has(ask.id));
   const rankOf = new Map(ranked(open).map((ask, at) => [ask.id, at + 1]));
@@ -431,80 +452,82 @@ export function InboxPriority({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {head}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset">
-          <ReplayUnmask>
-            <SortBar
-              sort={sort}
-              onSort={setSort}
-              rankedAt={rankedAt}
-              onReprioritize={reprioritize}
-            />
-          </ReplayUnmask>
-          {sort === SORT.PRIORITY && pending.length > 0 ? (
-            <Banner
-              look={BANNER_LOOK.CARD}
-              tone={STATUS_TONE.ATTENTION}
-              glyph={<GLYPH.INBOX />}
-              actions={
-                <Button
-                  variant={BUTTON_VARIANT.OUTLINE}
-                  size={BUTTON_SIZE.COMPACT}
-                  onClick={reprioritize}
-                >
-                  {PRIORITY_WORDS.REPRIORITIZE}
-                </Button>
-              }
-            >
-              {pending.length === 1
-                ? PRIORITY_WORDS.ARRIVED_ONE
-                : `${String(pending.length)} ${PRIORITY_WORDS.ARRIVED_MANY}`}
-            </Banner>
-          ) : null}
-          {sort === SORT.PRIORITY ? (
-            TIERS.map((tier) => {
-              const inTier = open.filter((ask) => ask.tier === tier);
-
-              return inTier.length === 0 ? null : (
-                <ReplayUnmask key={tier}>
-                  <GroupHeader
-                    look={GROUP_LOOK.SECTION}
-                    label={TIER_WORDS[tier]}
-                    count={{ value: inTier.length }}
+    <BundlePartsContext.Provider value={parts}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {head}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset">
+            <ReplayUnmask>
+              <SortBar
+                sort={sort}
+                onSort={setSort}
+                rankedAt={rankedAt}
+                onReprioritize={reprioritize}
+              />
+            </ReplayUnmask>
+            {sort === SORT.PRIORITY && pending.length > 0 ? (
+              <Banner
+                look={BANNER_LOOK.CARD}
+                tone={STATUS_TONE.ATTENTION}
+                glyph={<GLYPH.INBOX />}
+                actions={
+                  <Button
+                    variant={BUTTON_VARIANT.OUTLINE}
+                    size={BUTTON_SIZE.COMPACT}
+                    onClick={reprioritize}
                   >
-                    {cards(inTier, true)}
-                  </GroupHeader>
-                </ReplayUnmask>
-              );
-            })
-          ) : (
-            <ReplayUnmask>
-              <GroupHeader
-                look={GROUP_LOOK.SECTION}
-                label={PRIORITY_WORDS.NEEDS_YOU}
-                count={{ value: open.length }}
+                    {PRIORITY_WORDS.REPRIORITIZE}
+                  </Button>
+                }
               >
-                {cards(open, false)}
-              </GroupHeader>
-            </ReplayUnmask>
-          )}
-          {handled.length === 0 ? null : (
-            <ReplayUnmask>
-              <GroupHeader
-                look={GROUP_LOOK.SECTION}
-                label={PRIORITY_WORDS.HANDLED}
-                count={{ value: handled.length }}
-                fold={{ open: handledOpen, onOpenChange: setHandledOpen }}
-              >
-                {handledOpen ? cards(handled, false) : null}
-              </GroupHeader>
-            </ReplayUnmask>
-          )}
+                {pending.length === 1
+                  ? PRIORITY_WORDS.ARRIVED_ONE
+                  : `${String(pending.length)} ${PRIORITY_WORDS.ARRIVED_MANY}`}
+              </Banner>
+            ) : null}
+            {sort === SORT.PRIORITY ? (
+              TIERS.map((tier) => {
+                const inTier = open.filter((ask) => ask.tier === tier);
+
+                return inTier.length === 0 ? null : (
+                  <ReplayUnmask key={tier}>
+                    <GroupHeader
+                      look={GROUP_LOOK.SECTION}
+                      label={TIER_WORDS[tier]}
+                      count={{ value: inTier.length }}
+                    >
+                      {cards(inTier, true)}
+                    </GroupHeader>
+                  </ReplayUnmask>
+                );
+              })
+            ) : (
+              <ReplayUnmask>
+                <GroupHeader
+                  look={GROUP_LOOK.SECTION}
+                  label={PRIORITY_WORDS.NEEDS_YOU}
+                  count={{ value: open.length }}
+                >
+                  {cards(open, false)}
+                </GroupHeader>
+              </ReplayUnmask>
+            )}
+            {handled.length === 0 ? null : (
+              <ReplayUnmask>
+                <GroupHeader
+                  look={GROUP_LOOK.SECTION}
+                  label={PRIORITY_WORDS.HANDLED}
+                  count={{ value: handled.length }}
+                  fold={{ open: handledOpen, onOpenChange: setHandledOpen }}
+                >
+                  {handledOpen ? cards(handled, false) : null}
+                </GroupHeader>
+              </ReplayUnmask>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </BundlePartsContext.Provider>
   );
 }
 
@@ -537,7 +560,7 @@ export function InboxTriage({
   const frame = useRef<HTMLDivElement | null>(null);
   const asksAt = useAsksAt();
   const arrived = useArrival(shown);
-  const { settled, settle, reset } = useSettledAsks();
+  const { settled, settle, reset, parts } = useSettledAsks();
   const [skipped, setSkipped] = useState<readonly string[]>([]);
   const [answering, setAnswering] = useState<Answering | undefined>(undefined);
 
@@ -553,7 +576,7 @@ export function InboxTriage({
   const holds = () => stackHolds(frame.current);
 
   const skip = () => {
-    if (current === undefined) return;
+    if (current === undefined || answering !== undefined) return;
     setSkipped((was) => [...was.filter((id) => id !== current.id), current.id]);
   };
 
@@ -564,7 +587,7 @@ export function InboxTriage({
   };
 
   const settleCurrent = (by: SettledBy, choice?: string) => {
-    if (current === undefined) return;
+    if (current === undefined || answering !== undefined) return;
 
     if (by !== SETTLED_BY.ANSWER) {
       settle(current, by, choice);
@@ -640,46 +663,48 @@ export function InboxTriage({
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
       {head}
-      <CardStack
-        label={TRIAGE_WORDS.STACK}
-        cardKey={current.id}
-        place={{
-          at: 1,
-          total: order.length,
-          settled: settled.size,
-          whole: queue.length,
-        }}
-        previous={{
-          label: TRIAGE_WORDS.PREVIOUS,
-          onStep: skipped.length > 0 ? back : undefined,
-        }}
-        next={{
-          label: TRIAGE_WORDS.NEXT,
-          onStep: order.length > 1 ? skip : undefined,
-        }}
-        acts={acts}
-        flings={{
-          [CARD_FLING.BACK]: { label: TRIAGE_WORDS.SKIP, onFling: skip },
-          [CARD_FLING.ON]: {
-            label: PRIORITY_WORDS.LET_COS,
-            onFling: () => settleCurrent(SETTLED_BY.COS),
-          },
-        }}
-        holdsKeys={() => shown && holds()}
-      >
-        <ReplayMask>
-          <PriorityCard
-            ask={current}
-            rank={rank}
-            at={asksAt.get(current.id) ?? Date.now()}
-            settled={answering?.id === current.id ? answering : undefined}
-            fresh={current.id === ARRIVING_ASK.id}
-            showWhy
-            offersCos={false}
-            onSettle={settleCurrent}
-          />
-        </ReplayMask>
-      </CardStack>
+      <BundlePartsContext.Provider value={parts}>
+        <CardStack
+          label={TRIAGE_WORDS.STACK}
+          cardKey={current.id}
+          place={{
+            at: 1,
+            total: order.length,
+            settled: settled.size,
+            whole: queue.length,
+          }}
+          previous={{
+            label: TRIAGE_WORDS.PREVIOUS,
+            onStep: skipped.length > 0 ? back : undefined,
+          }}
+          next={{
+            label: TRIAGE_WORDS.NEXT,
+            onStep: order.length > 1 ? skip : undefined,
+          }}
+          acts={acts}
+          flings={{
+            [CARD_FLING.BACK]: { label: TRIAGE_WORDS.SKIP, onFling: skip },
+            [CARD_FLING.ON]: {
+              label: PRIORITY_WORDS.LET_COS,
+              onFling: () => settleCurrent(SETTLED_BY.COS),
+            },
+          }}
+          holdsKeys={() => shown && holds()}
+        >
+          <ReplayMask>
+            <PriorityCard
+              ask={current}
+              rank={rank}
+              at={asksAt.get(current.id) ?? Date.now()}
+              settled={answering?.id === current.id ? answering : undefined}
+              fresh={current.id === ARRIVING_ASK.id}
+              showWhy
+              offersCos={false}
+              onSettle={settleCurrent}
+            />
+          </ReplayMask>
+        </CardStack>
+      </BundlePartsContext.Provider>
     </div>
   );
 }

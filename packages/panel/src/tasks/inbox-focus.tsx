@@ -16,6 +16,7 @@ import {
   EmptyState,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { InboxFocusCard } from "./inbox-feed.js";
@@ -308,14 +309,16 @@ export function InboxFocus({
         }}
         holdsKeys={() => shown && holds()}
       >
-        <InboxFocusCard
-          holder={current.holder}
-          row={current.row}
-          whole={whole.get(current.row.id)}
-          tasks={tasks}
-          agents={agents}
-          marks={marks}
-        />
+        <ReplayMask>
+          <InboxFocusCard
+            holder={current.holder}
+            row={current.row}
+            whole={whole.get(current.row.id)}
+            tasks={tasks}
+            agents={agents}
+            marks={marks}
+          />
+        </ReplayMask>
       </CardStack>
     </div>
   );

@@ -253,7 +253,9 @@ export function InboxSplit({
                 </ReplayUnmask>
               ) : null
             ) : (
-              <FeedEntryCard key={chosen.key} entry={chosen} whole={whole} doors={doors} near />
+              <ReplayMask>
+                <FeedEntryCard key={chosen.key} entry={chosen} whole={whole} doors={doors} near />
+              </ReplayMask>
             )}
           </div>
         </section>
