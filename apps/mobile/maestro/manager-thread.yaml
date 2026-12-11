@@ -99,9 +99,9 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Release plan.*"
+      ELEMENT: ".*Release plan.*"
       BESIDE: ${FLOATING_TABS}
-- tapOn: "Release plan.*"
+- tapOn: ".*Release plan.*"
 - extendedWaitUntil:
     visible: ".*What ships in the invitations release.*"
     timeout: 60000
@@ -111,7 +111,7 @@ env:
 - extendedWaitUntil:
     notVisible: ".*What ships in the invitations release.*"
     timeout: 10000
-- assertVisible: "Release plan.*"
+- assertVisible: ".*Release plan.*"
 - assertNotVisible: "Thread"
 - scrollUntilVisible:
     element: "invite-preview.png"
