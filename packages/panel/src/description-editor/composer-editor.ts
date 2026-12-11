@@ -82,7 +82,7 @@ import {
   mentionTokens,
   pastedMention,
 } from "./mention-node.js";
-import { quoteNode } from "./quote-node.js";
+import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { withoutTipTapChords, writingKeys } from "./writing-keys.js";
 
@@ -480,7 +480,12 @@ function chipped(
   return tr.setMeta(CHIPPED_META, true);
 }
 
-const DOCUMENT_ENTER = chainCommands(createParagraphNear, liftEmptyBlock, splitBlock);
+const DOCUMENT_ENTER = chainCommands(
+  lineAboveQuote,
+  createParagraphNear,
+  liftEmptyBlock,
+  splitBlock,
+);
 
 function removedChip(view: EditorView, key: string): boolean {
   const { selection } = view.state;

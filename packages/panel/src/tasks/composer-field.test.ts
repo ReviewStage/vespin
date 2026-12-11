@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { COMPOSER_INPUT, type ComposerEditorHandle } from "../description-editor/contract.js";
 import { descriptionEditor } from "../description-editor/index.js";
+import { installEditorLayout } from "../testing/composer.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import type { BoxWords } from "./box-words.js";
 import { ComposerField, ComposerPoolProvider } from "./composer-field.js";
@@ -216,4 +219,64 @@ test("the field focuses on an agent opened from one whose field was disabled", (
   assert.ok(
     document.activeElement === document.querySelector(".agent-composer-input[contenteditable]"),
   );
+});
+
+function editorIn(host: HTMLElement): TiptapEditorHTMLElement {
+  // SAFETY: Tiptap's editable root is the one contenteditable element its host holds.
+  const element = host.querySelector<TiptapEditorHTMLElement>("[contenteditable]");
+  assert.ok(element);
+
+  return element;
+}
+
+test.each([
+  {
+    box: "the message box",
+    opened: (host: HTMLElement) => {
+      root = createRoot(host);
+      shown(REVIEWER);
+      quoted(REVIEWER, "Retry the upload");
+    },
+  },
+  {
+    box: "a comment box that sends on Enter",
+    opened: (host: HTMLElement) => {
+      descriptionEditor.mount(host, {
+        markdown: "> Retry the upload",
+        focus: true,
+        label: "Comment",
+        className: "comment",
+        sendsOnEnter: true,
+        onDraft: () => undefined,
+        onFinish: () => undefined,
+      });
+    },
+  },
+])("Shift+Enter at the start of a quote in $box opens a line above the quote", ({ opened }) => {
+  installEditorLayout();
+  const host = document.body.appendChild(document.createElement("div"));
+  opened(host);
+  const element = editorIn(host);
+  const { editor } = element;
+  assert.ok(editor);
+  act(() =>
+    editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc))),
+  );
+
+  act(() => {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+
+  const lines = editor.state.doc.children.map((node) => [node.type.name, node.textContent]);
+  assert.deepEqual(lines.slice(0, 2), [
+    ["paragraph", ""],
+    ["blockquote", "Retry the upload"],
+  ]);
 });
