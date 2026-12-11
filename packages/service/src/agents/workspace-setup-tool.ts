@@ -1,14 +1,16 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_BOUNDS, type InboxSetupAsk, SETUP_CARD } from "@repo/features/inbox-wire";
 import {
   INTEGRATION_NAME,
   integrationAccountLabel,
   integrationConnectionOf,
+  integrationRenameRequestSchema,
 } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { workspaceInviteRequestSchema } from "@repo/features/workspace-invitation-wire";
-import { managesWorkspace } from "@repo/features/workspace-role";
+import { managesWorkspace, removesMember } from "@repo/features/workspace-role";
 import {
   WORKSPACE_SETUP_ACTION,
   WORKSPACE_SETUP_KEY,
@@ -26,7 +28,7 @@ import type { Sandbox } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { workspaceInvitationsRead } from "../accounts/workspace-invitation-operations.js";
@@ -187,6 +189,18 @@ const SETUP_REFUSAL = {
 
 const isInvitedEmail = Schema.is(workspaceInviteRequestSchema.fields.email);
 
+const isRepositoryName = Schema.is(githubRepositoryFullNameSchema);
+
+const decodeLabel = Schema.decodeUnknownOption(integrationRenameRequestSchema.fields.label);
+
+const TITLE_ELLIPSIS = "…";
+
+function titled(words: string): string {
+  return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
+    ? words
+    : `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`;
+}
+
 const isPhoto = Schema.is(workspacePhotoSetRequestSchema.fields.photo);
 
 const isAssignable = Schema.is(workspaceMemberRoleSchema.fields.role);
@@ -271,11 +285,17 @@ const memberCard = Effect.fnUntraced(function* (
   if (id === undefined) return SETUP_REFUSAL.NEEDS("id");
 
   if (!removing && (role === undefined || !isAssignable(role))) return SETUP_REFUSAL.NEEDS("role");
-  yield* managed(reach);
+  const workspace = yield* managed(reach);
   const { members } = yield* workspaceMembersRead(reach.userId, reach.workspaceId);
   const member = members.find((each) => each.userId === id);
 
   if (member === undefined) return yield* Effect.fail(NOT_FOUND);
+
+  const allowed = removing
+    ? removesMember(workspace.role, member.role)
+    : workspace.role === WORKSPACE_ROLE.OWNER && member.role !== WORKSPACE_ROLE.OWNER;
+
+  if (!allowed) return yield* Effect.fail(NOT_PERMITTED);
 
   if (removing) {
     return {
@@ -303,7 +323,7 @@ const invitationCard = Effect.fnUntraced(function* (
   adding: boolean,
   from: string,
 ) {
-  yield* managed(reach);
+  const workspace = yield* managed(reach);
 
   if (adding) {
     const { email, role } = input;
@@ -312,9 +332,13 @@ const invitationCard = Effect.fnUntraced(function* (
 
     if (role === undefined) return SETUP_REFUSAL.NEEDS("role");
 
+    if (role === WORKSPACE_ROLE.ADMIN && workspace.role !== WORKSPACE_ROLE.OWNER) {
+      return yield* Effect.fail(NOT_PERMITTED);
+    }
+
     return {
       key: WORKSPACE_SETUP_KEY.INVITE,
-      title: email,
+      title: titled(email),
       subject: email,
       detail: `As ${role === WORKSPACE_ROLE.ADMIN ? "an admin" : "a member"}; the invitation is emailed and expires in 48 hours.`,
       change: { from: "not invited", to: role },
@@ -330,7 +354,7 @@ const invitationCard = Effect.fnUntraced(function* (
 
   return {
     key: WORKSPACE_SETUP_KEY.INVITATION_CANCEL,
-    title: `${invitation.email}'s invitation`,
+    title: titled(`${invitation.email}'s invitation`),
     subject: invitation.id,
     detail: "Its accept link stops working.",
     change: { from: "invited", to: "canceled" },
@@ -487,7 +511,9 @@ function listed(
     case S.ENVIRONMENT:
       return listWorkspaceEnvironment(undefined, userId, workspaceId);
     case S.MCP_SERVERS:
-      return listCustomMcpServersAnswer(userId);
+      return Effect.map(listCustomMcpServersAnswer(userId), ({ servers }) => ({
+        servers: servers.map(({ url: _url, ...server }) => server),
+      }));
     case S.MCP_CLIENTS: {
       const url = serverUrl();
 
@@ -528,7 +554,7 @@ function slackChange(
       : updateSlackBot(reach.userId, reach.workspaceId, update);
   }
 
-  if (id === undefined) return undefined;
+  if (id === undefined || (action === A.CHANGE && repository === undefined)) return undefined;
 
   return updateSlackBot(reach.userId, reach.workspaceId, {
     channel: {
@@ -553,24 +579,25 @@ function doneAtOnce(
         : undefined;
     case S.INTEGRATIONS: {
       const account = input.id === undefined ? undefined : integrationConnectionOf(input.id);
+      const label = Option.getOrUndefined(decodeLabel(input.name));
 
       return action !== A.CHANGE ||
         account === undefined ||
         input.id === undefined ||
-        input.name === undefined
+        label === undefined
         ? undefined
         : renameAccount(
             integrationAccountSeams(),
             userId,
             { provider: account.provider, connectionName: input.id },
-            input.name,
+            label,
           );
     }
 
     case S.SLACK_BOT:
       return slackChange(reach, action, input);
     case S.REPOSITORIES:
-      if (input.id === undefined) return undefined;
+      if (input.id === undefined || !isRepositoryName(input.id)) return undefined;
 
       if (action === A.CHANGE) {
         return input.checked === undefined
@@ -584,7 +611,7 @@ function doneAtOnce(
 
       return pinRepository(userId, input.id, action === A.ADD);
     case S.TOKEN_REPOSITORIES:
-      return input.id === undefined || action === A.CHANGE
+      return input.id === undefined || !isRepositoryName(input.id) || action === A.CHANGE
         ? undefined
         : setWorkspaceTokenRepository(userId, {
             workspaceId,

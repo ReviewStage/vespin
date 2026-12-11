@@ -8,6 +8,7 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
@@ -34,6 +35,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
@@ -1704,6 +1706,39 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
         );
       }),
+  );
+
+  it.effect("the setup tool's server list never hands the model a server's address", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+
+      yield* addCustomMcpServer({
+        id: randomUUID(),
+        userId: owner,
+        name: "Docs",
+        url: "https://mcp.example.com/sse?key=held-in-the-address",
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: undefined,
+        tools: [],
+        at: new Date(0),
+      });
+
+      const listed = JSON.stringify(
+        yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "list", subject: "mcp-servers" }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        [listed.includes("Docs"), listed.includes("mcp.example.com")],
+        [true, false],
+      );
+    }),
   );
 
   it.effect(
