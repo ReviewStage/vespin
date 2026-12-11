@@ -152,6 +152,21 @@ export const accountHostVmsDeleted = (userId: string) =>
     ),
   );
 
+export const hostVmsDeletedWithAgents = (
+  agents: ReadonlyArray<Pick<Agent, "id" | "machine" | "sandboxProvider">>,
+) => {
+  const onHostVms = agents.filter(runsOnHostVm);
+
+  return onHostVms.length === 0
+    ? Effect.void
+    : afterResponse(
+        "a deleted agent's host VM delete",
+        Effect.forEach(onHostVms, ({ id }) => hostVmsDeleted(id, "a deleted agent's"), {
+          discard: true,
+        }),
+      );
+};
+
 export const discardedWithWorkspace = (
   agents: readonly {
     readonly userId: string;
