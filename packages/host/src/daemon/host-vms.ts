@@ -29,12 +29,14 @@ import {
   SMOLVM_EGRESS_ACTION,
   type SmolvmEgressRule,
   type SmolvmFailure,
+  type SmolvmMachine,
   smolvmBootId,
   smolvmCreate,
   smolvmDelete,
   smolvmDrain,
   smolvmExec,
   smolvmHealth,
+  smolvmMachine,
   smolvmMachineNames,
   smolvmStart,
 } from "../node/smolvm-client.js";
@@ -69,7 +71,11 @@ const BOOT_PROOF = {
 
 const BOOT_PROOF_WITHIN = Duration.minutes(3);
 
-const BootProvenSchema = Schema.Struct({ smolvm: Schema.String, rootfs: Schema.String });
+const BootProvenSchema = Schema.Struct({
+  smolvm: Schema.String,
+  rootfs: Schema.String,
+  deniedRanges: Schema.Array(Schema.String),
+});
 
 type BootProven = typeof BootProvenSchema.Type;
 
@@ -95,6 +101,25 @@ const HOST_VM_DENIED_RANGES = [
 export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = HOST_VM_DENIED_RANGES.map(
   (cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY }),
 );
+
+export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
+  const rules = machine.egressRules ?? [];
+
+  return (
+    rules.length === HOST_VM_EGRESS_RULES.length &&
+    HOST_VM_EGRESS_RULES.every((kept, index) => {
+      const rule = rules[index];
+
+      return (
+        rule !== undefined &&
+        rule.cidr === kept.cidr &&
+        rule.action === kept.action &&
+        rule.transport === undefined &&
+        rule.ports === undefined
+      );
+    })
+  );
+};
 
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
@@ -295,6 +320,20 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
     egressRules: HOST_VM_EGRESS_RULES,
   }).pipe(Effect.mapError(bootStep("create")));
 
+  const made = yield* smolvmMachine(socket, BOOT_PROOF.NAME).pipe(
+    Effect.mapError(bootStep("read")),
+  );
+
+  if (made === undefined) {
+    return yield* new VmBootFailed({ reason: "the test VM was gone before it started" });
+  }
+
+  if (!hostVmEgressRulesKept(made)) {
+    return yield* new VmBootFailed({
+      reason: "smolvm did not keep the test VM's egress rules, so its VMs could reach this network",
+    });
+  }
+
   const started = yield* smolvmStart(socket, BOOT_PROOF.NAME).pipe(
     Effect.mapError(bootStep("start")),
   );
@@ -318,7 +357,11 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
 const sameProof = (kept: string, proven: BootProven) =>
   Option.exists(
     decodeBootProven(kept),
-    (was) => was.smolvm === proven.smolvm && was.rootfs === proven.rootfs,
+    (was) =>
+      was.smolvm === proven.smolvm &&
+      was.rootfs === proven.rootfs &&
+      was.deniedRanges.length === proven.deniedRanges.length &&
+      was.deniedRanges.every((cidr, index) => cidr === proven.deniedRanges[index]),
   );
 
 const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
@@ -329,6 +372,7 @@ const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const proven: BootProven = {
     smolvm: SMOLVM_VERSION,
     rootfs: yield* fileSystem.readFileString(stamp),
+    deniedRanges: HOST_VM_DENIED_RANGES,
   };
 
   const kept = yield* Effect.orElseSucceed(fileSystem.readFileString(record), () => "");
