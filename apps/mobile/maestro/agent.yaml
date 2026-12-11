@@ -451,6 +451,7 @@ env:
 - takeScreenshot: agent-edit
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
+- hideKeyboard
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -480,7 +481,9 @@ env:
       ELEMENT: "Keep the old link working until the new one is sent."
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Keep the old link working until the new one is sent."
+- longPressOn:
+    text: "Keep the old link working until the new one is sent."
+    point: "50%,15%"
 - tapOn: "Select text"
 - extendedWaitUntil:
     visible: "Look Up"
