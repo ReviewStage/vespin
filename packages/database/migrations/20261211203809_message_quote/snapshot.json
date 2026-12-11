@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "a49f42f9-ce3c-4aa2-8ebd-4a417653ee7e",
-  "prevIds": ["630d0c34-43ec-479f-8f9a-562df5dcc414", "e2c5bafa-d7bf-419f-8aea-b9ebe5ea09d9"],
+  "id": "baa67150-d4b7-43b5-97a6-df1e28cc3583",
+  "prevIds": ["44fe2cc0-07ba-487a-ac95-99aa95b5e089"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -73,6 +73,12 @@
     {
       "isRlsEnabled": false,
       "name": "agent_browser_tab",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "agent_desktop_driver",
       "entityType": "tables",
       "schema": "public"
     },
@@ -450,6 +456,18 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "host_workspace_seed_failure",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "host_workspace_seed",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "inbox_item",
       "entityType": "tables",
       "schema": "public"
@@ -475,6 +493,18 @@
     {
       "isRlsEnabled": false,
       "name": "inbox_message_version",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "inbox_rank",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "inbox_ranking",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2942,6 +2972,45 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_browser_tab"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "conversation_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_desktop_driver"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "driver_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_desktop_driver"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "held_until",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_desktop_driver"
     },
     {
       "type": "uuid",
@@ -10236,6 +10305,188 @@
       "table": "host_sandbox"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "device_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "repository",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "device_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "generation",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "base",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "repositories",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "size_bytes",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "published_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -11049,6 +11300,162 @@
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message_version"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ranking_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "item_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "position",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "tier",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "reason",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "why",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "bundle",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_ranking"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_ranking"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_ranking"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ranked_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_ranking"
     },
     {
       "type": "uuid",
@@ -21731,6 +22138,48 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "host_workspace_seed_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "device_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "host_workspace_seed_device",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "agent_id",
           "isExpression": false,
           "asc": true,
@@ -22069,6 +22518,83 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "inbox_message_version"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "item_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "inbox_rank_item",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "inbox_rank_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "ranked_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "inbox_ranking_current",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_ranking"
     },
     {
       "nameExplicit": true,
@@ -25156,6 +25682,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["conversation_id"],
+      "schemaTo": "public",
+      "tableTo": "conversations",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_desktop_driver_conversation_id_conversations_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_desktop_driver"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["driver_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_desktop_driver_driver_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_desktop_driver"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["agent_id"],
       "schemaTo": "public",
       "tableTo": "agent",
@@ -26417,6 +26969,84 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_failure_ho3o5cJwkmml_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["device_id"],
+      "schemaTo": "public",
+      "tableTo": "device",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_failure_device_id_device_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_failure_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["device_id"],
+      "schemaTo": "public",
+      "tableTo": "device",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_device_id_device_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "host_workspace_seed_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -26635,6 +27265,71 @@
       "entityType": "fks",
       "schema": "public",
       "table": "inbox_message_version"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["ranking_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_ranking",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_rank_ranking_id_inbox_ranking_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_rank_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["item_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_item",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_rank_item_id_inbox_item_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_ranking_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_ranking"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_ranking_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_ranking"
     },
     {
       "nameExplicit": false,
@@ -28741,6 +29436,30 @@
       "table": "github_repository_read"
     },
     {
+      "columns": ["organization_id", "device_id", "repository"],
+      "nameExplicit": false,
+      "name": "host_workspace_seed_failure_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "host_workspace_seed_failure"
+    },
+    {
+      "columns": ["organization_id", "device_id"],
+      "nameExplicit": false,
+      "name": "host_workspace_seed_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "host_workspace_seed"
+    },
+    {
+      "columns": ["ranking_id", "item_id"],
+      "nameExplicit": false,
+      "name": "inbox_rank_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
       "columns": ["provider", "external_id"],
       "nameExplicit": false,
       "name": "integration_installation_pkey",
@@ -29026,6 +29745,14 @@
       "name": "agent_browser_tab_pkey",
       "schema": "public",
       "table": "agent_browser_tab",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["conversation_id"],
+      "nameExplicit": false,
+      "name": "agent_desktop_driver_pkey",
+      "schema": "public",
+      "table": "agent_desktop_driver",
       "entityType": "pks"
     },
     {
@@ -29442,6 +30169,14 @@
       "name": "inbox_message_version_pkey",
       "schema": "public",
       "table": "inbox_message_version",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "inbox_ranking_pkey",
+      "schema": "public",
+      "table": "inbox_ranking",
       "entityType": "pks"
     },
     {
@@ -30124,6 +30859,41 @@
       "entityType": "checks",
       "schema": "public",
       "table": "inbox_message"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "inbox_rank_position",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "value": "\"tier\" in ('now', 'next', 'later')",
+      "name": "inbox_rank_tier",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "value": "char_length(\"reason\") between 1 and 48",
+      "name": "inbox_rank_reason",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "value": "\"why\" is null or char_length(\"why\") between 1 and 200",
+      "name": "inbox_rank_why",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "inbox_rank"
+    },
+    {
+      "value": "\"bundle\" is null or char_length(\"bundle\") between 1 and 40",
+      "name": "inbox_rank_bundle",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "inbox_rank"
     },
     {
       "value": "(\"scope\" = 'personal' and \"owner_user_id\" is not null and \"organization_id\" is null) or (\"scope\" = 'workspace' and \"organization_id\" is not null and \"owner_user_id\" is null)",
