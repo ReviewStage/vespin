@@ -29,6 +29,7 @@ import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -166,7 +167,7 @@ function words(setting: TieredSetting, value: SettingValue): string {
 const isTyped = Schema.is(Schema.String);
 
 function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["change"]>): string {
-  if (setting.options === undefined && isTyped(change.to)) {
+  if (setting.options === undefined && !isAgentDefaultKey(setting.key) && isTyped(change.to)) {
     return `Change ${setting.label} to what this card shows?`;
   }
 

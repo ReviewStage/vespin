@@ -50,7 +50,7 @@ function standingValue(key: AgentDefaultKey, standing: StandingDefault): Setting
     case SETTINGS_SEARCH_ROW.AGENT_EFFORT:
       return standing.choice.effort;
     case SETTINGS_SEARCH_ROW.AGENT_FAST:
-      return read.speed === MODEL_SPEED.FAST;
+      return read.speed !== MODEL_SPEED.STANDARD;
   }
 }
 
