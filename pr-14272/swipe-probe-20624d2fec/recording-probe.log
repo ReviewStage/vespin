@@ -1,0 +1,73 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "SWIPEPROBE""
+Timestamp               Ty Process[PID:TID]
+2026-12-11 11:17:26.361 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=21.6 down at=(329.0, 361.0) chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> < HostingView<HostViewProps, HostView> < UIView < UIView < SwipeCardView
+2026-12-11 11:17:26.362 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=21.8 rec UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/0 together=- delegate=-
+2026-12-11 11:17:26.362 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=22.6 rec UIKitResponderGestureRecognizer@eb450c390bc1915b name=- view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/0 together=- delegate=-
+2026-12-11 11:17:26.367 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=27.2 rec UIScrollViewDelayedTouchesBeganGestureRecognizer@4cff40290eb8d462 name=- view=HostingScrollView inside=1 state=0 enabled=1 delaysBegan=1 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/0 together=- delegate=HostingScrollView
+2026-12-11 11:17:26.367 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=27.4 rec UIScrollViewPanGestureRecognizer@79cf73f937ffd408 name=- view=HostingScrollView inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/1/- itPreventsPan=1/0 together=- delegate=HostingScrollView
+2026-12-11 11:17:26.369 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=29.7 rec _UITouchDurationObservingGestureRecognizer@e7dd229829560fa6 name=com.apple.UIKit.longPressClickDriverPrimary view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/0 itWaitsOnPan=0/0/0 itPreventsPan=0/0 together=1 delegate=_UILongPressTimeoutClickInteractionDriver
+2026-12-11 11:17:26.372 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=32.1 rec _UISecondaryClickDriverGestureRecognizer@793f507832b73d6a name=- view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/0 itWaitsOnPan=0/0/- itPreventsPan=1/0 together=1 delegate=_UISecondaryClickClickInteractionDriver
+2026-12-11 11:17:26.374 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=34.4 rec _UIRelationshipGestureRecognizer@ea398f0671cfde66 name=com.apple.UIKit.clickPresentationExclusion view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/0 itWaitsOnPan=0/0/- itPreventsPan=1/0 together=0 delegate=_UIClickPresentationInteraction
+2026-12-11 11:17:26.374 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=34.6 rec _UIRelationshipGestureRecognizer@d5ab3f05bdb0c433 name=com.apple.UIKit.clickPresentationFailure view=_UIHostingView<AnyView> inside=1 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/0 itWaitsOnPan=0/0/- itPreventsPan=1/0 together=1 delegate=_UIClickPresentationInteraction
+2026-12-11 11:17:26.374 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=34.7 rec AxisPan@8092eb8a7ca075c4 name=- view=SwipeCardView inside=0 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/1 together=- delegate=-
+2026-12-11 11:17:26.377 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=36.9 rec RCTSurfaceTouchHandler@22db762c1ae9c6ad name=- view=RCTSurfaceView inside=0 state=0 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/0 itPreventsPan=0/1 together=0 delegate=RCTSurfaceTouchHandler
+2026-12-11 11:17:26.377 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=37.1 rec _UISystemGestureGateGestureRecognizer@66f3d47beebe8822 name=- view=UIWindow inside=0 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=0/1 together=- delegate=-
+2026-12-11 11:17:26.377 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=37.2 rec _UIHomeAffordanceGateGestureRecognizer@7cc2503e0cc8a310 name=com.apple.UIKit.HomeAffordanceGate view=UIWindow inside=0 state=0 enabled=1 delaysBegan=0 cancels=1 panWaitsOnIt=0/1/- itWaitsOnPan=0/0/- itPreventsPan=1/1 together=- delegate=-
+2026-12-11 11:17:26.379 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=39.4 rec TouchWatchRecognizer@930cc058f8ba19c1 name=- view=UIWindow inside=0 state=0 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/1 together=1 delegate=TouchWatchRecognizer
+2026-12-11 11:17:26.382 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=42.3 rec _UIFlexInteractionPanGestureRecognizer@7abda29cf8097f27 name=com.apple.UIKit._UIFlexInteraction.Pan view=UIWindow inside=0 state=0 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=0/1 together=- delegate=_UIFlexInteraction
+2026-12-11 11:17:26.384 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=44.6 rec _UIFlexInteractionPanGestureRecognizer@9d43221fe251af04 name=com.apple.UIKit._UIFlexInteraction.Pan view=UIWindow inside=0 state=5 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=0/1 together=- delegate=UIPlatformGlassFlexInteraction
+2026-12-11 11:17:26.387 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=46.9 rec SystemMenuTouchGate@b3ee7fd293febd74 name=- view=UIWindow inside=0 state=0 enabled=1 delaysBegan=0 cancels=0 panWaitsOnIt=0/0/- itWaitsOnPan=0/0/- itPreventsPan=1/1 together=- delegate=SystemMenuTouchGate
+2026-12-11 11:17:26.392 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=51.9 state UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> -> 1
+2026-12-11 11:17:26.392 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=52.4 state _UIFlexInteractionPanGestureRecognizer@7abda29cf8097f27 name=com.apple.UIKit._UIFlexInteraction.Pan view=UIWindow -> 5
+2026-12-11 11:17:26.392 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=52.5 state RCTSurfaceTouchHandler@22db762c1ae9c6ad name=- view=RCTSurfaceView -> 1
+2026-12-11 11:17:26.392 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=52.5 state _UISecondaryClickDriverGestureRecognizer@793f507832b73d6a name=- view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.392 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=52.7 state UIKitResponderGestureRecognizer@eb450c390bc1915b name=- view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.393 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=52.9 state _UIHomeAffordanceGateGestureRecognizer@7cc2503e0cc8a310 name=com.apple.UIKit.HomeAffordanceGate view=UIWindow -> 5
+2026-12-11 11:17:26.393 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=53.0 state SystemMenuTouchGate@b3ee7fd293febd74 name=- view=UIWindow -> 5
+2026-12-11 11:17:26.394 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=54.7 state UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> -> 2
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=54.8 decide moved=true across=-8.0 down=0.0
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=54.8 claim cancels UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> from state 2
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=54.9 state UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.0 state UIKitResponderGestureRecognizer@8fe18e701b95dff name=Button<ResolvedButtonStyleBody<PlainButtonStyleBase>> view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.0 claim cancels UIScrollViewDelayedTouchesBeganGestureRecognizer@4cff40290eb8d462 name=- view=HostingScrollView from state 0
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.1 state UIScrollViewDelayedTouchesBeganGestureRecognizer@4cff40290eb8d462 name=- view=HostingScrollView -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.2 claim cancels _UITouchDurationObservingGestureRecognizer@e7dd229829560fa6 name=com.apple.UIKit.longPressClickDriverPrimary view=_UIHostingView<AnyView> from state 0
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.3 state _UITouchDurationObservingGestureRecognizer@e7dd229829560fa6 name=com.apple.UIKit.longPressClickDriverPrimary view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.3 state _UIRelationshipGestureRecognizer@ea398f0671cfde66 name=com.apple.UIKit.clickPresentationExclusion view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.4 state _UITouchDurationObservingGestureRecognizer@e7dd229829560fa6 name=com.apple.UIKit.longPressClickDriverPrimary view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.5 claim cancels _UIRelationshipGestureRecognizer@ea398f0671cfde66 name=com.apple.UIKit.clickPresentationExclusion view=_UIHostingView<AnyView> from state 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.5 claim cancels _UIRelationshipGestureRecognizer@d5ab3f05bdb0c433 name=com.apple.UIKit.clickPresentationFailure view=_UIHostingView<AnyView> from state 0
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.6 state _UIRelationshipGestureRecognizer@d5ab3f05bdb0c433 name=com.apple.UIKit.clickPresentationFailure view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.6 state _UIRelationshipGestureRecognizer@d5ab3f05bdb0c433 name=com.apple.UIKit.clickPresentationFailure view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.7 pan state now 1
+2026-12-11 11:17:26.395 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.7 state RCTSurfaceTouchHandler@22db762c1ae9c6ad name=- view=RCTSurfaceView -> 2
+2026-12-11 11:17:26.396 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=55.8 state UIScrollViewPanGestureRecognizer@79cf73f937ffd408 name=- view=HostingScrollView -> 5
+2026-12-11 11:17:26.396 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=56.0 pan action state=1 x=-8.0
+2026-12-11 11:17:26.396 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=56.2 state RCTSurfaceTouchHandler@22db762c1ae9c6ad name=- view=RCTSurfaceView -> 5
+2026-12-11 11:17:26.396 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=56.4 state _UIRelationshipGestureRecognizer@d5ab3f05bdb0c433 name=com.apple.UIKit.clickPresentationFailure view=_UIHostingView<AnyView> -> 5
+2026-12-11 11:17:26.396 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=56.6 state RCTSurfaceTouchHandler@22db762c1ae9c6ad name=- view=RCTSurfaceView -> 5
+2026-12-11 11:17:26.401 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=61.6 pan action state=2 x=-26.33333333333337
+2026-12-11 11:17:26.418 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=78.2 state _UISystemGestureGateGestureRecognizer@66f3d47beebe8822 name=- view=UIWindow -> 5
+2026-12-11 11:17:26.435 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=94.9 pan action state=2 x=-47.33333333333337
+2026-12-11 11:17:26.468 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=128.2 pan action state=2 x=-58.33333333333337
+2026-12-11 11:17:26.485 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=145.0 pan action state=2 x=-69.66666666666669
+2026-12-11 11:17:26.518 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=178.3 pan action state=2 x=-93.0
+2026-12-11 11:17:26.551 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=211.6 pan action state=2 x=-117.33333333333334
+2026-12-11 11:17:26.585 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=244.9 pan action state=2 x=-141.66666666666669
+2026-12-11 11:17:26.601 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=261.6 pan action state=2 x=-154.0
+2026-12-11 11:17:26.618 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=278.3 pan action state=2 x=-166.0
+2026-12-11 11:17:26.635 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=294.9 pan action state=2 x=-190.33333333333334
+2026-12-11 11:17:26.668 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=328.2 pan action state=2 x=-214.33333333333334
+2026-12-11 11:17:26.701 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=361.6 pan action state=2 x=-238.0
+2026-12-11 11:17:26.735 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=394.9 pan action state=2 x=-260.33333333333337
+2026-12-11 11:17:26.768 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=428.2 pan action state=2 x=-281.0
+2026-12-11 11:17:26.801 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=461.6 pan action state=2 x=-290.6666666666667
+2026-12-11 11:17:26.818 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=478.2 pan action state=2 x=-300.0
+2026-12-11 11:17:26.835 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=494.9 pan action state=2 x=-308.0
+2026-12-11 11:17:26.851 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=511.6 pan action state=2 x=-315.3333333333333
+2026-12-11 11:17:26.852 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=511.8 state TouchWatchRecognizer@930cc058f8ba19c1 name=- view=UIWindow -> 5
+2026-12-11 11:17:26.852 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=511.9 pan action state=3 x=-321.0
+2026-12-11 11:17:26.855 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=515.7 pan reset moved=true state=0
+2026-12-11 11:17:26.907 Df Vespin[33313:2992087] (Foundation) SWIPEPROBE [both] t=566.9 variant ready
+

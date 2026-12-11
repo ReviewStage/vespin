@@ -1,0 +1,140 @@
+BLOCK main start 15:20:05 load { 3.10 13.30 15.55 }
+TRY none-A-1 MISS rc=1 secs=40 variant=none
+TRY sim-A-1 HIT rc=0 secs=23 variant=sim
+TRY cancel-A-1 MISS rc=1 secs=39 variant=cancel
+TRY delegate-A-1 HIT rc=0 secs=23 variant=delegate
+TRY fail-A-1 HIT rc=0 secs=23 variant=fail
+TRY both-A-1 HIT rc=0 secs=22 variant=both
+TRY none-B-1 HIT rc=0 secs=22 variant=none
+TRY sim-B-1 HIT rc=0 secs=23 variant=sim
+TRY cancel-B-1 HIT rc=0 secs=23 variant=cancel
+TRY delegate-B-1 HIT rc=0 secs=23 variant=delegate
+TRY fail-B-1 HIT rc=0 secs=23 variant=fail
+TRY both-B-1 HIT rc=0 secs=23 variant=both
+TRY none-C-1 MISS rc=1 secs=43 variant=none
+TRY sim-C-1 HIT rc=0 secs=26 variant=sim
+TRY cancel-C-1 MISS rc=1 secs=43 variant=cancel
+TRY delegate-C-1 HIT rc=0 secs=25 variant=delegate
+TRY fail-C-1 HIT rc=0 secs=25 variant=fail
+TRY both-C-1 HIT rc=0 secs=26 variant=both
+TRY none-D-1 HIT rc=0 secs=26 variant=none
+TRY sim-D-1 HIT rc=0 secs=26 variant=sim
+TRY cancel-D-1 HIT rc=0 secs=26 variant=cancel
+TRY delegate-D-1 HIT rc=0 secs=26 variant=delegate
+TRY fail-D-1 HIT rc=0 secs=26 variant=fail
+TRY both-D-1 HIT rc=0 secs=26 variant=both
+TRY none-A-2 MISS rc=1 secs=40 variant=none
+TRY sim-A-2 HIT rc=0 secs=23 variant=sim
+TRY cancel-A-2 MISS rc=1 secs=41 variant=cancel
+TRY delegate-A-2 HIT rc=0 secs=23 variant=delegate
+TRY fail-A-2 HIT rc=0 secs=23 variant=fail
+TRY both-A-2 HIT rc=0 secs=23 variant=both
+TRY none-B-2 HIT rc=0 secs=23 variant=none
+TRY sim-B-2 HIT rc=0 secs=23 variant=sim
+TRY cancel-B-2 HIT rc=0 secs=24 variant=cancel
+TRY delegate-B-2 HIT rc=0 secs=23 variant=delegate
+TRY fail-B-2 HIT rc=0 secs=23 variant=fail
+TRY both-B-2 HIT rc=0 secs=23 variant=both
+TRY none-C-2 MISS rc=1 secs=43 variant=none
+TRY sim-C-2 HIT rc=0 secs=26 variant=sim
+TRY cancel-C-2 MISS rc=1 secs=43 variant=cancel
+TRY delegate-C-2 HIT rc=0 secs=26 variant=delegate
+TRY fail-C-2 HIT rc=0 secs=26 variant=fail
+TRY both-C-2 HIT rc=0 secs=26 variant=both
+TRY none-D-2 HIT rc=0 secs=26 variant=none
+TRY sim-D-2 HIT rc=0 secs=26 variant=sim
+TRY cancel-D-2 HIT rc=0 secs=26 variant=cancel
+TRY delegate-D-2 HIT rc=0 secs=26 variant=delegate
+TRY fail-D-2 HIT rc=0 secs=26 variant=fail
+TRY both-D-2 HIT rc=0 secs=26 variant=both
+TRY both-A-3 HIT rc=0 secs=23 variant=both
+TRY both-B-3 HIT rc=0 secs=23 variant=both
+TRY both-C-3 HIT rc=0 secs=27 variant=both
+TRY both-D-3 HIT rc=0 secs=26 variant=both
+TRY both-A-4 HIT rc=0 secs=23 variant=both
+TRY both-B-4 HIT rc=0 secs=23 variant=both
+TRY both-C-4 HIT rc=0 secs=26 variant=both
+TRY both-D-4 HIT rc=0 secs=28 variant=both
+TRY both-E-1 HIT rc=0 secs=23 variant=both
+TRY none-E-1 HIT rc=0 secs=23 variant=none
+TRY both-F-1 HIT rc=0 secs=23 variant=both
+TRY none-F-1 MISS rc=1 secs=40 variant=none
+TRY both-E-2 HIT rc=0 secs=23 variant=both
+TRY none-E-2 HIT rc=0 secs=23 variant=none
+TRY both-F-2 HIT rc=0 secs=23 variant=both
+TRY none-F-2 MISS rc=1 secs=40 variant=none
+TRY both-G-1 HIT rc=0 secs=25 variant=both
+TRY both-G-2 HIT rc=0 secs=24 variant=both
+BLOCK end 15:53:05 load { 3.98 3.62 4.80 }
+BLOCK_DONE
+BLOCK followup start 15:53:06 load { 3.90 3.61 4.79 }
+TRY s6-both-tap HIT rc=0 secs=23 variant=both
+TRY s6-none-tap HIT rc=0 secs=23 variant=none
+TRY s6-sim-tap HIT rc=0 secs=22 variant=sim
+TRY s6-delegate-tap HIT rc=0 secs=24 variant=delegate
+TRY s6-fail-tap HIT rc=0 secs=23 variant=fail
+TRY s6-both-check MISS rc=1 secs=40 variant=both
+TRY s6-none-check MISS rc=1 secs=40 variant=none
+TRY s6-sim-check MISS rc=1 secs=41 variant=sim
+TRY s6-delegate-check MISS rc=1 secs=40 variant=delegate
+TRY s6-fail-check MISS rc=1 secs=40 variant=fail
+TRY s6-both-vert HIT rc=0 secs=25 variant=both
+TRY s6-none-vert HIT rc=0 secs=25 variant=none
+TRY s6-sim-vert HIT rc=0 secs=25 variant=sim
+TRY s6-delegate-vert HIT rc=0 secs=25 variant=delegate
+TRY s6-fail-vert HIT rc=0 secs=25 variant=fail
+TRY s6-both-long HIT rc=0 secs=26 variant=both
+TRY s6-none-long HIT rc=0 secs=26 variant=none
+TRY s6-sim-long HIT rc=0 secs=26 variant=sim
+TRY s6-delegate-long HIT rc=0 secs=26 variant=delegate
+TRY s6-fail-long MISS rc=1 secs=43 variant=fail
+TRY sim-A-3 HIT rc=0 secs=24 variant=sim
+TRY delegate-A-3 HIT rc=0 secs=23 variant=delegate
+TRY fail-A-3 HIT rc=0 secs=23 variant=fail
+TRY sim-B-3 HIT rc=0 secs=24 variant=sim
+TRY delegate-B-3 HIT rc=0 secs=23 variant=delegate
+TRY fail-B-3 HIT rc=0 secs=23 variant=fail
+TRY sim-C-3 HIT rc=0 secs=26 variant=sim
+TRY delegate-C-3 HIT rc=0 secs=26 variant=delegate
+TRY fail-C-3 HIT rc=0 secs=26 variant=fail
+TRY sim-D-3 HIT rc=0 secs=25 variant=sim
+TRY delegate-D-3 HIT rc=0 secs=26 variant=delegate
+TRY fail-D-3 HIT rc=0 secs=26 variant=fail
+TRY sim-A-4 HIT rc=0 secs=23 variant=sim
+TRY delegate-A-4 HIT rc=0 secs=23 variant=delegate
+TRY fail-A-4 HIT rc=0 secs=23 variant=fail
+TRY sim-B-4 HIT rc=0 secs=23 variant=sim
+TRY delegate-B-4 HIT rc=0 secs=24 variant=delegate
+TRY fail-B-4 HIT rc=0 secs=23 variant=fail
+TRY sim-C-4 HIT rc=0 secs=26 variant=sim
+TRY delegate-C-4 HIT rc=0 secs=26 variant=delegate
+TRY fail-C-4 HIT rc=0 secs=26 variant=fail
+TRY sim-D-4 HIT rc=0 secs=26 variant=sim
+TRY delegate-D-4 HIT rc=0 secs=26 variant=delegate
+TRY fail-D-4 HIT rc=0 secs=26 variant=fail
+BLOCK end 16:15:00 load { 2.81 3.71 4.28 }
+BLOCK_DONE
+BLOCK step7 start 16:15:00 load { 2.81 3.71 4.28 }
+TRY s7-asis HIT rc=0 secs=48 variant=both
+TRY s7-none MISS rc=1 secs=61 variant=none
+BLOCK_DONE
+CHAIN2_DONE
+BLOCK checkb start 16:17:33 load { 2.74 3.37 4.05 }
+TRY s6-both-checkb MISS rc=1 secs=40 variant=both
+TRY s6-none-checkb MISS rc=1 secs=40 variant=none
+TRY s6-sim-checkb MISS rc=1 secs=40 variant=sim
+TRY s6-delegate-checkb MISS rc=1 secs=41 variant=delegate
+TRY s6-fail-checkb MISS rc=1 secs=40 variant=fail
+TRY s6-both-checkb-2 MISS rc=1 secs=40 variant=both
+BLOCK end 16:21:52 load { 4.59 3.81 4.03 }
+BLOCK_DONE
+CHAIN3_DONE
+BLOCK longx start 16:21:55 load { 4.59 3.81 4.03 }
+TRY s6-fail-long-2 MISS rc=1 secs=44 variant=fail
+TRY s6-both-long-2 HIT rc=0 secs=26 variant=both
+TRY s6-fail-long-3 MISS rc=1 secs=43 variant=fail
+TRY s6-sim-long-2 HIT rc=0 secs=25 variant=sim
+TRY s6-delegate-long-2 HIT rc=0 secs=25 variant=delegate
+BLOCK end 16:24:55 load { 5.57 4.67 4.34 }
+BLOCK_DONE
+CHAIN4_DONE

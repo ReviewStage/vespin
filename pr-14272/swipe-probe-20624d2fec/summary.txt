@@ -1,0 +1,123 @@
+none-A-1               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-A-1                HIT  downs=1 decide=true firstAction_ms=41.6 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+cancel-A-1             MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-A-1           HIT  downs=1 decide=true firstAction_ms=51.7 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-A-1               HIT  downs=1 decide=true firstAction_ms=42.2 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-A-1               HIT  downs=1 decide=true firstAction_ms=48.3 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-B-1               HIT  downs=1 decide=true firstAction_ms=41.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-B-1                HIT  downs=1 decide=true firstAction_ms=35.9 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+cancel-B-1             HIT  downs=1 decide=true firstAction_ms=41.7 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-B-1           HIT  downs=1 decide=true firstAction_ms=36.3 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-B-1               HIT  downs=1 decide=true firstAction_ms=50.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-B-1               HIT  downs=1 decide=true firstAction_ms=37.7 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+none-C-1               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-C-1                HIT  downs=1 decide=true firstAction_ms=45.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+cancel-C-1             MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-C-1           HIT  downs=1 decide=true firstAction_ms=48.1 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-C-1               HIT  downs=1 decide=true firstAction_ms=39.1 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-C-1               HIT  downs=1 decide=true firstAction_ms=44.0 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-D-1               HIT  downs=1 decide=true firstAction_ms=36.1 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-D-1                HIT  downs=1 decide=true firstAction_ms=40.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+cancel-D-1             HIT  downs=1 decide=true firstAction_ms=40.4 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-D-1           HIT  downs=1 decide=true firstAction_ms=36.3 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-D-1               HIT  downs=1 decide=true firstAction_ms=46.2 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-D-1               HIT  downs=1 decide=true firstAction_ms=44.8 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+none-A-2               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-A-2                HIT  downs=1 decide=true firstAction_ms=54.8 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+cancel-A-2             MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-A-2           HIT  downs=1 decide=true firstAction_ms=40.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-A-2               HIT  downs=1 decide=true firstAction_ms=41.9 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-A-2               HIT  downs=1 decide=true firstAction_ms=51.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-B-2               HIT  downs=1 decide=true firstAction_ms=40.7 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-B-2                HIT  downs=1 decide=true firstAction_ms=50.5 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+cancel-B-2             HIT  downs=1 decide=true firstAction_ms=48.4 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-B-2           HIT  downs=1 decide=true firstAction_ms=40.8 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-B-2               HIT  downs=1 decide=true firstAction_ms=42.5 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-B-2               HIT  downs=1 decide=true firstAction_ms=45.6 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+none-C-2               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-C-2                HIT  downs=1 decide=true firstAction_ms=50.1 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+cancel-C-2             MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-C-2           HIT  downs=1 decide=true firstAction_ms=50.0 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-C-2               HIT  downs=1 decide=true firstAction_ms=36.2 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-C-2               HIT  downs=1 decide=true firstAction_ms=40.4 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-D-2               HIT  downs=1 decide=true firstAction_ms=50.2 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-D-2                HIT  downs=1 decide=true firstAction_ms=38.5 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+cancel-D-2             HIT  downs=1 decide=true firstAction_ms=42.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-D-2           HIT  downs=1 decide=true firstAction_ms=36.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-D-2               HIT  downs=1 decide=true firstAction_ms=37.6 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-D-2               HIT  downs=1 decide=true firstAction_ms=33.6 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-A-3               HIT  downs=1 decide=true firstAction_ms=42.8 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-B-3               HIT  downs=1 decide=true firstAction_ms=39.6 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-C-3               HIT  downs=1 decide=true firstAction_ms=33.7 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-D-3               HIT  downs=1 decide=true firstAction_ms=42.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-A-4               HIT  downs=1 decide=true firstAction_ms=57.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-B-4               HIT  downs=1 decide=true firstAction_ms=41.1 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-C-4               HIT  downs=1 decide=true firstAction_ms=46.6 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-D-4               HIT  downs=1 decide=true firstAction_ms=39.9 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+both-E-1               HIT  downs=1 decide=true firstAction_ms=42.6 chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+none-E-1               HIT  downs=1 decide=true firstAction_ms=45.6 chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+both-F-1               HIT  downs=1 decide=true firstAction_ms=47.6 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-F-1               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-E-2               HIT  downs=1 decide=true firstAction_ms=42.1 chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+none-E-2               HIT  downs=1 decide=true firstAction_ms=50.8 chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+both-F-2               HIT  downs=1 decide=true firstAction_ms=54.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+none-F-2               MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-G-1               HIT  downs=1 decide=true firstAction_ms=56.4 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+both-G-2               HIT  downs=1 decide=true firstAction_ms=48.0 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-both-tap            HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s6-none-tap            HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s6-sim-tap             HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s6-delegate-tap        HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s6-fail-tap            HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s6-both-check          MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-none-check          MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-sim-check           MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-delegate-check      MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-fail-check          MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-both-vert           HIT  downs=1 decide=false firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ContextMenuView < RCTViewComponentView 
+s6-none-vert           HIT  downs=1 decide=false firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ContextMenuView < RCTViewComponentView 
+s6-sim-vert            HIT  downs=1 decide=false firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ContextMenuView < RCTViewComponentView 
+s6-delegate-vert       HIT  downs=1 decide=false firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ContextMenuView < RCTViewComponentView 
+s6-fail-vert           HIT  downs=1 decide=false firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ContextMenuView < RCTViewComponentView 
+s6-both-long           HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-none-long           HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-sim-long            HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-delegate-long       HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-fail-long           MISS downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-A-3                HIT  downs=1 decide=true firstAction_ms=54.9 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-A-3           HIT  downs=1 decide=true firstAction_ms=45.4 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-A-3               HIT  downs=1 decide=true firstAction_ms=50.6 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-B-3                HIT  downs=1 decide=true firstAction_ms=37.3 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-B-3           HIT  downs=1 decide=true firstAction_ms=53.2 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-B-3               HIT  downs=1 decide=true firstAction_ms=40.9 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-C-3                HIT  downs=1 decide=true firstAction_ms=46.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-C-3           HIT  downs=1 decide=true firstAction_ms=39.8 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-C-3               HIT  downs=1 decide=true firstAction_ms=36.1 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-D-3                HIT  downs=1 decide=true firstAction_ms=37.2 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-D-3           HIT  downs=1 decide=true firstAction_ms=41.7 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-D-3               HIT  downs=1 decide=true firstAction_ms=38.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-A-4                HIT  downs=1 decide=true firstAction_ms=54.5 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-A-4           HIT  downs=1 decide=true firstAction_ms=61.8 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-A-4               HIT  downs=1 decide=true firstAction_ms=58.7 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-B-4                HIT  downs=1 decide=true firstAction_ms=49.5 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-B-4           HIT  downs=1 decide=true firstAction_ms=52.9 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-B-4               HIT  downs=1 decide=true firstAction_ms=46.0 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+sim-C-4                HIT  downs=1 decide=true firstAction_ms=49.2 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+delegate-C-4           HIT  downs=1 decide=true firstAction_ms=41.1 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+fail-C-4               HIT  downs=1 decide=true firstAction_ms=47.8 chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+sim-D-4                HIT  downs=1 decide=true firstAction_ms=45.5 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+delegate-D-4           HIT  downs=1 decide=true firstAction_ms=49.3 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+fail-D-4               HIT  downs=1 decide=true firstAction_ms=44.8 chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s7-asis                HIT  downs=9 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < RCTViewComponentView < ReactViewIsolati
+s7-none                MISS downs=7 decide=None firstAction_ms=None chain=_UIHostingView<AnyView> < HostingView<HostViewProps, HostView> < RCTViewComponentView < UI
+s6-both-checkb         MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-none-checkb         MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-sim-checkb          MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-delegate-checkb     MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-fail-checkb         MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-both-checkb-2       MISS downs=1 decide=None firstAction_ms=None chain=PlatformGroupContainer < HostingScrollView < PlatformContainer < _UIHostingView<AnyView> <
+s6-fail-long-2         MISS downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-both-long-2         HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-fail-long-3         MISS downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-sim-long-2          HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat
+s6-delegate-long-2     HIT  downs=1 decide=None firstAction_ms=None chain=RCTParagraphComponentView < RCTViewComponentView < ReactViewIsolationContainer < UIKitPlat

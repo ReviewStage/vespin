@@ -1,0 +1,124 @@
+PlugIns/NotificationContent.appex/NotificationContent: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+PlugIns/NotificationService.appex/NotificationService: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+PlugIns/ShareExtension.appex/ShareExtension: weak missing 48; strong SwiftUI missing 0, UIKit missing 0
+    weak _$s7SwiftUI11DeviceHingeV5angleAA5AngleVvg
+    weak _$s7SwiftUI11DeviceHingeV6StatusV13partiallyOpenAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusV6closedAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusV9fullyOpenAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusVMa
+    weak _$s7SwiftUI11DeviceHingeV6StatusVSQAAMc
+    weak _$s7SwiftUI11DeviceHingeV6statusAC6StatusVvg
+    weak _$s7SwiftUI11DeviceHingeVMa
+    weak _$s7SwiftUI11DeviceHingeVMn
+    weak _$s7SwiftUI13PreferenceKeyP22_preferenceValuesEqualySb5ValueQz_AFtFZTq
+    weak _$s7SwiftUI13PreferenceKeyPAASQ5ValueRpzrlE22_preferenceValuesEqualySbAE_AEtFZ
+    weak _$s7SwiftUI15ArrangementViewV7primary9secondaryACyxq_GxyXE_q_yXEtcfC
+    weak _$s7SwiftUI15ArrangementViewVMn
+    weak _$s7SwiftUI15ArrangementViewVyxq_GAA0D0AAMc
+    weak _$s7SwiftUI18DeviceHingeContextV5hingeAA0cD0VSgvg
+    weak _$s7SwiftUI18DeviceHingeContextVMa
+    weak _$s7SwiftUI18DeviceHingeContextVSQAAMc
+    weak _$s7SwiftUI20ToolbarItemPlacementV20topBarPinnedTrailingACvgZ
+    weak _$s7SwiftUI25SplitArrangementViewStyleV4axesyAcA4AxisO3SetVF
+    weak _$s7SwiftUI25SplitArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI25SplitArrangementViewStyleVACycfC
+    weak _$s7SwiftUI25SplitArrangementViewStyleVMa
+    weak _$s7SwiftUI25SplitArrangementViewStyleVMn
+    weak _$s7SwiftUI27OverlayArrangementViewStyleV4axesyAcA4AxisO3SetVF
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVACycfC
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVMa
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVMn
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVACycfC
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVMa
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVMn
+    weak _$s7SwiftUI4ViewPAAE011arrangementC5StyleyQrqd__AA011ArrangementcE0Rd__lF
+    weak _$s7SwiftUI4ViewPAAE011arrangementC5StyleyQrqd__AA011ArrangementcE0Rd__lFQOMQ
+    weak _$s7SwiftUI4ViewPAAE13onHingeChange9isEnabled_QrSb_yAA06DeviceE7ContextV_AGtctF
+    weak _$s7SwiftUI4ViewPAAE13onHingeChange9isEnabled_QrSb_yAA06DeviceE7ContextV_AGtctFQOMQ
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA010HorizontalF0OSgF
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA010HorizontalF0OSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA08VerticalF0OSgF
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA08VerticalF0OSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE26splitArrangementLayoutSize8minWidth05idealI003maxI00H6Height0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtF
+    weak _$s7SwiftUI4ViewPAAE26splitArrangementLayoutSize8minWidth05idealI003maxI00H6Height0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtFQOMQ
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatio13minHorizontal05idealI003maxI00H8Vertical0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtF
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatio13minHorizontal05idealI003maxI00H8Vertical0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtFQOMQ
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatioyQr12CoreGraphics7CGFloatVSgF
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatioyQr12CoreGraphics7CGFloatVSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE31splitArrangementFixedLayoutSize10horizontal8verticalQrSb_SbtF
+    weak _$s7SwiftUI4ViewPAAE31splitArrangementFixedLayoutSize10horizontal8verticalQrSb_SbtFQOMQ
+PlugIns/AgentsLiveActivity.appex/AgentsLiveActivity: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoModulesJSI.framework/ExpoModulesJSI: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/hermesvm.framework/hermesvm: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoFont.framework/ExpoFont: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoVideo.framework/ExpoVideo: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/SDWebImageWebPCoder.framework/SDWebImageWebPCoder: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoModulesCore.framework/ExpoModulesCore: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/React.framework/React: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/WebRTC.framework/WebRTC: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/SDWebImageAVIFCoder.framework/SDWebImageAVIFCoder: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoMediaLibrary.framework/ExpoMediaLibrary: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/libavif.framework/libavif: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/SDWebImageSVGCoder.framework/SDWebImageSVGCoder: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoImage.framework/ExpoImage: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoImageManipulator.framework/ExpoImageManipulator: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ReactNativeDependencies.framework/ReactNativeDependencies: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoModulesWorklets.framework/ExpoModulesWorklets: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/SDWebImage.framework/SDWebImage: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Frameworks/ExpoFileSystem.framework/ExpoFileSystem: weak missing 0; strong SwiftUI missing 0, UIKit missing 0
+Vespin: weak missing 53; strong SwiftUI missing 0, UIKit missing 0
+    weak _$s7SwiftUI11DeviceHingeV5angleAA5AngleVvg
+    weak _$s7SwiftUI11DeviceHingeV6StatusV13partiallyOpenAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusV6closedAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusV9fullyOpenAEvgZ
+    weak _$s7SwiftUI11DeviceHingeV6StatusVMa
+    weak _$s7SwiftUI11DeviceHingeV6StatusVSQAAMc
+    weak _$s7SwiftUI11DeviceHingeV6statusAC6StatusVvg
+    weak _$s7SwiftUI11DeviceHingeVMa
+    weak _$s7SwiftUI11DeviceHingeVMn
+    weak _$s7SwiftUI13PreferenceKeyP22_preferenceValuesEqualySb5ValueQz_AFtFZTq
+    weak _$s7SwiftUI13PreferenceKeyPAASQ5ValueRpzrlE22_preferenceValuesEqualySbAE_AEtFZ
+    weak _$s7SwiftUI15ArrangementViewV7primary9secondaryACyxq_GxyXE_q_yXEtcfC
+    weak _$s7SwiftUI15ArrangementViewVMn
+    weak _$s7SwiftUI15ArrangementViewVyxq_GAA0D0AAMc
+    weak _$s7SwiftUI18DeviceHingeContextV5hingeAA0cD0VSgvg
+    weak _$s7SwiftUI18DeviceHingeContextVMa
+    weak _$s7SwiftUI18DeviceHingeContextVSQAAMc
+    weak _$s7SwiftUI20ToolbarItemPlacementV20topBarPinnedTrailingACvgZ
+    weak _$s7SwiftUI25SplitArrangementViewStyleV4axesyAcA4AxisO3SetVF
+    weak _$s7SwiftUI25SplitArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI25SplitArrangementViewStyleVACycfC
+    weak _$s7SwiftUI25SplitArrangementViewStyleVMa
+    weak _$s7SwiftUI25SplitArrangementViewStyleVMn
+    weak _$s7SwiftUI27OverlayArrangementViewStyleV4axesyAcA4AxisO3SetVF
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVACycfC
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVMa
+    weak _$s7SwiftUI27OverlayArrangementViewStyleVMn
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVAA0deF0AAMc
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVACycfC
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVMa
+    weak _$s7SwiftUI29AutomaticArrangementViewStyleVMn
+    weak _$s7SwiftUI4ViewPAAE011arrangementC5StyleyQrqd__AA011ArrangementcE0Rd__lF
+    weak _$s7SwiftUI4ViewPAAE011arrangementC5StyleyQrqd__AA011ArrangementcE0Rd__lFQOMQ
+    weak _$s7SwiftUI4ViewPAAE13onHingeChange9isEnabled_QrSb_yAA06DeviceE7ContextV_AGtctF
+    weak _$s7SwiftUI4ViewPAAE13onHingeChange9isEnabled_QrSb_yAA06DeviceE7ContextV_AGtctFQOMQ
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA010HorizontalF0OSgF
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA010HorizontalF0OSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA08VerticalF0OSgF
+    weak _$s7SwiftUI4ViewPAAE22overlayArrangementEdgeyQrAA08VerticalF0OSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE26splitArrangementLayoutSize8minWidth05idealI003maxI00H6Height0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtF
+    weak _$s7SwiftUI4ViewPAAE26splitArrangementLayoutSize8minWidth05idealI003maxI00H6Height0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtFQOMQ
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatio13minHorizontal05idealI003maxI00H8Vertical0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtF
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatio13minHorizontal05idealI003maxI00H8Vertical0jL00kL0Qr12CoreGraphics7CGFloatVSg_A5NtFQOMQ
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatioyQr12CoreGraphics7CGFloatVSgF
+    weak _$s7SwiftUI4ViewPAAE27splitArrangementLayoutRatioyQr12CoreGraphics7CGFloatVSgFQOMQ
+    weak _$s7SwiftUI4ViewPAAE31splitArrangementFixedLayoutSize10horizontal8verticalQrSb_SbtF
+    weak _$s7SwiftUI4ViewPAAE31splitArrangementFixedLayoutSize10horizontal8verticalQrSb_SbtFQOMQ
+    weak _$sSo17UITraitCollectionC5UIKitE36systemTraitsAffectingVerticalBarEdgeSayAC0A10Definition_pXpGvgZ
+    weak _OBJC_CLASS_$_UIBarMinimization
+    weak _UIBarButtonItemVisibilityPriorityHigh
+    weak _UIBarButtonItemVisibilityPriorityLow
+    weak _UIBarButtonItemVisibilityPriorityStandard

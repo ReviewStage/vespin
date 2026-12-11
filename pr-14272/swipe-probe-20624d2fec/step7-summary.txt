@@ -1,0 +1,14 @@
+s7-asis:
+Tap on "Undo"... COMPLETED
+Assert that "Back" is visible... COMPLETED
+Assert that "Picked Wait for the fix" is visible... COMPLETED
+Tap on "Cut it now"... COMPLETED
+Assert that "Picked Cut it now" is visible... COMPLETED
+Take screenshot swipe-card-picked... COMPLETED
+s7-none:
+Tap on "Wait for the fix"... COMPLETED
+Assert that "Picked Wait for the fix" is visible... COMPLETED
+Swiping in LEFT direction on "Cut it now, Recommended.*"... COMPLETED
+Assert that "Gone left off" is visible... FAILED
+Assertion is false: "Gone left off" is visible
+Assertion '"Gone left off" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
