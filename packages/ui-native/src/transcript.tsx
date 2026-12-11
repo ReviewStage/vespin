@@ -2785,6 +2785,7 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
 
   return (
     <View>
+      {children}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -2792,7 +2793,6 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
           { backgroundColor: `${colors.ACCENT}${LANDED_ALPHA}`, opacity: light },
         ]}
       />
-      {children}
     </View>
   );
 }
