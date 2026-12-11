@@ -271,12 +271,11 @@ component, or add the component or variant there.
   from the desktop, the browser, and the iOS app, and a log line, a local variable, or an
   error's words from any of them; a credential among it is replaced only where
   Sentry's denylist catches it by name, and `PRIVACY.md` says so.
-- Session replay records the rendered panel with every word masked
-  (`packages/panel/src/session-replay.ts`) unless it sits under `@repo/ui`'s
-  unmask mark (`ReplayUnmask`) with no nearer mask mark (`ReplayMask`), so
-  what leaves the machine is layout and the app's own words, not a person's;
-  an unmasked attribute or a new way of drawing words is what would change
-  that.
+- Session replay (`packages/panel/src/session-replay.ts`) records app chrome
+  and names, and masks inputs, code (`pre`, `code`), media/canvases, and any
+  user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
+  across shadow roots). Wrap any new surface showing user content or secrets
+  in `ReplayPrivate`.
 - The iOS app's session replay is Sentry's mobile replay
   (`apps/mobile/src/crash-reports.ts`), recorded every session with everything
   masked (`REPLAY_MASKING`: every word, field, symbol, vector, and picture the
@@ -302,7 +301,9 @@ component, or add the component or variant there.
   only fixture or test data is the agent's, held by the tool's words and
   review.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
-  user explicitly approved the addition.
+  user explicitly approved the addition. Keep entries in AGENTS.md and
+  PRIVACY.md to 1–2 plain sentences by category or invariant — never
+  exhaustive lists of screens, fields, or internal mechanics.
 
 ## The scheduled sweep
 
