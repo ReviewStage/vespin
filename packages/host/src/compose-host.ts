@@ -821,6 +821,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         coldMarked: tasks.coldMarked,
         tasksListed,
         reaches: tasks.reaches,
+        itemHome: (row) =>
+          (row.taskId === null ? undefined : tasksListed([row.taskId])[0]?.workspaceId) ??
+          agentListed(row.agentId)?.workspaceId,
+        taskListMoves: tasks.taskListMoves,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,

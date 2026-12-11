@@ -60,6 +60,7 @@ import {
   OWN_TRANSCRIPT,
 } from "./app-state.js";
 import type { AgentsComposer } from "./compose-agents.js";
+import { REACHES_ALL } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { localCopy } from "./local-copy.js";
@@ -277,6 +278,62 @@ it.effect(
         { status: told?.status, unread: told?.unread, updatedAt: told?.updatedAt },
         { status: INBOX_STATUS.ANSWERED, unread: false, updatedAt: NOW },
       );
+    }),
+);
+
+it.effect(
+  "the account's items read draws its settled boundary once and sends it back on every read after",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.answerSettledSince(NOW);
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      assert.deepEqual(harness.settledFromAsked.slice(0, 2), [undefined, String(NOW)]);
+    }),
+);
+
+it.effect(
+  "an older page asked while the account's items read is out waits for its settled boundary, and one asked while it fails or as the account signs out answers unanswered",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const answered = yield* Deferred.make<void>();
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      harness.sealItems(LIVE_ANSWERED);
+      harness.gateItems(Deferred.await(answered));
+      yield* harness.open;
+      yield* settled;
+      const paged = yield* Effect.forkChild(harness.acts.AGENTS_INBOX_OLDER_PAGE({}));
+      yield* settled;
+      const olderAsked = () => harness.asked.filter((each) => each.startsWith("inbox-older:"));
+      assert.deepEqual(olderAsked(), []);
+
+      yield* Deferred.succeed(answered, undefined);
+      assert.deepEqual(yield* Fiber.join(paged), {});
+      assert.deepEqual(olderAsked(), ["inbox-older:"]);
+
+      const failing = yield* subject();
+      failing.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* failing.open;
+      yield* settled;
+      assert.ok("failure" in (yield* failing.acts.AGENTS_INBOX_OLDER_PAGE({})));
+
+      const leaving = yield* subject();
+      leaving.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      leaving.sealItems(LIVE_ANSWERED);
+      leaving.gateItems(Effect.never);
+      yield* leaving.open;
+      yield* settled;
+      const waiting = yield* Effect.forkChild(leaving.acts.AGENTS_INBOX_OLDER_PAGE({}));
+      yield* settled;
+      yield* leaving.reset;
+      assert.ok("failure" in (yield* Fiber.join(waiting)));
+      assert.ok("failure" in (yield* leaving.acts.AGENTS_INBOX_OLDER_PAGE({})));
     }),
 );
 
@@ -2400,8 +2457,10 @@ function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
     const launch = yield* subject({ held: store.local.held });
+    launch.sealItems(LIVE_ANSWERED);
     yield* store.local.open("user-dana", launch.refused);
     yield* launch.open;
+    yield* settled;
 
     return { ...launch, quit: store.quit };
   });
@@ -2466,6 +2525,342 @@ it.effect(
       );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "a settled item that leaves the live set, dropped by a launch's first read after the last launch or a build that kept thirty days, or answered gone by a later read, even while an older page is out, is drawn among the older items until an older page of the feed's workspace asked after it confirms or lets it go (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-demoted-");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(keptLaunch(root, { keeping: () => keeping }));
+      before.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        before.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(DEMO_ITEM, OLDER_TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+          stampOf(STANDUP_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, DEMO_ITEM, RETRO_ITEM, STANDUP_ITEM],
+      );
+      yield* before.open;
+      yield* settled;
+      yield* Scope.close(quit, Exit.void);
+
+      const after = yield* keptLaunch(root, { keeping: () => keeping });
+      after.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        after.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+          stampOf(STANDUP_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, RETRO_ITEM, STANDUP_ITEM],
+      );
+      yield* after.open;
+      yield* settled;
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), { ids: [DEMO_ITEM.id], kept: true });
+
+      deliverItems(
+        after.live,
+        [stampOf(ITEM, TASK_ID), stampOf(STANDUP_ITEM, OLDER_TASK_ID)],
+        [ITEM, STANDUP_ITEM],
+      );
+      yield* nextPoll;
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), {
+        ids: [DEMO_ITEM.id, RETRO_ITEM.id],
+        kept: true,
+      });
+
+      const answered = yield* Deferred.make<void>();
+      after.answerOlder(undefined, olderPage([RENAME_ITEM]), Deferred.await(answered));
+
+      const paging = yield* Effect.forkChild(
+        after.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: WORKSPACE_ID }),
+      );
+
+      yield* settled;
+      deliverItems(after.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(paging);
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id, STANDUP_ITEM.id],
+        kept: true,
+      });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an item that leaves the live set with its task out of the member's reach is never drawn among the older items, whether the task list or the items read learns of it first",
+  () =>
+    Effect.gen(function* () {
+      const lost = new Set<string>();
+      const moves = yield* Queue.unbounded<void>();
+
+      const harness = yield* subject({
+        reaches: { ...REACHES_ALL, task: (taskId) => !lost.has(taskId) },
+        taskListMoves: Effect.succeed(Stream.fromQueue(moves)),
+      });
+
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(DEMO_ITEM, OLDER_TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, DEMO_ITEM, RETRO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(RETRO_ITEM, OLDER_TASK_ID)],
+        [ITEM, RETRO_ITEM],
+      );
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [DEMO_ITEM.id]);
+
+      lost.add(OLDER_TASK_ID);
+      yield* Queue.offer(moves, undefined);
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, []);
+    }),
+);
+
+it.effect(
+  "an older item is settled only by its own workspace's older pages, stays while its workspace is in reach though its task left the list, and is let go once that workspace leaves reach, whichever workspace the feed pages",
+  () =>
+    Effect.gen(function* () {
+      const lost = new Set<string>();
+      const moves = yield* Queue.unbounded<void>();
+
+      const harness = yield* subject({
+        reaches: {
+          workspace: (workspaceId) => !lost.has(workspaceId),
+          task: () => false,
+          agent: () => false,
+        },
+        itemHome: (row) => (row.id === DEMO_ITEM.id ? "workspace-design" : "workspace-personal"),
+        taskListMoves: Effect.succeed(Stream.fromQueue(moves)),
+      });
+
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [DEMO_ITEM.id]);
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-personal" });
+
+      assert.deepEqual(
+        olderTold(harness.olderItems().at(-1)).ids,
+        [RENAME_ITEM.id, DEMO_ITEM.id],
+        "a page of another workspace never settles the demoted item",
+      );
+
+      harness.answerOlder(undefined, olderPage([]), Effect.never);
+
+      const paging = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" }),
+      );
+
+      yield* settled;
+      lost.add("workspace-personal");
+      yield* Queue.offer(moves, undefined);
+      yield* settled;
+
+      assert.deepEqual(
+        olderTold(harness.olderItems().at(-1)).ids,
+        [DEMO_ITEM.id],
+        "a workspace that leaves reach takes the older items an earlier page drew",
+      );
+
+      yield* Fiber.interrupt(paging);
+    }),
+);
+
+it.effect(
+  "an older item that comes back into the live set no longer waits on an older page, so an older page that cannot reach it leaves the older items confirmed",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), { ids: [DEMO_ITEM.id], kept: true });
+
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), { ids: [], kept: false });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+it.effect(
+  "an item that leaves the live set while only every workspace's older items were paged is settled by their next read, though its own workspace's first page never landed",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ itemHome: () => "workspace-design" });
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* settled;
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+it.effect(
+  "an item waiting on an older page goes back to every workspace's older items when its own workspace's first page fails, so their next page settles it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ itemHome: () => "workspace-design" });
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+function olderUnread(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (Array.isArray(items) ? items : []).map((item) =>
+    isRecord(item) ? item.unread : undefined,
+  );
+}
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an item read while it leaves the live set is drawn among the older items as read once the read is confirmed (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-demoted-read-");
+      const launch = yield* keptLaunch(root, { keeping: () => keeping });
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        launch.live,
+        [stampOf(ITEM, TASK_ID), stampOf(unread, OLDER_TASK_ID)],
+        [ITEM, unread],
+      );
+      yield* launch.open;
+      yield* settled;
+
+      launch.leaveWritesUnanswered(true);
+
+      const marked = yield* Effect.forkChild(
+        launch.acts.AGENTS_INBOX_READ_STATE({ itemId: unread.id, unread: false }),
+      );
+
+      yield* settled;
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+
+      launch.leaveWritesUnanswered(false);
+      yield* launch.pool.resend;
+      yield* Fiber.join(marked);
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an unread item a later read answers gone, as one read on another device is, is drawn among the older items as read (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-read-elsewhere-");
+      const launch = yield* keptLaunch(root, { keeping: () => keeping });
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        launch.live,
+        [stampOf(ITEM, TASK_ID), stampOf(unread, OLDER_TASK_ID)],
+        [ITEM, unread],
+      );
+      yield* launch.open;
+      yield* settled;
+
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+    }).pipe(Effect.provide(keptPlatform)),
 );
 
 function threadRow(root: string, latestSeq: number) {

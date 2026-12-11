@@ -5,13 +5,12 @@ import {
   INBOX_ITEMS_READ,
   inboxInOrder,
 } from "@repo/features/inbox-live";
-import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
-import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
-import { Clock, Effect, Option, Record, Schema } from "effect";
-import { ACCOUNT_ITEMS_PAGES, followStoredItems } from "./account-items-stored.js";
+import { Deferred, Effect, Option, Record, Schema } from "effect";
+import { ACCOUNT_ITEMS_PAGES, followStoredItems, readOnceGone } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
   type AccountWideReads,
@@ -50,12 +49,77 @@ interface HeldItem {
 
 type Held = ReadonlyMap<string, HeldItem>;
 
+export interface SettledPins {
+  readonly held: (userId: string) => string | undefined;
+  readonly drawn: (userId: string) => Effect.Effect<string | undefined>;
+  readonly hold: (userId: string, settledFrom: string) => void;
+  readonly missed: (userId: string) => void;
+  readonly expect: (userId: string) => void;
+  readonly clear: () => void;
+}
+
+export function settledPins(): SettledPins {
+  const pins = new Map<string, string>();
+  const waiting = new Map<string, Deferred.Deferred<string | undefined>>();
+  const expected = new Set<string>();
+
+  const awaited = (userId: string) => {
+    const standing = waiting.get(userId);
+
+    if (standing !== undefined) return Deferred.await(standing);
+    const pin = Deferred.makeUnsafe<string | undefined>();
+    waiting.set(userId, pin);
+
+    return Deferred.await(pin);
+  };
+
+  const answer = (userId: string, settledFrom: string | undefined) => {
+    const pin = waiting.get(userId);
+
+    if (pin === undefined) return;
+    waiting.delete(userId);
+    Deferred.doneUnsafe(pin, Effect.succeed(settledFrom));
+  };
+
+  return {
+    held: (userId) => pins.get(userId),
+    drawn: (userId) =>
+      Effect.suspend(() => {
+        const pin = pins.get(userId);
+
+        if (pin !== undefined || !expected.has(userId)) return Effect.succeed(pin);
+
+        return awaited(userId);
+      }),
+    hold: (userId, settledFrom) => {
+      pins.set(userId, settledFrom);
+      expected.delete(userId);
+      answer(userId, settledFrom);
+    },
+    missed: (userId) => {
+      expected.delete(userId);
+      answer(userId, pins.get(userId));
+    },
+    expect: (userId) => {
+      expected.add(userId);
+    },
+    clear: () => {
+      pins.clear();
+      expected.clear();
+
+      for (const userId of [...waiting.keys()]) answer(userId, undefined);
+    },
+  };
+}
+
 export interface AccountItemsDependencies {
   readonly seal: (
     userId: string,
     sync: string | undefined,
-    page?: string,
+    page: string | undefined,
+    settledFrom: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
+  readonly pins?: SettledPins;
   readonly thread?: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
   readonly accountWide: AccountWideReads;
@@ -64,6 +128,7 @@ export interface AccountItemsDependencies {
   readonly inboxKeeping?: () => InboxKeeping;
   readonly keptWords?: KeptWords;
   readonly carried?: (ids: readonly string[]) => void;
+  readonly leftLive?: (userId: string, dropped: readonly PlacedInboxItem[]) => Effect.Effect<void>;
   readonly answers?: Pick<InboxAnswers, "told" | "cleared">;
 }
 
@@ -77,6 +142,7 @@ type HeldAfterResult = {
   readonly held: Held;
   readonly sent: readonly PlacedInboxItem[];
   readonly placed: readonly string[];
+  readonly dropped: readonly PlacedInboxItem[];
 };
 
 function heldAfter(
@@ -84,7 +150,6 @@ function heldAfter(
   rows: AccountInboxItemsLiveRows,
   items: readonly InboxItem[],
   standing: SyncStanding | undefined,
-  now: number,
 ): HeldAfterResult {
   const carried = new Map(items.map((item) => [item.id, item]));
   const next = new Map<string, HeldItem>(standing?.past === undefined ? [] : held);
@@ -100,10 +165,15 @@ function heldAfter(
     next.set(stamp.id, { item, taskId: stamp.taskId });
   }
 
-  for (const id of standing?.gone ?? []) next.delete(id);
+  const gone = new Set(standing?.gone ?? []);
+
+  for (const id of gone) next.delete(id);
 
   for (const id of next.keys()) if (standing?.carried?.has(id) === false) next.delete(id);
-  withinWindow(next, now);
+
+  const dropped = [...held].flatMap(([id, { item, taskId }]) =>
+    next.has(id) ? [] : [placedItem(item, taskId)],
+  );
 
   const sent = [...carried.values()].flatMap((item) => {
     const on = next.get(item.id);
@@ -111,23 +181,7 @@ function heldAfter(
     return on === undefined ? [] : [placedItem(item, on.taskId)];
   });
 
-  return { held: next, sent, placed };
-}
-
-function withinWindow(held: Map<string, HeldItem>, now: number): void {
-  const settledSince = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
-
-  for (const [id, { item }] of held) {
-    if (item.status === INBOX_STATUS.OPEN) continue;
-
-    const standsBy = Math.max(
-      item.updatedAt,
-      item.settledAt ?? item.updatedAt,
-      item.remindAt ?? item.updatedAt,
-    );
-
-    if (standsBy < settledSince) held.delete(id);
-  }
+  return { held: next, sent, placed, dropped };
 }
 
 const keptInboxSchema = Schema.Struct({
@@ -180,7 +234,9 @@ function keptOf(
     return summary === undefined ? [] : [summary];
   });
 
-  return standing === undefined ? { plans, holders } : { at: standing.next, plans, holders };
+  if (standing === undefined) return { plans, holders };
+
+  return { at: standing.next, plans, holders };
 }
 
 function keptOfPlaced(
@@ -298,6 +354,7 @@ export function followAccountItems(
   let answered = false;
   let keptHolders: readonly TaskSummary[] = [];
   let readWhole = false;
+  let boundaryMoved = false;
   const threadRead = dependencies.thread?.(userId) ?? unreadThread;
 
   const laidAt = (whole: boolean, standing: SyncStanding | undefined) => {
@@ -308,8 +365,36 @@ export function followAccountItems(
     return !readWhole;
   };
 
+  const movedOnceLanded = (standing: SyncStanding | undefined) => {
+    const landedWhole = standing?.paged !== true || standing.carried !== undefined;
+
+    if (!landedWhole || !boundaryMoved) return false;
+    boundaryMoved = false;
+
+    return true;
+  };
+
   const sealed = (sync: string | undefined, page?: string) =>
-    Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync, page));
+    Effect.gen(function* () {
+      const from = readWhole ? "" : sync;
+      const before = dependencies.pins?.held(userId);
+      const fresh = (from ?? "") === "" && page === undefined;
+      dependencies.pins?.expect(userId);
+      const answer = yield* dependencies.seal(userId, from, page, fresh ? undefined : before);
+
+      if ("failure" in answer || answer.settledSince === undefined) {
+        dependencies.pins?.missed(userId);
+
+        return answer;
+      }
+
+      const settledFrom = String(answer.settledSince);
+      dependencies.pins?.hold(userId, settledFrom);
+
+      if (before !== undefined && before !== settledFrom) boundaryMoved = true;
+
+      return answer;
+    });
 
   const toldInto =
     (
@@ -416,6 +501,7 @@ export function followAccountItems(
           seal: sealed,
           thread: threadRead,
           laidAt,
+          movedOnceLanded,
           pool: dependencies.pool,
           items: threads,
           messages,
@@ -431,6 +517,11 @@ export function followAccountItems(
 
             dependencies.carried?.(rows.stamps.map((stamp) => stamp.id));
           },
+          readerId: userId,
+          ...(dependencies.pins === undefined ? undefined : { pins: dependencies.pins }),
+          ...(dependencies.leftLive === undefined
+            ? undefined
+            : { leftLive: (dropped) => dependencies.leftLive?.(userId, dropped) ?? Effect.void }),
           tell: (told) =>
             Effect.suspend(() => {
               answered = true;
@@ -491,6 +582,7 @@ export function followAccountItems(
           yield* toldNow;
         });
 
+      dependencies.pins?.expect(userId);
       const stored = items.synced();
 
       const kept = items.loaded
@@ -502,7 +594,6 @@ export function followAccountItems(
       if (kept !== undefined) {
         keptHolders = keptHoldersOf(kept);
         const fromStore = heldOfKept(stored.map(itemOf), kept);
-        withinWindow(fromStore, yield* Clock.currentTimeMillis);
         held = fromStore;
         drawnFromStore = true;
         told = inboxItemsPatched(told, fromStore.keys(), new Map(), fromStore, toldRow);
@@ -510,7 +601,11 @@ export function followAccountItems(
       }
 
       const every = kept !== undefined && stored.length === Object.keys(kept.plans).length;
-      const from = every ? (kept.at ?? "") : "";
+
+      const pinned =
+        dependencies.pins === undefined || dependencies.pins.held(userId) !== undefined;
+
+      const from = every && pinned ? (kept.at ?? "") : "";
 
       const first = yield* firstRead(sealed(from));
 
@@ -527,9 +622,22 @@ export function followAccountItems(
           const heldThread = (id: string) => was.get(id)?.item.thread;
           const laid = yield* threadsLaid(decoded, standing, heldThread, threadRead);
           const keptAt = laidAt(laid.whole, standing) ? standing : undefined;
-          const now = yield* Clock.currentTimeMillis;
-          const after = heldAfter(was, decoded, laid.items, standing, now);
+          const after = heldAfter(was, decoded, laid.items, standing);
+          const gone = new Set(standing?.gone ?? []);
+
+          const dropped = after.dropped.map((row) => {
+            const drawn = items.row(row.id) ?? row;
+
+            return gone.has(row.id) ? readOnceGone(drawn) : drawn;
+          });
+
           yield* taken(was, after.held, after.sent, after.placed, standing, keptAt);
+
+          const moved = movedOnceLanded(standing);
+
+          if (dropped.length > 0 || moved) {
+            yield* dependencies.leftLive?.(userId, dropped) ?? Effect.void;
+          }
         });
 
       yield* followTakingRows(
