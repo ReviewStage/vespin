@@ -136,6 +136,12 @@ env:
     env:
       ELEMENT: "Next, someone should write the weekly digest email.*"
       BESIDE: ${FLOATING_TABS}
+- scrollUntilVisible:
+    element: "Next, someone should write the weekly digest email.*"
+    direction: DOWN
+    centerElement: true
+    timeout: 5000
+    optional: true
 - longPressOn: "Next, someone should write the weekly digest email.*"
 - tapOn: "Reply in thread"
 - runFlow:
