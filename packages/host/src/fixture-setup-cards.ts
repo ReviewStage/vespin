@@ -1,5 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_SENDER, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -26,6 +26,7 @@ import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
@@ -285,7 +286,7 @@ function settingsPart(result: SetupResult, at: number): WireRecord {
   return {
     type: `tool-${SETTINGS_TOOL}`,
     toolCallId: `fixture-chief-of-staff-settings-${at}`,
-    state: "output-available",
+    state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: { action: "set", key: result.key },
     output: { setup: { ...result } },
   };
@@ -299,7 +300,7 @@ export function fixtureSetupTranscript(reader: InboxPerson, started: number): Ap
         role: MESSAGE_ROLE.USER,
         parts: [{ type: "text", text: OPENER_ASK }],
         sentAt: started,
-        sentBy: { kind: "member", userId: reader.userId, name: reader.name },
+        sentBy: { kind: AGENT_SENDER.MEMBER, userId: reader.userId, name: reader.name },
       },
       {
         id: SETUP_TURN,
