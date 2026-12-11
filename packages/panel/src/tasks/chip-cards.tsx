@@ -7,8 +7,10 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerFace } from "@repo/features/manager-face";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import type { PagePlace } from "@repo/features/page-wire";
 import { namedPlainLinks } from "@repo/features/place-chip-model";
 import { plainWords } from "@repo/features/plain-words";
@@ -27,7 +29,13 @@ import {
   Time,
   useMinute,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  personActor,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
@@ -55,11 +63,12 @@ import {
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
 import { chatFileChips } from "./chat-file-chips.js";
-import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
+import { agentOf, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
+import { LINKED_PREVIEW, useMessagePreview } from "./message-link-card.js";
 import { PageCard } from "./page-card.js";
 import { useTaskMentions } from "./task-mentions.js";
-import { useKnownNames } from "./use-known-names.js";
+import { useAgentFace, useKnownNames } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 export interface CardMessageWords {
@@ -94,12 +103,22 @@ function versionWords(revision: number): string {
 const OPEN_NOTHING = (): void => undefined;
 
 const PAGE_UNREAD = "Can't read this page.";
+const MESSAGE_UNREAD = "Can't read this message.";
 
 export function UnreadPageCard({ glyph, name }: { glyph: ReactNode; name: string }): ReactNode {
   return (
     <HoverCard data-page-card="">
       <HoverCardHead glyph={glyph} name={name} />
       <HoverCardNote>{PAGE_UNREAD}</HoverCardNote>
+    </HoverCard>
+  );
+}
+
+export function UnreadMessageCard({ glyph, name }: { glyph: ReactNode; name: string }): ReactNode {
+  return (
+    <HoverCard data-message-card="">
+      <HoverCardHead glyph={glyph} name={name} />
+      <HoverCardNote>{MESSAGE_UNREAD}</HoverCardNote>
     </HoverCard>
   );
 }
@@ -352,6 +371,7 @@ interface FoundMessage {
   readonly typed: boolean;
   readonly files: readonly MessageFileChip[];
   readonly inThread: boolean;
+  readonly threadTitle?: string | undefined;
   readonly replies: number;
 }
 
@@ -469,24 +489,78 @@ function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat |
   });
 }
 
+function previewAgentActor(
+  agent: AgentSummary | undefined,
+  name: string,
+  face: ManagerFace | undefined,
+): Actor {
+  if (agent !== undefined) return agentActor(agent, name);
+
+  return {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+    ...(face === undefined ? undefined : { face }),
+  };
+}
+
+function previewFound(
+  preview: MessagePreview,
+  agent: AgentSummary | undefined,
+  face: ManagerFace | undefined,
+  directory: Directory,
+  readerId: string | undefined,
+): FoundMessage {
+  const sender =
+    preview.authorKind === MANAGER_CHAT_AUTHOR.AGENT
+      ? previewAgentActor(agent, preview.authorName, face)
+      : preview.authorUserId === undefined
+        ? unnamedSender(preview.authorName)
+        : personActor(
+            { userId: preview.authorUserId, name: preview.authorName },
+            directory.members,
+            readerId,
+            directory.former,
+          );
+
+  return {
+    sender,
+    at: preview.at,
+    text: preview.text,
+    typed: preview.authorKind !== MANAGER_CHAT_AUTHOR.AGENT,
+    files: [],
+    inThread: preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD,
+    threadTitle:
+      preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD ? preview.sourceName : undefined,
+    replies: 0,
+  };
+}
+
 function saysAnything(found: FoundMessage): boolean {
   return found.text.trim() !== "" || (found.typed && found.files.length > 0);
 }
 
 function MessageCard({
   found,
+  agentId,
   agent,
   agentName,
+  face,
 }: {
   found: FoundMessage;
-  agent: AgentSummary;
+  agentId: string;
+  agent: AgentSummary | undefined;
   agentName: string;
+  face: ManagerFace | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const drawWords = useContext(ChipCardsContext)?.messageWords;
   const links = usePlainLinkNames();
   const excerpt = namedPlainLinks(plainWords(found.text), links);
+  const threadTitle = found.threadTitle?.trim();
   const lead = found.inThread ? MESSAGE_PLACE_WORDS.IN_THREAD : MESSAGE_PLACE_WORDS.IN;
+  const sourceActor = previewAgentActor(agent, agentName, face);
 
   return (
     <HoverCard data-message-card="">
@@ -496,7 +570,7 @@ function MessageCard({
       />
       {drawWords !== undefined && saysAnything(found) ? (
         <HoverCardNote blocks>
-          <ReplayMask>{drawWords({ ...found, agentId: agent.id })}</ReplayMask>
+          <ReplayMask>{drawWords({ ...found, agentId })}</ReplayMask>
         </HoverCardNote>
       ) : excerpt === "" ? null : (
         <HoverCardNote>
@@ -506,11 +580,17 @@ function MessageCard({
       <HoverCardRule />
       <HoverCardRow
         look={HOVER_CARD_ROW_LOOK.DETAIL}
-        glyph={<ActorGlyph actor={agentActor(agent, agentName)} />}
+        glyph={<ActorGlyph actor={sourceActor} />}
         label={
-          <>
-            {lead} <ReplayMask>{agentName}</ReplayMask>
-          </>
+          threadTitle !== undefined && threadTitle !== "" ? (
+            <>
+              {MESSAGE_PLACE_WORDS.IN} <ReplayMask>{threadTitle}</ReplayMask>
+            </>
+          ) : (
+            <>
+              {lead} <ReplayMask>{agentName}</ReplayMask>
+            </>
+          )
         }
         end={found.replies === 0 ? undefined : countWords(found.replies, TERM.REPLY)}
       />
@@ -531,20 +611,46 @@ export function MessageChipCard({
 }): ReactNode {
   const listed = useListedAgent(agentId);
   const agent = agentOf(listed);
+  const face = useAgentFace(agentId);
   const directory = useMemberDirectory();
   const me = useMentionedReader();
+  const readerId = directory.readerId ?? me;
   const agentName = useKnownNames().agents.get(agentId) ?? agent?.title ?? "";
 
-  const seat =
-    agent === undefined
-      ? undefined
-      : { agent, agentName, directory, readerId: directory.readerId ?? me };
+  const seat = agent === undefined ? undefined : { agent, agentName, directory, readerId };
 
   const found = useFoundMessage(agentId, messageId, seat);
+  const preview = useMessagePreview({ agentId, messageId });
 
-  if (listed === UNLISTED.READING || found === FOUND.READING) return reading;
+  if (found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined) {
+    return (
+      <MessageCard
+        found={found}
+        agentId={agentId}
+        agent={agent}
+        agentName={agentName}
+        face={face}
+      />
+    );
+  }
 
-  if (agent === undefined || found === FOUND.ABSENT) return fallback;
+  if (preview.state === LINKED_PREVIEW.SHOWN) {
+    const placeName = agentName !== "" ? agentName : preview.preview.sourceName;
 
-  return <MessageCard found={found} agent={agent} agentName={agentName} />;
+    return (
+      <MessageCard
+        found={previewFound(preview.preview, agent, face, directory, readerId)}
+        agentId={agentId}
+        agent={agent}
+        agentName={placeName}
+        face={face}
+      />
+    );
+  }
+
+  if (found === FOUND.READING || preview.state === LINKED_PREVIEW.READING) {
+    return reading;
+  }
+
+  return fallback;
 }

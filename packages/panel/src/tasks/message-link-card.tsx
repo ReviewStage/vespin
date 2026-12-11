@@ -15,7 +15,7 @@ const MESSAGE_SOURCE_WORDS = {
   THREAD: (thread: string) => `Thread: ${thread}`,
 } as const;
 
-const LINKED_PREVIEW = {
+export const LINKED_PREVIEW = {
   READING: "reading",
   SHOWN: "shown",
   REFUSED: "refused",
@@ -71,21 +71,28 @@ const messagePreviewQuery = (linked: LinkedMessage) =>
     retry: false,
   });
 
-function useLinkedPreview(target: string): LinkedPreview {
-  const linked = linkedMessageOf(target);
+export function useMessagePreview(
+  linked: LinkedMessage | undefined,
+  enabled = true,
+): LinkedPreview {
+  const active = enabled && linked !== undefined;
 
   const { data, isPending } = useQuery({
     ...messagePreviewQuery(linked ?? NO_MESSAGE),
-    enabled: linked !== undefined,
+    enabled: active,
   });
 
-  if (linked === undefined) return REFUSED;
+  if (!active) return REFUSED;
 
   if (isPending) return { state: LINKED_PREVIEW.READING };
 
   return data !== undefined && "preview" in data
     ? { state: LINKED_PREVIEW.SHOWN, linked, preview: data.preview }
     : REFUSED;
+}
+
+function useLinkedPreview(target: string): LinkedPreview {
+  return useMessagePreview(linkedMessageOf(target));
 }
 
 function sourceLine(preview: MessagePreview): string {
