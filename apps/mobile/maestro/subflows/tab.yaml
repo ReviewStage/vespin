@@ -93,6 +93,11 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
+      notVisible:
+        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+      visible:
+        id: "place-row"
+        text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
     commands:
       - extendedWaitUntil:
           visible:
