@@ -14,7 +14,7 @@ import {
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import {
   PRIORITY_GROUP_WORDS,
