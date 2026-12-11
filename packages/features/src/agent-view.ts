@@ -402,6 +402,9 @@ export const thisMacHostSetAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...hostDoneAnswerViewSchema.members[1].fields,
     anotherAccount: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+    outsideApplications: EffectSchema.optionalKey(
+      EffectSchema.Struct({ appName: EffectSchema.String }),
+    ),
   }),
 ]);
 

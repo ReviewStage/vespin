@@ -8,7 +8,7 @@ export const RELEASE_LATEST_DMG_FILE_NAME = "Vespin.dmg";
 
 export const RELEASE_UPDATE_FEED_FILE_NAME = "latest-mac.yml";
 
-export const RELEASE_VOLUME_NAME = "Vespin Installer";
+const RELEASE_ARTIFACT_NAME = "Vespin";
 
 export const NOTARY_CREDENTIAL_SOURCE = {
   KEYCHAIN_PROFILE: "keychain-profile",
@@ -25,12 +25,24 @@ export const NOTARY_SUBMISSION_STATUS = {
 export const NOTARY_POLL_INTERVAL_MS = 30_000;
 export const NOTARY_POLL_TIMEOUT_MS = 20 * 60_000;
 
-export function releaseDmgFileName(version) {
-  return `Vespin-${version}-${PACKAGED_ARCHITECTURE}.dmg`;
+export function installerVolumeName(appName) {
+  return `${appName} Installer`;
 }
 
-export function releaseZipFileName(version) {
-  return `Vespin-${version}-macos-${PACKAGED_ARCHITECTURE}.zip`;
+export function releaseDmgArtifactName(artifactName) {
+  return `${artifactName}-\${version}-\${arch}.\${ext}`;
+}
+
+export function releaseZipArtifactName(artifactName) {
+  return `${artifactName}-\${version}-macos-\${arch}.\${ext}`;
+}
+
+export function releaseDmgFileName(version, artifactName = RELEASE_ARTIFACT_NAME) {
+  return `${artifactName}-${version}-${PACKAGED_ARCHITECTURE}.dmg`;
+}
+
+export function releaseZipFileName(version, artifactName = RELEASE_ARTIFACT_NAME) {
+  return `${artifactName}-${version}-macos-${PACKAGED_ARCHITECTURE}.zip`;
 }
 
 export function builderReleaseArtifactDirectory(repoRoot) {

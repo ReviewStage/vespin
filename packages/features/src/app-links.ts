@@ -38,8 +38,9 @@ export type AppLinkClaim = (typeof APP_LINK_CLAIM)[keyof typeof APP_LINK_CLAIM];
 export function appLinkClaim(launch: {
   readonly packaged: boolean;
   readonly live: boolean;
+  readonly claimsLinks: boolean;
 }): AppLinkClaim {
-  if (launch.packaged) return APP_LINK_CLAIM.CLAIM;
+  if (launch.packaged) return launch.claimsLinks ? APP_LINK_CLAIM.CLAIM : APP_LINK_CLAIM.LEAVE;
 
   if (launch.live) return APP_LINK_CLAIM.RELEASE;
 
