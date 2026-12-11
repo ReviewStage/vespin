@@ -10,7 +10,11 @@ import type { AutomationFiringKind, AutomationTriggerKind } from "@repo/features
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { MEMORY_SAVED } from "@repo/features/memory-wire";
-import type { ProviderKeyProvider } from "@repo/features/provider-key-wire";
+import type {
+  ProviderKeyKind,
+  ProviderKeyProvider,
+  ProviderKeyRejection,
+} from "@repo/features/provider-key-wire";
 import type { TaskSettledStatus } from "@repo/features/task-wire";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import type { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
@@ -61,6 +65,7 @@ export const SERVER_EVENT = {
   GITHUB_TOKEN_SAVE: "github:token_save",
   REPOSITORY_PIN: "repository:pin",
   PROVIDER_KEY_CREATE: "provider_key:create",
+  PROVIDER_KEY_REJECT: "provider_key:reject",
   PULL_REQUEST_ACTION: "pull_request:action",
   AGENT_SETTINGS_CHANGE: "agent:settings_change",
   SKILL_CHANGE: "skill:change",
@@ -357,6 +362,12 @@ export interface ServerEventProperties {
   [SERVER_EVENT.GITHUB_TOKEN_SAVE]: Record<string, never>;
   [SERVER_EVENT.REPOSITORY_PIN]: { pinned: boolean };
   [SERVER_EVENT.PROVIDER_KEY_CREATE]: { provider: ProviderKeyProvider };
+  [SERVER_EVENT.PROVIDER_KEY_REJECT]: {
+    provider: ProviderKeyProvider;
+    kind: ProviderKeyKind;
+    rejection: ProviderKeyRejection;
+    upstream_status?: number;
+  };
   [SERVER_EVENT.PULL_REQUEST_ACTION]: { action: Values<typeof SERVER_PULL_REQUEST_ACTION> };
   [SERVER_EVENT.AGENT_SETTINGS_CHANGE]: { changed: Values<typeof SERVER_AGENT_SETTING> };
   [SERVER_EVENT.SKILL_CHANGE]: { action: Values<typeof SERVER_SKILL_ACTION> };
@@ -398,6 +409,7 @@ type AccountEventName =
   | typeof SERVER_EVENT.GITHUB_ACCOUNT_LINK
   | typeof SERVER_EVENT.GITHUB_TOKEN_SAVE
   | typeof SERVER_EVENT.PROVIDER_KEY_CREATE
+  | typeof SERVER_EVENT.PROVIDER_KEY_REJECT
   | typeof SERVER_EVENT.REPOSITORY_PIN
   | typeof SERVER_EVENT.HOST_INSTALL
   | typeof SERVER_EVENT.SKILL_CHANGE
