@@ -71,16 +71,18 @@ export function recentClient(request: Request): boolean {
 
 export function itemsWindowFor(request: Request, userId: string, settledFrom: string) {
   return Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    const floor = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
-
     if (!recentClient(request)) {
-      return { settledSince: String(floor), recent: "" };
+      const now = yield* Clock.currentTimeMillis;
+
+      return {
+        settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
+        recent: "",
+      };
     }
 
     const settledSince =
       settledFrom === ""
-        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId, new Date(floor))))
+        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId)))
         : settledFrom;
 
     return { settledSince, recent: INBOX_RECENT.SERVED };
