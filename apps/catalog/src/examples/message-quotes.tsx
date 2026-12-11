@@ -27,7 +27,7 @@ function MessageQuotes(): React.JSX.Element {
               face={<Avatar name="Max Beato" size={AVATAR_SIZE.CARD} />}
               name="Max Beato"
               at={SENT_AT}
-              source="Website Manager"
+              source="Chat with Website Manager"
               words={SHORT}
               onOpen={() => undefined}
             >
@@ -37,7 +37,7 @@ function MessageQuotes(): React.JSX.Element {
               face={<Avatar name="Website Manager" size={AVATAR_SIZE.CARD} />}
               name="Website Manager"
               at={SENT_AT}
-              source="Switch production domains"
+              source="Thread: Switch production domains"
               words={LONG}
               onOpen={() => undefined}
             >

@@ -45,7 +45,6 @@ it.layer(getTestDB())("a linked message", (it) => {
             authorName: "Dana",
             text: "Can you make me an admin?",
             createdAt: SENT,
-            threadId: null,
             threadTitle: null,
           }),
           stranger: Option.none(),

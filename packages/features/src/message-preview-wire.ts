@@ -21,7 +21,6 @@ const messagePreviewSchema = EffectSchema.Struct({
     MESSAGE_PREVIEW_SOURCE.CHAT,
   ),
   sourceName: EffectSchema.String,
-  sourceId: EffectSchema.optionalKey(EffectSchema.String),
   text: EffectSchema.String,
   cut: EffectSchema.optionalKey(EffectSchema.Boolean),
 });

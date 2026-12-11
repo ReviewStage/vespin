@@ -1,10 +1,5 @@
-import {
-  LINK_DESTINATION,
-  type LinkDestination,
-  linkOf,
-  readLink,
-} from "@repo/features/link-grammar";
-import type { MessagePreview } from "@repo/features/message-preview-wire";
+import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -15,6 +10,11 @@ import { useOpenLink } from "./use-open-link.js";
 
 const PREVIEW_KEPT_MS = 60_000;
 
+const MESSAGE_SOURCE_WORDS = {
+  CHAT: (manager: string) => `Chat with ${manager}`,
+  THREAD: (thread: string) => `Thread: ${thread}`,
+} as const;
+
 export const LINKED_PREVIEW = {
   READING: "reading",
   SHOWN: "shown",
@@ -22,7 +22,6 @@ export const LINKED_PREVIEW = {
 } as const;
 
 interface LinkedMessage {
-  readonly workspace: string;
   readonly agentId: string;
   readonly messageId: string;
 }
@@ -38,7 +37,6 @@ type LinkedPreview =
 
 export interface MessageCardDrawing {
   readonly face: (agentId: string, preview: MessagePreview) => ReactNode;
-  readonly source: (href: string, name: string) => ReactNode;
   readonly words: (text: string) => ReactNode;
 }
 
@@ -51,7 +49,7 @@ function linkedMessageOf(target: string): LinkedMessage | undefined {
   return read !== undefined &&
     place?.kind === LINK_DESTINATION.MESSAGE &&
     place.taskId === undefined
-    ? { workspace: read.workspace, agentId: place.agentId, messageId: place.messageId }
+    ? { agentId: place.agentId, messageId: place.messageId }
     : undefined;
 }
 
@@ -59,7 +57,7 @@ export function isMessageLink(target: string): boolean {
   return linkedMessageOf(target) !== undefined;
 }
 
-const NO_MESSAGE: LinkedMessage = { workspace: "", agentId: "", messageId: "" };
+const NO_MESSAGE: LinkedMessage = { agentId: "", messageId: "" };
 
 const messagePreviewQuery = (linked: LinkedMessage) =>
   queryOptions({
@@ -90,10 +88,10 @@ export function useLinkedPreview(target: string): LinkedPreview {
     : REFUSED;
 }
 
-function sourcePlace(linked: LinkedMessage, preview: MessagePreview): LinkDestination {
-  return preview.sourceId === undefined
-    ? { kind: LINK_DESTINATION.AGENT, agentId: linked.agentId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, agentId: linked.agentId, itemId: preview.sourceId };
+function sourceLine(preview: MessagePreview): string {
+  return preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD
+    ? MESSAGE_SOURCE_WORDS.THREAD(preview.sourceName)
+    : MESSAGE_SOURCE_WORDS.CHAT(preview.sourceName);
 }
 
 export function MessageLinkCard({
@@ -112,14 +110,13 @@ export function MessageLinkCard({
 
   if (read.state === LINKED_PREVIEW.REFUSED) return refused;
   const { linked, preview } = read;
-  const source = linkOf(sourcePlace(linked, preview), linked.workspace);
 
   return (
     <MessageQuoteCard
       face={drawing.face(linked.agentId, preview)}
       name={preview.authorName}
       at={preview.at}
-      source={drawing.source(source, preview.sourceName)}
+      source={sourceLine(preview)}
       words={preview.text}
       onOpen={() => openLink(target)}
     >

@@ -854,7 +854,6 @@ function MessageCardElement({
   children,
 }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   const inside = useContext(InsideMessageCard);
-  const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
   const lone = node?.properties[MESSAGE_CARD_ELEMENT.LONE] === "true";
   const refused = lone ? <p>{children}</p> : null;
@@ -867,7 +866,6 @@ function MessageCardElement({
       refused={refused}
       drawing={{
         face: authorFace,
-        source: (href, name) => linkChip(href, name, doors) ?? name,
         words: quotedWords,
       }}
     />
