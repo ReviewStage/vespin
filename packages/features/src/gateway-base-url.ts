@@ -7,8 +7,46 @@ export const GATEWAY_REACH = {
 
 export type GatewayReach = (typeof GATEWAY_REACH)[keyof typeof GATEWAY_REACH];
 
-const HOST_ONLY_HOST =
-  /^(?:[^.]+|\[.*\]|(?:0|10|127)\.\d+\.\d+\.\d+|169\.254\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|.+\.(?:ts\.net|local|localhost))$/u;
+const HOST_ONLY_NAME = /^(?:[^.]+|\[.*\]|.+\.(?:ts\.net|local|localhost))$/u;
+
+const NON_PUBLIC_V4: readonly (readonly [readonly [number, number, number, number], number])[] = [
+  [[0, 0, 0, 0], 8],
+  [[10, 0, 0, 0], 8],
+  [[100, 64, 0, 0], 10],
+  [[127, 0, 0, 0], 8],
+  [[169, 254, 0, 0], 16],
+  [[172, 16, 0, 0], 12],
+  [[192, 0, 0, 0], 24],
+  [[192, 0, 2, 0], 24],
+  [[192, 88, 99, 0], 24],
+  [[192, 168, 0, 0], 16],
+  [[198, 18, 0, 0], 15],
+  [[198, 51, 100, 0], 24],
+  [[203, 0, 113, 0], 24],
+  [[224, 0, 0, 0], 4],
+  [[240, 0, 0, 0], 4],
+];
+
+const DOTTED_QUAD = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u;
+
+const v4Number = (octets: readonly number[]): number =>
+  octets.reduce((sum, octet) => sum * 256 + octet, 0);
+
+function isNonPublicV4(hostname: string): boolean {
+  const octets = DOTTED_QUAD.exec(hostname)?.slice(1).map(Number);
+
+  if (octets === undefined) return false;
+  const address = v4Number(octets);
+
+  return NON_PUBLIC_V4.some(([network, prefix]) => {
+    const block = 2 ** (32 - prefix);
+
+    return Math.floor(address / block) === Math.floor(v4Number(network) / block);
+  });
+}
+
+const isHostOnly = (hostname: string): boolean =>
+  HOST_ONLY_NAME.test(hostname) || isNonPublicV4(hostname);
 
 export function gatewayBaseUrlOf(written: string): Option.Option<string> {
   const raw = written.trim();
@@ -30,7 +68,7 @@ export function gatewayBaseUrlOf(written: string): Option.Option<string> {
 export function gatewayReach(baseUrl: string): GatewayReach {
   const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
 
-  return url?.protocol === "https:" && !HOST_ONLY_HOST.test(url.hostname.replace(/\.$/u, ""))
+  return url?.protocol === "https:" && !isHostOnly(url.hostname.replace(/\.$/u, ""))
     ? GATEWAY_REACH.CLOUD
     : GATEWAY_REACH.HOST_ONLY;
 }
