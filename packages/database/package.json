@@ -119,6 +119,7 @@
     "./models/agent-chat-reads": "./src/models/agent-chat-reads.js",
     "./models/thread-reads": "./src/models/thread-reads.js",
     "./models/later-items": "./src/models/later-items.js",
+    "./models/sent-messages": "./src/models/sent-messages.js",
     "./models/origins": "./src/models/origins.js",
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
     "./models/inbox-message-versions": "./src/models/inbox-message-versions.js",

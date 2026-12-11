@@ -1060,6 +1060,7 @@ function fakeService() {
     saveSlackConfigToken: () => Effect.succeed({ saved: true }),
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
+    listSent: () => Effect.succeed({ messages: [] }),
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),

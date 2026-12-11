@@ -36,6 +36,7 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import { DraftsPlace } from "./desktop/drafts-place.js";
 import {
   PLACE_ON_DEMAND,
   type PlaceOnDemand,
@@ -159,6 +160,16 @@ const boardRoute = createRoute({
   pendingComponent: BoardRouteLoading,
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/board-route.lazy.js").then((loaded) => loaded.boardLazyRoute));
+
+const draftsRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "drafts",
+  beforeLoad: ({ context, params }) => {
+    if (workspaceRouteStands(params.workspace, context.access)) return;
+    throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+  },
+  component: DraftsPlace,
+});
 
 const machinesRoute = createRoute({
   getParentRoute: () => workspaceRoute,
@@ -592,6 +603,7 @@ const routeTree = rootRoute.addChildren([
         ]),
       ]),
       personRoute,
+      draftsRoute,
       adminRoute.addChildren([
         adminIndexRoute,
         adminSectionRoute,

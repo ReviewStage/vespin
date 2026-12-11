@@ -75,6 +75,9 @@ const IOS = {
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
   ),
+  DRAFTS_AND_SENT: notYet(
+    "The Drafts & sent page is offered on the desktop and the web first; iOS follows as its own task",
+  ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
@@ -245,6 +248,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_READ]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SENT_LIST]: panel(IOS.DRAFTS_AND_SENT),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_CREATE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),

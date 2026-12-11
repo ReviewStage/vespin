@@ -38,6 +38,8 @@ import {
   pushDeviceNotifyParamsSchema,
   pushDeviceRegisterParamsSchema,
   pushDeviceStatusAnswerViewSchema,
+  sentListAnswerViewSchema,
+  sentListParamsSchema,
   slackConfigTokenAnswerViewSchema,
   slackConfigTokenParamsSchema,
   slackConfigTokenSaveParamsSchema,
@@ -228,6 +230,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     refusal: "Could not remove your Slack config token on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  SENT_LIST: hostAct({
+    input: sentListParamsSchema,
+    output: sentListAnswerViewSchema,
+    refusal: "Could not read your sent messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
   SLACK_MANAGER_APP_LIST: hostAct({

@@ -1137,3 +1137,26 @@ export function useThreadDrafted(agentId: string, root: string): boolean {
 export function useDraftedAgents(): readonly string[] {
   return useSelector(draftsStore, draftedAgents, { compare: Equal.equals });
 }
+
+type AgentDraftPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.AGENT }>;
+
+export type ListedDraftPlace = AgentDraftPlace | InboxPlace;
+
+function isListed(kept: KeptDraft): kept is KeptDraft<ListedDraftPlace> {
+  return kept.place.kind === DRAFT_PLACE.AGENT || kept.place.kind === DRAFT_PLACE.INBOX;
+}
+
+function listedDrafts(drafts: readonly KeptDraft[]): readonly KeptDraft<ListedDraftPlace>[] {
+  return drafts.filter(isListed).filter(holds).toReversed();
+}
+
+function sameListed(
+  one: readonly KeptDraft<ListedDraftPlace>[],
+  other: readonly KeptDraft<ListedDraftPlace>[],
+): boolean {
+  return one.length === other.length && one.every((kept, at) => kept === other[at]);
+}
+
+export function useListedDrafts(): readonly KeptDraft<ListedDraftPlace>[] {
+  return useSelector(draftsStore, listedDrafts, { compare: sameListed });
+}
