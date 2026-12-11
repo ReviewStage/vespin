@@ -106,7 +106,7 @@ const SmolvmPublishedSchema = Schema.Struct(
   Struct.pick(SmolvmApi.PublishCacheDiskResponse.schema.fields, ["sizeBytes"]),
 );
 
-export type SmolvmPublished = typeof SmolvmPublishedSchema.Type;
+type SmolvmPublished = typeof SmolvmPublishedSchema.Type;
 
 const SmolvmErrorSchema = Schema.Struct(
   Struct.pick(SmolvmApi.ApiErrorResponse.schema.fields, ["error"]),
@@ -159,7 +159,7 @@ export interface SmolvmEgressRule {
   readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
 }
 
-export interface SmolvmCacheDisk {
+interface SmolvmCacheDisk {
   readonly base: string;
   readonly mountPath: string;
   readonly slot: boolean;
