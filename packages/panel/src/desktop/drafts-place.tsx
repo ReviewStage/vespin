@@ -1,18 +1,32 @@
+import type {
+  AgentChatSendParams,
+  AgentInboxMessageParams,
+  AgentMessageParams,
+} from "@repo/features/agent-view";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   COLLECTION_STATE,
+  CONFIRM_LOSS,
   CollectionPage,
   type CollectionState,
+  ConfirmDialog,
+  type DialogQuestion,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  IconButton,
+  LIST_ROW_ACTIONS,
   LIST_ROW_TITLE_LINES,
   List,
   ListRow,
@@ -21,28 +35,34 @@ import {
   TIME_LOOK,
   Time,
   Toolbar,
+  useConfirmDialog,
   useMinute,
 } from "@repo/ui";
+import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { askAct } from "../act.js";
+import { type ActResult, askAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
+  holdsPicks,
   type KeptDraft,
   type ListedDraftPlace,
+  useDraftWriter,
   useListedDraftCount,
   useListedDrafts,
 } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { unreadShown } from "../failure-report.js";
+import { confirmFailure, unreadShown } from "../failure-report.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useListedAgent } from "../tasks/use-workspace-agents.js";
+import { showToast } from "../toast.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { PhoneHead } from "./phone-head.js";
 
@@ -71,7 +91,20 @@ const WORDS = {
   AGENT: "Agent",
   THREAD_ON: "Thread on",
   REPLY_ON: "Reply on",
+  DELETE: "Delete draft",
+  EDIT: "Edit draft",
+  SEND: "Send message",
+  UNSENT: "The draft could not be sent. It is still here.",
 } as const;
+
+const DELETE_QUESTION: DialogQuestion = {
+  title: "Delete draft?",
+  body: `It will not be sent, and any files it carries go with it. ${IRREVERSIBLE_WORDS}`,
+  verb: "Delete draft",
+  running: "Deleting",
+  loss: CONFIRM_LOSS.IRREVERSIBLE,
+  replayUnmasked: true,
+};
 
 const SENT_QUERY_KEY = "drafts-and-sent";
 
@@ -145,6 +178,138 @@ function PlaceGlyph({ threaded }: { threaded: boolean }): React.JSX.Element {
   );
 }
 
+function sentDirectly(draft: KeptDraft<ListedDraftPlace>): boolean {
+  return draft.text.trim() !== "" && draft.attachments.length === 0 && !holdsPicks(draft);
+}
+
+type DraftSent = { readonly sent: true } | { readonly sent: false; readonly cause: unknown };
+
+type SendAnswer =
+  | ActResult<typeof ACT_KIND.AGENTS_INBOX_MESSAGE>
+  | ActResult<typeof ACT_KIND.AGENTS_CHAT_SEND>
+  | ActResult<typeof ACT_KIND.AGENTS_MESSAGE>;
+
+function settled(answer: SendAnswer): DraftSent {
+  return "failure" in answer ? { sent: false, cause: answer.failure } : { sent: true };
+}
+
+function useDraftSender(): (
+  draft: KeptDraft<ListedDraftPlace>,
+  toManager: boolean,
+) => Promise<DraftSent> {
+  const { mutateAsync: inboxMessage } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE));
+  const { mutateAsync: chatSend } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
+  const { mutateAsync: agentMessage } = useMutation(actMutation(ACT_KIND.AGENTS_MESSAGE));
+
+  const ask = (draft: KeptDraft<ListedDraftPlace>, toManager: boolean): Promise<SendAnswer> => {
+    const { place } = draft;
+    const clientKey = crypto.randomUUID();
+    const text = draft.text.trim();
+
+    if (place.kind === DRAFT_PLACE.INBOX) {
+      const asked: AgentInboxMessageParams = { itemId: place.itemId, text, clientKey };
+
+      return inboxMessage(
+        draft.revision === undefined ? asked : { ...asked, revision: draft.revision },
+      );
+    }
+
+    if (toManager) {
+      const asked: AgentChatSendParams = { agentId: place.agentId, text, clientKey };
+
+      return chatSend(place.thread === undefined ? asked : { ...asked, threadRoot: place.thread });
+    }
+
+    const asked: AgentMessageParams = { agentId: place.agentId, text, clientKey };
+
+    return agentMessage(place.taskId === null ? asked : { ...asked, taskId: place.taskId });
+  };
+
+  return async (draft, toManager) => {
+    try {
+      return settled(await ask(draft, toManager));
+    } catch (cause) {
+      return { sent: false, cause };
+    }
+  };
+}
+
+function useDraftSend(
+  draft: KeptDraft<ListedDraftPlace>,
+  onOpen: (place: LinkDestination) => void,
+): () => void {
+  const writer = useDraftWriter();
+  const sendDraft = useDraftSender();
+  const agent = useListedAgent(draft.place.agentId);
+  const { place } = draft;
+  const threaded = place.kind === DRAFT_PLACE.AGENT && place.thread !== undefined;
+  const toManager = threaded || (agent !== undefined && isManager(agent));
+  const known = place.kind === DRAFT_PLACE.INBOX || threaded || agent !== undefined;
+
+  return () => {
+    if (!known || !sentDirectly(draft)) {
+      onOpen(draftDestination(draft));
+
+      return;
+    }
+
+    writer.drop((each) => each === place);
+    void sendDraft(draft, toManager).then((sent) => {
+      if (sent.sent) return;
+
+      writer.update(place, () => draft);
+      showToast({
+        words: WORDS.UNSENT,
+        tone: STATUS_TONE.DANGER,
+        failure: { surface: FAILURE_SURFACE.DRAFT_SEND, cause: sent.cause },
+        replayUnmasked: true,
+      });
+    });
+  };
+}
+
+function DraftActions({
+  draft,
+  onOpen,
+}: {
+  draft: KeptDraft<ListedDraftPlace>;
+  onOpen: (place: LinkDestination) => void;
+}): React.JSX.Element {
+  const writer = useDraftWriter();
+  const send = useDraftSend(draft, onOpen);
+
+  const confirm = useConfirmDialog(
+    { subject: true, surfaceOpen: true },
+    neverBusyAct(() => writer.drop((each) => each === draft.place)),
+    confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
+  );
+
+  return (
+    <>
+      <IconButton
+        variant={BUTTON_VARIANT.DANGER_QUIET}
+        size={BUTTON_SIZE.COMPACT}
+        label={WORDS.DELETE}
+        icon={<GLYPH.DELETE />}
+        onClick={() => confirm.ask()}
+      />
+      <IconButton
+        size={BUTTON_SIZE.COMPACT}
+        label={WORDS.EDIT}
+        icon={<GLYPH.RENAME />}
+        onClick={() => onOpen(draftDestination(draft))}
+      />
+      <IconButton
+        size={BUTTON_SIZE.COMPACT}
+        label={WORDS.SEND}
+        icon={<GLYPH.DRAFTS_AND_SENT />}
+        onClick={send}
+      />
+      <ConfirmDialog open confirm={confirm} question={DELETE_QUESTION} />
+    </>
+  );
+}
+
 function DraftRow({
   draft,
   onOpen,
@@ -168,6 +333,8 @@ function DraftRow({
       meta={task}
       titleLines={LIST_ROW_TITLE_LINES.ONE}
       more={false}
+      actionsAt={LIST_ROW_ACTIONS.HOVER}
+      actions={<DraftActions draft={draft} onOpen={onOpen} />}
       onPress={() => onOpen(draftDestination(draft))}
     />
   );

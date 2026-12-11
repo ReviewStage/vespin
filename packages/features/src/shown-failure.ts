@@ -122,6 +122,8 @@ export const FAILURE_SURFACE = {
   PERSON_READ: "person.read",
   PERSON_TASKS_READ: "person_tasks.read",
   SENT_READ: "sent.read",
+  DRAFT_DELETE: "draft.delete",
+  DRAFT_SEND: "draft.send",
   PICTURE_KEEP: "picture.keep",
   PICTURE_READ: "picture.read",
   PIN_MOVE: "pin.move",
