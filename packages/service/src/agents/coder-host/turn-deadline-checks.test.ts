@@ -117,6 +117,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           const queuedAt = yield* Clock.currentTimeMillis;
           const turnId = randomUUID();
           const published: QueuedAgentTurn[] = [];
+
           const queue: TurnQueueService = {
             publish: (turn) =>
               Effect.sync(() => {
