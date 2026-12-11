@@ -26,9 +26,7 @@ import {
   chosenInboxView,
   INBOX_VIEW_LABEL,
   INBOX_VIEW_LIST,
-  INBOX_VIEW_WORDS,
   type InboxView,
-  inboxViewsOn,
   inboxViewWrites,
   isInboxView,
 } from "@repo/settings/inbox-view";
@@ -38,7 +36,6 @@ import {
   ConfirmDialog,
   type DialogQuestion,
   EmptyState,
-  SETTINGS_ROW_INDENT,
   SettingsRowStateLine,
   SettingsSection,
   TEXT_BUTTON_TONE,
@@ -52,7 +49,7 @@ import {
 import { ACTION_RESULT_STATUS, type ActionResult, actionRefused } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { FlaskConicalIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -221,15 +218,21 @@ async function writeInOrder(
   }
 }
 
-function InboxViewRow({ experiments }: { experiments: ExperimentChoices }): React.JSX.Element {
+function InboxViewRow({
+  entry,
+  experiments,
+}: {
+  entry: ExperimentEntry;
+  experiments: ExperimentChoices;
+}): React.JSX.Element {
   const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
 
   return (
     <SelectRow
-      label={INBOX_VIEW_WORDS.LABEL}
+      label={entry.name}
       labelReplayUnmasked
-      detail={INBOX_VIEW_WORDS.DETAIL}
-      indent={SETTINGS_ROW_INDENT.MARK}
+      detail={entry.detail}
+      anchor={EXPERIMENT_ANCHOR[entry.key]}
       value={chosenInboxView(experiments)}
       options={INBOX_VIEW_OPTIONS}
       parse={parseInboxView}
@@ -288,14 +291,17 @@ export function ExperimentalPage({
       )}
       {accountEntries.length === 0 ? null : (
         <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_ACCOUNT)}>
-          {accountEntries.map((entry) => (
-            <Fragment key={entry.key}>
-              <AccountExperimentRow entry={entry} on={experimentSwitchOn(experiments, entry.key)} />
-              {entry.key === EXPERIMENT.INBOX_VIEWS && inboxViewsOn(experiments) ? (
-                <InboxViewRow experiments={experiments} />
-              ) : null}
-            </Fragment>
-          ))}
+          {accountEntries.map((entry) =>
+            entry.key === EXPERIMENT.INBOX_VIEWS ? (
+              <InboxViewRow key={entry.key} entry={entry} experiments={experiments} />
+            ) : (
+              <AccountExperimentRow
+                key={entry.key}
+                entry={entry}
+                on={experimentSwitchOn(experiments, entry.key)}
+              />
+            ),
+          )}
         </SettingsSection>
       )}
     </>

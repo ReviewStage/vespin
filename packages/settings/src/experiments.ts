@@ -108,9 +108,9 @@ export const EXPERIMENTS = [
     key: EXPERIMENT.INBOX_VIEWS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
-    name: "Inbox views",
+    name: "Inbox view",
     detail:
-      "Try prototype Inbox views: choose the one your Inbox opens on, and switch between them from the Inbox head.",
+      "Try a prototype Inbox view. Your Inbox opens on the one you choose, and its head switches between them.",
     owner: "Dean",
     since: "2026-12-11",
   },

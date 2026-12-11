@@ -12,13 +12,8 @@ export const INBOX_VIEW_LIST: readonly InboxView[] = Object.values(INBOX_VIEW);
 export const isInboxView = Schema.is(Schema.Literals(INBOX_VIEW_LIST));
 
 export const INBOX_VIEW_LABEL = {
-  [INBOX_VIEW.FEED]: "Feed",
+  [INBOX_VIEW.FEED]: "Feed (default)",
 } as const satisfies Record<InboxView, string>;
-
-export const INBOX_VIEW_WORDS = {
-  LABEL: "Inbox view",
-  DETAIL: "The view your Inbox opens on.",
-} as const;
 
 const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
 
@@ -35,7 +30,7 @@ function flaggedOn(choices: ExperimentChoices, view: InboxView): boolean {
   return flag !== undefined && choices[flag] === true;
 }
 
-export function inboxViewsOn(choices: ExperimentChoices): boolean {
+function inboxViewsOn(choices: ExperimentChoices): boolean {
   return choices[EXPERIMENT.INBOX_VIEWS] === true;
 }
 
@@ -53,12 +48,16 @@ export function inboxViewWrites(
   choices: ExperimentChoices,
   next: InboxView,
 ): readonly InboxViewWrite[] {
-  const writes = INBOX_VIEW_LIST.flatMap((view) => {
-    const flag = INBOX_VIEW_FLAG[view];
-    const on = view === next;
+  const asked: readonly InboxViewWrite[] = [
+    { experiment: EXPERIMENT.INBOX_VIEWS, on: next !== INBOX_VIEW.FEED },
+    ...INBOX_VIEW_LIST.flatMap((view) => {
+      const flag = INBOX_VIEW_FLAG[view];
 
-    return flag === undefined || (choices[flag] === true) === on ? [] : [{ experiment: flag, on }];
-  });
+      return flag === undefined ? [] : [{ experiment: flag, on: view === next }];
+    }),
+  ];
+
+  const writes = asked.filter(({ experiment, on }) => (choices[experiment] === true) !== on);
 
   return writes.toSorted((one, other) => Number(other.on) - Number(one.on));
 }
