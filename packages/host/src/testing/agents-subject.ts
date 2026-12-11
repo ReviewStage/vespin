@@ -1601,6 +1601,7 @@ function olderAnswer(page: OlderPage) {
 const NO_PULL_REQUESTS: PullRequestClient = {
   pullRequest: () => Effect.succeed(UNANSWERED_CALL),
   changes: () => Effect.succeed(UNANSWERED_CALL),
+  editHistory: () => Effect.succeed(UNANSWERED_CALL),
   overviewPullRequest: () => Effect.succeed(UNANSWERED_CALL),
   overviewChecks: () => Effect.succeed(UNANSWERED_CALL),
   overviewConversation: () => Effect.succeed(UNANSWERED_CALL),

@@ -69,6 +69,9 @@ const IOS = {
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  GITHUB_EDIT_HISTORY: notYet(
+    "A GitHub description's and comment's edit history opens on the desktop and the web first; iOS follows as its own task",
+  ),
   CHAT_THREAD_DELETE: notYet(
     "Deleting a Manager's chat thread is offered on the desktop and the web first; iOS follows as its own task",
   ),
@@ -504,6 +507,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PULL_REQUESTS_CHANGES]: panel(IOS.DIFF),
   [PORT_ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.PULL_REQUESTS_GITHUB_IMAGE]: panel(IOS.DIFF),
+  [PORT_ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: panel(IOS.GITHUB_EDIT_HISTORY),
   [PORT_ACT_KIND.PULL_REQUESTS_ACTION]: EVERYWHERE,
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,

@@ -164,6 +164,7 @@ export interface AnnotationReply {
   readonly at: number;
   readonly now: number;
   readonly status?: ReactNode;
+  readonly edited?: ReactNode;
   readonly trailing?: ReactNode;
 }
 
@@ -198,6 +199,7 @@ export function AnnotationComment({
         at={reply.at}
         now={reply.now}
         status={reply.status}
+        edited={reply.edited}
         trailing={reply.trailing}
       >
         {words}

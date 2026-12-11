@@ -416,7 +416,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     lapseAsk: INTERNAL,
     closeAsk: INTERNAL,
   },
-  pullRequests: { reviewOptions: SCREEN_ONLY },
+  pullRequests: { reviewOptions: SCREEN_ONLY, editHistory: SCREEN_ONLY },
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   linkPreviews: { read: SCREEN_ONLY },
   slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
