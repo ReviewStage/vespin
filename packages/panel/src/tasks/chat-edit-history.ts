@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { renderEditHistoryMarkdown } from "./edit-history-body.js";
 
 export interface EditedChatMessage {
   readonly id: string;
@@ -50,6 +51,7 @@ export function useChatEditHistory(
   return {
     by: authorName,
     author,
+    renderBody: renderEditHistoryMarkdown,
     current: { text, writtenAt: editedAt },
     read,
     onOpen,
