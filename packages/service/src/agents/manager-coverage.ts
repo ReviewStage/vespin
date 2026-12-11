@@ -99,6 +99,10 @@ export const MANAGER_COVERAGE = {
   [AGENT_TOOL.UPDATE_AUTOMATION]: { procedures: { automations: ["read", "change"] } },
   [AGENT_TOOL.RUN_AUTOMATION]: { procedures: { automations: ["run"] } },
   [AGENT_TOOL.DELETE_AUTOMATION]: { procedures: { automations: ["remove"] } },
+  [AGENT_TOOL.SKILLS]: {
+    procedures: { installedSkills: ["list", "read", "preview", "install", "remove"] },
+    rows: [SETTINGS_SEARCH_ROW.SKILLS_PERSONAL, SETTINGS_SEARCH_ROW.ADD_SKILL],
+  },
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
       account: ["preferences", "writePreferences"],
@@ -325,15 +329,10 @@ export const MANAGER_EXCLUSIONS = {
     rankNow: MEMBER_ONLY,
   },
   installedSkills: {
-    list: NOT_YET_BUILT,
-    read: NOT_YET_BUILT,
-    preview: NOT_YET_BUILT,
-    install: NOT_YET_BUILT,
     importFolder: SCREEN_ONLY,
     draft: SCREEN_ONLY,
     create: NOT_YET_BUILT,
     update: NOT_YET_BUILT,
-    remove: NOT_YET_BUILT,
   },
   integrations: {
     settle: NEEDS_BROWSER,
@@ -548,7 +547,6 @@ export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.CHANGELOG]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.GITHUB_ACCESS]: NEEDS_BROWSER,
   [SETTINGS_SEARCH_ROW.MICROPHONE]: SCREEN_ONLY,
-  [SETTINGS_SEARCH_ROW.ADD_SKILL]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.MCP_CLIENTS]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.MCP_CONNECT]: SCREEN_ONLY,
@@ -556,7 +554,6 @@ export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.CLI_SIGN_IN]: NEEDS_BROWSER,
   [SETTINGS_SEARCH_ROW.ADD_HOSTS]: SECURITY,
   [SETTINGS_SEARCH_ROW.HOSTS]: NOT_YET_BUILT,
-  [SETTINGS_SEARCH_ROW.SKILLS_PERSONAL]: NOT_YET_BUILT,
   [SETTINGS_SEARCH_ROW.BILLING_USAGE]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.BILLING_MEMBERS]: SCREEN_ONLY,
   [SETTINGS_SEARCH_ROW.BILLING_DAILY]: SCREEN_ONLY,
