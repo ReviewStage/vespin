@@ -207,16 +207,22 @@ function OpenAskControls({
   );
 }
 
+export type AskSeen = (ask: InboxKnownAsk, draft: InboxDraft) => InboxDraft;
+
 function ThreadAskCard({
   item,
   answer,
   doors,
+  seen,
 }: {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer;
   readonly doors: OptionMediaDoors;
+  readonly seen: AskSeen | undefined;
 }): ReactNode {
-  const { draft } = useThreadDraft(answer);
+  const { draft: stored } = useThreadDraft(answer);
+  const ask = openAsk(item);
+  const draft = seen === undefined || ask === undefined ? stored : seen(ask, stored);
 
   return <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />;
 }
@@ -233,6 +239,7 @@ export function threadAsking(
   item: InboxItem,
   answer: ThreadAnswer,
   doors: OptionMediaDoors,
+  seen?: AskSeen,
 ): ThreadAsking | undefined {
   const asking = openAskOf(item.thread ?? []);
   const head = threadAskHead(item);
@@ -242,7 +249,7 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: <ThreadAskCard item={item} answer={answer} doors={doors} />,
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
   };
 }
 
@@ -261,7 +268,7 @@ export function ThreadAskInChat({
 
   return (
     <Card>
-      <ThreadAskCard item={listed.item} answer={answer} doors={doors} />
+      <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
     </Card>
   );
 }

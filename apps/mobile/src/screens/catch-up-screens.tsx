@@ -15,8 +15,9 @@ import {
   catchUpTally,
   catchUpUndo,
 } from "@repo/features/catch-up-model";
+import type { InboxDraft } from "@repo/features/inbox-draft";
 import { holderName, knownAsk } from "@repo/features/inbox-list-model";
-import { openAskOf } from "@repo/features/inbox-wire";
+import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   BUZZ,
@@ -37,13 +38,15 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { Stack, useRouter } from "expo-router";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
 import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
-import { useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { SPLIT_TAB } from "../split-route.js";
+import type { AskSeen } from "./inbox-ask.js";
 import { olderLine, useThreadDrawn } from "./inbox-screens.js";
 
 type CardRef = RefObject<SwipeCardHandle | null>;
@@ -64,6 +67,14 @@ const LEFT_FACE = {
   glyph: GLYPH.SKIP,
 } as const;
 
+function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft): InboxDraft {
+  const asking = openAskOf(item.thread ?? []);
+
+  return seen === undefined || asking === undefined || !knownAsk(asking.ask)
+    ? draft
+    : seen(asking.ask, draft);
+}
+
 function DeckThreadCard({
   listed,
   readerId,
@@ -73,23 +84,26 @@ function DeckThreadCard({
   readonly readerId: string | undefined;
   readonly doors: DeckDoors;
 }) {
-  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
-  const thread = useThreadDrawn(listed, readerId, answer);
-  const { draft } = useThreadDraft(answer);
+  const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
+  const [own, setOwn] = useState(false);
+  const seen = own ? undefined : catchUpDraft;
+
+  const answer: ThreadAnswer = {
+    ...stored,
+    onDraft: (next) => {
+      setOwn(true);
+      stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
+    },
+  };
+
+  const thread = useThreadDrawn(listed, readerId, answer, seen);
   const card = useRef<SwipeCardHandle>(null);
   const refused = useRef(false);
   const { item } = thread;
   const id = item.id;
   const messages = item.thread ?? [];
-  const asking = openAskOf(messages);
-  const ask = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
-  const askId = asking?.message.id;
-  const { onDraft } = answer;
+  const draft = shownOf(seen, item, useThreadDraft(stored).draft);
   const { keep } = doors;
-
-  useEffect(() => {
-    if (ask !== undefined) onDraft((now) => catchUpDraft(ask, now));
-  }, [askId, onDraft]);
 
   useEffect(() => {
     keep(id, card);

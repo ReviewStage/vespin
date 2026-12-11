@@ -207,6 +207,7 @@ import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
+  type AskSeen,
   answeredParts,
   askCardMedia,
   HeldAskCard,
@@ -602,6 +603,7 @@ export function useThreadDrawn(
   listed: InboxThreadHeld,
   readerId: string | undefined,
   answer: ThreadAnswer,
+  seen?: AskSeen,
 ) {
   const { holder, item: carriedItem } = listed;
   const workspaceId = holderWorkspaceId(holder);
@@ -839,7 +841,7 @@ export function useThreadDrawn(
 
   const chipPullRequests = useChipPullRequests(task?.id);
 
-  const threadAsk = threadAsking(item, answer, askDoors);
+  const threadAsk = threadAsking(item, answer, askDoors, seen);
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk
