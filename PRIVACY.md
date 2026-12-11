@@ -156,8 +156,8 @@ name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
 out, goes to the agent's model and into its transcript. When you disconnect a
-Gmail, Google Calendar, or Google Drive account, or its access ends at Google,
-we delete that account's data from your agents' transcripts and saved sessions.
+Gmail or Google Drive account, we delete that account's data from your agents'
+transcripts and saved sessions.
 You can also connect
 your own MCP server. We store its address, keep its credentials encrypted, and
 handle its data like any other integration's. Where you connect more
