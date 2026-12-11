@@ -1,6 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { workspaceInstallScriptPutRequestSchema } from "@repo/features/workspace-sandbox-setup-wire";
+import {
+  SETUP_SCRIPT_TARGET,
+  type WorkspaceSandboxSetupAnswer,
+  workspaceInstallScriptPutRequestSchema,
+} from "@repo/features/workspace-sandbox-setup-wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import {
@@ -39,10 +43,7 @@ const SETUP_TOOL_REFUSAL = {
     "made again.",
 } as const;
 
-const SETUP_SCRIPT_TARGET = {
-  INSTALL: "install",
-  SETUP: "setup",
-} as const;
+type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
 const READ_SANDBOX_SETUP_INPUT = Schema.Struct({});
 
@@ -131,6 +132,36 @@ function answered<A extends WireRecord>(
   );
 }
 
+function sameRepository(first: string, second: string): boolean {
+  return first.toLowerCase() === second.toLowerCase();
+}
+
+function replacedScript(
+  standing: WorkspaceSandboxSetupAnswer,
+  target: SetupScriptTarget,
+  repository: string,
+): string | null {
+  if (target === SETUP_SCRIPT_TARGET.INSTALL) return standing.install?.script ?? null;
+
+  return (
+    standing.setups.find((setup) => sameRepository(setup.repository, repository))?.script ?? null
+  );
+}
+
+function replacedAction(
+  standing: WorkspaceSandboxSetupAnswer,
+  repository: string,
+  actionId: string | undefined,
+): WireRecord {
+  if (actionId === undefined) return {};
+
+  const action = standing.runActions
+    ?.find((list) => sameRepository(list.repository, repository))
+    ?.actions.find((each) => each.id === actionId);
+
+  return action === undefined ? {} : { replaced: { ...action } };
+}
+
 export function runReadSandboxSetup(
   reach: SetupReach,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
@@ -150,9 +181,20 @@ export function runEditSandboxSetup(
   const { target, script } = asked.success;
 
   return answered(
-    target === SETUP_SCRIPT_TARGET.INSTALL
-      ? saveInstallScript(reach.userId, reach.workspaceId, script)
-      : saveRepositorySetup(reach.userId, reach.workspaceId, reach.repository, script),
+    Effect.gen(function* () {
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+
+      const saved =
+        target === SETUP_SCRIPT_TARGET.INSTALL
+          ? yield* saveInstallScript(reach.userId, reach.workspaceId, script)
+          : yield* saveRepositorySetup(reach.userId, reach.workspaceId, reach.repository, script);
+
+      return {
+        ...saved,
+        ...(target === SETUP_SCRIPT_TARGET.SETUP ? { repository: reach.repository } : undefined),
+        replaced: replacedScript(standing, target, reach.repository),
+      };
+    }),
     true,
   );
 }
@@ -172,11 +214,23 @@ export function runEditRunAction(
     return Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.UNREADABLE));
   }
 
+  const edit = runActionEdit(asked.success.edit);
+
   return answered(
-    editRunAction(reach.userId, reach.workspaceId, {
-      ...runActionEdit(asked.success.edit),
-      repository: reach.repository,
-      workspaceId: reach.workspaceId,
+    Effect.gen(function* () {
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+
+      const edited = yield* editRunAction(reach.userId, reach.workspaceId, {
+        ...edit,
+        repository: reach.repository,
+        workspaceId: reach.workspaceId,
+      });
+
+      return {
+        ...edited,
+        repository: reach.repository,
+        ...replacedAction(standing, reach.repository, edit.actionId),
+      };
     }),
     true,
     RUN_ACTION_REFUSAL_WORDS,

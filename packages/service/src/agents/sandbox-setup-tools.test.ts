@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import { user } from "@repo/database/schemas/auth";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { Effect } from "effect";
+import {
+  saveRepositorySetup,
+  saveRunActions,
+} from "../workspace-sandbox-setup/workspace-sandbox-setup.js";
+import { runEditRunAction, runEditSandboxSetup } from "./sandbox-setup-tools.js";
+
+const RELAY = "acme/relay";
+
+const ownedWorkspace = Effect.gen(function* () {
+  const userId = `user-${randomUUID()}`;
+  yield* Database.use((db) =>
+    db.insert(user).values({ id: userId, name: userId, email: `${userId}@app.test` }),
+  );
+  const workspaceId = yield* openWorkspace(userId);
+
+  return { userId, workspaceId, repository: RELAY };
+});
+
+it.layer(getTestDB())("an agent's edit of the cloud setup", (it) => {
+  it.effect("answers the script it replaced and the run action it removed", () =>
+    Effect.gen(function* () {
+      const reach = yield* ownedWorkspace;
+      yield* saveRepositorySetup(reach.userId, reach.workspaceId, RELAY, "pnpm install");
+
+      const saved = yield* runEditSandboxSetup(reach, {
+        target: "setup",
+        script: "pnpm install\npnpm build",
+      });
+
+      const listed = yield* saveRunActions(reach.userId, reach.workspaceId, RELAY, [
+        { label: "Dev server", command: "pnpm dev" },
+      ]);
+
+      const actionId = listed.runActions?.[0]?.actions[0]?.id;
+      assert.ok(actionId !== undefined);
+
+      const removed = yield* runEditRunAction(reach, {
+        edit: { operation: "remove", actionId },
+      });
+
+      assert.deepStrictEqual(
+        {
+          script: { replaced: saved.replaced, repository: saved.repository },
+          action: removed.replaced,
+        },
+        {
+          script: { replaced: "pnpm install", repository: RELAY },
+          action: { id: actionId, label: "Dev server", command: "pnpm dev" },
+        },
+      );
+    }),
+  );
+});

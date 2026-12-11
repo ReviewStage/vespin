@@ -6,9 +6,13 @@ import {
   CodeEditor,
   CodePreview,
   FileCodeCard,
+  SetupChangeCard,
+  SetupChangeChip,
+  SetupRepositoryChip,
   TerminalIcon,
   TextButton,
 } from "@repo/ui";
+import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -171,6 +175,30 @@ function CodeCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">
         <PickedLanguage />
+      </CatalogSection>
+      <CatalogSection
+        id="setup-change-card"
+        title="A cloud setup change, its script's diff and a way into Settings"
+      >
+        <SetupChangeCard
+          glyph={<ScrollTextIcon />}
+          title="Setup script"
+          chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
+          code={SUGGESTION.join("\n")}
+          rows={[CODE_ROW.REMOVED, CODE_ROW.ADDED, CODE_ROW.ADDED]}
+          onSettings={() => {}}
+          copy={copyToClipboard}
+        />
+        <SetupChangeCard
+          glyph={<PlayIcon />}
+          title="Asked to add a run action"
+          chip={<SetupChangeChip glyph={<PlayIcon />}>Storybook</SetupChangeChip>}
+          code="pnpm storybook"
+          rows={[CODE_ROW.CONTEXT]}
+          refusal="Not saved: only an owner or an admin saves the cloud setup."
+          onSettings={() => {}}
+          copy={copyToClipboard}
+        />
       </CatalogSection>
       <CatalogSection
         id="code-editor"
