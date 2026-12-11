@@ -23,7 +23,7 @@ import {
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
+import { agentSandboxOf, isRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
@@ -81,7 +81,7 @@ const ranInCheckout = (
 
     if (sandbox === undefined) return undefined;
 
-    if (!UP_STATUSES.has(sandbox.status) && sandbox.name !== agentSandboxName(sessionId)) {
+    if (!UP_STATUSES.has(sandbox.status) && !(yield* isRecordedSandbox(sessionId, sandbox))) {
       return undefined;
     }
 

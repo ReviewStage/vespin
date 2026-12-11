@@ -34,6 +34,8 @@ export * from "./agent-runner-record.js";
 
 export * from "./agent-sandbox.js";
 
+export * from "./agent-session-sandbox.js";
+
 export * from "./agent-wakeup.js";
 
 export * from "./attachment.js";
