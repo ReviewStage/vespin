@@ -19,7 +19,7 @@ export const lineAboveQuote: Command = (state, dispatch) => {
   const { selection } = state;
   const caret = selection.$from;
 
-  if (!selection.empty || caret.parentOffset !== 0) return false;
+  if (!selection.empty || caret.parentOffset !== 0 || caret.parent.content.size === 0) return false;
   const depth = quoteOpenedAt(caret);
   const line = state.schema.nodes.paragraph?.create();
 
