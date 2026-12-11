@@ -486,6 +486,7 @@ export interface ChatAnswerShown {
   readonly values?: readonly { readonly label: string; readonly words: string }[];
   readonly ask?: InboxAnsweredAsk & { readonly title: string };
   readonly edit?: AnswerEdit;
+  readonly title?: string;
 }
 
 export function chatLineSettled(
@@ -520,7 +521,7 @@ export function chatAnswerShown(
   if (answerPicksNothing(answers)) {
     const edit = answerEditOf(thread, answers);
 
-    return edit === undefined ? undefined : { edit };
+    return edit === undefined ? undefined : { edit, title: line.askItem?.title ?? "" };
   }
 
   const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
@@ -528,7 +529,7 @@ export function chatAnswerShown(
   const answered = threadAnsweredAsk(thread, answers);
   const edit = answerEditOf(thread, answers);
 
-  const changes = edit === undefined ? undefined : { edit };
+  const changes = edit === undefined ? undefined : { edit, title: line.askItem?.title ?? "" };
 
   if (answered !== undefined) {
     return { ask: { ...answered, title: line.askItem?.title ?? "" }, ...changes };
