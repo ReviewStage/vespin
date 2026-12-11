@@ -44,6 +44,7 @@ import {
   Fragment,
   type ReactNode,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -232,6 +233,12 @@ export function AskActs({
   const [line, setLine] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState<number | undefined>(undefined);
   const layout = askActsLayout({ line, room });
+
+  useEffect(() => {
+    traceLine(
+      `askActs ${layout} line ${line ?? "none"} room ${room ?? "none"} ${acts.map((act) => act.label).join("|")}`,
+    );
+  }, [layout, line === undefined, room === undefined]);
 
   const buttons = acts.map((act) => {
     const look =
