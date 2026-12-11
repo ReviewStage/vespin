@@ -14,7 +14,7 @@ import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { connectPty } from "../agents/sandbox-pty.js";
-import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
+import { touchedHeldSandbox } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { hostsNoShell, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
@@ -73,18 +73,11 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
         ),
       sandbox,
       connect: (shell) => connectPty(sandboxes, shell),
-      holdSandbox: (sessionId, holder) =>
+      holdSandbox: (sessionId, terminalId) =>
         run(
-          recordedSandboxBeat(agentSandboxName(sessionId), {
+          touchedHeldSandbox(agentSandboxName(sessionId), {
             kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
-            holder,
-          }),
-        ),
-      releaseSandbox: (sessionId, holder) =>
-        run(
-          recordedSandboxBeatReleased(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
-            holder,
+            holder: terminalId,
           }),
         ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>

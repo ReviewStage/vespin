@@ -241,7 +241,13 @@ export function recordAgentSandboxTerminalEnded(
   sandboxName: string,
   terminalId: string,
 ): HoldEffect<void> {
-  return deleteTerminals({ sandboxName, ended: [terminalId] });
+  return Effect.andThen(
+    deleteTerminals({ sandboxName, ended: [terminalId] }),
+    deleteBeats({
+      sandboxName,
+      beat: { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: terminalId },
+    }),
+  );
 }
 
 export function keepAgentSandboxTerminals(

@@ -14,7 +14,7 @@ import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect } from "effect";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
-import { touchRunningTurnSandbox } from "./sandbox-use.js";
+import { touchedHeldSandbox, touchRunningTurnSandbox } from "./sandbox-use.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
 
@@ -100,6 +100,26 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         [now + 4 * MINUTE, now + 5 * MINUTE],
       );
     }),
+  );
+
+  it.effect(
+    "an attached terminal's beat keeps its sandbox up though no row of it was written",
+    () =>
+      Effect.gen(function* () {
+        const sandboxes = memorySandbox();
+        const now = yield* Clock.currentTimeMillis;
+        sandboxes.stand({ name: "sandbox-unrecorded", expiresAt: now + MINUTE });
+
+        yield* touchedHeldSandbox("sandbox-unrecorded", {
+          kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+          holder: "terminal-1",
+        }).pipe(Effect.provide(sandboxes.layer));
+
+        assert.equal(
+          sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
+          now + 5 * MINUTE,
+        );
+      }),
   );
 
   it.effect("the sweep keeps a running turn's host VM up, as it keeps a cloud sandbox", () =>

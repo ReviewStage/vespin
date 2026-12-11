@@ -10,6 +10,7 @@ import {
   agentSandboxHeld,
   agentSandboxHolds,
   recordAgentSandboxBeat,
+  recordAgentSandboxTerminalEnded,
   recordAgentSandboxTerminalOpened,
   WORK_BEATS,
 } from "../agent-sandbox-holds.js";
@@ -69,7 +70,7 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
   );
 
   it.effect(
-    "a terminal left running holds its sandbox only while a relay attached to it beats",
+    "a terminal holds its sandbox only while a relay attached to it beats, and not once ended",
     () =>
       Effect.gen(function* () {
         const sandboxName = yield* openSandbox;
@@ -77,8 +78,12 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
 
         assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
 
-        assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.TERMINAL, 1_000), true);
+        const attached = { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "terminal-1" };
+        assert.equal(yield* recordAgentSandboxBeat(sandboxName, attached, after(1_000)), true);
         assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000), WORK_BEATS), true);
+
+        yield* recordAgentSandboxTerminalEnded(sandboxName, "terminal-1");
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000)), false);
       }),
   );
 

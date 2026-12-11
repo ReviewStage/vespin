@@ -156,7 +156,6 @@ function world(options: {
         if (credentialAt === claimedAt.getTime()) credentialAt = undefined;
       }),
     holdSandbox: () => Effect.void,
-    releaseSandbox: () => Effect.void,
   };
 
   const renewElsewhere = (at: number) =>
