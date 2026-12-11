@@ -419,7 +419,7 @@ const SETTLED_AT = sql<
 function inboxColumns(readerId: string) {
   return {
     ...INBOX_ITEM_COLUMNS,
-    fromMessage: fromMessageReachedBy(readerId, threadFromMessage(ITEM_ID)),
+    fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
@@ -1786,7 +1786,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         closedBy: inboxItem.closedBy,
         closedByName: INBOX_ITEM_COLUMNS.closedByName,
         openAskMessageId: inboxItem.openAskMessageId,
-        fromMessage: fromMessageReachedBy(readerId, threadFromMessage(ITEM_ID)),
+        fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
         touched: inboxItem.touched,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),

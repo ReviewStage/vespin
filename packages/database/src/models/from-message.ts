@@ -105,6 +105,8 @@ const fromManager = alias(agentTable, "from_manager");
 
 const threadOpening = alias(inboxMessage, "thread_opening");
 
+const threadManager = alias(agentTable, "thread_manager");
+
 const carriedColumns = {
   originId: origin.id,
   managerId: sql<
@@ -378,7 +380,10 @@ export function fromMessageReachedBy(
   return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${rooted}), '{}'::jsonb) else null end`;
 }
 
-export function threadFromMessage(itemId: AnyColumn | SQL): SQL<FromMessage | null> {
+export function threadFromMessage(
+  userId: string,
+  itemId: AnyColumn | SQL,
+): SQL<FromMessage | null> {
   const how = sql`case when ${originLink.how} = ${ORIGIN_LINK_HOW.INHERITED}::text then ${FROM_MESSAGE_HOW.INFERRED}::text else ${originLink.how} end`;
 
   const said = queryBuilder
@@ -393,6 +398,18 @@ export function threadFromMessage(itemId: AnyColumn | SQL): SQL<FromMessage | nu
         sql`${threadOpening.itemId} = ${itemId}`,
         eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
         eq(origin.kind, ORIGIN_KIND.MEMBER_MESSAGE),
+        exists(
+          queryBuilder
+            .select({ one: sql`1` })
+            .from(threadManager)
+            .where(
+              and(
+                eq(threadManager.id, origin.agentId),
+                eq(threadManager.kind, AGENT_KIND.MANAGER),
+                agentReachableBy(userId, threadManager),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(asc(threadOpening.createdAt), asc(originLink.position))
