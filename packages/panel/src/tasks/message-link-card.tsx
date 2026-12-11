@@ -21,12 +21,12 @@ export const LINKED_PREVIEW = {
   REFUSED: "refused",
 } as const;
 
-export interface LinkedMessage {
+interface LinkedMessage {
   readonly agentId: string;
   readonly messageId: string;
 }
 
-export type LinkedPreview =
+type LinkedPreview =
   | { readonly state: typeof LINKED_PREVIEW.READING }
   | { readonly state: typeof LINKED_PREVIEW.REFUSED }
   | {
@@ -59,7 +59,7 @@ export function isMessageLink(target: string): boolean {
 
 const NO_MESSAGE: LinkedMessage = { agentId: "", messageId: "" };
 
-export const messagePreviewQuery = (linked: LinkedMessage) =>
+const messagePreviewQuery = (linked: LinkedMessage) =>
   queryOptions({
     queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, linked.agentId, linked.messageId],
     queryFn: () =>
