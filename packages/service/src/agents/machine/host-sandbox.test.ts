@@ -38,6 +38,7 @@ import { eq, sql } from "drizzle-orm";
 import {
   Brand,
   Clock,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -45,6 +46,7 @@ import {
   Logger,
   Option,
   Redacted,
+  Ref,
   Result,
   Tracer,
 } from "effect";
@@ -898,6 +900,49 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(yield* api.ownDriveStands(other.label), false);
       assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.DELETE));
     }),
+  );
+
+  it.effect(
+    "makes one VM for two first opens of a session that both found no row, and the second's retry opens it",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const context = yield* Effect.context<DatabaseServices>();
+        const arrived = yield* Ref.make(0);
+        const bothArrived = yield* Deferred.make<void>();
+
+        const image = Effect.gen(function* () {
+          if ((yield* Ref.updateAndGet(arrived, (count) => count + 1)) === 2) {
+            yield* Deferred.succeed(bothArrived, undefined);
+          }
+
+          yield* Deferred.await(bothArrived);
+
+          return PINNED_IMAGE;
+        });
+
+        const racing = hostSandboxOf({ context, keys: KEYS, image });
+
+        const opens = yield* answeredUntilDone(
+          Effect.all([Effect.result(openedOn(racing, ask)), Effect.result(openedOn(racing, ask))], {
+            concurrency: "unbounded",
+          }),
+          answering,
+        );
+
+        const lost = opens.flatMap((each) => (Result.isFailure(each) ? [each.failure] : []));
+        const retried = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+        assert.deepEqual(
+          lost.map((each) => each instanceof SandboxUnavailable && each.retryable),
+          [true],
+        );
+        assert.equal(retried.name, ask.label);
+        assert.deepEqual(
+          mac.seen.filter((each) => each.kind === SANDBOX_REQUEST_KIND.CREATE).length,
+          1,
+        );
+      }),
   );
 
   it.effect("waits out a create in flight, then opens a fresh VM", () =>

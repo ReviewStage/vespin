@@ -35,6 +35,7 @@ import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -105,6 +106,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { openAgentSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
@@ -1668,6 +1670,75 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(idled, true);
       assert.equal(paused.length, 1);
     }),
+  );
+
+  it.effect(
+    "a host VM agent's session from before its provider was recorded, read back as the cloud's, opens its standing VM on the Mac with no create and no cloud call, pauses there, and is deleted there",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const host = yield* repositoryAgent(api, relayInstallation(), true);
+
+        const first = yield* host.onHost(
+          deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")),
+        );
+
+        assert.ok(first.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(host.agent.id);
+        yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+        const db = yield* Database;
+        yield* db
+          .update(agentSessionSandboxTable)
+          .set({
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            snapshotId: null,
+            snapshotAt: null,
+          })
+          .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
+
+        const [backfilled] = yield* db
+          .select()
+          .from(agentSessionSandboxTable)
+          .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
+
+        assert.ok(backfilled !== undefined);
+        assert.ok(Option.isSome(yield* hostSandboxNamed(backfilled.instanceId)));
+        host.mac.seen.splice(0);
+        const target = { userId: host.userId, conversationId: host.agent.conversationId };
+
+        const idled = yield* host.onHost(
+          runnerIdled({ target, sessionId: first.sessionId, sequence: 1 }).pipe(
+            Effect.provide(host.github),
+          ),
+        );
+
+        const reopened = yield* host.onHost(
+          openAgentSandbox({
+            sessionId: first.sessionId,
+            agentId: host.agent.id,
+            tags: {},
+            vcpus: undefined,
+            provider: SANDBOX_PROVIDER.HOST,
+          }).pipe(Effect.provide(FIXTURE_IMAGE)),
+        );
+
+        yield* host.onHost(
+          Effect.flatMap(Sandbox, (sandbox) => sandbox.delete(backfilled.instanceId)),
+        );
+        const kinds = host.mac.seen.map((each) => requestOf(each).kind);
+        const { state } = api.memory;
+
+        assert.equal(idled, true);
+        assert.deepEqual([reopened.sandbox.name, reopened.created], [backfilled.instanceId, false]);
+        assert.ok(!kinds.includes(SANDBOX_REQUEST_KIND.CREATE));
+        assert.ok(kinds.includes(SANDBOX_REQUEST_KIND.PAUSE));
+        assert.equal(kinds.at(-1), SANDBOX_REQUEST_KIND.DELETE);
+        assert.deepEqual(
+          [state.made, state.resumed, state.stopped, state.deleted, state.touched],
+          [[], [], [], [], []],
+        );
+      }),
   );
 
   it.effect(

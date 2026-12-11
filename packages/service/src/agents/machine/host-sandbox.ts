@@ -859,7 +859,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         );
       }
 
-      const row = yield* created(call, ask);
+      const row = yield* created(call, ask).pipe(
+        Effect.catchTag("SandboxNameTaken", () =>
+          Effect.fail(unavailable(call, SAID.CREATING, true)),
+        ),
+      );
 
       return { sandbox: openedOf(row), created: true } satisfies SandboxGotOrCreated;
     });
