@@ -27,10 +27,13 @@ import {
   type TurnQueueService,
   turnPublished,
 } from "./turn-delivery.js";
+import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
 
 const turnDeadlines = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.TURN_DEADLINE];
+
+const waitedTurns = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.WAITED_TURN];
 
 const agentTarget = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -167,6 +170,45 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
             Option.some(TURN_STATUS.FAILED),
           );
         }),
+    );
+
+    it.effect("keeps a waiting queued turn whose timer was lost until the reconcile finds it", () =>
+      Effect.gen(function* () {
+        const target = yield* agentTarget;
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const turnId = randomUUID();
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "t0",
+        });
+        const resetAt = (yield* Clock.currentTimeMillis) + 30 * MINUTE;
+
+        yield* writer.holdQueuedTurns(
+          target,
+          new Date(resetAt),
+          Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
+        );
+
+        yield* TestClock.adjust(30 * MINUTE + 12 * MINUTE);
+        const graceMs = Duration.toMillis(MAINTENANCE_RECONCILE.TIMER_GRACE);
+
+        const overdue = yield* waitedTurns.overdue(
+          yield* Clock.currentTimeMillis,
+          graceMs,
+          MAINTENANCE_RECONCILE.OVERDUE_PER_KIND,
+        );
+
+        assert.deepEqual(
+          overdue.map((item) => item.id),
+          [turnId],
+        );
+        yield* turnDeadlines.handle(turnId, resetAt);
+        assert.deepEqual(
+          yield* turnStatusOf(target.conversationId, turnId),
+          Option.some(TURN_STATUS.QUEUED),
+        );
+      }),
     );
   },
 );

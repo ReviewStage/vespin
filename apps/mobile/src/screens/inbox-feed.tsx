@@ -23,12 +23,13 @@ import {
   INBOX_READ_MARK,
   type InboxAnyHolder,
   type InboxDecideAsk,
+  type InboxKnownAsk,
   inboxActivity,
   inboxThreadMessages,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
+import { openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
@@ -165,7 +166,7 @@ function FeedAskSlot({
   onOpenThread,
 }: {
   readonly asking: FeedAsking;
-  readonly ask: InboxAsk;
+  readonly ask: InboxKnownAsk;
   readonly readerId: string | undefined;
   readonly onOpenThread: () => void;
 }) {
@@ -205,7 +206,7 @@ function askFoot(
   );
 }
 
-function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefined {
+function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
   if (asking === undefined || !knownAsk(asking.ask) || !readersItem(item, readerId))

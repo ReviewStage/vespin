@@ -1832,6 +1832,7 @@ type MarkdownProps = {
   readonly repository?: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
   readonly typed?: boolean | undefined;
+  readonly quoteLines?: boolean | undefined;
   readonly githubWords?: boolean | undefined;
   readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
@@ -1906,6 +1907,7 @@ export function Markdown({
   repository = null,
   onOpenLink,
   typed,
+  quoteLines,
   githubWords,
   pictureSource = namedSource,
   pictureSize = noPictureSize,
@@ -1938,12 +1940,13 @@ export function Markdown({
         now: Date.now(),
         zone: readerZone(),
         typed,
+        quoteLines,
         githubWords,
         diagrams,
         pictures: wordPictures,
         marked,
       }),
-    [words, repository, typed, githubWords, diagrams, wordPictures, marked],
+    [words, repository, typed, quoteLines, githubWords, diagrams, wordPictures, marked],
   );
 
   const cards = useMemo(() => linkCardsOf(blocks, linkCards), [blocks, linkCards]);

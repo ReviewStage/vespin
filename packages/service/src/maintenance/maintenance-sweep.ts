@@ -1,8 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { Cause, Clock, Data, Effect, Predicate, type Redacted } from "effect";
-import type { SandboxReleaseSweep } from "../agents/session-sandboxes.js";
+import { Cause, Clock, Data, Effect, type Redacted } from "effect";
 import {
   bearerMatchesSecret,
   errorResponse,
@@ -15,16 +14,11 @@ import { type LateCatches, lateCatches } from "./late-catch.js";
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
-  pruneSyncLog: (now: number) => SweepRead<number>;
-  reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
-  resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
   releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
   refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
-  pruneMachineAsks: (now: number) => SweepRead<number>;
-  releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
   nudgeQuietTasks: (now: number) => SweepRead<number>;
 }
@@ -40,16 +34,11 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 }
 
 interface MaintenanceSweepAnswer {
-  syncLog: Swept<number>;
-  turns: Swept<number>;
   keptUp: Swept<number>;
-  resumed: Swept<number>;
   heldPushes: Swept<number>;
   liveActivities: Swept<number>;
   awayHosts: Swept<number>;
   commandsAway: Swept<number>;
-  machineAsks: Swept<number>;
-  sandboxReleases: Swept<SandboxReleaseSweep>;
   attachmentBlobs: Swept<number>;
   quietTasks: Swept<number>;
 }
@@ -78,20 +67,17 @@ const DUE_BASIS = {
 
 type DueBasis = (typeof DUE_BASIS)[keyof typeof DUE_BASIS];
 
-const actedOf = (swept: number | SandboxReleaseSweep | typeof SWEEP_FAILED): number =>
-  Predicate.isNumber(swept) ? swept : "published" in swept ? swept.published : 0;
-
-const counted = <A extends number | SandboxReleaseSweep>(
+const counted = (
   name: string,
   basis: DueBasis,
-  run: (late: LateCatches) => SweepRead<A>,
-): SweepRead<Swept<A>> =>
+  run: (late: LateCatches) => SweepRead<number>,
+): SweepRead<Swept<number>> =>
   Effect.gen(function* () {
     const late = lateCatches();
     const swept = yield* isolated(name, run(late));
 
     if (swept !== SWEEP_FAILED) {
-      const acted = actedOf(swept);
+      const acted = swept;
 
       yield* Effect.logInfo("a maintenance sweep job ran").pipe(
         Effect.annotateLogs({
@@ -112,15 +98,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    syncLog: yield* counted("pruneSyncLog", DUE_BASIS.NONE, () => sweeps.pruneSyncLog(now)),
-    turns: yield* counted("reconcileAgents", DUE_BASIS.ROW, (late) =>
-      sweeps.reconcileAgents(now, late),
-    ),
     keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
       sweeps.keepSandboxesUp(now, late),
-    ),
-    resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.resumeWaitedTurns(now, late),
     ),
     heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
       sweeps.releaseHeldPushes(now, late),
@@ -133,12 +112,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     commandsAway: yield* counted("markCommandsAway", DUE_BASIS.ROW, (late) =>
       sweeps.markCommandsAway(now, late),
-    ),
-    machineAsks: yield* counted("pruneMachineAsks", DUE_BASIS.NONE, () =>
-      sweeps.pruneMachineAsks(now),
-    ),
-    sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
-      sweeps.releaseSandboxes(now),
     ),
     attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
       sweeps.purgeAttachmentBlobs(now, late),

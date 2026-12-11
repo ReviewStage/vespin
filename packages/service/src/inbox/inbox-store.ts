@@ -901,6 +901,34 @@ const findOpenAsk = SqlSchema.findOneOption({
     ),
 });
 
+const findOpenSetupAsks = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, key: Schema.String }),
+  Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  execute: ({ userId, key }) =>
+    Database.use((db) =>
+      db
+        .select({ itemId: inboxItem.id, askId: inboxMessage.id })
+        .from(inboxItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
+        .where(
+          and(
+            sql`${WAITS_ON} = ${userId}`,
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            ASK_KEPT_OPEN,
+            sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,
+            sql`${inboxMessage.ask} ->> 'key' = ${key}`,
+          ),
+        ),
+    ),
+});
+
+export function readOpenSetupAsks(
+  userId: string,
+  key: string,
+): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
+  return findOpenSetupAsks({ userId, key });
+}
+
 const findAnsweringMessage = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, clientKey: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, answers: inboxAnswersSchema }),
@@ -3978,6 +4006,8 @@ type InboxAskAnswer = (typeof INBOX_ASK_ANSWER)[keyof typeof INBOX_ASK_ANSWER];
 
 const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread.";
 
+export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
+
 interface InboxAskAnswered {
   readonly item: InboxItem;
   readonly outcome: InboxAskAnswer;
@@ -3997,10 +4027,11 @@ export function answerInboxAsk(
     readonly id?: string | undefined;
     readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
+  refusalOf: InboxAnswerRefusal = inboxAnswersRefusal,
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files),
+      answerAsk(userId, itemId, sent, files, refusalOf),
     ),
   );
 }
@@ -4050,6 +4081,7 @@ function answerAsk(
     readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   files: readonly MessageFile[],
+  refusalOf: InboxAnswerRefusal,
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -4099,7 +4131,7 @@ function answerAsk(
         const refusal =
           ask === undefined
             ? "The ask is one this version does not know."
-            : inboxAnswersRefusal(ask, sent.answers, sent.text, sent.files ?? []);
+            : refusalOf(ask, sent.answers, sent.text, sent.files ?? []);
 
         if (refusal !== undefined) return standing(INBOX_ASK_ANSWER.REFUSED, refusal);
         const now = yield* DateTime.nowAsDate;

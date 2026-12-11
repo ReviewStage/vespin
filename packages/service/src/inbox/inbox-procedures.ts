@@ -15,6 +15,7 @@ import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatAnswerMessage,
   chatClosedMessage,
+  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
   INBOX_REPLY,
@@ -75,6 +76,7 @@ import {
   closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
   INBOX_MESSAGE_OUTCOME,
+  type InboxAnswerRefusal,
   type InboxItemWritten,
   markInboxItemRead,
   markInboxItemSeen,
@@ -298,23 +300,29 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly refusalOf?: InboxAnswerRefusal | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, id, heardFrom } = sent;
+  const { text, clientKey, attachments, answers, id, heardFrom, refusalOf } = sent;
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* agentHearing(userId, stored.value.item.agentId);
 
   const answered = yield* hostedStoreOrUnavailable(
-    answerInboxAsk(userId, itemId, {
-      answers,
-      text,
-      clientKey,
-      files: attachments,
-      id,
-      slackAuthor: heardFrom?.slackAuthor,
-    }),
+    answerInboxAsk(
+      userId,
+      itemId,
+      {
+        answers,
+        text,
+        clientKey,
+        files: attachments,
+        id,
+        slackAuthor: heardFrom?.slackAuthor,
+      },
+      refusalOf,
+    ),
   );
 
   if (Option.isNone(answered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -344,25 +352,18 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       : Effect.void;
 
   const reply = inboxAnswersReply(answers, text);
+  const asked = answered.value.ask;
 
-  if (!inboxAnswerHeard(item, reply, attachments)) {
+  if (asked?.type !== INBOX_ASK.SETUP && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
 
     return { item, outcome, ...writtenIn };
   }
 
-  const message = inboxAnswerMessage(
-    item,
-    reply,
-    inboxTodoTicks(item, answers, answered.value.ask),
-  );
-
-  const asChat = {
-    item,
-    note: text,
-    said: chatAnswerMessage(item, reply, inboxTodoTicks(item, answers, answered.value.ask)),
-  };
+  const todo = inboxTodoTicks(item, answers, asked);
+  const message = inboxAnswerMessage(item, reply, todo, asked);
+  const asChat = { item, note: text, said: chatAnswerMessage(item, reply, todo, asked) };
 
   yield* handedAnswer(
     writer,
