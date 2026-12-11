@@ -91,6 +91,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import { launchSeedOf } from "../host-workspace-seed.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -1061,6 +1062,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* launchDriveBuilt(workspaceId);
       }
 
+      const seed = yield* launchSeedOf(agent).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`a Mac's workspace seed was not read: ${failure._tag}`),
+            undefined,
+          ),
+        ),
+      );
+
       const attempts: readonly CreateAttempt[] = [
         ...(source === undefined
           ? []
@@ -1078,6 +1088,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
                 from: CREATED_FROM.WORKSPACE,
                 snapshot: undefined,
                 drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
+              },
+            ]),
+        ...(seed === undefined
+          ? []
+          : [
+              {
+                from: CREATED_FROM.WORKSPACE,
+                snapshot: undefined,
+                drive: { fork: { base: seed }, at: WORKSPACE_DRIVE.MOUNT },
               },
             ]),
         FROM_IMAGE,

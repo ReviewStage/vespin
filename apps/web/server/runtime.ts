@@ -18,6 +18,7 @@ import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
+import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
 
 let standing: ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> | undefined;
 
@@ -37,14 +38,14 @@ const sandboxLayer = providedSandboxLayer(
     process.env,
   ),
 ).pipe(
-  Layer.provide(hostSandboxLayer(hostImage)),
+  Layer.provideMerge(hostSandboxLayer(hostImage)),
   Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
 );
 
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
-    : Layer.merge(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer);
+    : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
 
 function webLayer(): Layer.Layer<WebServices, WebServicesError> {
   return Layer.provideMerge(
