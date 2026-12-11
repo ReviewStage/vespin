@@ -63,6 +63,8 @@ export interface FakeCommand {
   readonly stderr: string;
 }
 
+type LaunchedCommand = Pick<FakeCommand, "agentId" | "env">;
+
 export interface FakeRun {
   readonly session: string;
   readonly command: string;

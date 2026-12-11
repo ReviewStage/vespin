@@ -17,7 +17,7 @@ import {
   SESSION_END,
   type SessionEnd,
 } from "@repo/sandbox/vercel-usage";
-import { Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import {
@@ -289,8 +289,8 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
           createdAt: NOW,
         });
 
-        const memory = memorySandbox();
-        memory.state.sessions.push(
+        const memory = memorySandboxSessions();
+        memory.sessions.push(
           session(sandboxName, SESSION_END.STOPPED, WHOLE),
           session(sandboxName, undefined, { durationMs: undefined }),
         );
@@ -298,7 +298,7 @@ it.layer(getTestDB())("sandbox sessions in the usage ledger", (it) => {
         const queues = recordingQueues();
 
         const run = yield* consumeSandboxUsageCheck(sandboxName).pipe(
-          Effect.provideService(Sandbox, memory.service),
+          Effect.provideService(SandboxSessions, memory.service),
           Effect.provideService(UsageQueues, queues.service),
           Effect.provideService(BillingEnvironment, METRONOME_PAUSED),
         );

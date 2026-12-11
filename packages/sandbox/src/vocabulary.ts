@@ -87,8 +87,7 @@ export class ImageNotReady extends Data.TaggedError("ImageNotReady")<{
   readonly buildingForMinutes?: number;
 }> {
   override get message(): string {
-    if (this.buildingForMinutes === undefined)
-      return `${asked(this.call)} failed: image not ready`;
+    if (this.buildingForMinutes === undefined) return `${asked(this.call)} failed: image not ready`;
 
     return `the sandbox image is still building (started ${this.buildingForMinutes} min ago); send the message again in a few minutes`;
   }
@@ -184,7 +183,6 @@ export interface ListedSandbox {
   readonly createdAt?: number | undefined;
   readonly vcpus?: number | undefined;
   readonly provider?: SandboxProviderKey | undefined;
-}
 }
 
 export interface OpenedSandbox extends ListedSandbox {

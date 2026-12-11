@@ -7,6 +7,7 @@ import {
   type SandboxCall,
   type SandboxCreate,
   type SandboxError,
+  type SandboxGetOrCreate,
   type SandboxService,
   type SandboxTarget,
   SandboxUnavailable,
@@ -77,33 +78,35 @@ export function providedSandbox(
 
   const creating = <A>(
     call: SandboxCall,
-    ask: SandboxCreate,
+    ask: SandboxCreate & Pick<SandboxGetOrCreate, "id">,
     use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
-  ) => (ask.provider === undefined ? via(call, ask.name, use) : use(providers[ask.provider]));
+  ) => {
+    if (ask.provider !== undefined) return use(providers[ask.provider]);
+
+    return ask.id === undefined ? use(providers[DEFAULT_SANDBOX_PROVIDER]) : via(call, ask.id, use);
+  };
+
+  const cloud = providers[SANDBOX_PROVIDER.VERCEL];
 
   return {
-    provider: providers[SANDBOX_PROVIDER.VERCEL].provider,
-    listTagged: (tag, value) =>
-      Effect.zipWith(
-        providers[SANDBOX_PROVIDER.VERCEL].listTagged(tag, value),
-        providers[SANDBOX_PROVIDER.HOST].listTagged(tag, value),
-        (inCloud, onHosts) => [...inCloud, ...onHosts],
-      ),
-    sessionsOf: (name) => via(SANDBOX_CALL.SESSIONS, name, (provider) => provider.sessionsOf(name)),
+    provider: cloud.provider,
+    namespace: cloud.namespace,
+    ids: cloud.ids,
+    defaultVcpus: cloud.defaultVcpus,
+    untouchedLifetime: cloud.untouchedLifetime,
     get: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.get(name)),
     resume: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.resume(name)),
     create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
-    getOrCreate: (ask, onCreate) =>
-      creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask, onCreate)),
+    getOrCreate: (ask) =>
+      creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask)),
     delete: (name) =>
       via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)).pipe(
         Effect.tap(() => providerOf.forget(name)),
       ),
-    stop: (target) => via(SANDBOX_CALL.STOP, nameOf(target), (provider) => provider.stop(target)),
-    updateTags: (name, tags) =>
-      via(SANDBOX_CALL.TAGS, name, (provider) => provider.updateTags(name, tags)),
-    updatePorts: (name, ports) =>
-      via(SANDBOX_CALL.PORTS, name, (provider) => provider.updatePorts(name, ports)),
+    pause: (target) =>
+      via(SANDBOX_CALL.PAUSE, nameOf(target), (provider) => provider.pause(target)),
+    route: (target, port) =>
+      via(SANDBOX_CALL.ROUTE, nameOf(target), (provider) => provider.route(target, port)),
     run: (target, ask) =>
       via(SANDBOX_CALL.RUN, nameOf(target), (provider) => provider.run(target, ask)),
     start: (target, ask) =>
@@ -120,14 +123,9 @@ export function providedSandbox(
       via(SANDBOX_CALL.KILL, nameOf(target), (provider) => provider.kill(target, commandId)),
     writeFiles: (target, files) =>
       via(SANDBOX_CALL.FS_WRITE, nameOf(target), (provider) => provider.writeFiles(target, files)),
-    openInteractive: (target) =>
-      via(SANDBOX_CALL.INTERACTIVE, nameOf(target), (provider) => provider.openInteractive(target)),
-    connectPty: (shell) => providers[SANDBOX_PROVIDER.VERCEL].connectPty(shell),
-    snapshot: (target, expiresAfter) =>
-      via(SANDBOX_CALL.SNAPSHOT, nameOf(target), (provider) =>
-        provider.snapshot(target, expiresAfter),
-      ),
-    deleteSnapshot: (snapshotId) => providers[SANDBOX_PROVIDER.VERCEL].deleteSnapshot(snapshotId),
+    snapshot: (target) =>
+      via(SANDBOX_CALL.SNAPSHOT, nameOf(target), (provider) => provider.snapshot(target)),
+    deleteSnapshot: (snapshotId) => cloud.deleteSnapshot(snapshotId),
     touch: (name, bound) =>
       via(SANDBOX_CALL.TOUCH, name, (provider) => provider.touch(name, bound)),
   };

@@ -572,7 +572,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     "a cloud agent on OpenAI API keys passes over a key whose gateway only the member's machine reaches, launches on the next key's public gateway with a placeholder held at that gateway alone, and is refused as unreached once that key is gone",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const token = "gateway-token-fixture";
         const gateway = { host: "gateway.example.test", url: "https://gateway.example.test/v1" };
         const userId = `user-${randomUUID()}`;
