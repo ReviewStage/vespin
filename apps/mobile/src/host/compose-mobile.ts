@@ -1,5 +1,6 @@
 import { createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
+import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
 import { PRODUCT_PLATFORM, type ProductLaunchedIn } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
@@ -102,8 +103,6 @@ const LANDED_ROWS = 80;
 const FLIPPED_MARKS_EVERY = "3 seconds";
 
 const FLIPPED_MARKS = 40;
-
-const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
 export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
 

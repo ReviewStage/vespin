@@ -227,7 +227,6 @@ import {
   useAgentComposer,
 } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
-import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 
@@ -1405,8 +1404,6 @@ function ManagerChatTabBody({
     data: olderAnswer,
   } = older;
 
-  const queue = useAgentQueue(agent.id, transcript.queue);
-  const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
@@ -1768,7 +1765,7 @@ function ManagerChatTabBody({
                 box,
                 approvalsWaiting: approvals.waiting,
                 transcript,
-                queue: { working: standing.working, editing: queueEditing },
+                queue: undefined,
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
               })}

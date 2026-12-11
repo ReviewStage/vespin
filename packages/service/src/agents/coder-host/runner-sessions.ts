@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type AgyToolListing,
   type ContentBlock,
+  GATEWAY_ENV,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   type InputLine,
@@ -10,6 +11,7 @@ import {
   type LaunchPath,
   RUNNER_END,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   type RunnerConfig,
   type RunnerEnd,
   type RunnerTrace,
@@ -17,7 +19,6 @@ import {
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
-  AGENT_SANDBOX_HOLD_KIND,
   agentSandboxHeld,
   agentSandboxHolds,
   WORK_BEATS,
@@ -68,7 +69,10 @@ import {
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import type { AgentSandboxBeatKind } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  type AgentSandboxBeatKind,
+} from "@repo/database/schemas/agent-sandbox";
 import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import {
   AGENT_PERMISSION_MODE,
@@ -268,6 +272,19 @@ export interface HarnessAhead {
 }
 
 const FINGERPRINT_CHARS = 32;
+
+const GATEWAY_URLS: ReadonlySet<string> = new Set([
+  GATEWAY_ENV.ANTHROPIC_BASE_URL,
+  GATEWAY_ENV.OPENAI_BASE_URL,
+]);
+
+const besideHandedGateway = (
+  environment: Readonly<Record<string, string>>,
+  handed: Readonly<Record<string, string>>,
+) =>
+  handed[RUNNER_ENV.GATEWAY] === RUNNER_GATEWAY.HANDED
+    ? Object.fromEntries(Object.entries(environment).filter(([name]) => !GATEWAY_URLS.has(name)))
+    : environment;
 
 const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
@@ -1040,7 +1057,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           delivered,
           sources,
           homeFiles: credential.homeFiles ?? [],
-          env: { ...environment, ...credential.env, ...delivered.env },
+          env: {
+            ...besideHandedGateway(environment, credential.env),
+            ...credential.env,
+            ...delivered.env,
+          },
           fingerprint: launchFingerprint(
             credential,
             delivered,
@@ -2772,7 +2793,7 @@ export interface UnheldSandbox {
 }
 
 const STOP_HELD_BY = {
-  ...AGENT_SANDBOX_HOLD_KIND,
+  ...AGENT_SANDBOX_BEAT_KIND,
   TURN_AT_WORK: "turn at work",
   LINE_WAITING: "line waiting",
 } as const;

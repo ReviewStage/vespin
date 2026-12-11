@@ -10,6 +10,8 @@ import {
   agentReviewOptionsAnswerSchema,
   CONVERSATION_CURSOR_MAX_CHARS,
   CONVERSATION_PAGE,
+  OVERVIEW_BOUNDS,
+  pullRequestEditHistoryAnswerSchema,
 } from "../agent-wire.js";
 import {
   pullRequestActionRequestSchema,
@@ -30,6 +32,7 @@ const PULL_REQUEST_PATH = {
   OVERVIEW_PULL_REQUEST: "/api/pull-requests/overview/pull-request",
   OVERVIEW_CHECKS: "/api/pull-requests/overview/checks",
   OVERVIEW_CONVERSATION: "/api/pull-requests/overview/conversation",
+  EDIT_HISTORY: "/api/pull-requests/edit-history",
 } as const;
 
 const pullRequestProcedure = declaredProcedure.errors(
@@ -44,6 +47,14 @@ const conversationQuerySchema = EffectSchema.Struct({
   page: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(CONVERSATION_PAGE))),
   cursor: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(CONVERSATION_CURSOR_MAX_CHARS)),
+  ),
+});
+
+const editHistoryQuerySchema = EffectSchema.Struct({
+  ...numberedQuerySchema.fields,
+  subject: EffectSchema.String.check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS),
   ),
 });
 
@@ -88,4 +99,8 @@ export const pullRequestsContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: PULL_REQUEST_PATH.OVERVIEW_CONVERSATION }))
     .input(conversationQuerySchema)
     .output(EffectSchema.flip(agentOverviewConversationAnswerSchema)),
+  editHistory: pullRequestProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: PULL_REQUEST_PATH.EDIT_HISTORY }))
+    .input(editHistoryQuerySchema)
+    .output(EffectSchema.flip(pullRequestEditHistoryAnswerSchema)),
 };

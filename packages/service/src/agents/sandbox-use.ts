@@ -57,14 +57,6 @@ export const recordedSandboxOpen = (
 const recordedSandboxUse = (sandboxName: string): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
 
-export const touchedAgentSandbox = (
-  sandboxName: string,
-): Effect.Effect<void, SandboxError, Sandbox | DatabaseServices> =>
-  Effect.andThen(
-    Effect.flatMap(Sandbox, (sandbox) => sandbox.touch(sandboxName)),
-    recordedSandboxUse(sandboxName),
-  );
-
 export const touchAgentSandbox = (
   sandboxName: string,
   until?: number,
@@ -178,6 +170,16 @@ export const recordedSandboxBeat = (
     );
 
     if (written) yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+  });
+
+export const touchedHeldSandbox = (
+  sandboxName: string,
+  beat: AgentSandboxBeat,
+): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    yield* loggedIfFailed(Effect.asVoid(recordAgentSandboxBeat(sandboxName, beat, new Date(now))));
+    yield* touchAgentSandbox(sandboxName);
   });
 
 export const recordedSandboxBeatReleased = (

@@ -117,6 +117,7 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
@@ -504,6 +505,29 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           },
           "dana's own row, clip, and last Runs on pick alone",
         );
+      }),
+  );
+
+  it.effect(
+    "a write to a setting the desktop keeps apart from this read still moves the account's preferences answer",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        yield* writeAccountPreferences(dana, {
+          agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+        });
+
+        const digest = () =>
+          Effect.map(ask({ bearer: dana, path: "/api/live/account-preferences" }), (answered) => {
+            const answer = Schema.decodeUnknownSync(ACCOUNT_PREFERENCES_READ.answer)(answered.body);
+
+            return answer.queries.preferences.digest;
+          });
+
+        const before = yield* digest();
+        yield* writeAccountPreferences(dana, { agentPermissionMode: AGENT_PERMISSION_MODE.AUTO });
+
+        assert.notEqual(yield* digest(), before);
       }),
   );
 });

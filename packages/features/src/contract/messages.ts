@@ -32,6 +32,7 @@ import {
   managerChatThreadDeleteRequestSchema,
   managerChatVersionsAnswerSchema,
 } from "../manager-chat-live.js";
+import { messagePreviewAnswerSchema } from "../message-preview-wire.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
 
@@ -237,6 +238,15 @@ export const messagesContract = {
     )
     .input(EffectSchema.Struct({ ...byCall, ...newestQuery }))
     .output(EffectSchema.flip(newestAnswerSchema)),
+  preview: readProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.GET,
+        path: "/api/agents/{id}/messages/{message}/preview",
+      }),
+    )
+    .input(EffectSchema.Struct(byChatMessage))
+    .output(EffectSchema.flip(messagePreviewAnswerSchema)),
   agentPart: readProcedure
     .meta(
       openapi({

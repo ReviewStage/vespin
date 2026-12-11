@@ -1,5 +1,6 @@
 import { loadingWords } from "@repo/features/words";
 import type { HTMLAttributes, ReactNode } from "react";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
 import { GAP, LAYOUT_ELEMENT, Stack } from "../layout/layout.js";
@@ -8,7 +9,7 @@ import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
 
-const CARD = "ui-hover-card flex flex-col gap-1";
+const CARD = `ui-hover-card ${REPLAY_PRIVATE} flex flex-col gap-1`;
 const HEAD = "ui-hover-card-head flex items-baseline gap-icon-gap";
 const LEAD = "ui-hover-card-lead flex items-center gap-control-gap";
 const LED_HEAD = "min-w-0 flex-1";
@@ -179,15 +180,23 @@ export function HoverCardSkeleton({
 
 export function HoverCardNote({
   oneLine = false,
+  blocks = false,
   children,
 }: {
   oneLine?: boolean;
+  blocks?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
-  return oneLine ? (
-    <ClippedLine className={`${NOTE} block`} as={ONE_LINE_ELEMENT.P} end={ONE_LINE_END.FADE}>
-      {children}
-    </ClippedLine>
+  if (oneLine) {
+    return (
+      <ClippedLine className={`${NOTE} block`} as={ONE_LINE_ELEMENT.P} end={ONE_LINE_END.FADE}>
+        {children}
+      </ClippedLine>
+    );
+  }
+
+  return blocks ? (
+    <div className={`${NOTE} line-clamp-3 [&_p]:m-0`}>{children}</div>
   ) : (
     <p className={`${NOTE} line-clamp-3`}>{children}</p>
   );

@@ -9,6 +9,7 @@ import {
 import { slackBotHeld } from "@repo/database/models/slack-installation-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -30,6 +31,7 @@ export const TOOL_GATE = {
   REPLY_BUTTONS: "reply-buttons",
   INBOX: "inbox",
   MANAGER: "manager",
+  CHIEF_OF_STAFF: "chief-of-staff",
   UNMANAGED: "unmanaged",
   SLACK: "slack",
   SETUP_MANAGER: "setup-manager",
@@ -84,6 +86,10 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.MANAGER]: {
     opens: (agent) => agent.kind === AGENT_KIND.MANAGER,
     refusal: "Not run: only a Manager has a chat to send to; reach people with your threads.",
+  },
+  [TOOL_GATE.CHIEF_OF_STAFF]: {
+    opens: (agent) => isChiefOfStaff(agent),
+    refusal: "Not run: only a member's Chief of Staff ranks that member's Inbox.",
   },
   [TOOL_GATE.UNMANAGED]: {
     opens: (_agent, { startedByManager }) => !startedByManager,

@@ -1,4 +1,5 @@
 import { PROSE_CLASS } from "../components/prose/prose.js";
+import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 
 export const MARKDOWN_CLASS = {
   ROOT: "ui-markdown",
@@ -9,7 +10,7 @@ export const MARKDOWN_CLASS = {
 } as const;
 
 export function markdownClass(className?: string): string {
-  const root = `${MARKDOWN_CLASS.ROOT} ${MARKDOWN_CLASS.FLOW} ${PROSE_CLASS}`;
+  const root = `${MARKDOWN_CLASS.ROOT} ${MARKDOWN_CLASS.FLOW} ${PROSE_CLASS} ${REPLAY_PRIVATE}`;
 
   return className === undefined ? root : `${root} ${className}`;
 }

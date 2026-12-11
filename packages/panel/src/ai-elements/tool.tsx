@@ -34,6 +34,7 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
@@ -55,7 +56,7 @@ const FOLD_HINT = {
 
 const TOOL_LABEL_CLASS = "tool-label min-w-0 overflow-hidden whitespace-nowrap text-foreground";
 
-const TOOL_BODY_CLASS = "tool-body my-tight-gap mr-0 ml-transcript-gutter";
+const TOOL_BODY_CLASS = `tool-body ${REPLAY_PRIVATE} my-tight-gap mr-0 ml-transcript-gutter`;
 
 export type ToolProps = Omit<FoldProps, "className">;
 

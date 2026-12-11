@@ -64,7 +64,10 @@ const VERSION = process.env.APP_HOST_VERSION ?? "0.0.0";
 
 const SENTRY_DSN = process.env.APP_HOST_SENTRY_DSN ?? "";
 
-const LOG_FOLDER = path.join(os.homedir(), "Library", "Logs", `${PRODUCT_NAME} Host`);
+const LOG_FOLDER = path.join(
+  os.homedir(),
+  process.env.APP_HOST_LOG_FOLDER ?? path.join("Library", "Logs", `${PRODUCT_NAME} Host`),
+);
 
 const LOG_FILE =
   process.platform === "darwin" && process.argv.includes("--bundled")
@@ -164,21 +167,26 @@ function accountReleases(): HostReleases | undefined {
   return { folder, running: path.basename(real) };
 }
 
-const runtimeOfOs = hostRuntime({
-  platform: process.platform,
-  home: process.env.HOME ?? os.homedir(),
-});
+const runtimeHome = process.env.HOME ?? os.homedir();
+
+const runtimeOfOs = hostRuntime({ platform: process.platform, home: runtimeHome });
+
+const stateRootOverride =
+  process.env.APP_HOST_STATE_ROOT ??
+  (process.env.APP_HOST_STATE_FOLDER === undefined
+    ? undefined
+    : path.join(runtimeHome, process.env.APP_HOST_STATE_FOLDER));
 
 const runtime: HostRuntime | undefined =
-  runtimeOfOs === undefined || process.env.APP_HOST_STATE_ROOT === undefined
+  runtimeOfOs === undefined || stateRootOverride === undefined
     ? runtimeOfOs
-    : { ...runtimeOfOs, stateRoot: process.env.APP_HOST_STATE_ROOT };
+    : { ...runtimeOfOs, stateRoot: stateRootOverride };
 
 if (SENTRY_DSN !== "") {
   Sentry.init({
     dsn: SENTRY_DSN,
     release: `vespin-host@${VERSION}`,
-    environment: "production",
+    environment: process.env.APP_HOST_SENTRY_ENVIRONMENT ?? "production",
     defaultIntegrations: false,
     sendClientReports: false,
     initialScope: { tags: { component: "host", bundled: LOG_FILE !== undefined } },

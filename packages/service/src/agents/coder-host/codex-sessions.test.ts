@@ -600,7 +600,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
       }),
   );
   it.effect(
-    "a cloud agent on OpenAI API keys passes over a key whose gateway only the member's machine reaches, launches on the next key's public gateway with a placeholder held at that gateway alone, and is refused as unreached once that key is gone",
+    "a cloud agent on OpenAI API keys passes over a key whose gateway only the member's machine reaches, launches on the next key's public gateway with a placeholder held at that gateway alone and no workspace gateway beside it, and is refused as unreached once that key is gone",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -617,6 +617,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           secret: false,
           variables: [
             { name: GATEWAY_ENV.OPENAI_BASE_URL, value: "https://elsewhere.example.test/v1" },
+            { name: GATEWAY_ENV.ANTHROPIC_BASE_URL, value: "http://127.0.0.1:9000" },
           ],
         });
 
@@ -672,6 +673,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(placeholder !== undefined && placeholder.length > 20);
         assert.equal(command.env[GATEWAY_ENV.OPENAI_BASE_URL], gateway.url);
         assert.equal(command.env[RUNNER_ENV.GATEWAY], RUNNER_GATEWAY.HANDED);
+        assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], undefined);
         assert.deepEqual(openAiRules(api, gateway.host), [swapRule(placeholder, token)]);
         assert.equal(openAiRules(api), undefined);
         const visible = JSON.stringify([command, api.sandboxes]);

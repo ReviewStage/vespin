@@ -5,6 +5,7 @@ import {
   type InboxSetupAsk,
   SETUP_CARD,
   type SetupCard,
+  type SetupDestination,
 } from "@repo/features/inbox-wire";
 import { INTEGRATION_ROW_STATUS } from "@repo/features/integration-row-wire";
 import {
@@ -29,6 +30,7 @@ import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -166,14 +168,27 @@ function words(setting: TieredSetting, value: SettingValue): string {
 const isTyped = Schema.is(Schema.String);
 
 function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["change"]>): string {
-  if (setting.options === undefined && isTyped(change.to)) {
+  if (setting.options === undefined && !isAgentDefaultKey(setting.key) && isTyped(change.to)) {
     return `Change ${setting.label} to what this card shows?`;
   }
 
   return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
 }
 
-function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
+function destinationOf(setting: TieredSetting, workspaceId: string): SetupDestination {
+  const { link, anchor } = setting.place;
+
+  return {
+    page: link.page,
+    ...(link.sub === undefined ? undefined : { sub: link.sub }),
+    anchor,
+    workspaceId,
+  };
+}
+
+function cardOf(setting: TieredSetting, workspaceId: string, change?: InboxSetupAsk["change"]) {
+  const destination = destinationOf(setting, workspaceId);
+
   if (change !== undefined) {
     return {
       ask: {
@@ -182,6 +197,7 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
         key: setting.key,
         title: `Change ${setting.label}`,
         change,
+        destination,
       },
       text: changeWords(setting, change),
     };
@@ -191,10 +207,12 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
     setting.reach === SETTING_REACH.INTEGRATION ? SETUP_CARD.CONNECT : SETUP_CARD.HAND_OFF;
 
   const title =
-    card === SETUP_CARD.CONNECT ? `Connect ${setting.label}` : `Add your ${setting.label}`;
+    card === SETUP_CARD.CONNECT
+      ? `Connect ${setting.label}`
+      : (setting.handOff ?? `Add your ${setting.label}`);
 
   return {
-    ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
+    ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title, destination },
     text: card === SETUP_CARD.CONNECT ? `${title} to use it here.` : `${title} in Settings.`,
   };
 }
@@ -208,7 +226,7 @@ function cardPosted(
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, change);
+  const { ask, text } = cardOf(setting, manager.organizationId, change);
 
   return Effect.gen(function* () {
     const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));
@@ -284,7 +302,11 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* cardPosted(call, setting, sandbox);
   }
 
-  if (value === undefined || !settingWritable(setting) || !settingAccepts(setting, value)) {
+  if (
+    value === undefined ||
+    !settingWritable(setting) ||
+    !(yield* settingAccepts(reach, setting, value))
+  ) {
     return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
   }
 
@@ -313,7 +335,7 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
 ) {
   const value = yield* settingRead(reach, setting);
-  const choices = settingChoices(setting);
+  const choices = yield* settingChoices(reach, setting);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,

@@ -1607,6 +1607,10 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
     namedCall(CALL_KIND.START_AGENT, input, output, "message"),
   [AGENT_TOOL.SETTINGS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "key"),
+  [AGENT_TOOL.LIST_OPEN_ASKS]: ({ input, output }) =>
+    namedCall(CALL_KIND.OTHER, input, output, undefined),
+  [AGENT_TOOL.RANK_INBOX]: ({ input, output }) =>
+    namedCall(CALL_KIND.OTHER, input, output, undefined),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 type RetiredTool = Exclude<

@@ -156,6 +156,7 @@ export type AccountAsksClient = Pick<
   | "saveSlackConfigToken"
   | "removeSlackConfigToken"
   | "listSlackManagerApps"
+  | "listSent"
   | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
   | "forgetMemory"
@@ -784,6 +785,7 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
+    SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),

@@ -1,11 +1,12 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { sentryUser } from "@repo/features/sentry-account";
+import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
@@ -19,9 +20,12 @@ import {
   expoRouterIntegration,
   extendAppStart,
   finishExtendedAppStart,
+  getActiveSpan,
   getClient,
+  getCurrentScope,
   getExtendedAppStartSpan,
   init,
+  logger,
   mobileReplayIntegration,
   nativeCrash,
   type ReactNativeClient,
@@ -116,6 +120,8 @@ const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, 
 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
+let namedAccountId: string | undefined;
+
 function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof init>[0] {
   const build = sentryBuild();
   const version = Constants.expoConfig?.version;
@@ -136,6 +142,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
       return kept && tapWithoutWords(kept);
     },
     beforeSend: eventWithoutAccessTokens,
+    beforeSendLog: (log) => logNamingAccount(log, namedAccountId),
     beforeSendTransaction: transactionWithoutRouteKeys,
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
@@ -171,8 +178,6 @@ function nameTap(span: Span): void {
 }
 
 let screensTraced = false;
-
-let namedAccountId: string | undefined;
 
 function traceScreens(): void {
   const options = getClient<ReactNativeClient>()?.getOptions();
@@ -339,6 +344,10 @@ export function keepHostLine(message: string): void {
       },
     });
   }
+}
+
+export function reportShownFailure(report: ShownFailureReport): void {
+  sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
 
 export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refusal?: Error): void {

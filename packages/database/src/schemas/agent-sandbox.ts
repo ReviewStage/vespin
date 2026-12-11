@@ -47,6 +47,7 @@ export const agentSandboxTerminalTable = pgTable(
 );
 
 export const AGENT_SANDBOX_BEAT_KIND = {
+  TERMINAL: "terminal",
   FORWARD: "forward",
   VIEW: "view",
   CHAT: "chat",

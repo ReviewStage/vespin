@@ -94,6 +94,8 @@ export interface MessageOffers {
   readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
   readonly deleteThread?: ThreadDeleteOffer | undefined;
+  readonly discard?: MenuAction | undefined;
+  readonly send?: MenuAction | undefined;
 }
 
 export interface ChatMessageActions {
@@ -117,6 +119,8 @@ export function useMessageActions({
   later,
   removeDue,
   deleteThread,
+  discard,
+  send,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -241,7 +245,9 @@ export function useMessageActions({
     [
       ["thread", threadItem],
       ["work", workItem],
+      ["discard", discard],
       ["edit", editItem],
+      ["send", send],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 

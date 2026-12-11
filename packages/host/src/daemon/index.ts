@@ -10,6 +10,8 @@ export {
 
 export { cursorLogin } from "./cursor-login.js";
 
+export { type GatewayDecider, gatewayDecider } from "./gateway-decider.js";
+
 export { HOST_DAEMON_END, hostDaemon, hostRefusedRest } from "./host-daemon.js";
 
 export { HOST_LEAVE_OUTCOME, leaveHostDevice } from "./host-leave.js";

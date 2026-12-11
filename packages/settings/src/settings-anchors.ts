@@ -64,6 +64,9 @@ export const SETTINGS_SEARCH_ROW = {
   ENVIRONMENT_INSTALL: "environment-install",
   ENVIRONMENT_SETUP: "environment-setup",
   ENVIRONMENT_RUN_ACTIONS: "environment-run-actions",
+  MACHINE_DEFAULT: "machine-default",
+  MACHINE_COMMANDS: "machine-commands",
+  MACHINE_APPS: "machine-apps",
 } as const;
 
 export const EXPERIMENT_ANCHOR = {
@@ -71,6 +74,7 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
+  [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
   ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
 
@@ -83,6 +87,8 @@ export interface AnchoredSetting {
   readonly page: SettingsPage;
   readonly tier: SettingTier;
   readonly role?: ManagingRole;
+  readonly anchor?: SettingsSearchRow;
+  readonly handOff?: string;
 }
 
 export const ANCHORED_SETTING = {
@@ -109,6 +115,54 @@ export const ANCHORED_SETTING = {
     page: SETTINGS_PAGE.ENVIRONMENT,
     tier: SETTING_TIER.ASK,
     role: WORKSPACE_ROLE.ADMIN,
+  },
+  [SETTINGS_SEARCH_ROW.AGENT_MODEL]: {
+    label: "Default model",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.ASK,
+  },
+  [SETTINGS_SEARCH_ROW.AGENT_EFFORT]: {
+    label: "Default effort",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.ASK,
+  },
+  [SETTINGS_SEARCH_ROW.AGENT_FAST]: {
+    label: "Fast mode",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.ASK,
+  },
+  [SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED]: {
+    label: "Always-allowed commands",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    handOff: "Choose always-allowed commands",
+  },
+  [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
+    label: "Cloud environment variables",
+    page: SETTINGS_PAGE.ENVIRONMENT,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    role: WORKSPACE_ROLE.ADMIN,
+    handOff: "Add cloud environment variables",
+  },
+  [SETTINGS_SEARCH_ROW.MACHINE_DEFAULT]: {
+    label: "Default machine",
+    page: SETTINGS_PAGE.HOSTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    handOff: "Choose where commands run",
+  },
+  [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]: {
+    label: "Machine commands",
+    page: SETTINGS_PAGE.HOSTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    anchor: SETTINGS_SEARCH_ROW.HOSTS,
+    handOff: "Choose how agents run commands on your machines",
+  },
+  [SETTINGS_SEARCH_ROW.MACHINE_APPS]: {
+    label: "Computer use apps",
+    page: SETTINGS_PAGE.HOSTS,
+    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    anchor: SETTINGS_SEARCH_ROW.HOSTS,
+    handOff: "Choose the apps agents may use",
   },
   [SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC]: {
     label: "Claude key or plan",

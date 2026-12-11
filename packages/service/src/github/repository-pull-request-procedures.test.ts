@@ -90,6 +90,69 @@ function relayRead(sent: { readonly url: string }): Response | undefined {
   return undefined;
 }
 
+const EDITED_NODES = new Map(
+  Object.entries({
+    IC_ours: {
+      repository: { nameWithOwner: "acme/relay" },
+      issue: { number: 42 },
+      userContentEdits: {
+        nodes: [
+          {
+            editedAt: "2026-12-11T18:04:00Z",
+            diff: "Send invitations in batches of 50.",
+            deletedAt: null,
+            editor: { login: "octo-dev" },
+            deletedBy: null,
+          },
+          {
+            editedAt: "2026-12-11T17:52:00Z",
+            diff: "Send invitations.",
+            deletedAt: null,
+            editor: { login: "octo-dev" },
+            deletedBy: null,
+          },
+          {
+            editedAt: "2026-12-11T18:00:00Z",
+            diff: null,
+            deletedAt: "2026-12-11T18:10:00Z",
+            editor: { login: "octo-dev" },
+            deletedBy: { login: "octo-admin" },
+          },
+          {
+            editedAt: "2026-12-11T17:52:00Z",
+            diff: "Send invitations.",
+            deletedAt: null,
+            editor: { login: "octo-dev" },
+            deletedBy: null,
+          },
+        ],
+      },
+    },
+    IC_elsewhere: {
+      repository: { nameWithOwner: "acme/vault" },
+      issue: { number: 42 },
+      userContentEdits: {
+        nodes: [
+          {
+            editedAt: "2026-12-11T18:04:00Z",
+            diff: "The vault's secret words.",
+            deletedAt: null,
+            editor: { login: "octo-admin" },
+            deletedBy: null,
+          },
+        ],
+      },
+    },
+  }),
+);
+
+function editedRead(sent: { readonly url: string; readonly body: string }): Response | undefined {
+  if (new URL(sent.url).pathname !== "/graphql") return relayRead(sent);
+  const asked: { readonly variables?: { readonly id?: string } } = JSON.parse(sent.body);
+
+  return Response.json({ data: { node: EDITED_NODES.get(asked.variables?.id ?? "") ?? null } });
+}
+
 it.layer(getTestDB())("a pull request by its repository and number", (it) => {
   it.effect(
     "a non-member is refused on every read and write exactly as a pull request the repository does not hold",
@@ -270,6 +333,77 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
         assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
         assert.equal(github.sent.length, asked);
         yield* Effect.promise(() => dispose());
+      }),
+  );
+  it.effect(
+    "an edit history is read newest first with its deleted versions, once each, and only for a body of the pull request asked",
+    () =>
+      Effect.gen(function* () {
+        const github = githubReaching(
+          [{ id: 7804, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
+          undefined,
+          {},
+          editedRead,
+        );
+
+        const member = yield* openGithubUser();
+
+        const workspace = yield* openInstallationWorkspace(member, {
+          installationId: 7804,
+          accountId: 9804,
+          accountLogin: "acme",
+        });
+
+        const services = yield* Effect.context<GitHubApp>().pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+              Layer.succeed(Database, yield* Database),
+              Layer.succeed(Clock.Clock, yield* Clock.Clock),
+              github.layer,
+            ),
+          ),
+        );
+
+        const handle = hostedFetchAsClient({
+          pullRequests: repositoryPullRequestProcedures({
+            resolveUserId: () => Effect.succeed(Option.some(member)),
+          }),
+        });
+
+        const history = (subject: string) =>
+          Effect.gen(function* () {
+            const url = new URL("/api/pull-requests/edit-history", ORIGIN);
+            url.searchParams.append(GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace);
+            url.searchParams.append(GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay");
+            url.searchParams.append(GITHUB_REPOSITORIES_QUERY.NUMBER, "42");
+            url.searchParams.append("subject", subject);
+
+            // SAFETY: the procedures yield the database, the clock, the GitHub App, and its HTTP client alone, which is all a test provides of the web runtime's services.
+            const response = yield* Effect.promise(() =>
+              handle(new Request(url), services as Context.Context<WebServices>),
+            );
+
+            return JSON.parse(yield* Effect.promise(() => response.text()));
+          });
+
+        assert.deepEqual(yield* history("IC_ours"), {
+          edits: [
+            {
+              text: "Send invitations in batches of 50.",
+              at: Date.UTC(2026, 11, 11, 18, 4),
+              by: "octo-dev",
+            },
+            {
+              text: null,
+              at: Date.UTC(2026, 11, 11, 18, 0),
+              by: "octo-dev",
+              deletedBy: "octo-admin",
+            },
+            { text: "Send invitations.", at: Date.UTC(2026, 11, 11, 17, 52), by: "octo-dev" },
+          ],
+        });
+        assert.deepEqual(yield* history("IC_elsewhere"), { edits: [] });
       }),
   );
 });

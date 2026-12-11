@@ -74,6 +74,7 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
+import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 
 const SAVE_BRAKE = {
   windowMs: Duration.toMillis(Duration.hours(1)),
@@ -275,28 +276,13 @@ const keptBaseUrl = /* @__PURE__ */ Effect.fnUntraced(function* (
   return kept?.baseUrl ?? null;
 });
 
-interface KeyRejection {
-  readonly provider: ProviderKeyProvider;
-  readonly kind: ProviderKeyKind;
-  readonly rejection: ProviderKeyRejection;
-  readonly upstreamStatus?: number | undefined;
-}
-
 const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   reader: KeysReader,
-  { provider, kind, rejection, upstreamStatus }: KeyRejection,
+  rejected: KeyRejection & { readonly rejection: ProviderKeyRejection },
 ) {
-  const counted = {
-    provider,
-    kind,
-    rejection,
-    ...(upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus }),
-  };
+  yield* providerKeyRejected(reader.userId, rejected);
 
-  yield* Effect.logWarning("a provider key was rejected", counted);
-  yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_REJECT, { userId: reader.userId }, counted);
-
-  return yield* keysAnswer(reader, rejection);
+  return yield* keysAnswer(reader, rejected.rejection);
 });
 
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {

@@ -89,6 +89,7 @@ export interface BrowserLiveDependencies {
     now: Date,
   ) => Effect.Effect<boolean, unknown>;
   readonly handBack: (tabId: string, userId: string) => Effect.Effect<boolean, unknown>;
+  readonly letGo: (cdp: CdpSession, sessionId: string) => Effect.Effect<void>;
   readonly counted: (userId: string, agentId: string, tool: ServerAgentTool) => Effect.Effect<void>;
   readonly holdSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
   readonly releaseSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
@@ -110,7 +111,8 @@ interface LiveTarget {
 
 type QueuedInput =
   | { readonly command: CdpCommand; readonly move: boolean }
-  | { readonly step: -1 | 1; readonly move: false };
+  | { readonly step: -1 | 1; readonly move: false }
+  | { readonly letGo: true; readonly move: false };
 
 const MOUSE_EVENT = {
   [BROWSER_LIVE_MOUSE_ACTION.MOVE]: "mouseMoved",
@@ -404,6 +406,14 @@ function isYours(view: LiveView, driver: { readonly userId: string } | null | un
   return driver?.userId === view.ask.userId;
 }
 
+function stopDriving(view: LiveView): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const wrote = yield* Ref.getAndSet(view.driving, undefined);
+
+    if (wrote !== undefined) yield* Queue.offer(view.inputs, { letGo: true, move: false });
+  });
+}
+
 function publishDriver(view: LiveView, row: ReachedBrowserTab): Effect.Effect<void> {
   return Effect.gen(function* () {
     const found = browserTabDriver(row.tab, yield* DateTime.nowAsDate);
@@ -411,7 +421,7 @@ function publishDriver(view: LiveView, row: ReachedBrowserTab): Effect.Effect<vo
     const driver =
       found === null ? null : { userId: found.userId, heldUntil: found.heldUntil.getTime() };
 
-    if (driver?.userId !== view.ask.userId) yield* Ref.set(view.driving, undefined);
+    if (driver?.userId !== view.ask.userId) yield* stopDriving(view);
     const last = yield* Ref.get(view.lastDriver);
 
     const same =
@@ -487,7 +497,7 @@ function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
 
     const standing = (yield* Ref.get(view.driving)) !== undefined || (yield* adoptable(view, at));
     const took = Result.isSuccess(taken) && taken.success;
-    yield* Ref.set(view.driving, took ? at.getTime() : undefined);
+    yield* took ? Ref.set(view.driving, at.getTime()) : stopDriving(view);
 
     if (took && !standing) {
       yield* view.deps.counted(
@@ -516,7 +526,7 @@ function handBack(view: LiveView, at: Date): Effect.Effect<void> {
     const pending = yield* Ref.get(view.releasePending);
 
     if (!wrote && !pending && !(yield* adoptable(view, at))) return;
-    yield* Ref.set(view.driving, undefined);
+    yield* stopDriving(view);
     const released = yield* Effect.result(view.deps.handBack(view.reached.tab.id, view.ask.userId));
     yield* Ref.set(view.releasePending, Result.isFailure(released));
 
@@ -585,7 +595,7 @@ function holding(view: LiveView, at: Date): Effect.Effect<boolean> {
       return true;
     }
 
-    yield* Ref.set(view.driving, undefined);
+    yield* stopDriving(view);
     yield* checkTab(view);
 
     return false;
@@ -695,7 +705,12 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
       const batch = yield* Queue.takeAll(view.inputs);
 
       for (const input of foldMoves(batch)) {
-        if (!(yield* standsAt(view, yield* Clock.currentTimeMillis))) return;
+        if ("letGo" in input) {
+          yield* view.deps.letGo(target.cdp, target.sessionId);
+          continue;
+        }
+
+        if (!(yield* standsAt(view, yield* Clock.currentTimeMillis))) continue;
 
         if ("step" in input) yield* stepHistory(target, input.step);
         else

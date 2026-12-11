@@ -2,7 +2,12 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  FROM_MESSAGE_HOW,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -13,18 +18,31 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
+import {
+  IDLE_TASKS_VIEW,
+  type ListedTasksView,
+  TASKS_READ,
+  type TasksSkillsParams,
+} from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Effect } from "effect";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
-import { composerEditor, editorBundleLanded, installEditorLayout } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
@@ -215,6 +233,7 @@ function handInbox(
   threads: readonly ManagerThreadView[] = [],
   landed = true,
   tasks: ListedTasksView = TASKS,
+  chat: readonly ManagerChatLiveMessage[] = [],
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
@@ -236,6 +255,7 @@ function handInbox(
       },
       ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
       [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
     },
   );
 }
@@ -625,4 +645,207 @@ test("an inbox with nothing handled yet pages its workspace's older items until 
   await settleWindow();
 
   assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
+});
+
+test("a card answering the reader's own line draws that line's picture and mention as chips in its pill, which stays one press", async () => {
+  const line: ManagerChatLiveMessage = {
+    ...managerThread(5, "", APART).root,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: `[Picture 1] Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about [the logo](https://example.com/logo)`,
+    attachments: [{ id: "picture-logo", mediaType: "image/png", name: "Picture 1" }],
+  };
+
+  const answer: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000007", "Logo fixed", [8_000]),
+    agentId: MANAGER.id,
+    fromMessage: {
+      agentId: MANAGER.id,
+      chatId: line.id,
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: READER,
+    },
+  };
+
+  handInbox([answer], [], true, TASKS, [line]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const pill = cardTitled("Logo fixed").querySelector<HTMLElement>("[data-thread-from-message]");
+
+  assert.ok(pill, "the card names the line it answers");
+  assert.doesNotMatch(pill.textContent ?? "", /\[Picture 1\]/u);
+
+  const chips = (within: HTMLElement) =>
+    [...within.querySelectorAll<HTMLElement>(".ui-inline-ref .ui-inline-ref")].map(
+      (chip) => chip.textContent,
+    );
+
+  assert.deepEqual(chips(pill), ["picture Picture 1", "agent Digest"]);
+
+  const presses = [...pill.querySelectorAll("button, a[href], [tabindex]")].filter(
+    (press) => press.closest("[inert]") === null,
+  );
+
+  assert.equal(presses.length, 1, "the pill is the line's one press and its one stop");
+});
+
+test("inbox feed composers offer /skill suggestions and draw skill chips for task-backed and Manager cards", async () => {
+  const repoTasks: ListedTasksView = {
+    ...TASKS,
+    tasks: TASKS.tasks.map((task) => ({ ...task, repository: "acme/app" })),
+    taskAgents: [
+      { ...AGENT, repository: "acme/app" },
+      { ...MANAGER, taskId: null, repository: null },
+    ],
+  };
+
+  const taskAsk: InboxItem = {
+    ...SENDER,
+    thread: [
+      ...(SENDER.thread ?? []),
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000004",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: "Let's run /grill-me first.",
+        createdAt: 6_500,
+      },
+    ],
+  };
+
+  const baseManagerThread = managerThread(9, "Should we cut the release now?", APART);
+
+  const managerLine: ManagerThreadView = {
+    ...baseManagerThread,
+    root: {
+      ...baseManagerThread.root,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: READER,
+      authorName: "Dana Reyes",
+      text: "Should we cut the release now? Use /grill-me first.",
+    },
+  };
+
+  handInbox([taskAsk], [managerLine], true, repoTasks, [managerLine.root]);
+
+  const asked: TasksSkillsParams[] = [];
+
+  fakeActPort({
+    [ACT_KIND.TASKS_SKILLS]: async (params) => {
+      asked.push(params);
+
+      return {
+        skills: {
+          repository: "repository" in params ? (params.repository ?? null) : null,
+          branch: null,
+          skills: [
+            {
+              name: "grill-me",
+              description: "Interview about the plan.",
+              source: TASK_SKILL_SOURCE.WORKSPACE,
+            },
+          ],
+        },
+      };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const taskCard = cardTitled(taskAsk.title);
+  typeInComposer(taskCard, "/grill");
+  await settleWindow();
+
+  expect(asked).toContainEqual({ workspaceId: ACME.id, repository: "acme/app" });
+
+  const taskOption = [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+    each.textContent?.includes("/grill-me"),
+  );
+
+  expect(taskOption).toBeDefined();
+  pressInComposer(taskCard, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(taskCard).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(taskCard.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const managerCard = cardTitled("Release manager");
+  typeInComposer(managerCard, "/grill");
+  await settleWindow();
+
+  expect(asked).toContainEqual({ workspaceId: ACME.id });
+
+  const managerOption = [...document.querySelectorAll<HTMLElement>("[role='option']")].find(
+    (each) => each.textContent?.includes("/grill-me"),
+  );
+
+  expect(managerOption).toBeDefined();
+  pressInComposer(managerCard, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(managerCard).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(managerCard.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const openThread = (within: HTMLElement): HTMLElement => {
+    const press = within.querySelector<HTMLButtonElement>(
+      `button[aria-label="${CHAT_THREAD_WORDS.REPLY}"]`,
+    );
+
+    expect(press).not.toBeNull();
+    act(() => press?.click());
+
+    const pane = document.querySelector<HTMLElement>(".ui-side-split-pane");
+
+    if (pane === null) throw new Error("side thread pane is open");
+
+    return pane;
+  };
+
+  const taskPane = openThread(taskCard);
+  await settleWindow();
+
+  typeInComposer(taskPane, "/grill");
+  await settleWindow();
+
+  expect(
+    [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+      each.textContent?.includes("/grill-me"),
+    ),
+  ).toBeDefined();
+  pressInComposer(taskPane, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(taskPane).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(taskPane.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const managerPane = openThread(managerCard);
+  await settleWindow();
+
+  typeInComposer(managerPane, "/grill");
+  await settleWindow();
+
+  expect(
+    [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+      each.textContent?.includes("/grill-me"),
+    ),
+  ).toBeDefined();
+  pressInComposer(managerPane, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(managerPane).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(managerPane.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
 });

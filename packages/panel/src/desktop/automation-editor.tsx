@@ -170,7 +170,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -2113,17 +2113,19 @@ function EditorForm({
         title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
-        <AutomationPrompt
-          workspace={workspace}
-          repository={draft.repository}
-          disabledServers={draft.disabledServers}
-          label="Prompt"
-          rows={PROMPT_ROWS}
-          value={draft.prompt}
-          invalid={problems[DRAFT_FIELD.PROMPT] !== undefined}
-          onChange={(text) => onDraft({ prompt: text })}
-          onSave={onSave}
-        />
+        <ReplayPrivate>
+          <AutomationPrompt
+            workspace={workspace}
+            repository={draft.repository}
+            disabledServers={draft.disabledServers}
+            label="Prompt"
+            rows={PROMPT_ROWS}
+            value={draft.prompt}
+            invalid={problems[DRAFT_FIELD.PROMPT] !== undefined}
+            onChange={(text) => onDraft({ prompt: text })}
+            onSave={onSave}
+          />
+        </ReplayPrivate>
         {problems[DRAFT_FIELD.PROMPT] === undefined ? null : (
           <ErrorState failure={UNREPORTED.INPUT}>
             <ReplayUnmask>{problems[DRAFT_FIELD.PROMPT]}</ReplayUnmask>

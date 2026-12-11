@@ -15,6 +15,7 @@
     "packages/service/src/agents/machine/sandbox-machine.ts": "The sandbox machine's `discard`, which a session's reset and a launch whose agent is gone ask of it.",
     "packages/service/src/accounts/gemini-plan-login.ts": "A Google AI plan login's own short-lived sandbox, which no agent owns, deleted once its sign-in is sealed, it fails or lapses, or the member cancels or starts again.",
     "packages/service/src/agents/machine/sandbox-providers.ts": "The provider seam: `Sandbox`'s `delete` and `deleteDrive` forwarded to the provider that holds the named sandbox, as the sandbox package forwards them to Vercel.",
-    "packages/service/src/agents/device-discard.ts": "An archived host VM agent's VMs, deleted at once under its runner lease as a folder agent's checkout is discarded from its Mac, and a deleted account's host VMs, each agent's under its runner lease, before its rows go; a cloud agent's sandbox is left to the release sweep."
+    "packages/service/src/agents/device-discard.ts": "An archived host VM agent's VMs, deleted at once under its runner lease as a folder agent's checkout is discarded from its Mac, and a deleted account's host VMs, each agent's under its runner lease, before its rows go; a cloud agent's sandbox is left to the release sweep.",
+    "packages/service/src/agents/host-workspace-seed.ts": "A Mac's workspace seed build's own VM, which no agent owns, under the seed's builder name: one a dead build left, deleted before a new build opens its own, and the build's own, deleted as it closes once its seed is published."
   }
 }

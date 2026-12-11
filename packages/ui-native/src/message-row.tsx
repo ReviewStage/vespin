@@ -7,7 +7,7 @@ import { MessageWashProvider } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
+import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
@@ -153,11 +153,13 @@ export function MessageRow({
   onOpenLink,
   reminded,
   settled,
+  onOpen,
   children,
 }: {
   readonly name: string;
   readonly face: ReactNode;
   readonly opens: boolean;
+  readonly onOpen?: (() => void) | undefined;
   readonly settled?: SettledSaid | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
@@ -212,14 +214,16 @@ export function MessageRow({
 
   const due = reminded !== undefined && messageMarkDue(reminded);
 
+  const gap = {
+    paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+  } as const;
+
+  const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
+
   return (
-    <View
-      style={{
-        paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
-      }}
-    >
+    <View style={gap}>
       {reminded === undefined ? (
-        seated
+        said
       ) : (
         <View
           style={
@@ -228,7 +232,7 @@ export function MessageRow({
         >
           <ReminderLine reminded={reminded} />
           <MessageWashProvider color={due ? colors.ATTENTION_TINT : undefined}>
-            {seated}
+            {said}
           </MessageWashProvider>
         </View>
       )}

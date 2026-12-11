@@ -7,7 +7,7 @@ import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
-import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
+import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { takesPreviews, takesWorkspaceSetup } from "./machine/in-sandbox.js";
 import { PREVIEW_ORIGIN_VARIABLE } from "./terminal/preview-relay.js";
 
@@ -32,14 +32,11 @@ function previewEnvironmentOf(agent: Agent) {
     const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
 
     if (sandbox === undefined) return NO_ENVIRONMENT;
-    const key = yield* taskKeyOfAgent(agent.userId, agent.id);
+    const task = yield* taskKeyOfAgent(agent.userId, agent.id);
 
-    return Option.match(key, {
-      onNone: () => NO_ENVIRONMENT,
-      onSome: ({ slug, number }) => ({
-        [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOf(slug, number, agent.id)),
-      }),
-    });
+    return {
+      [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOfAgent(agent.id, task)),
+    };
   });
 }
 

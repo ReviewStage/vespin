@@ -6,6 +6,12 @@ import {
 } from "@repo/service/agents/agent-repository-copy";
 import type { AgentImage } from "@repo/service/agents/coder-host/agent-image";
 import {
+  seedBuildClosed,
+  seedBuildOpened,
+  seedRoundPolled,
+  seedRoundStarted,
+} from "@repo/service/agents/host-workspace-seed";
+import {
   driveBuildClosed,
   driveBuildOpened,
   driveRoundPolled,
@@ -25,6 +31,20 @@ function driveStep<A, E>(
 ): Promise<A> {
   return runWeb(
     driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))),
+  );
+}
+
+function seedStep<A, E>(deviceId: string, step: Effect.Effect<A, E, WebServices>): Promise<A> {
+  return runWeb(
+    step.pipe(
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning(`a Mac's workspace seed build step failed: ${causeKind(cause)}`).pipe(
+              Effect.annotateLogs({ deviceId }),
+            ),
+      ),
+    ),
   );
 }
 
@@ -53,4 +73,8 @@ installWorkflowSteps({
     copyStep(agentId, agentCopyStarted(agentId, userId, sessionId, run)),
   agentCopyPolled: (copy) => copyStep(copy.agentId, agentCopyPolled(copy)),
   agentCopyEnded: (copy) => copyStep(copy.agentId, agentCopyEnded(copy)),
+  seedBuildOpened: (key) => seedStep(key.deviceId, seedBuildOpened(key)),
+  seedRoundStarted: (builder) => seedStep(builder.deviceId, seedRoundStarted(builder)),
+  seedRoundPolled: (builder, round) => seedStep(builder.deviceId, seedRoundPolled(builder, round)),
+  seedBuildClosed: (builder, round) => seedStep(builder.deviceId, seedBuildClosed(builder, round)),
 });

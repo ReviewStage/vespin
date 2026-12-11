@@ -20,18 +20,10 @@ appId: dev.vespin.ios
       - swipe:
           direction: UP
           duration: 200
-- runFlow:
-    when:
-      visible: "Thread ([1-9]|[1-9][0-9]|1[0-2][0-9]|130): decide how a partial cent rounds"
-    commands:
-      - scrollUntilVisible:
-          element: "Thread 131: decide how a partial cent rounds"
-          direction: DOWN
-          timeout: 90000
-- scrollUntilVisible:
-    element: "Thread 131: decide how a partial cent rounds"
-    direction: UP
-    timeout: 90000
 - waitForAnimationToEnd:
     timeout: 5000
+- scrollUntilVisible:
+    element: "Thread [1-9][0-9]{2}: decide how a partial cent rounds"
+    direction: DOWN
+    timeout: 60000
 - takeScreenshot: inbox-feed-large-deep

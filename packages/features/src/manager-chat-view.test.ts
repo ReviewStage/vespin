@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { chatRunOpens, inboxRunMark } from "./manager-chat-view.js";
+import { chatRunOpens, inboxRunMark, threadButtonWords } from "./manager-chat-view.js";
 
 const CHARLES = { userId: "user-charles", name: "Charles" } as const;
 
@@ -84,5 +84,16 @@ describe("chatRunOpens", () => {
       true,
       true,
     ]);
+  });
+});
+
+describe("threadButtonWords", () => {
+  it.each([
+    { count: 0, drafted: false, words: "Reply in thread" },
+    { count: 2, drafted: false, words: "2 replies" },
+    { count: 0, drafted: true, words: "1 draft" },
+    { count: 2, drafted: true, words: "2 replies & 1 draft" },
+  ])("says $words for $count replies, drafted $drafted", ({ count, drafted, words }) => {
+    expect(threadButtonWords(count, drafted)).toBe(words);
   });
 });

@@ -204,7 +204,11 @@ import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import { SIDE_PANEL_TAB_KIND, type SidePanelControl } from "../tasks/use-side-panel.js";
+import {
+  DRAWN_KINDS,
+  SIDE_PANEL_TAB_KIND,
+  type SidePanelControl,
+} from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";
@@ -226,13 +230,7 @@ import { inboxEntries } from "./main-tabs.js";
 import { MobileBar } from "./mobile-bar.js";
 import { PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
-import {
-  ADD_SECTION,
-  changesOffers,
-  offeredPanelKinds,
-  panelOffers,
-  SIDE_PANEL_HOLDER,
-} from "./side-panel.js";
+import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
@@ -452,6 +450,7 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
+  replayPrivate?: boolean | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -668,6 +667,7 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
+    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -802,6 +802,7 @@ function taskRows(
 
       return {
         replayMasked: true,
+        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -892,7 +893,6 @@ function agentRows(
 
   const places = holdsTaskPanel(tasks, inboxStanding)
     ? panelOffers({
-        holder: SIDE_PANEL_HOLDER.TASK,
         taskId,
         panel: tasks.sidePanel,
         agents: taskAgents,
@@ -1316,9 +1316,8 @@ function panelTabRows(
 ): readonly PaletteRow[] {
   if (tasks.region.kind !== TASK_REGION.READY || !holdsTaskPanel(tasks, inbox)) return [];
   const plan = openPlanStanding(tasks, rows);
-  const kinds = offeredPanelKinds(SIDE_PANEL_HOLDER.TASK);
 
-  return kinds.map((tab) => {
+  return DRAWN_KINDS.map((tab) => {
     const { icon } = tabLook({ kind: TAB_KIND.PANEL, tab, plan });
     const label = `Show ${SIDE_PANEL_TAB_KIND[tab].label.toLowerCase()}`;
 
@@ -1593,6 +1592,7 @@ function paletteItem(
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
+    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };

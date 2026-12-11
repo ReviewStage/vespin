@@ -1,11 +1,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
-const HOST_MINTED_ID_NAMESPACE = "3c9b1f8e-4a52-4d6b-9e0f-7b2c5a1d8e43";
+export const HOST_MINTED_ID_NAMESPACE = "3c9b1f8e-4a52-4d6b-9e0f-7b2c5a1d8e43";
 
 const UUID_VERSION_8 = 0x80;
 const UUID_VARIANT_RFC_4122 = 0x80;
 
-const SENT_KIND = "sent";
+export const SENT_KIND = "sent";
 
 const HEX = 16;
 

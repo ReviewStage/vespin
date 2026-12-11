@@ -69,11 +69,20 @@ const IOS = {
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  GITHUB_EDIT_HISTORY: notYet(
+    "A GitHub description's and comment's edit history opens on the desktop and the web first; iOS follows as its own task",
+  ),
   CHAT_THREAD_DELETE: notYet(
     "Deleting a Manager's chat thread is offered on the desktop and the web first; iOS follows as its own task",
   ),
+  MESSAGE_PREVIEW: notYet(
+    "A link to a message is drawn as a quote card on the desktop and the web first; iOS follows as its own task",
+  ),
   DESCRIPTION_DRAFT: notYet(
     "iOS's description editor opens on the task's body; a draft kept on the device opens in Keep mine and Take theirs on the desktop and the web first",
+  ),
+  DRAFTS_AND_SENT: notYet(
+    "The Drafts & sent page is offered on the desktop and the web first; iOS follows as its own task",
   ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
@@ -107,6 +116,9 @@ const IOS = {
     "iOS floats no window over other apps; a call keeps on with the screen locked, and its way back stands over the tab bar",
   ),
   DIFF: byDesign("iOS v1 opens the diff on GitHub"),
+  INBOX_VIEWS: notYet(
+    "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
+  ),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -245,6 +257,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_READ]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_SAVE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_CONFIG_TOKEN_REMOVE]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.SENT_LIST]: panel(IOS.DRAFTS_AND_SENT),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_LIST]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_CREATE]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: panel(IOS.SETTINGS),
@@ -333,6 +346,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_VERSIONS]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MESSAGE_PREVIEW]: panel(IOS.MESSAGE_PREVIEW),
   [PORT_ACT_KIND.AGENTS_CHAT_THREAD_DELETE]: panel(IOS.CHAT_THREAD_DELETE),
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,
@@ -500,6 +514,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PULL_REQUESTS_CHANGES]: panel(IOS.DIFF),
   [PORT_ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.PULL_REQUESTS_GITHUB_IMAGE]: panel(IOS.DIFF),
+  [PORT_ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: panel(IOS.GITHUB_EDIT_HISTORY),
   [PORT_ACT_KIND.PULL_REQUESTS_ACTION]: EVERYWHERE,
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,
@@ -699,6 +714,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
+  [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
   ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(
