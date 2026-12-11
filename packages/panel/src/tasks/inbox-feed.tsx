@@ -299,6 +299,7 @@ import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
+  type SharedOpenFile,
 } from "./task-mentions.js";
 import { ThreadFromMessage } from "./thread-from-message.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
@@ -970,11 +971,13 @@ export function FeedThreadsProvider({
   readerId,
   agents,
   tasks,
+  onOpenFile,
   children,
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
   tasks: TasksControl;
+  onOpenFile?: SharedOpenFile | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
@@ -1001,6 +1004,7 @@ export function FeedThreadsProvider({
       naming={naming}
       me={readerId}
       onOpenTask={tasks.onShowMention}
+      onOpenFile={onOpenFile}
     >
       <ItemInboxesContext value={inboxes}>
         {[...claimed].map(([itemId, held]) => (
