@@ -1420,6 +1420,15 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_INSTALL]: ({ skills: named = [], scope }) => ({
+    skills: SOURCE_SKILLS.flatMap((found, at) => {
+      const written = named.includes(found.name)
+        ? writtenSkill(skillId(20 + at), found.name, found.description, scope)
+        : undefined;
+
+      return written === undefined || !("skill" in written) ? [] : [written.skill];
+    }),
+  }),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
     writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>

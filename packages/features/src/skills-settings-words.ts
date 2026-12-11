@@ -53,6 +53,10 @@ export const SKILLS_LINE = {
   SAVE: "Save",
   SAVING: "Saving",
   CHOOSE: "Pick one skill to prefill",
+  PICK_SKILLS: "Pick the skills to add",
+  PICK_HINT: "Pick one to edit it before you create it, or several to add them as they are.",
+  SELECT_ALL: "Select all",
+  ADDING: "Adding",
   SKILL_FOR: "Who can use it",
   LEFT_OUT:
     "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",
@@ -60,6 +64,10 @@ export const SKILLS_LINE = {
 
 export function workspaceGroupTitle(workspace: Pick<Workspace, "name">): string {
   return workspace.name;
+}
+
+export function addSkillsVerb(count: number): string {
+  return `Add ${count} skills`;
 }
 
 export function everyoneIn(workspace: Pick<Workspace, "name">): string {

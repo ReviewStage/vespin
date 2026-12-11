@@ -1,10 +1,13 @@
 import type {
   InstalledSkillContent,
+  InstalledSkillDraftChoice,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
+import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
+  type InstalledSkillInstallParams,
 } from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_SCOPE,
@@ -29,7 +32,8 @@ import {
   nameProblem,
   sentForm,
 } from "@repo/features/skill-form-model";
-import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
+import { parseSkillPaste } from "@repo/features/skill-paste";
+import { addSkillsVerb, failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -94,7 +98,7 @@ const TABS = [
   { value: INSTRUCTIONS_TAB.PREVIEW, label: SKILLS_LINE.PREVIEW_TAB },
 ] as const;
 
-const NONE_CHOSEN: readonly string[] = [];
+const NONE_TICKED: readonly string[] = [];
 
 export type SkillFormSubject =
   | { readonly scope: InstalledSkillScope; readonly left?: SkillForm | undefined }
@@ -103,6 +107,11 @@ export type SkillFormSubject =
 interface Drafting {
   readonly text: string;
   readonly skill?: string;
+}
+
+interface Choices {
+  readonly text: string;
+  readonly skills: readonly InstalledSkillDraftChoice[];
 }
 
 function installedSkillQueryOptions(skillId: string) {
@@ -137,6 +146,14 @@ function draftView(
   return drafted.data;
 }
 
+function namedTicks(text: string, skills: readonly InstalledSkillDraftChoice[]): readonly string[] {
+  const paste = parseSkillPaste(text);
+
+  if (paste.kind !== SKILL_PASTE_KIND.SOURCE) return NONE_TICKED;
+
+  return skills.flatMap((each) => (paste.skills.includes(each.name) ? [each.name] : []));
+}
+
 function FormLine({ text, attention }: { text: string; attention: boolean }): React.JSX.Element {
   useAnnounceShown(attention ? ANNOUNCE.ALERT : ANNOUNCE.POLITE, text);
 
@@ -153,53 +170,75 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
 function DraftShown({
   state,
   onRetry,
-  onChoose,
 }: {
-  state: Exclude<DraftState, { readonly kind: typeof DRAFT_STATE.FILLED }>;
+  state: Extract<
+    DraftState,
+    { readonly kind: typeof DRAFT_STATE.READING | typeof DRAFT_STATE.FAILED }
+  >;
   onRetry: () => void;
-  onChoose: (skill: string) => void;
 }): React.JSX.Element {
-  switch (state.kind) {
-    case DRAFT_STATE.READING:
-      return <FormLine text={state.line} attention={false} />;
-    case DRAFT_STATE.FAILED:
-      return state.retries ? (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.SKILL_PREVIEW,
-            cause: { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED },
-          })}
-          onRetry={onRetry}
-        >
-          <ReplayMask>{state.line}</ReplayMask>
-        </ErrorState>
-      ) : (
-        <FormLine text={state.line} attention />
-      );
-    case DRAFT_STATE.CHOOSE:
-      return (
-        <FormField label={SKILLS_LINE.CHOOSE}>
-          {(field) => (
-            <ChoiceList
-              legend={SKILLS_LINE.CHOOSE}
-              describedBy={field["aria-describedby"]}
-              select={CHOICE_SELECT.ONE}
-              look={CHOICE_LOOK.MARKED}
-              options={state.skills.map((skill) => ({
-                value: skill.name,
-                label: skill.name,
-                detail: skill.description,
-                replayMasked: true,
-              }))}
-              value={NONE_CHOSEN}
-              onChange={([picked]) => {
-                if (picked !== undefined) onChoose(picked);
-              }}
-            />
-          )}
-        </FormField>
-      );
-  }
+  if (state.kind === DRAFT_STATE.READING) return <FormLine text={state.line} attention={false} />;
+
+  return state.retries ? (
+    <ErrorState
+      failure={failureShown({
+        surface: FAILURE_SURFACE.SKILL_PREVIEW,
+        cause: { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED },
+      })}
+      onRetry={onRetry}
+    >
+      <ReplayMask>{state.line}</ReplayMask>
+    </ErrorState>
+  ) : (
+    <FormLine text={state.line} attention />
+  );
+}
+
+function SkillPicks({
+  choices,
+  ticked,
+  disabled,
+  onTick,
+}: {
+  choices: Choices;
+  ticked: readonly string[];
+  disabled: boolean;
+  onTick: (ticked: readonly string[]) => void;
+}): React.JSX.Element {
+  const every = choices.skills.map((skill) => skill.name);
+  const all = ticked.length === every.length;
+
+  return (
+    <FormField label={SKILLS_LINE.PICK_SKILLS} description={SKILLS_LINE.PICK_HINT}>
+      {(field) => (
+        <Stack gap={GAP.CONTROL}>
+          <Checkbox
+            checked={all}
+            mixed={!all && ticked.length > 0}
+            disabled={disabled}
+            onChange={(on) => onTick(on ? every : NONE_TICKED)}
+          >
+            {SKILLS_LINE.SELECT_ALL}
+          </Checkbox>
+          <ChoiceList
+            legend={SKILLS_LINE.PICK_SKILLS}
+            describedBy={field["aria-describedby"]}
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.MARKED}
+            disabled={disabled}
+            options={choices.skills.map((skill) => ({
+              value: skill.name,
+              label: skill.name,
+              detail: skill.description,
+              replayMasked: true,
+            }))}
+            value={ticked}
+            onChange={onTick}
+          />
+        </Stack>
+      )}
+    </FormField>
+  );
 }
 
 function Instructions({
@@ -292,6 +331,7 @@ export function SkillFormDialog({
   const editing = "skill" in subject ? subject.skill : undefined;
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_CREATE));
   const { mutateAsync: sendUpdate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_UPDATE));
+  const { mutateAsync: sendInstall } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_INSTALL));
 
   const [form, setForm] = useState<SkillForm>(
     "scope" in subject ? (subject.left ?? EMPTY_SKILL_FORM) : EMPTY_SKILL_FORM,
@@ -305,6 +345,8 @@ export function SkillFormDialog({
   const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
+  const [choices, setChoices] = useState<Choices | undefined>(undefined);
+  const [ticked, setTicked] = useState<readonly string[]>(NONE_TICKED);
 
   const writing = useAsyncAction(() =>
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
@@ -343,7 +385,14 @@ export function SkillFormDialog({
     setDrafting(undefined);
   }
 
+  if (state?.kind === DRAFT_STATE.CHOOSE && drafting !== undefined) {
+    setChoices({ text: drafting.text, skills: state.skills });
+    setTicked(namedTicks(drafting.text, state.skills));
+    setDrafting(undefined);
+  }
+
   const busy = writing.running;
+  const adding = choices !== undefined && ticked.length > 1;
   const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
   const leftOutWords = leftOutLine(leftOut);
   const drops = filled === undefined ? undefined : dropsLine(filled);
@@ -372,7 +421,19 @@ export function SkillFormDialog({
   const fill = () => {
     if (!fillable(source) || busy) return;
     writing.clear();
+    setChoices(undefined);
+    setTicked(NONE_TICKED);
     setDrafting({ text: source.trim() });
+  };
+
+  const tick = (next: readonly string[]) => {
+    if (busy || choices === undefined) return;
+    const [only] = next;
+    writing.clear();
+    setTicked(next);
+    setDrafting(
+      next.length === 1 && only !== undefined ? { text: choices.text, skill: only } : undefined,
+    );
   };
 
   const createAtOnce = (accountId: string, sent: SkillForm, left: SkillForm) => {
@@ -424,6 +485,90 @@ export function SkillFormDialog({
     );
   };
 
+  const addAtOnce = (
+    accountId: string,
+    request: InstalledSkillInstallParams,
+    picked: readonly InstalledSkillDraftChoice[],
+  ) => {
+    onClose();
+
+    const keys = new Map(
+      picked.map((each) => {
+        const key = crypto.randomUUID();
+        skillAsked({
+          key,
+          accountId,
+          workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
+          scope,
+          name: each.name,
+          description: each.description ?? "",
+          at: Date.now(),
+        });
+
+        return [each.name, key] as const;
+      }),
+    );
+
+    const refusedWith = (words: string, cause: unknown) => {
+      for (const key of keys.values()) skillLetGo(key);
+      toast({
+        words,
+        tone: STATUS_TONE.DANGER,
+        failure: { surface: FAILURE_SURFACE.SKILL_ADD, cause },
+      });
+    };
+
+    void sendInstall(request).then(
+      (answer) => {
+        if ("failure" in answer) {
+          refusedWith(failureLine(answer), { failure: answer.failure });
+
+          return;
+        }
+
+        for (const made of answer.skills) {
+          const key = keys.get(made.name);
+          keys.delete(made.name);
+
+          if (key !== undefined) skillMade(key, made.id);
+          onWritten(made);
+        }
+
+        for (const key of keys.values()) skillLetGo(key);
+      },
+      (cause: unknown) => refusedWith(actFailureWords(cause), cause),
+    );
+  };
+
+  const addPicked = () => {
+    if (choices === undefined) return;
+    const picked = choices.skills.filter((each) => ticked.includes(each.name));
+
+    const request = {
+      workspaceId: workspace.id,
+      scope,
+      text: choices.text,
+      skills: picked.map((each) => each.name),
+    };
+
+    if (readerId !== undefined) {
+      addAtOnce(readerId, request, picked);
+
+      return;
+    }
+
+    void writing.run(() =>
+      sendInstall(request).then((answer) => {
+        if ("failure" in answer) return failureLine(answer);
+
+        for (const made of answer.skills) onWritten(made);
+        onClose();
+
+        return undefined;
+      }),
+    );
+  };
+
   const send = () => {
     if (!sendable) return;
     const sent = sentForm(form);
@@ -463,7 +608,8 @@ export function SkillFormDialog({
     );
   };
 
-  const shownDraft = state === undefined || state.kind === DRAFT_STATE.FILLED ? undefined : state;
+  const shownDraft =
+    state?.kind === DRAFT_STATE.READING || state?.kind === DRAFT_STATE.FAILED ? state : undefined;
 
   return (
     <Dialog
@@ -497,14 +643,24 @@ export function SkillFormDialog({
       actions={
         <DialogActions
           onCancel={onClose}
-          act={{
-            verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
-            tone: DIALOG_TONE.PRIMARY,
-            running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
-            busy,
-            disabled: !sendable,
-            onPress: send,
-          }}
+          act={
+            adding
+              ? {
+                  verb: addSkillsVerb(ticked.length),
+                  tone: DIALOG_TONE.PRIMARY,
+                  running: SKILLS_LINE.ADDING,
+                  busy,
+                  onPress: addPicked,
+                }
+              : {
+                  verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
+                  tone: DIALOG_TONE.PRIMARY,
+                  running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
+                  busy,
+                  disabled: !sendable,
+                  onPress: send,
+                }
+          }
         />
       }
     >
@@ -542,6 +698,8 @@ export function SkillFormDialog({
                   onChange={(next) => {
                     setSource(next);
                     setDrafting(undefined);
+                    setChoices(undefined);
+                    setTicked(NONE_TICKED);
                   }}
                 />
                 <Button
@@ -556,71 +714,79 @@ export function SkillFormDialog({
               </Inline>
             )}
           </FormField>
-          {shownDraft === undefined || shownDraft.kind === DRAFT_STATE.READING ? null : (
-            <DraftShown
-              state={shownDraft}
-              onRetry={() => void drafted.refetch()}
-              onChoose={(skill) => {
-                if (!busy) setDrafting({ text: drafting?.text ?? source.trim(), skill });
-              }}
-            />
+          {choices === undefined ? null : (
+            <SkillPicks choices={choices} ticked={ticked} disabled={busy} onTick={tick} />
           )}
-          {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
-          <LabeledRule>
-            <ReplayUnmask>{SKILLS_LINE.OR_BY_HAND}</ReplayUnmask>
-          </LabeledRule>
-          <FormField
-            label={SKILLS_LINE.NAME}
-            error={replayMaskedError(inputProblem(nameProblem(form)))}
-          >
-            {(field) => (
-              <TextField
-                field={field}
-                value={form.name}
-                autoCorrect={false}
-                spellCheck={false}
+          {shownDraft === undefined ||
+          (shownDraft.kind === DRAFT_STATE.READING && choices === undefined) ? null : (
+            <DraftShown state={shownDraft} onRetry={() => void drafted.refetch()} />
+          )}
+          {adding ? (
+            writing.refusal === undefined ? null : (
+              <FormLine text={writing.refusal} attention />
+            )
+          ) : (
+            <>
+              {leftOutWords === undefined ? null : (
+                <FormLine text={leftOutWords} attention={false} />
+              )}
+              <LabeledRule>
+                <ReplayUnmask>{SKILLS_LINE.OR_BY_HAND}</ReplayUnmask>
+              </LabeledRule>
+              <FormField
+                label={SKILLS_LINE.NAME}
+                error={replayMaskedError(inputProblem(nameProblem(form)))}
+              >
+                {(field) => (
+                  <TextField
+                    field={field}
+                    value={form.name}
+                    autoCorrect={false}
+                    spellCheck={false}
+                    disabled={busy}
+                    ref={nameField}
+                    onChange={(name) => change({ name })}
+                  />
+                )}
+              </FormField>
+              <FormField label={SKILLS_LINE.DESCRIPTION} optional>
+                {(field) => (
+                  <TextArea
+                    field={field}
+                    value={form.description}
+                    rows={2}
+                    grow
+                    disabled={busy}
+                    placeholder={SKILLS_LINE.DESCRIPTION_PLACEHOLDER}
+                    onChange={(description) => change({ description })}
+                  />
+                )}
+              </FormField>
+              <Checkbox
+                checked={form.modelInvocable}
                 disabled={busy}
-                ref={nameField}
-                onChange={(name) => change({ name })}
-              />
-            )}
-          </FormField>
-          <FormField label={SKILLS_LINE.DESCRIPTION} optional>
-            {(field) => (
-              <TextArea
-                field={field}
-                value={form.description}
-                rows={2}
-                grow
-                disabled={busy}
-                placeholder={SKILLS_LINE.DESCRIPTION_PLACEHOLDER}
-                onChange={(description) => change({ description })}
-              />
-            )}
-          </FormField>
-          <Checkbox
-            checked={form.modelInvocable}
-            disabled={busy}
-            onChange={(modelInvocable) => change({ modelInvocable })}
-          >
-            {SKILLS_LINE.AUTOMATIC}
-          </Checkbox>
-          <FormField
-            label={SKILLS_LINE.INSTRUCTIONS}
-            error={replayMaskedError(refusedShown(writing.refusal, FAILURE_SURFACE.SKILL_ADD))}
-          >
-            {(field) => (
-              <Instructions
-                field={field}
-                form={form}
-                tab={tab}
-                disabled={busy}
-                onTab={setTab}
-                onChange={instructions}
-              />
-            )}
-          </FormField>
-          {drops === undefined ? null : <FormLine text={drops} attention />}
+                onChange={(modelInvocable) => change({ modelInvocable })}
+              >
+                {SKILLS_LINE.AUTOMATIC}
+              </Checkbox>
+              <FormField
+                label={SKILLS_LINE.INSTRUCTIONS}
+                error={replayMaskedError(refusedShown(writing.refusal, FAILURE_SURFACE.SKILL_ADD))}
+              >
+                {(field) => (
+                  <Instructions
+                    field={field}
+                    form={form}
+                    tab={tab}
+                    disabled={busy}
+                    onTab={setTab}
+                    onChange={instructions}
+                  />
+                )}
+              </FormField>
+              {drops === undefined ? null : <FormLine text={drops} attention />}
+            </>
+          )}
         </Stack>
       )}
     </Dialog>
