@@ -41,20 +41,13 @@ export function Press({
 }
 
 export function RowPress({
-  held,
-  style,
   onPress,
   children,
 }: {
-  readonly held: string;
-  readonly style?: StyleProp<ViewStyle>;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }) {
-  const heldStyle = ({ pressed }: PressableStateCallbackType) => [
-    style,
-    pressed ? { backgroundColor: held } : undefined,
-  ];
+  const heldStyle = ({ pressed }: PressableStateCallbackType) => (pressed ? PRESSED : undefined);
 
   return (
     <Pressable

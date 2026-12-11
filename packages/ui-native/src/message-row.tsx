@@ -26,7 +26,6 @@ const HOLD_OPENS_NOTHING = () => undefined;
 
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
-  opens: { borderRadius: RADIUS_OFF_GRID.BLOCK },
   reminded: {
     marginHorizontal: -SPACE.S1,
     paddingHorizontal: SPACE.S1,
@@ -144,22 +143,6 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   );
 }
 
-function OpensOnTap({
-  onOpen,
-  children,
-}: {
-  readonly onOpen: () => void;
-  readonly children: ReactNode;
-}) {
-  const colors = useColors();
-
-  return (
-    <RowPress held={colors.CHIP_HOVER} style={styles.opens} onPress={onOpen}>
-      {children}
-    </RowPress>
-  );
-}
-
 export function MessageRow({
   name,
   face,
@@ -235,7 +218,7 @@ export function MessageRow({
     paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
   } as const;
 
-  const said = onOpen === undefined ? seated : <OpensOnTap onOpen={onOpen}>{seated}</OpensOnTap>;
+  const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
 
   return (
     <View style={gap}>
