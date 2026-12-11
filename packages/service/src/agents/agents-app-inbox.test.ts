@@ -47,6 +47,7 @@ import {
   inboxReadStateSchema,
   inboxTakenBackSchema,
   SETUP_CARD,
+  setupSettleRefusal,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -77,6 +78,7 @@ import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import type { WebServices } from "../runtime.js";
 import {
@@ -862,24 +864,41 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a connect settles the setup card even where the agent cannot be woken from that route",
+    "a setup card's answer stands, sent again or not, where the agent cannot be woken from that route",
     () =>
       Effect.gen(function* () {
         const { owner, post, read, run } = yield* openInbox();
-        const asked = yield* post(CONNECT_GMAIL);
+        const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
         assert.ok(Result.isSuccess(asked));
-
+        const itemId = asked.success.id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
         const services = yield* run(Effect.context<WebServices>());
 
-        yield* Effect.provideContext(
-          settleSetupAsks(owner, "gmail"),
+        const answer = {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          refusalOf: setupSettleRefusal,
+        };
+
+        const sent = Effect.provideContext(
+          answeredAsMember(storeWriter({ tools: CODER_TOOL_SET }), owner, itemId, answer).pipe(
+            Effect.ignore,
+          ),
           Context.omit(NativeAgentSessions)(services),
         );
 
-        assert.equal(
-          (yield* read()).items.find((each) => each.id === asked.success.id)?.status,
-          INBOX_STATUS.ANSWERED,
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === itemId)?.status,
         );
+
+        yield* sent;
+        const once = yield* status;
+        yield* sent;
+
+        assert.deepEqual([once, yield* status], [INBOX_STATUS.ANSWERED, INBOX_STATUS.ANSWERED]);
       }),
   );
 
