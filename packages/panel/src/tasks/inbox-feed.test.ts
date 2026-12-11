@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { MOTION_DELAY_MS } from "@repo/brand";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
@@ -848,4 +849,125 @@ test("inbox feed composers offer /skill suggestions and draw skill chips for tas
     "/grill-me",
   );
   expect(managerPane.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+});
+
+test("a card answering a reader's ask pick in a thread labels the pill with the pick and hovers to its message card", async () => {
+  const rootId = "chat-thread-root";
+  const replyId = "chat-thread-reply";
+  const askId = "f1b2c3d4-0000-4000-8000-000000000099";
+
+  const reply: ManagerChatLiveMessage = {
+    ...managerThread(6, "", APART).root,
+    id: replyId,
+    threadRoot: rootId,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: "",
+    answers: {
+      ask: askId,
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Design a 3-style autonomy picker"],
+    },
+  };
+
+  const attachmentOnly: ManagerChatLiveMessage = {
+    ...managerThread(7, "", APART).root,
+    id: "chat-file-only",
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER,
+    authorName: "Dana Reyes",
+    text: "",
+    attachments: [{ id: "file-spec", mediaType: "application/pdf", name: "spec.pdf" }],
+  };
+
+  const pickedCard: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000008", "Autonomy picker drafted", [9_000]),
+    agentId: MANAGER.id,
+    fromMessage: {
+      agentId: MANAGER.id,
+      chatId: replyId,
+      threadRoot: rootId,
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: READER,
+    },
+  };
+
+  const fileCard: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000009", "Spec reviewed", [10_000]),
+    agentId: MANAGER.id,
+    fromMessage: {
+      agentId: MANAGER.id,
+      chatId: attachmentOnly.id,
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: READER,
+    },
+  };
+
+  const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
+
+  handState(
+    {},
+    {
+      account,
+      tasks: TASKS,
+      inbox: {
+        waiting: [],
+        tasks: [{ taskId: TASK_ID, items: 2, updatedAt: 10_000 }],
+        failedRuns: [],
+      },
+      [LIVE_READ.INBOX_ITEMS]: itemsRead([pickedCard, fileCard]),
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] }, kept: true } },
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER.id]: { rows: { messages: [attachmentOnly] }, kept: true },
+      },
+      [LIVE_READ.MANAGER_CHAT_THREAD]: {
+        [MANAGER.id]: {
+          [rootId]: { rows: { messages: [reply] }, kept: true },
+        },
+      },
+    },
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const pickedPill = cardTitled("Autonomy picker drafted").querySelector<HTMLElement>(
+    "[data-thread-from-message]",
+  );
+
+  expect(pickedPill).not.toBeNull();
+  expect(pickedPill?.textContent).toContain('Chose "Design a 3-style autonomy picker"');
+
+  const filePill = cardTitled("Spec reviewed").querySelector<HTMLElement>(
+    "[data-thread-from-message]",
+  );
+
+  expect(filePill).not.toBeNull();
+  expect(filePill?.textContent).toContain("spec.pdf");
+
+  const chip = pickedPill?.querySelector<HTMLElement>("[data-mention-ref]");
+  expect(chip).not.toBeNull();
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  document.documentElement.dataset.keyboard = "true";
+
+  try {
+    act(() => {
+      chip?.focus();
+      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
+    });
+    await settleWindow();
+
+    const hoverCard = document.querySelector<HTMLElement>("[data-message-card]");
+    expect(hoverCard).not.toBeNull();
+    expect(hoverCard?.textContent).toContain("Dana Reyes");
+    expect(hoverCard?.textContent).toContain('Chose "Design a 3-style autonomy picker"');
+    expect(hoverCard?.textContent).toContain("In a thread in");
+    expect(hoverCard?.textContent).toContain("Release manager");
+  } finally {
+    delete document.documentElement.dataset.keyboard;
+    vi.useRealTimers();
+  }
 });

@@ -6,8 +6,16 @@ import {
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  type ManagerChatPageView,
+  type ManagerChatThreadView,
+} from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
@@ -38,7 +46,7 @@ import {
 } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { MESSAGE_ROLE } from "@repo/wire";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
 import { ActorGlyph, ActorHead, AutomationCard, actorCard } from "../actor-ref.js";
@@ -50,6 +58,7 @@ import {
 import {
   heldTaskQuery,
   managerChatQuery,
+  managerChatThreadQuery,
   pagesQuery,
   transcriptQuery,
   useHeld,
@@ -63,6 +72,7 @@ import {
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
 import { chatFileChips } from "./chat-file-chips.js";
+import { chatMessageBodyText } from "./chat-message-summary.js";
 import { agentOf, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { LINKED_PREVIEW, useMessagePreview } from "./message-link-card.js";
@@ -406,7 +416,11 @@ function unnamedSender(name: string | undefined): Actor {
   };
 }
 
-function chatFound(message: ManagerChatLiveMessage, seat: MessageSeat): FoundMessage {
+function chatFound(
+  message: ManagerChatLiveMessage,
+  seat: MessageSeat,
+  asks?: readonly InboxItem[] | undefined,
+): FoundMessage {
   const sender =
     message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
       ? agentActor(seat.agent, message.authorName)
@@ -417,7 +431,7 @@ function chatFound(message: ManagerChatLiveMessage, seat: MessageSeat): FoundMes
   return {
     sender,
     at: message.createdAt,
-    text: message.text,
+    text: chatMessageBodyText(message, asks),
     typed: message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT,
     files: chatFileChips(message),
     inThread: message.threadRoot !== null && !message.broadcast,
@@ -460,9 +474,88 @@ function foundIn<Value>(
   return (value === undefined ? undefined : find(value)) ?? FOUND.ABSENT;
 }
 
-function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat | undefined): Found {
+function matchesChatMessage(message: ManagerChatLiveMessage, messageId: string): boolean {
+  return message.id === messageId || message.inboxMessageId === messageId;
+}
+
+function foundInPage(
+  held: ManagerChatPageView,
+  messageId: string,
+  seat: MessageSeat,
+): FoundMessage | undefined {
+  const message = held.messages.find((each) => matchesChatMessage(each, messageId));
+
+  return message === undefined ? undefined : chatFound(message, seat, held.asks);
+}
+
+function foundInThread(
+  held: ManagerChatThreadView,
+  messageId: string,
+  seat: MessageSeat,
+): FoundMessage | undefined {
+  const message =
+    held.messages.find((each) => matchesChatMessage(each, messageId)) ??
+    (held.root !== undefined && matchesChatMessage(held.root, messageId) ? held.root : undefined);
+
+  return message === undefined ? undefined : chatFound(message, seat, held.asks);
+}
+
+function foundInCachedThreads(
+  client: QueryClient,
+  agentId: string,
+  messageId: string,
+  seat: MessageSeat,
+): FoundMessage | undefined {
+  const threads = client.getQueriesData<ManagerChatThreadView>({
+    queryKey: [LIVE_READ.MANAGER_CHAT_THREAD, agentId],
+  });
+
+  for (const [, held] of threads) {
+    if (held === undefined) continue;
+    const found = foundInThread(held, messageId, seat);
+
+    if (found !== undefined) return found;
+  }
+
+  const feeds = client.getQueriesData<ManagerThreadsPageView>({
+    queryKey: [LIVE_READ.MANAGER_THREADS],
+  });
+
+  for (const [, held] of feeds) {
+    if (held === undefined) continue;
+
+    for (const thread of held.threads) {
+      if (thread.agentId !== agentId) continue;
+
+      const message = [thread.root, ...thread.replies, ...thread.askedEarlier].find((each) =>
+        matchesChatMessage(each, messageId),
+      );
+
+      if (message !== undefined) return chatFound(message, seat);
+    }
+  }
+
+  return undefined;
+}
+
+function useFoundMessage(
+  agentId: string,
+  messageId: string,
+  seat: MessageSeat | undefined,
+  threadRoot?: string | undefined,
+): Found {
+  const client = useQueryClient();
   const manager = seat?.agent.kind === AGENT_KIND.MANAGER;
-  const chat = useHeld(managerChatQuery(seat !== undefined && manager ? agentId : undefined));
+
+  const chat = useHeld(
+    managerChatQuery(
+      seat !== undefined && manager && threadRoot === undefined ? agentId : undefined,
+    ),
+  );
+
+  const thread = useHeld(
+    managerChatThreadQuery(agentId, seat !== undefined && manager ? threadRoot : undefined),
+  );
 
   const transcript = useHeld(
     transcriptQuery(
@@ -473,13 +566,15 @@ function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat |
   if (seat === undefined) return FOUND.ABSENT;
 
   if (manager) {
-    return foundIn(chat, (held) => {
-      const message = held.messages.find(
-        (each) => each.id === messageId || each.inboxMessageId === messageId,
-      );
+    if (threadRoot !== undefined) {
+      return foundIn(thread, (held) => foundInThread(held, messageId, seat));
+    }
 
-      return message === undefined ? undefined : chatFound(message, seat);
-    });
+    const fromChat = foundIn(chat, (held) => foundInPage(held, messageId, seat));
+
+    if (fromChat !== FOUND.ABSENT && fromChat !== FOUND.READING) return fromChat;
+
+    return foundInCachedThreads(client, agentId, messageId, seat) ?? fromChat;
   }
 
   return foundIn(transcript, (held) => {
@@ -601,11 +696,13 @@ function MessageCard({
 export function MessageChipCard({
   agentId,
   messageId,
+  threadRoot,
   reading,
   fallback,
 }: {
   agentId: string;
   messageId: string;
+  threadRoot?: string | undefined;
   reading: ReactNode;
   fallback: ReactNode;
 }): ReactNode {
@@ -619,8 +716,9 @@ export function MessageChipCard({
 
   const seat = agent === undefined ? undefined : { agent, agentName, directory, readerId };
 
-  const found = useFoundMessage(agentId, messageId, seat);
-  const preview = useMessagePreview({ agentId, messageId });
+  const found = useFoundMessage(agentId, messageId, seat, threadRoot);
+  const resolved = found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined;
+  const preview = useMessagePreview({ agentId, messageId }, !resolved);
 
   if (found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined) {
     return (
