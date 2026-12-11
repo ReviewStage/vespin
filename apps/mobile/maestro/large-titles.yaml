@@ -18,7 +18,7 @@ env:
       - runFlow:
           file: subflows/inline-title.yaml
           env:
-            TITLE: Inbox
+            TITLE: Activity
             FIRST: "Needs you.*[1-9][0-9]*"
             SHOT: large-title-activity-list
       - runFlow:
@@ -28,7 +28,7 @@ env:
       - runFlow:
           file: subflows/large-title.yaml
           env:
-            TITLE: Tasks
+            TITLE: Home
             FIRST: Pinned
             SHOT: large-title-tasks
       - launchApp:
@@ -42,6 +42,6 @@ env:
       - runFlow:
           file: subflows/inline-title.yaml
           env:
-            TITLE: Inbox
+            TITLE: Activity
             FIRST: "Needs you.*[1-9][0-9]*"
             SHOT: large-title-activity-feed

@@ -663,6 +663,7 @@ function PlaceChip({
   label,
   doors,
   read,
+  drawnLabel,
 }: {
   href: string;
   place: LinkDestination;
@@ -670,6 +671,7 @@ function PlaceChip({
   label: string | undefined;
   doors: MentionDoors;
   read?: ((known: KnownNames) => KnownNames) | undefined;
+  drawnLabel?: ReactNode;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const held = useNamesOf(place);
@@ -697,6 +699,7 @@ function PlaceChip({
       glyph={glyph}
       kind={entityWordHeard(entityOfDestination(place).kind, name)}
       label={name}
+      drawnLabel={drawnLabel}
       onPress={(event) => {
         event.stopPropagation();
         openLink(href);
@@ -818,7 +821,20 @@ export function linkChip(
   at?: MarkdownSpan | undefined,
   after?: ReactNode,
 ): React.JSX.Element | undefined {
-  const chip = chipOfLink(href, label, doors, at, after);
+  const chip = chipOfLink(href, label, doors, { at, after, drawnLabel: undefined });
+
+  return chip === undefined ? undefined : (
+    <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
+  );
+}
+
+export function drawnLinkChip(
+  href: string,
+  label: string,
+  drawnLabel: ReactNode,
+  doors: MentionDoors,
+): React.JSX.Element | undefined {
+  const chip = chipOfLink(href, label, doors, { at: undefined, after: undefined, drawnLabel });
 
   return chip === undefined ? undefined : (
     <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
@@ -848,12 +864,17 @@ export function fileChip(written: string, doors: MentionDoors, state?: ReactNode
   );
 }
 
+interface ChipDrawing {
+  readonly at: MarkdownSpan | undefined;
+  readonly after: ReactNode;
+  readonly drawnLabel: ReactNode;
+}
+
 function chipOfLink(
   href: string,
   label: string,
   doors: MentionDoors,
-  at: MarkdownSpan | undefined,
-  after: ReactNode,
+  { at, after, drawnLabel }: ChipDrawing,
 ): React.JSX.Element | undefined {
   const bare = isBareLink(label, href);
   const placed = pageDoors(doors, href);
@@ -920,6 +941,7 @@ function chipOfLink(
       workspace={read.workspace}
       label={chip.name}
       doors={placed}
+      drawnLabel={drawnLabel}
     />
   );
 }

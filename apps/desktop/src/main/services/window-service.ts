@@ -460,7 +460,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       panels.reconcile();
       configurePermissions();
 
-      const linkClaim = appLinkClaim({ packaged: config.packaged, live: runMode.sendsNetwork });
+      const linkClaim = appLinkClaim({
+        packaged: config.packaged,
+        live: runMode.sendsNetwork,
+        claimsLinks: config.flavor.claimsLinks,
+      });
 
       if (linkClaim === APP_LINK_CLAIM.CLAIM) app.setAsDefaultProtocolClient(APP_LINK_SCHEME);
 

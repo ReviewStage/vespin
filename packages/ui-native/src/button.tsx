@@ -46,6 +46,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { RECOMMENDED_TAG_LOOK, RecommendedTag } from "./ask-recommended-tag.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -124,7 +125,7 @@ type ButtonProps = {
   readonly destructive?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
-  readonly onPress: () => void;
+  readonly onPress?: (() => void) | undefined;
 };
 
 const FILLED_LOOKS: ReadonlySet<ButtonLook> = new Set([
@@ -174,7 +175,7 @@ export function Button(props: ButtonProps) {
           }
         : actContent(label, symbol))}
       role={props.destructive === true ? "destructive" : "default"}
-      onPress={props.onPress}
+      {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
         ...lookModifiers(look, colors, accent, filled),
         controlSize(size),
@@ -384,18 +385,7 @@ function ButtonOptionFace({
       >
         {label}
       </Text>
-      {recommended ? (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.BADGE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT_MUTED),
-            lineLimit(1),
-            fixedSize(),
-          ]}
-        >
-          {RECOMMENDED}
-        </Text>
-      ) : null}
+      {recommended ? <RecommendedTag look={RECOMMENDED_TAG_LOOK.BUTTON} /> : null}
     </HStack>
   );
 }

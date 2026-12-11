@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
   archiveAgent,
@@ -89,6 +90,7 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
   type UnparsedWireValue,
   unparsedWire,
   type WireBoundaryInput,
@@ -135,6 +137,7 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -154,6 +157,7 @@ import {
 } from "../agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -175,6 +179,7 @@ import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL } from "../workspace-agents.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
+import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
@@ -498,6 +503,7 @@ const UNREACHED = Layer.mergeAll(
   blobs.layer,
   Layer.mock(AgentBrowser)({}),
   Layer.mock(AgentSandbox)({}),
+  Layer.mock(SandboxDesktop)({}),
   Layer.succeed(PageLinks, { sandbox: undefined }),
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
   LOCAL_AGENT_ENVIRONMENT,
@@ -1660,7 +1666,7 @@ async function storedStart(userId: string, started: WireRecord) {
   return Option.getOrThrow(await database.run(readAgent(userId, started.agent.id)));
 }
 
-test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, and an archived task", async () => {
+test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, a source in a VM on its Mac, and an archived task", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1711,6 +1717,9 @@ test("start_agent from another agent refuses, in words the model acts on and sta
     { from: { agentId: teammates.id, mode: "continue" }, taskId: tasks.invitations },
     R.SOURCE_OTHER_TASK,
   );
+  await database.run(movedOntoHostVm(teammates.userId, teammates.id, "Studio Mac"));
+  await refused(theirs, R.SOURCE_IN_HOST_VM);
+  await refused({ ...theirs, from: elsewhere }, R.SOURCE_IN_HOST_VM);
   assert.equal(agentSessions.sent.length, 0, "no refusal opens a session");
 });
 
@@ -2112,6 +2121,45 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 });
 
+test("an agent on a host VM is offered list_ports, share_port, and the browser, and each answers that it isn't on the Mac it runs on yet, before its sandbox is reached", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+        .where(eq(agentTable.id, agents.caller.id)),
+    ),
+  );
+
+  assert.deepEqual(
+    [
+      await call(AGENT_TOOL.LIST_PORTS, {}, "call-list"),
+      await call(AGENT_TOOL.SHARE_PORT, { port: 3000 }, "call-share"),
+      await call(AGENT_TOOL.BROWSER, { actions: [{ action: "list" }] }, "call-browser"),
+    ],
+    [
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+      },
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
+      },
+      {
+        status: "not-run",
+        reason: "Not run: the browser isn't available yet on the Mac you run on.",
+      },
+    ],
+  );
+});
+
 test("an agent whose starter has left the workspace makes no task in it", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -2444,6 +2492,34 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const host = hostOf();
+  const sent = await directMessage(host, agents.caller, agents.teammates, agentSessions.services);
+  const handed = agentSessions.sent.length;
+  const react = await peerCaller(host, agents.teammates, agentSessions.services);
+
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.caller.id, name: "thumbsup" }),
+    { status: ACTION_RESULT_STATUS.ACCEPTED },
+  );
+  assert.equal(agentSessions.sent.length, handed);
+
+  const given = await database.run(
+    readAgentMessageReactions(agents.caller.userId, agents.caller.id),
+  );
+
+  assert.deepEqual(
+    given.map((each) => [each.lineId, each.emoji, each.reactorAgentId]),
+    [[sent.messageId, "👍", agents.teammates.id]],
+  );
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },
+  );
 });
 
 async function keptPicture(agent: StartedAgent): Promise<string> {

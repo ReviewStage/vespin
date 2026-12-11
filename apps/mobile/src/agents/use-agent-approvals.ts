@@ -1,4 +1,7 @@
 import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  alwaysAllowOf,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk,
@@ -20,7 +23,7 @@ import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { BUZZ, type HeldAnswer, type HeldCall } from "@repo/ui-native";
+import { BUZZ, HELD_OFFER, type HeldAnswer, type HeldCall, type HeldOffer } from "@repo/ui-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
@@ -35,6 +38,7 @@ interface WaitingBanner {
   readonly answering: HeldAnswer | undefined;
   readonly note: string | undefined;
   readonly command: string | undefined;
+  readonly offer: HeldOffer;
   readonly onAnswer: HeldCall["onAnswer"];
 }
 
@@ -50,6 +54,16 @@ export interface AgentApprovals {
   readonly waiting: Waiting | undefined;
   readonly banner: WaitingBanner | undefined;
   readonly messageSent: (taken: Promise<boolean>) => void;
+}
+
+const OFFER_OF_ALWAYS = {
+  [ALWAYS_ALLOW.NONE]: HELD_OFFER.ONCE,
+  [ALWAYS_ALLOW.AGENT]: HELD_OFFER.ONCE_OR_ALWAYS,
+  [ALWAYS_ALLOW.SENDERS]: HELD_OFFER.ONCE_OR_SENDERS,
+} as const satisfies Record<AlwaysAllow, HeldOffer>;
+
+function offerOf(ask: Held): HeldOffer {
+  return OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)];
 }
 
 function commandOf(ask: Held): string | undefined {
@@ -83,6 +97,7 @@ function heldCallOf(ask: Held, answer: HeldCall["onAnswer"]): HeldCall {
     answering: ask.answering,
     note: ask.error,
     command: commandOf(ask),
+    offer: offerOf(ask),
     onAnswer: answer,
   };
 }
@@ -231,6 +246,7 @@ export function useAgentApprovals(
               answering: oldest.answering,
               note: oldest.error,
               command: commandOf(oldest),
+              offer: offerOf(oldest),
               onAnswer: (press, why) => answer(oldest.approval.id, press, why),
             },
       messageSent,

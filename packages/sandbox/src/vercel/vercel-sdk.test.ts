@@ -356,3 +356,84 @@ it.effect("a standing sandbox is resumed though the drive it would fork from is 
     assert.equal(opened.name, NAME);
   }),
 );
+
+it.effect("a sandbox Vercel says has no snapshot to resume is cleared and created afresh", () =>
+  Effect.gen(function* () {
+    const state = { deleted: false, created: false };
+
+    const api = yield* apiOver((url, init) => {
+      const address = new URL(url);
+      const named = address.pathname.endsWith(`/sandboxes/${NAME}`);
+
+      if (init.method === "POST" && address.pathname.endsWith("/sandboxes")) {
+        state.created = true;
+
+        return Response.json(sandboxFound(RUNNING_SANDBOX));
+      }
+
+      if (named && init.method === "DELETE") {
+        state.deleted = true;
+
+        return Response.json(sandboxFound({ ...RUNNING_SANDBOX, status: "stopped" }));
+      }
+
+      if (named && !state.deleted && address.searchParams.get("resume") === "true") {
+        return Response.json(
+          {
+            error: {
+              code: "snapshot_not_found",
+              message: "Cannot resume sandbox: no snapshot available.",
+            },
+          },
+          { status: 400 },
+        );
+      }
+
+      if (named && !state.deleted) {
+        return Response.json(sandboxFound({ ...RUNNING_SANDBOX, status: "stopped" }));
+      }
+
+      return Response.json({ error: { code: "not_found", message: "none" } }, { status: 404 });
+    });
+
+    const { vcpus: _vcpus, ...unsized } = CREATE_ASK;
+    const opened = yield* api.getOrCreate(unsized);
+
+    assert.equal(opened.name, NAME);
+    assert.deepEqual(state, { deleted: true, created: true });
+  }),
+);
+
+it.effect("a running session handed back seconds before its timeout is extended past a lease", () =>
+  Effect.gen(function* () {
+    const ranFor = 28 * 60_000;
+    const left = 5_000;
+    yield* TestClock.setTime(CREATED_AT + ranFor - left);
+    const extended: number[] = [];
+
+    const api = yield* apiOver(async (url, init) => {
+      const path = new URL(url).pathname;
+
+      if (path.endsWith(`/sessions/${SESSION}/extend-timeout`)) {
+        const { duration } = JSON.parse(String(init.body));
+        extended.push(duration);
+
+        return Response.json(
+          sessionAnswered({
+            id: SESSION,
+            status: "running",
+            createdAt: CREATED_AT,
+            timeout: ranFor + duration,
+          }),
+        );
+      }
+
+      return Response.json(sandboxFound({ ...RUNNING_SANDBOX, timeout: ranFor }));
+    });
+
+    const { vcpus: _vcpus, ...unsized } = CREATE_ASK;
+    yield* api.getOrCreate(unsized);
+
+    assert.deepEqual(extended, [5 * 60_000 - left]);
+  }),
+);

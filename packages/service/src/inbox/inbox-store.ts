@@ -2,6 +2,7 @@ import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-
 import {
   Database,
   type DatabaseServices,
+  inTransaction,
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
@@ -18,11 +19,17 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
+import {
+  dropInboxMessageVersion,
+  keepInboxMessageVersions,
+} from "@repo/database/models/inbox-message-versions";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -56,7 +63,12 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentAttachment,
+  type AgentKind,
+  fromMessageSchema,
+} from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
@@ -92,16 +104,19 @@ import {
   type InboxItem,
   type InboxItemHome,
   type InboxMessage,
+  type InboxSlackAuthor,
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
   inboxFileOfRow,
   inboxReadAskSchema,
+  inboxSlackAuthorSchema,
   knownAsk,
   standingAsk,
   statusesMovingTo,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { INBOX_RECENT } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -139,6 +154,7 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
+import { causeOfThread, linkCause } from "../agents/coder-host/from-message.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -257,6 +273,7 @@ const MESSAGE = {
   answers: qualified(inboxMessage, inboxMessage.answers),
   addresseeId: qualified(inboxMessage, inboxMessage.addresseeId),
   clientKey: qualified(inboxMessage, inboxMessage.clientKey),
+  slackAuthor: qualified(inboxMessage, inboxMessage.slackAuthor),
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
@@ -317,7 +334,7 @@ function ownClientKey(readerId: string): SQL<string | null> {
 }
 
 function messagesOf(source: SQL, readerId: string): SQL<unknown> {
-  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
+  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
@@ -404,6 +421,7 @@ const SETTLED_AT = sql<
 function inboxColumns(readerId: string) {
   return {
     ...INBOX_ITEM_COLUMNS,
+    fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
@@ -467,6 +485,7 @@ const MessageRowSchema = Schema.Struct({
   addresseeId: Schema.NullOr(Schema.String),
   addresseeName: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(Schema.NullOr(inboxSlackAuthorSchema)),
   createdAt: Schema.Number,
 });
 
@@ -483,6 +502,9 @@ function storedMessage(
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
+    ...(row.slackAuthor === undefined || row.slackAuthor === null
+      ? undefined
+      : { slackAuthor: row.slackAuthor }),
     text: row.text,
     ...(row.files.length === 0
       ? undefined
@@ -515,6 +537,7 @@ const InboxRowSchema = Schema.Struct({
   closedReason: Schema.NullOr(Schema.String),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
+  fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
   postedAt: InstantColumnSchema,
@@ -558,6 +581,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.closedBy === null || row.closedByName === null
         ? undefined
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
+      ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
@@ -586,6 +610,8 @@ const lockAgent = SqlSchema.findOneOption({
     id: Schema.String,
     organizationId: Schema.String,
     workspaceStep: Schema.String,
+    kind: Schema.Literals(Object.values(AGENT_KIND)),
+    conversationId: Schema.String,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -594,6 +620,8 @@ const lockAgent = SqlSchema.findOneOption({
           id: agentTable.id,
           organizationId: agentTable.organizationId,
           workspaceStep: AGENT_WORKSPACE_STEP,
+          kind: agentTable.kind,
+          conversationId: agentTable.conversationId,
         })
         .from(agentTable)
         .where(
@@ -627,6 +655,7 @@ const MessageWriteSchema = Schema.Struct({
   answers: Schema.NullOr(inboxAnswersSchema),
   addresseeId: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(inboxSlackAuthorSchema),
   now: Schema.Date,
 });
 
@@ -888,6 +917,40 @@ const findOpenAsk = SqlSchema.findOneOption({
     ),
 });
 
+const findOpenSetupAsks = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    key: Schema.String,
+    workspaceId: Schema.NullOr(Schema.String),
+  }),
+  Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  execute: ({ userId, key, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({ itemId: inboxItem.id, askId: inboxMessage.id })
+        .from(inboxItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
+        .where(
+          and(
+            sql`${WAITS_ON} = ${userId}`,
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            ASK_KEPT_OPEN,
+            sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,
+            sql`${inboxMessage.ask} ->> 'key' = ${key}`,
+            workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
+          ),
+        ),
+    ),
+});
+
+export function readOpenSetupAsks(
+  userId: string,
+  key: string,
+  workspaceId: string | null,
+): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
+  return findOpenSetupAsks({ userId, key, workspaceId });
+}
+
 const findAnsweringMessage = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, clientKey: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, answers: inboxAnswersSchema }),
@@ -1012,7 +1075,7 @@ function dropWordlessClose(agentId: string, key: string): InboxStoreEffect<void>
 
 const upsertItem = SqlSchema.findOne({
   Request: PostWriteSchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, revision: Schema.Number }),
   execute: (write) => {
     const posted = {
       version: INBOX_WIRE_VERSION,
@@ -1047,7 +1110,7 @@ const upsertItem = SqlSchema.findOne({
           set: { ...posted, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED },
           setWhere: itemMovesTo(write.status),
         })
-        .returning({ id: inboxItem.id }),
+        .returning({ id: inboxItem.id, revision: inboxItem.revision }),
     );
   },
 });
@@ -1731,6 +1794,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         closedBy: inboxItem.closedBy,
         closedByName: INBOX_ITEM_COLUMNS.closedByName,
         openAskMessageId: inboxItem.openAskMessageId,
+        fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
         touched: inboxItem.touched,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
@@ -1766,6 +1830,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         addresseeId: sql<LiveMessageRow["addresseeId"]>`${MESSAGE.addresseeId}`,
         addresseeName: ADDRESSEE_NAME,
         clientKey: ownClientKey(readerId),
+        slackAuthor: sql<LiveMessageRow["slackAuthor"]>`${MESSAGE.slackAuthor}`,
       },
       instants: { createdAt: sql<Date>`${MESSAGE.createdAt}` },
     },
@@ -1805,21 +1870,80 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
   return accountItemsOf(reader, sql`true`, gte(inboxItem.updatedAt, since));
 }
 
+export const UNREAD_CARRIED = {
+  NONE: "none",
+  WAITING_ON_READER: "waiting-on-reader",
+  ANY: "any",
+} as const;
+
+type UnreadCarried = (typeof UNREAD_CARRIED)[keyof typeof UNREAD_CARRIED];
+
 export interface AccountItemsReader extends InboxReader {
   readonly settledSince: Date;
+  readonly unreadCarried: UnreadCarried;
 }
 
-export function accountItemsCarried({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), withinWindow(userId, settledSince)) ?? sql`true`;
+function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefined {
+  switch (carried) {
+    case UNREAD_CARRIED.NONE:
+      return undefined;
+    case UNREAD_CARRIED.WAITING_ON_READER:
+      return sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})`;
+    case UNREAD_CARRIED.ANY:
+      return unreadFor(userId);
+  }
 }
 
-function withinWindow(userId: string, settledSince: Date): SQL {
+export function accountItemsCarried(reader: AccountItemsReader): SQL {
+  return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
+}
+
+function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
+  if (unreadCarried === UNREAD_CARRIED.NONE) {
+    return sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`;
+  }
+
+  return (
+    or(
+      isNotNull(remindAtFor(userId)),
+      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}) >= ${settledSince}`,
+    ) ?? sql`true`
+  );
+}
+
+function withinWindow(reader: AccountItemsReader): SQL {
   return (
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
-      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
+      settledWithin(reader),
+      unreadCarriedFor(reader.userId, reader.unreadCarried),
     ) ?? sql`true`
   );
+}
+
+export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
+  const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
+  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
+  const carried = unreadCarriedFor(userId, UNREAD_CARRIED.WAITING_ON_READER);
+
+  const read = Database.use((db) =>
+    db
+      .select({ key })
+      .from(inboxItem)
+      .where(
+        and(
+          itemVisibleTo(userId),
+          ne(inboxItem.status, INBOX_STATUS.OPEN),
+          isNull(remindAtFor(userId)),
+          carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
+        ),
+      )
+      .orderBy(desc(key))
+      .offset(INBOX_RECENT.SETTLED_COUNT - 1)
+      .limit(1),
+  );
+
+  return Effect.map(read, ([row]) => row?.key ?? 0);
 }
 
 export interface OlderItemsPast {
@@ -1827,17 +1951,24 @@ export interface OlderItemsPast {
   readonly id: string;
 }
 
-function accountOlderItems({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), not(withinWindow(userId, settledSince))) ?? sql`false`;
+function accountOlderItems(reader: AccountItemsReader, workspaceId?: string): SQL {
+  const inWorkspace =
+    workspaceId === undefined ? undefined : eq(inboxItem.organizationId, workspaceId);
+
+  return and(itemVisibleTo(reader.userId), not(withinWindow(reader)), inWorkspace) ?? sql`false`;
 }
 
-function olderItemsPast(reader: AccountItemsReader, past: OlderItemsPast | undefined): SQL {
+function olderItemsPast(
+  reader: AccountItemsReader,
+  past: OlderItemsPast | undefined,
+  workspaceId: string | undefined,
+): SQL {
   const beyond =
     past === undefined
       ? undefined
       : sql`(${inboxItem.updatedAt}, ${inboxItem.id}) < (${past.updatedAt}::timestamptz, ${past.id}::uuid)`;
 
-  return and(accountOlderItems(reader), beyond) ?? sql`false`;
+  return and(accountOlderItems(reader, workspaceId), beyond) ?? sql`false`;
 }
 
 const OLDER_FIRST = [desc(inboxItem.updatedAt), desc(inboxItem.id)] as const;
@@ -1855,12 +1986,13 @@ export interface OlderItemsPage {
 export function accountOlderItemsPage(
   reader: AccountItemsReader,
   past: OlderItemsPast | undefined,
+  workspaceId: string | undefined,
 ): InboxStoreEffect<OlderItemsPage> {
   const read = Database.use((db) =>
     db
       .select(OLDER_PLACE)
       .from(inboxItem)
-      .where(olderItemsPast(reader, past))
+      .where(olderItemsPast(reader, past, workspaceId))
       .orderBy(...OLDER_FIRST)
       .limit(INBOX_OLDER_PAGE_SIZE + 1),
   );
@@ -1876,20 +2008,25 @@ export function accountOlderItemsPage(
   });
 }
 
-export function accountOlderItemsKeyed(reader: AccountItemsReader, keys: readonly string[]): SQL {
+export function accountOlderItemsKeyed(
+  reader: AccountItemsReader,
+  keys: readonly string[],
+  workspaceId: string | undefined,
+): SQL {
   return sql`${queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
-    .where(and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)))}`;
+    .where(and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader, workspaceId)))}`;
 }
 
 export function accountOlderItemsPageStatements(
   reader: AccountItemsReader,
   keys: readonly string[],
+  workspaceId: string | undefined,
 ) {
   return stampsAndItemsOf(
     reader,
-    and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)),
+    and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader, workspaceId)),
   );
 }
 
@@ -2004,13 +2141,21 @@ function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefin
   );
 }
 
+function movesReader(reader: AccountItemsReader): AccountItemsReader {
+  return reader.unreadCarried === UNREAD_CARRIED.NONE
+    ? reader
+    : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+}
+
 export function accountItemsDeltaStatements(
   reader: AccountItemsReader,
   moved: SyncMoved,
   paged: boolean,
 ) {
-  if (!paged) return accountItemsOf(reader, movedItems(moved), sql`true`);
-  const carried = and(accountItemsCarried(reader), movedItems(moved));
+  const moves = movesReader(reader);
+
+  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
+  const carried = and(accountItemsCarried(moves), movedItems(moved));
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
@@ -2036,7 +2181,7 @@ export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMo
   const carried = queryBuilder
     .select({ one: inboxItem.id })
     .from(inboxItem)
-    .where(and(accountItemsCarried(reader), reached));
+    .where(and(accountItemsCarried(movesReader(reader)), reached));
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
@@ -2813,6 +2958,11 @@ interface LockedWorkspace {
   readonly workspaceStep: string;
 }
 
+interface LockedAgent extends LockedWorkspace {
+  readonly kind: AgentKind;
+  readonly conversationId: string;
+}
+
 function itemPlace(agent: InboxAgent, itemId: string): InboxItemPlace {
   return { kind: LINK_DESTINATION.INBOX_ITEM, agentId: agent.agentId, itemId };
 }
@@ -2863,6 +3013,7 @@ interface ReplacedAsk {
 export interface InboxThreadPosted {
   readonly item: InboxItem;
   readonly replaced: readonly ReplacedAsk[];
+  readonly waitedOn: string | null;
 }
 
 function replaceThreadAsksIn(
@@ -2924,18 +3075,35 @@ function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<
   );
 }
 
+function linkThreadToCause(
+  agent: InboxAgent,
+  locked: LockedAgent,
+  messageId: string,
+): InboxStoreEffect<void> {
+  const poster = {
+    id: agent.agentId,
+    userId: agent.userId,
+    conversationId: locked.conversationId,
+    kind: locked.kind,
+  };
+
+  return Effect.flatMap(causeOfThread(poster), (cause) =>
+    linkCause({ kind: ORIGIN_SUBJECT.MESSAGE, messageId }, cause),
+  );
+}
+
 function keepPost(
   agent: InboxAgent,
-  workspace: LockedWorkspace,
+  workspace: LockedAgent,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<InboxThreadPosted> {
+): InboxStoreEffect<Omit<InboxThreadPosted, "waitedOn">> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
     yield* dropWordlessClose(agent.agentId, post.key);
 
-    const { id: itemId } = yield* upsertItem({
+    const { id: itemId, revision } = yield* upsertItem({
       ...agent,
       organizationId,
       key: post.key,
@@ -2969,6 +3137,8 @@ function keepPost(
       withdrawnReason: null,
       withdrawnAt: null,
     });
+
+    if (revision === 1) yield* linkThreadToCause(agent, workspace, message.id);
 
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
@@ -3108,13 +3278,17 @@ function postThreadWrite(
 
         if (Result.isFailure(placed)) return Result.fail(placed.failure);
 
+        const waitedOn = Option.isSome(standing)
+          ? Option.getOrNull(yield* inboxItemWaitsOn(standing.value.id))
+          : null;
+
         if (post.ask === undefined && Option.isSome(standing) && standing.value.asking) {
           const itemId = standing.value.id;
           yield* replaceItem(itemId, placed.success);
 
           const item = yield* followUp(agent, locked.value, itemId, post, pictures);
 
-          return Result.succeed({ item, replaced: [] });
+          return Result.succeed({ item, replaced: [], waitedOn });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;
@@ -3137,7 +3311,7 @@ function postThreadWrite(
           onChatRow: post.onChatRow === true,
         };
 
-        return Result.succeed(yield* keepPost(agent, locked.value, write, now));
+        return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });
       }),
     ),
   );
@@ -3221,6 +3395,13 @@ function keepWithdrawChat(
     });
 
     if (placed.status !== MANAGER_CHAT_OUTCOME.DONE) yield* deleteMessageRow({ itemId, clientKey });
+  });
+}
+
+function quietTaskArmedAfter(written: Option.Option<Pick<InboxItem, "agentId">>) {
+  return Option.match(written, {
+    onNone: () => Effect.void,
+    onSome: (item) => quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, item.agentId),
   });
 }
 
@@ -3679,7 +3860,7 @@ export function closeInboxItemAsMember(
         files,
         id: note.id,
         kept: note.kept === true,
-      }),
+      }).pipe(Effect.tap((closed) => quietTaskArmedAfter(closed))),
     ),
   );
 }
@@ -3848,6 +4029,7 @@ interface AnswerWrite {
   readonly answers: InboxAnswers;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 interface MemberMessageWrite {
@@ -3859,6 +4041,7 @@ interface MemberMessageWrite {
   readonly answers: InboxAnswers | null;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
@@ -3881,6 +4064,7 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
       answers: write.answers,
       addresseeId: null,
       clientKey: write.clientKey,
+      ...(write.slackAuthor === undefined ? undefined : { slackAuthor: write.slackAuthor }),
       now,
     });
 
@@ -3947,7 +4131,7 @@ export function acknowledgeInboxItem(
         }));
       }),
     ),
-  );
+  ).pipe(Effect.tap((nodded) => quietTaskArmedAfter(nodded)));
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -3961,7 +4145,9 @@ type InboxAskAnswer = (typeof INBOX_ASK_ANSWER)[keyof typeof INBOX_ASK_ANSWER];
 
 const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread.";
 
-interface InboxAskAnswered {
+export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
+
+export interface InboxAskAnswered {
   readonly item: InboxItem;
   readonly outcome: InboxAskAnswer;
   readonly refusal?: string;
@@ -3978,14 +4164,30 @@ export function answerInboxAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
+  refusalOf: InboxAnswerRefusal = inboxAnswersRefusal,
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files),
+      answerAsk(userId, itemId, sent, files, refusalOf).pipe(
+        Effect.tap((answered) => quietTaskArmedAfter(Option.map(answered, (each) => each.item))),
+      ),
     ),
   );
 }
+
+const findItemAsk = SqlSchema.findOneOption({
+  Request: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  Result: Schema.Struct({ ask: inboxReadAskSchema }),
+  execute: ({ itemId, askId }) =>
+    Database.use((db) =>
+      db
+        .select({ ask: inboxMessage.ask })
+        .from(inboxMessage)
+        .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.id, askId))),
+    ),
+});
 
 const findAskAlias = SqlSchema.findOneOption({
   Request: Schema.Struct({ ask: Schema.String }),
@@ -4029,8 +4231,10 @@ function answerAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   files: readonly MessageFile[],
+  refusalOf: InboxAnswerRefusal,
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -4060,9 +4264,13 @@ function answerAsk(
               files,
             });
 
-          return resent
-            ? standing(INBOX_ASK_ANSWER.REPEATED)
-            : standing(INBOX_ASK_ANSWER.REFUSED, KEY_NAMES_ANOTHER_MESSAGE);
+          if (!resent) return standing(INBOX_ASK_ANSWER.REFUSED, KEY_NAMES_ANOTHER_MESSAGE);
+          const repeated = yield* findItemAsk({ itemId, askId: sent.answers.ask });
+          const ask = Option.isSome(repeated) ? knownAsk(repeated.value.ask) : undefined;
+
+          return Option.map(standing(INBOX_ASK_ANSWER.REPEATED), (standingAnswer) =>
+            ask === undefined ? standingAnswer : { ...standingAnswer, ask },
+          );
         }
 
         if (found.value.answerKey === sent.clientKey) {
@@ -4080,7 +4288,7 @@ function answerAsk(
         const refusal =
           ask === undefined
             ? "The ask is one this version does not know."
-            : inboxAnswersRefusal(ask, sent.answers, sent.text, sent.files ?? []);
+            : refusalOf(ask, sent.answers, sent.text, sent.files ?? []);
 
         if (refusal !== undefined) return standing(INBOX_ASK_ANSWER.REFUSED, refusal);
         const now = yield* DateTime.nowAsDate;
@@ -4106,6 +4314,7 @@ function answerAsk(
           answers: sent.answers,
           now,
           id: sent.id,
+          slackAuthor: sent.slackAuthor,
         });
         const item = yield* itemAsWritten(userId, itemId, userId);
 
@@ -4285,6 +4494,7 @@ const findOwnMessage = SqlSchema.findOneOption({
             eq(inboxMessage.id, messageId),
             eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
             eq(inboxMessage.userId, userId),
+            isNull(inboxMessage.slackAuthor),
             eq(inboxItem.agentId, agentId),
             itemVisibleTo(userId),
           ),
@@ -4374,7 +4584,8 @@ const writeMessageEdit = SqlSchema.void({
     ),
 });
 
-const undoMessageEdit = SqlSchema.void({
+const undoMessageEdit = SqlSchema.findAll({
+  Result: Schema.Struct({ id: Schema.String }),
   Request: Schema.Struct({
     messageId: Schema.String,
     edit: MessageEditSchema,
@@ -4386,7 +4597,8 @@ const undoMessageEdit = SqlSchema.void({
       db
         .update(inboxMessage)
         .set({ ...edit, editedAt })
-        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone))),
+        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone)))
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -4475,6 +4687,7 @@ export function editInboxMessage(
 
         const after = { text, answers: repicked ? answers : row.answers };
 
+        yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
         return Option.some({
@@ -4499,7 +4712,11 @@ export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffe
   const { messageId, before, editedAt: undone } = edited;
   const { editedAt, ...edit } = before;
 
-  return undoMessageEdit({ messageId, edit, editedAt, undone });
+  return inTransaction(
+    Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
+      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
+    ),
+  );
 }
 
 function wroteMessage(
@@ -5084,6 +5301,79 @@ const findItemWaitsOn = SqlSchema.findOneOption({
       db.select({ waitsOn: WAITS_ON }).from(inboxItem).where(eq(inboxItem.id, itemId)),
     ),
 });
+
+const findItemWaitsOnOf = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ waitsOn: Schema.String, owner: Schema.String }),
+  execute: (itemId) =>
+    Database.use((db) =>
+      db
+        .select({ waitsOn: WAITS_ON, owner: inboxItem.userId })
+        .from(inboxItem)
+        .where(eq(inboxItem.id, itemId)),
+    ),
+});
+
+export function inboxItemWaitsOnOf(
+  itemId: string,
+): InboxStoreEffect<Option.Option<{ readonly waitsOn: string; readonly owner: string }>> {
+  return findItemWaitsOnOf(itemId);
+}
+
+const THREADS_OF = { TASK: "task", AGENTS: "agents" } as const;
+
+const findThreadMembers = SqlSchema.findAll({
+  Request: Schema.Struct({
+    of: Schema.Literals(Object.values(THREADS_OF)),
+    ids: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    owner: Schema.String,
+    addressee: Schema.NullOr(Schema.String),
+    assignee: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ of, ids }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({
+          owner: inboxItem.userId,
+          addressee: inboxItem.addresseeId,
+          assignee: task.assigneeId,
+        })
+        .from(inboxItem)
+        .leftJoin(task, eq(task.id, inboxItem.taskId))
+        .where(
+          of === THREADS_OF.TASK
+            ? inArray(inboxItem.taskId, [...ids])
+            : inArray(inboxItem.agentId, [...ids]),
+        ),
+    ),
+});
+
+function threadMembers(
+  of: (typeof THREADS_OF)[keyof typeof THREADS_OF],
+  ids: readonly string[],
+): InboxStoreEffect<readonly string[]> {
+  if (ids.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findThreadMembers({ of, ids }), (rows) => [
+    ...new Set(
+      rows.flatMap((row) =>
+        [row.owner, row.addressee, row.assignee].filter((userId) => userId !== null),
+      ),
+    ),
+  ]);
+}
+
+export function taskThreadMembers(taskId: string): InboxStoreEffect<readonly string[]> {
+  return threadMembers(THREADS_OF.TASK, [taskId]);
+}
+
+export function agentThreadMembers(
+  agentIds: readonly string[],
+): InboxStoreEffect<readonly string[]> {
+  return threadMembers(THREADS_OF.AGENTS, agentIds);
+}
 
 export function inboxItemWaitsOn(itemId: string): InboxStoreEffect<Option.Option<string>> {
   return Effect.map(

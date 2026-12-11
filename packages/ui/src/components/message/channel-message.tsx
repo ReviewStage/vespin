@@ -1,19 +1,21 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
-  CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
   CHAT_THREAD_WORDS,
   repliesWords,
+  threadButtonWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
+import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
+import { EditedMark, type EditHistory } from "./edit-history.js";
 import { MessageActions, MessageFrame } from "./message.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
@@ -67,6 +69,7 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  history,
   faded = false,
   later,
   settled,
@@ -87,6 +90,7 @@ export function ChannelMessage({
   under?: ReactNode;
   messageId?: string | undefined;
   edited?: boolean | undefined;
+  history?: EditHistory | undefined;
   faded?: boolean | undefined;
   later?: LaterMark | undefined;
   settled?: SettledSaid | undefined;
@@ -147,13 +151,13 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
+          className={`ui-channel-message-words ${REPLAY_PRIVATE} min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}
           {edited ? (
             <span className="ui-channel-message-edited ms-ui-4 text-caption text-muted-foreground">
-              <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>
+              <EditedMark history={history} />
             </span>
           ) : null}
         </div>
@@ -178,10 +182,12 @@ export function ThreadReplies({
   open = false,
   mark,
   lastAt,
+  drafted = false,
   onOpen,
 }: {
   count: number;
   mark?: MetaReasonValue | undefined;
+  drafted?: boolean | undefined;
   lastAt?: number | undefined;
   faces: readonly ReactNode[];
   open?: boolean | undefined;
@@ -205,15 +211,21 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          {count === 0 && mark !== undefined ? (
+          {count === 0 && mark !== undefined && !drafted ? (
             <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
               <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
               <MetaReasonWords reason={mark} />
             </span>
           ) : (
             <>
-              <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-                {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
+                {drafted && count === 0 ? (
+                  <>
+                    <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
+                    <PencilLineIcon aria-hidden="true" />
+                  </>
+                ) : null}
+                {threadButtonWords(count, drafted)}
               </span>
               {mark === undefined ? null : (
                 <span className="min-w-0 overflow-hidden whitespace-nowrap">

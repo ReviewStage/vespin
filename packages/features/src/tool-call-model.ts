@@ -28,6 +28,8 @@ import {
   inboxPostInputSchema,
   inboxThreadPostReadSchema,
   recommendedLabels,
+  SETUP_WORDS,
+  setupChangeSchema,
 } from "./inbox-wire.js";
 import {
   INTEGRATION_NAME,
@@ -49,7 +51,7 @@ import {
 } from "./machine-command-wire.js";
 import type { MentionHolder } from "./mention-holder.js";
 import type { ModelChoice } from "./models-wire.js";
-import { cardTitle } from "./plain-words.js";
+import { cardTitle, storedTitle } from "./plain-words.js";
 import { skillWord } from "./skill-word.js";
 import { TOOL_BLOCK, type ToolBlock } from "./tool-call-block.js";
 import {
@@ -322,6 +324,31 @@ export function macConnectOf(
   return stringAt(output, "status") === MACHINE_COMMAND_NOT_RUN
     ? personOf(output.owner)
     : undefined;
+}
+
+/** @public */
+export const SETUP_RESULT = {
+  DONE: "done",
+  CANT: "cant",
+} as const;
+
+const setupResultSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(SETUP_RESULT.DONE),
+    ...SETUP_WORDS,
+    change: setupChangeSchema,
+  }),
+  Schema.Struct({ kind: Schema.Literal(SETUP_RESULT.CANT), ...SETUP_WORDS, reason: Schema.String }),
+]);
+
+/** @public */
+export type SetupResult = typeof setupResultSchema.Type;
+
+const isSetupResult = Schema.is(setupResultSchema);
+
+/** @public */
+export function setupResultOf(output: WireValue | undefined): SetupResult | undefined {
+  return isRecord(output) && isSetupResult(output.setup) ? output.setup : undefined;
 }
 
 export function machineCommandMachineId(output: WireValue | undefined): string | undefined {
@@ -725,7 +752,7 @@ function inboxToolView(
     if (message !== undefined) {
       return {
         kind: CALL_KIND.INBOX_POST,
-        subject: message.title === undefined ? message.key : cardTitle(message.title),
+        subject: message.title === undefined ? message.key : storedTitle(message.title),
         input: textBlock(threadPostLines(message)),
         output: refused,
       };
@@ -735,7 +762,7 @@ function inboxToolView(
 
     return {
       kind: CALL_KIND.INBOX_POST,
-      subject: post === undefined ? "" : cardTitle(post.title),
+      subject: post === undefined ? "" : storedTitle(post.title),
       input:
         post === undefined
           ? input === undefined
@@ -778,7 +805,7 @@ function inboxToolView(
 
     return {
       kind: CALL_KIND.INBOX_THREAD_READ,
-      subject: cardTitle(stringAt(thread, "title") ?? ""),
+      subject: storedTitle(stringAt(thread, "title") ?? ""),
       input: textBlock(""),
       output: refused,
     };
@@ -1063,6 +1090,10 @@ export function sentWords(tool: string, input: WireValue | undefined): SentWords
   if (words === undefined && note === undefined) return undefined;
 
   return { words, note };
+}
+
+export function sentMessageIdOf(tool: string, output: WireValue | undefined): string | undefined {
+  return tool === AGENT_TOOL.MESSAGE_AGENT ? stringAt(output, "messageId") : undefined;
 }
 
 export type WorkerJobs = ReadonlyMap<string, string>;
@@ -1569,10 +1600,13 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+  [AGENT_TOOL.REACT_TO_AGENT]: ({ input, output }) =>
+    namedCall(CALL_KIND.AGENT_REACT, input, output, "name"),
   [AGENT_TOOL.EDIT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
     namedCall(CALL_KIND.START_AGENT, input, output, "message"),
+  [AGENT_TOOL.SETTINGS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "key"),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 type RetiredTool = Exclude<

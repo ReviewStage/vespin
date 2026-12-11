@@ -1,5 +1,5 @@
 import { RESTORE_FILES_WORDS, REWIND_WORDS, revertAsk } from "@repo/features/agent-rewind-model";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import type { MessageAttachment } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   Checkbox,
@@ -32,7 +32,7 @@ interface RewindDoors {
   readonly onSendEdit: (
     messageId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     restoreFiles: boolean,
   ) => void;
   readonly editor: () => Omit<

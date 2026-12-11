@@ -66,7 +66,7 @@ test("a note draws its headings as paragraphs at their level, its pictures as th
 
   assert.equal(
     html,
-    '<div class="ui-markdown ui-markdown-flow ui-prose"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
+    '<div class="ui-markdown ui-markdown-flow ui-prose replay-private"><p class="ui-markdown-heading" data-level="2">Goal</p>\n<p>a plan and &lt;b&gt;bold&lt;/b&gt;</p>\n<p>&lt;details&gt;More&lt;/details&gt;</p></div>',
   );
 });
 
@@ -277,6 +277,20 @@ test("a quote opening on an alert's marker reads as that alert, its marker taken
       look,
     );
   }
+});
+
+test("a transcript's quote keeps each of its lines on a line of its own, as the words around it run on", () => {
+  const { container } = drawn({
+    look: MARKDOWN_LOOK.TRANSCRIPT,
+    remarkPlugins: [MARKDOWN_STEP.TRANSCRIPT_REMARK],
+    words: "Changes\nbelow:\n\n> Merged it:\n> • pinned\n> • select runs",
+  });
+
+  const [words, quote] = [container.querySelector("p"), container.querySelector("blockquote")];
+
+  assert.equal(words?.querySelector("br"), null);
+  assert.equal(quote?.querySelectorAll("br").length, 2);
+  assert.equal(quote?.textContent?.trim(), "Merged it:\n• pinned\n• select runs");
 });
 
 test("words nested too deep to parse are drawn as plain text in every look, never parsed", () => {

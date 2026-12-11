@@ -65,8 +65,7 @@
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
   gap: calc(var(--ui-icon-gap) - var(--sidebar-account-overhang));
-  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang))
-    calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
+  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang)) 0;
 }
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
@@ -292,6 +291,7 @@
   .desktop-task
   > .side-panel[data-full-screen="true"] {
   margin-left: 0;
+  background: var(--side-panel-ground);
 }
 
 :where(:root):not([data-ui-room="narrow"])

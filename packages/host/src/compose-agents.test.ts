@@ -32,6 +32,7 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -59,6 +60,7 @@ import {
   OWN_TRANSCRIPT,
 } from "./app-state.js";
 import type { AgentsComposer } from "./compose-agents.js";
+import { REACHES_ALL } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { localCopy } from "./local-copy.js";
@@ -276,6 +278,62 @@ it.effect(
         { status: told?.status, unread: told?.unread, updatedAt: told?.updatedAt },
         { status: INBOX_STATUS.ANSWERED, unread: false, updatedAt: NOW },
       );
+    }),
+);
+
+it.effect(
+  "the account's items read draws its settled boundary once and sends it back on every read after",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.answerSettledSince(NOW);
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      assert.deepEqual(harness.settledFromAsked.slice(0, 2), [undefined, String(NOW)]);
+    }),
+);
+
+it.effect(
+  "an older page asked while the account's items read is out waits for its settled boundary, and one asked while it fails or as the account signs out answers unanswered",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const answered = yield* Deferred.make<void>();
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      harness.sealItems(LIVE_ANSWERED);
+      harness.gateItems(Deferred.await(answered));
+      yield* harness.open;
+      yield* settled;
+      const paged = yield* Effect.forkChild(harness.acts.AGENTS_INBOX_OLDER_PAGE({}));
+      yield* settled;
+      const olderAsked = () => harness.asked.filter((each) => each.startsWith("inbox-older:"));
+      assert.deepEqual(olderAsked(), []);
+
+      yield* Deferred.succeed(answered, undefined);
+      assert.deepEqual(yield* Fiber.join(paged), {});
+      assert.deepEqual(olderAsked(), ["inbox-older:"]);
+
+      const failing = yield* subject();
+      failing.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* failing.open;
+      yield* settled;
+      assert.ok("failure" in (yield* failing.acts.AGENTS_INBOX_OLDER_PAGE({})));
+
+      const leaving = yield* subject();
+      leaving.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      leaving.sealItems(LIVE_ANSWERED);
+      leaving.gateItems(Effect.never);
+      yield* leaving.open;
+      yield* settled;
+      const waiting = yield* Effect.forkChild(leaving.acts.AGENTS_INBOX_OLDER_PAGE({}));
+      yield* settled;
+      yield* leaving.reset;
+      assert.ok("failure" in (yield* Fiber.join(waiting)));
+      assert.ok("failure" in (yield* leaving.acts.AGENTS_INBOX_OLDER_PAGE({})));
     }),
 );
 
@@ -2245,6 +2303,7 @@ const RENAME_ITEM = olderItem("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e", "rename-fl
 const STANDUP_ITEM = olderItem("8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f", "standup", 41);
 const DEMO_ITEM = olderItem("9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "demo", 42);
 const RETRO_ITEM = olderItem("0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b", "retro", 43);
+const TRIAGE_ITEM = olderItem("1f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c", "triage", 41.5);
 
 function olderPage(items: readonly InboxItem[], next?: string) {
   return {
@@ -2267,12 +2326,141 @@ function olderTold(told: WireValue | undefined) {
   };
 }
 
+function olderTitles(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (Array.isArray(items) ? items : []).map((item) =>
+    isRecord(item) ? item.title : undefined,
+  );
+}
+
+it.effect(
+  "an older page read for a workspace the feed has since left draws nothing over the pages read after it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+
+      harness.answerOlder(
+        undefined,
+        olderPage([{ ...RENAME_ITEM, title: "Rename the flag, as it stood" }]),
+        Deferred.await(answered),
+      );
+
+      const left = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" }),
+      );
+
+      yield* settled;
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+
+      const shown = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-personal" }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(left);
+      yield* Fiber.join(shown);
+
+      assert.deepEqual(olderTitles(harness.olderItems().at(-1)), [RENAME_ITEM.title]);
+    }),
+);
+
+it.effect(
+  "each workspace keeps the older items its pages drew while the feed shows another, and coming back re-reads them, letting go of one gone from the service meanwhile",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM, STANDUP_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([DEMO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-2" });
+
+      harness.answerOlder(undefined, olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM, DEMO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        DEMO_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+    }),
+);
+
+it.effect(
+  "an older page asked with a cursor the window has moved past is still settled by the next read of its workspace's pages",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      harness.answerOlder("page-moved", olderPage([STANDUP_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-moved" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [RENAME_ITEM.id]);
+    }),
+);
+
+it.effect(
+  "an older item a workspace's earlier pages drew, past where coming back re-reads them, is still let go of by the page that reaches it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([DEMO_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([STANDUP_ITEM], "page-3"));
+      harness.answerOlder("page-3", olderPage([TRIAGE_ITEM], "page-4"));
+      harness.answerOlder("page-4", olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-4" });
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        STANDUP_ITEM.id,
+        TRIAGE_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+    }),
+);
+
 function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
     const launch = yield* subject({ held: store.local.held });
+    launch.sealItems(LIVE_ANSWERED);
     yield* store.local.open("user-dana", launch.refused);
     yield* launch.open;
+    yield* settled;
 
     return { ...launch, quit: store.quit };
   });
@@ -2290,7 +2478,7 @@ function olderReadTwoPages(stateRoot: string) {
 }
 
 it.effect(
-  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
+  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, All pages on past them, and another workspace pages from its own first page",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
@@ -2328,8 +2516,351 @@ it.effect(
         after.asked.filter((each) => each.startsWith("inbox-older:")),
         ["inbox-older:", "inbox-older:page-2", "inbox-older:page-3"],
       );
+
+      yield* after.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-elsewhere" });
+      assert.deepEqual(
+        after.asked.filter((each) => each.startsWith("inbox-older:")).slice(3),
+        ["inbox-older:"],
+        "another workspace pages from its own first page, never past All's",
+      );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "a settled item that leaves the live set, dropped by a launch's first read after the last launch or a build that kept thirty days, or answered gone by a later read, even while an older page is out, is drawn among the older items until an older page of the feed's workspace asked after it confirms or lets it go (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-demoted-");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(keptLaunch(root, { keeping: () => keeping }));
+      before.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        before.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(DEMO_ITEM, OLDER_TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+          stampOf(STANDUP_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, DEMO_ITEM, RETRO_ITEM, STANDUP_ITEM],
+      );
+      yield* before.open;
+      yield* settled;
+      yield* Scope.close(quit, Exit.void);
+
+      const after = yield* keptLaunch(root, { keeping: () => keeping });
+      after.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        after.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+          stampOf(STANDUP_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, RETRO_ITEM, STANDUP_ITEM],
+      );
+      yield* after.open;
+      yield* settled;
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), { ids: [DEMO_ITEM.id], kept: true });
+
+      deliverItems(
+        after.live,
+        [stampOf(ITEM, TASK_ID), stampOf(STANDUP_ITEM, OLDER_TASK_ID)],
+        [ITEM, STANDUP_ITEM],
+      );
+      yield* nextPoll;
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), {
+        ids: [DEMO_ITEM.id, RETRO_ITEM.id],
+        kept: true,
+      });
+
+      const answered = yield* Deferred.make<void>();
+      after.answerOlder(undefined, olderPage([RENAME_ITEM]), Deferred.await(answered));
+
+      const paging = yield* Effect.forkChild(
+        after.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: WORKSPACE_ID }),
+      );
+
+      yield* settled;
+      deliverItems(after.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(paging);
+
+      assert.deepEqual(olderTold(after.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id, STANDUP_ITEM.id],
+        kept: true,
+      });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an item that leaves the live set with its task out of the member's reach is never drawn among the older items, whether the task list or the items read learns of it first",
+  () =>
+    Effect.gen(function* () {
+      const lost = new Set<string>();
+      const moves = yield* Queue.unbounded<void>();
+
+      const harness = yield* subject({
+        reaches: { ...REACHES_ALL, task: (taskId) => !lost.has(taskId) },
+        taskListMoves: Effect.succeed(Stream.fromQueue(moves)),
+      });
+
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [
+          stampOf(ITEM, TASK_ID),
+          stampOf(DEMO_ITEM, OLDER_TASK_ID),
+          stampOf(RETRO_ITEM, OLDER_TASK_ID),
+        ],
+        [ITEM, DEMO_ITEM, RETRO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(RETRO_ITEM, OLDER_TASK_ID)],
+        [ITEM, RETRO_ITEM],
+      );
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [DEMO_ITEM.id]);
+
+      lost.add(OLDER_TASK_ID);
+      yield* Queue.offer(moves, undefined);
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, []);
+    }),
+);
+
+it.effect(
+  "an older item is settled only by its own workspace's older pages, stays while its workspace is in reach though its task left the list, and is let go once that workspace leaves reach, whichever workspace the feed pages",
+  () =>
+    Effect.gen(function* () {
+      const lost = new Set<string>();
+      const moves = yield* Queue.unbounded<void>();
+
+      const harness = yield* subject({
+        reaches: {
+          workspace: (workspaceId) => !lost.has(workspaceId),
+          task: () => false,
+          agent: () => false,
+        },
+        itemHome: (row) => (row.id === DEMO_ITEM.id ? "workspace-design" : "workspace-personal"),
+        taskListMoves: Effect.succeed(Stream.fromQueue(moves)),
+      });
+
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [DEMO_ITEM.id]);
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-personal" });
+
+      assert.deepEqual(
+        olderTold(harness.olderItems().at(-1)).ids,
+        [RENAME_ITEM.id, DEMO_ITEM.id],
+        "a page of another workspace never settles the demoted item",
+      );
+
+      harness.answerOlder(undefined, olderPage([]), Effect.never);
+
+      const paging = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" }),
+      );
+
+      yield* settled;
+      lost.add("workspace-personal");
+      yield* Queue.offer(moves, undefined);
+      yield* settled;
+
+      assert.deepEqual(
+        olderTold(harness.olderItems().at(-1)).ids,
+        [DEMO_ITEM.id],
+        "a workspace that leaves reach takes the older items an earlier page drew",
+      );
+
+      yield* Fiber.interrupt(paging);
+    }),
+);
+
+it.effect(
+  "an older item that comes back into the live set no longer waits on an older page, so an older page that cannot reach it leaves the older items confirmed",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), { ids: [DEMO_ITEM.id], kept: true });
+
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* nextPoll;
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), { ids: [], kept: false });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+it.effect(
+  "an item that leaves the live set while only every workspace's older items were paged is settled by their next read, though its own workspace's first page never landed",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ itemHome: () => "workspace-design" });
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* settled;
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+it.effect(
+  "an item waiting on an older page goes back to every workspace's older items when its own workspace's first page fails, so their next page settles it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ itemHome: () => "workspace-design" });
+      harness.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        harness.live,
+        [stampOf(ITEM, TASK_ID), stampOf(DEMO_ITEM, OLDER_TASK_ID)],
+        [ITEM, DEMO_ITEM],
+      );
+      yield* harness.open;
+      yield* settled;
+
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)), {
+        ids: [RENAME_ITEM.id],
+        kept: false,
+      });
+    }),
+);
+
+function olderUnread(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (Array.isArray(items) ? items : []).map((item) =>
+    isRecord(item) ? item.unread : undefined,
+  );
+}
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an item read while it leaves the live set is drawn among the older items as read once the read is confirmed (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-demoted-read-");
+      const launch = yield* keptLaunch(root, { keeping: () => keeping });
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        launch.live,
+        [stampOf(ITEM, TASK_ID), stampOf(unread, OLDER_TASK_ID)],
+        [ITEM, unread],
+      );
+      yield* launch.open;
+      yield* settled;
+
+      launch.leaveWritesUnanswered(true);
+
+      const marked = yield* Effect.forkChild(
+        launch.acts.AGENTS_INBOX_READ_STATE({ itemId: unread.id, unread: false }),
+      );
+
+      yield* settled;
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+
+      launch.leaveWritesUnanswered(false);
+      yield* launch.pool.resend;
+      yield* Fiber.join(marked);
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
+  "an unread item a later read answers gone, as one read on another device is, is drawn among the older items as read (%s keeping)",
+  (keeping) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-read-elsewhere-");
+      const launch = yield* keptLaunch(root, { keeping: () => keeping });
+      const unread: InboxItem = { ...DEMO_ITEM, unread: true };
+      launch.sealItems(LIVE_ANSWERED);
+      deliverItems(
+        launch.live,
+        [stampOf(ITEM, TASK_ID), stampOf(unread, OLDER_TASK_ID)],
+        [ITEM, unread],
+      );
+      yield* launch.open;
+      yield* settled;
+
+      deliverItems(launch.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* nextPoll;
+
+      assert.deepEqual(olderUnread(launch.olderItems().at(-1)), [false]);
+    }).pipe(Effect.provide(keptPlatform)),
 );
 
 function threadRow(root: string, latestSeq: number) {
@@ -2381,6 +2912,19 @@ function threadsDown(from: number, to: number): readonly (readonly [number, numb
   return Array.from({ length: from - to + 1 }, (_, at) => [from - at, from - at] as const);
 }
 
+const NEWEST_SEQ = 151;
+const NEWEST_BEFORE = NEWEST_SEQ - MANAGER_THREADS_PAGE + 1;
+const OLDER_BEFORE = NEWEST_SEQ - 2 * MANAGER_THREADS_PAGE + 1;
+const OLDER_ROOT = OLDER_BEFORE + 8;
+
+function newestThreads(top = NEWEST_SEQ) {
+  return threadsDown(top, top - MANAGER_THREADS_PAGE);
+}
+
+function olderThreads() {
+  return threadsDown(NEWEST_BEFORE - 1, OLDER_BEFORE - 1);
+}
+
 function toldThreads(harness: { readonly managerThreads: () => readonly AppManagerThreads[] }) {
   const page = harness.managerThreads().at(-1)?.["user-dana"]?.rows;
 
@@ -2392,23 +2936,28 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
 
-      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
-      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
+      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
 
-      harness.live.managerThreads.set(threadsRows([[60, 160], ...threadsDown(151, 102)]));
+      harness.live.managerThreads.set(
+        threadsRows([[OLDER_ROOT, NEWEST_SEQ + 9], ...threadsDown(NEWEST_SEQ, NEWEST_BEFORE)]),
+      );
       yield* nextPoll;
 
-      const stood = threadsDown(151, 52)
+      const stood = threadsDown(NEWEST_SEQ, OLDER_BEFORE)
         .map(([root]) => `root-${root}`)
-        .filter((root) => root !== "root-60");
+        .filter((root) => root !== `root-${OLDER_ROOT}`);
 
       assert.deepEqual(older, { landed: true });
-      assert.deepEqual(toldThreads(harness), { roots: ["root-60", ...stood], before: 52 });
+      assert.deepEqual(toldThreads(harness), {
+        roots: [`root-${OLDER_ROOT}`, ...stood],
+        before: OLDER_BEFORE,
+      });
     }),
 );
 
@@ -2427,24 +2976,31 @@ function threadRoots(from: number, to: number): readonly string[] {
   return threadsDown(from, to).map(([root]) => `root-${root}`);
 }
 
+const RELAUNCH_SEQ = 260;
+const RELAUNCH_BEFORE = RELAUNCH_SEQ - MANAGER_THREADS_PAGE + 1;
+const GAP_NEW_SEQ = RELAUNCH_SEQ - MANAGER_THREADS_PAGE - 10;
+const GAP_READ_ROOT = `root-${NEWEST_SEQ - 1}`;
+const GAP_REPLIED_ROOT = `root-${NEWEST_SEQ - 3}`;
+const GAP_DELETED_ROOT = `root-${NEWEST_SEQ - 5}`;
+
 function relaunchedPastKept() {
   return Effect.gen(function* () {
     const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
     const before = yield* threadsLaunch(stateRoot);
-    before.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
-    before.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+    before.live.managerThreads.set(threadsRows(newestThreads()));
+    before.live.managerThreadsOlder.set(threadsRows(olderThreads()));
 
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
         yield* settled;
-        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
       }),
     );
 
     yield* before.quit;
     const after = yield* threadsLaunch(stateRoot);
-    after.live.managerThreads.set(threadsRows(threadsDown(260, 210)));
+    after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ)));
     yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
     yield* settled;
     const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
@@ -2460,7 +3016,11 @@ function relaunchedPastKept() {
 function gapRows(
   edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
 ) {
-  const rows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 110)]);
+  const rows = threadsRows([
+    ...threadsDown(RELAUNCH_BEFORE - 1, GAP_NEW_SEQ),
+    ...threadsDown(NEWEST_SEQ, NEWEST_SEQ - MANAGER_THREADS_PAGE + 9),
+  ]);
+
   const threads = rows.threads.flatMap((thread) => edit(thread) ?? []);
   const roots = new Set(threads.map((thread) => thread.rootId));
 
@@ -2485,13 +3045,13 @@ it.effect(
 
       after.live.managerThreadsOlder.set(
         gapRows((thread) => {
-          if (thread.rootId === "root-120") return undefined;
+          if (thread.rootId === GAP_DELETED_ROOT) return undefined;
 
-          return thread.rootId === "root-140" ? { ...thread, unread: false } : thread;
+          return thread.rootId === GAP_READ_ROOT ? { ...thread, unread: false } : thread;
         }),
       );
 
-      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
 
       assert.deepEqual(
@@ -2499,20 +3059,26 @@ it.effect(
           keptRoots,
           joined,
           gap,
-          read: toldThread(after, "root-140")?.unread,
+          read: toldThread(after, GAP_READ_ROOT)?.unread,
           filled: toldThreads(after),
         },
         {
-          keptRoots: threadRoots(151, 52),
-          joined: { roots: [...threadRoots(260, 211), ...threadRoots(151, 52)], before: 211 },
+          keptRoots: threadRoots(NEWEST_SEQ, OLDER_BEFORE),
+          joined: {
+            roots: [
+              ...threadRoots(RELAUNCH_SEQ, RELAUNCH_BEFORE),
+              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE),
+            ],
+            before: RELAUNCH_BEFORE,
+          },
           gap: { landed: true },
           read: false,
           filled: {
             roots: [
-              ...threadRoots(260, 200),
-              ...threadRoots(151, 52).filter((root) => root !== "root-120"),
+              ...threadRoots(RELAUNCH_SEQ, GAP_NEW_SEQ),
+              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE).filter((root) => root !== GAP_DELETED_ROOT),
             ],
-            before: 52,
+            before: OLDER_BEFORE,
           },
         },
       );
@@ -2525,7 +3091,7 @@ it.effect(
     Effect.gen(function* () {
       const { after } = yield* relaunchedPastKept();
       after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === "root-130" ? undefined : thread)),
+        gapRows((thread) => (thread.rootId === GAP_REPLIED_ROOT ? undefined : thread)),
       );
       const liveRead = after.client.liveRead;
 
@@ -2533,14 +3099,14 @@ it.effect(
         params.before === undefined
           ? liveRead(read, params, poll)
           : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(400, 350)))),
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(newestThreads(400)))),
             ),
       );
 
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
 
-      assert.ok(toldThread(after, "root-130"));
+      assert.ok(toldThread(after, GAP_REPLIED_ROOT));
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2550,7 +3116,7 @@ it.effect(
     Effect.gen(function* () {
       const { after } = yield* relaunchedPastKept();
       after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === "root-120" ? undefined : thread)),
+        gapRows((thread) => (thread.rootId === GAP_DELETED_ROOT ? undefined : thread)),
       );
       const liveRead = after.client.liveRead;
 
@@ -2558,20 +3124,24 @@ it.effect(
         params.before === undefined
           ? liveRead(read, params, poll)
           : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(311, 261)))),
+              Effect.sync(() =>
+                after.live.managerThreads.set(
+                  threadsRows(newestThreads(RELAUNCH_SEQ + MANAGER_THREADS_PAGE + 1)),
+                ),
+              ),
             ),
       );
 
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
-      const pending = toldThread(after, "root-120") !== undefined;
+      const pending = toldThread(after, GAP_DELETED_ROOT) !== undefined;
       vi.restoreAllMocks();
-      after.live.managerThreadsOlder.set(threadsRows(threadsDown(261, 211)));
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 262 });
+      after.live.managerThreadsOlder.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_SEQ + 2 });
       yield* nextPoll;
 
       assert.deepEqual(
-        { pending, gone: toldThread(after, "root-120") === undefined },
+        { pending, gone: toldThread(after, GAP_DELETED_ROOT) === undefined },
         { pending: true, gone: true },
       );
     }).pipe(Effect.provide(localPlatform)),
@@ -2593,7 +3163,7 @@ it.effect(
       );
 
       const reading = yield* Effect.forkChild(
-        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 }),
+        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE }),
       );
 
       yield* settled;
@@ -2601,21 +3171,21 @@ it.effect(
       yield* after.acts.AGENTS_MARK_READ({
         agentId: AGENT_ID,
         readMark: READ_MARK.READ,
-        thread: "root-140",
+        thread: GAP_READ_ROOT,
       });
 
       yield* Deferred.succeed(opened, undefined);
       yield* Fiber.join(reading);
-      after.live.managerThreads.set(threadsRows(threadsDown(261, 211)));
+      after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
       yield* nextPoll;
 
-      assert.equal(toldThread(after, "root-140")?.unread, false);
+      assert.equal(toldThread(after, GAP_READ_ROOT)?.unread, false);
     }).pipe(Effect.provide(localPlatform)),
 );
 
 const MENTIONING_REPLY = {
-  ...rootRow("reply-60", 1000),
-  threadRoot: "root-60",
+  ...rootRow(`reply-${OLDER_ROOT}`, 1000),
+  threadRoot: `root-${OLDER_ROOT}`,
   text: "Ready when [@Dana](https://vespin.dev/stage/person/user-dana) is.",
   createdAt: NOW - 1000,
 };
@@ -2635,27 +3205,29 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
 
-      const older = threadsRows(threadsDown(101, 51));
+      const older = threadsRows(olderThreads());
 
       harness.live.managerThreadsOlder.set({
         threads: older.threads.map((thread) =>
-          thread.rootId === "root-60" ? { ...thread, replyCount: 1, mentionsUnread: true } : thread,
+          thread.rootId === MENTIONING_REPLY.threadRoot
+            ? { ...thread, replyCount: 1, mentionsUnread: true }
+            : thread,
         ),
         messages: [...older.messages, MENTIONING_REPLY],
       });
 
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
-      const mentioned = threadReasonOf(harness, "root-60");
-      const mark = { agentId: AGENT_ID, thread: "root-60" };
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const mentioned = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
+      const mark = { agentId: AGENT_ID, thread: MENTIONING_REPLY.threadRoot };
 
       yield* harness.acts.AGENTS_MARK_READ({ ...mark, readMark: READ_MARK.READ });
       yield* nextPoll;
-      const read = threadReasonOf(harness, "root-60");
+      const read = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
 
       yield* harness.acts.AGENTS_MARK_READ({
         ...mark,
@@ -2664,12 +3236,69 @@ it.effect(
       });
 
       yield* nextPoll;
-      const unread = threadReasonOf(harness, "root-60");
+      const unread = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
       const mention = FEED_NEED_WORDS[FEED_NEED.MENTION];
 
       assert.deepEqual(
         { mentioned, read, unread },
         { mentioned: mention, read: undefined, unread: mention },
+      );
+    }),
+);
+
+it.effect(
+  "a thread the newest page carried past its end for a mention stops saying so once a newer page leaves it out",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const newest = threadsRows(newestThreads());
+      const claimed = `root-${OLDER_ROOT}`;
+
+      const claiming = threadsRows(threadsDown(OLDER_ROOT, OLDER_ROOT)).threads.map((thread) => ({
+        ...thread,
+        replyCount: 1,
+        mentionsUnread: true,
+      }));
+
+      harness.live.managerThreads.set({
+        threads: [...newest.threads, ...claiming],
+        messages: [...newest.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
+      });
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const mentioned = threadReasonOf(harness, claimed);
+      const older = threadsRows(olderThreads());
+
+      harness.live.managerThreadsOlder.set({
+        threads: older.threads.map((thread) =>
+          thread.rootId === claimed ? (claiming[0] ?? thread) : thread,
+        ),
+        messages: [...older.messages, MENTIONING_REPLY],
+      });
+
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const moved = threadsRows(newestThreads(NEWEST_SEQ + 1));
+
+      harness.live.managerThreads.set({
+        threads: [...moved.threads, ...claiming],
+        messages: [...moved.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
+      });
+
+      yield* nextPoll;
+      const scrolled = toldThreads(harness).roots;
+
+      harness.live.managerThreads.set(newest);
+      yield* nextPoll;
+      const read = threadReasonOf(harness, claimed);
+
+      assert.deepEqual(
+        { mentioned, scrolled, read },
+        {
+          mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION],
+          scrolled: threadRoots(NEWEST_SEQ + 1, OLDER_BEFORE),
+          read: undefined,
+        },
       );
     }),
 );
@@ -2951,26 +3580,26 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
-      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
 
       yield* harness.acts.AGENTS_MARK_READ({
         agentId: AGENT_ID,
         readMark: READ_MARK.READ,
-        thread: "root-60",
+        thread: `root-${OLDER_ROOT}`,
       });
 
-      harness.live.managerThreads.set(threadsRows(threadsDown(152, 102)));
+      harness.live.managerThreads.set(threadsRows(newestThreads(NEWEST_SEQ + 1)));
       yield* nextPoll;
 
       const thread = harness
         .managerThreads()
         .at(-1)
-        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === "root-60");
+        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === `root-${OLDER_ROOT}`);
 
       assert.equal(thread?.unread, false);
     }),

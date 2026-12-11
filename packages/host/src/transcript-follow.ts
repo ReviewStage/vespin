@@ -172,6 +172,7 @@ function digestOf(rows: AgentTranscriptLiveRows): string {
     launch: rows.launch ?? [],
     boot: rows.boot ?? [],
     calls: rows.calls ?? [],
+    reactions: rows.reactions ?? [],
     awaiting: rows.window
       .filter((row) => row.role === MESSAGE_ROLE.USER && row.turnStatus === null)
       .map(({ id }) => ({ id })),

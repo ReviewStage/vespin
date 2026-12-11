@@ -15,6 +15,7 @@ import { GITHUB_TOKEN_STATUS, pastedTokenHint } from "@repo/features/github-toke
 import type { McpClientsView } from "@repo/features/mcp-client-view";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import {
+  gatewayTokenHint,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
@@ -104,8 +105,8 @@ function placed<Row>(
 }
 
 function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<AppProviderKeyList> {
+  const { provider, kind, subscriptionId, add, baseUrl } = save;
   const hint = pastedKeyHint(save.key);
-  const { provider, kind, subscriptionId, add } = save;
   const at = made.now();
   const id = made.createId();
 
@@ -129,16 +130,17 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
 
       return {
         ...rows,
-        keys: placed(
-          rows.keys,
-          mine,
-          index(mine),
-          (was): AppSending<ProviderKeySummary> => ({
+        keys: placed(rows.keys, mine, index(mine), (was): AppSending<ProviderKeySummary> => {
+          const keptBaseUrl = (baseUrl === undefined ? was?.baseUrl : baseUrl) ?? undefined;
+
+          return {
             ...base,
+            hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
             id: was?.id ?? id,
             position: was?.position ?? lastPlace(rows, provider),
-          }),
-        ),
+            ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
+          };
+        }),
       };
     }
 

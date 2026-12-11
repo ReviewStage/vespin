@@ -13,6 +13,7 @@ export const SETTINGS_PAGE = {
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
+  MACHINES: "machines",
   CONNECTED_ACCOUNTS: "connected-accounts",
   MCP: "mcp",
   SKILLS: "skills",
@@ -55,6 +56,15 @@ export const SETTING_SIDE_EFFECT = {
 } as const;
 
 export type SettingSideEffectId = (typeof SETTING_SIDE_EFFECT)[keyof typeof SETTING_SIDE_EFFECT];
+
+export const SETTING_TIER = {
+  JUST_DO: "just-do",
+  ASK: "ask",
+  CLICK_ELSEWHERE: "click-elsewhere",
+  NEVER: "never",
+} as const;
+
+export type SettingTier = (typeof SETTING_TIER)[keyof typeof SETTING_TIER];
 
 export const SETTING_ROWS = {
   SCHEMA: "schema",
@@ -107,6 +117,7 @@ export interface AppSettingSchemaEntry<
   readonly order: number;
   readonly resetScope?: SettingsResetScope | undefined;
   readonly sideEffect: SettingSideEffectId;
+  readonly tier?: SettingTier | undefined;
   readonly rows: SettingRows;
   readonly ids: readonly Id[];
   readonly describe: (

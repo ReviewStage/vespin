@@ -517,6 +517,17 @@ export function runnerSandboxApi() {
 
     if (rest === "fs/mkdir") return Response.json({});
 
+    if (rest === "extend-timeout") {
+      const extended = sandboxes.find(
+        (each) => !each.deleted && each.currentSessionId === sessionId,
+      );
+
+      assert.ok(extended !== undefined, `an extension of no session: ${sessionId}`);
+      extended.timeout += (await body()).duration;
+
+      return Response.json(sessionAnswered({ id: sessionId, status: "running" }));
+    }
+
     if (rest === "cmd") {
       const asked = await body();
 

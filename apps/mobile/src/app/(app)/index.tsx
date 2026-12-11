@@ -6,6 +6,7 @@ import {
   launchPillField,
   launchPullRequest,
   launchSharePage,
+  launchSwipeCard,
 } from "../../host/launch-arguments.js";
 import { useSplashKept } from "../../splash.js";
 
@@ -13,10 +14,14 @@ const PILL_FIELD_ROUTE = "/pill-field";
 
 const SHARE_PAGE_ROUTE = "/share-page";
 
+const SWIPE_CARD_ROUTE = "/swipe-card";
+
 function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
 
   if (launchSharePage()) return SHARE_PAGE_ROUTE;
+
+  if (launchSwipeCard()) return SWIPE_CARD_ROUTE;
   const agent = launchAgent();
 
   if (agent === undefined) return undefined;

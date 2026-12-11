@@ -33,7 +33,7 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertNotVisible: "Inbox"
+      - assertNotVisible: "Activity"
 - assertNotVisible: "Recorded the invite flow"
 - takeScreenshot: inbox-off-tasks
 - runFlow:
@@ -70,7 +70,7 @@ env:
 - extendedWaitUntil:
     visible: "Invite email copy"
     timeout: 15000
-- assertNotVisible: "Inbox"
+- assertNotVisible: "Activity"
 - assertNotVisible: "Recorded the invite flow"
 - takeScreenshot: inbox-off-search
 - stopApp

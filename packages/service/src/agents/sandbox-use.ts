@@ -27,7 +27,7 @@ const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
 } as const;
 
-const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_LEASE_TTL, 2);
+const RUNNING_TURN_LEASE_TTL = Duration.times(SANDBOX_LEASE_TTL, 2);
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -56,14 +56,6 @@ export const recordedSandboxOpen = (
 
 const recordedSandboxUse = (sandboxName: string): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
-
-export const touchedAgentSandbox = (
-  sandboxName: string,
-): Effect.Effect<void, SandboxError, Sandbox | DatabaseServices> =>
-  Effect.andThen(
-    Effect.flatMap(Sandbox, (sandbox) => sandbox.touch(sandboxName)),
-    recordedSandboxUse(sandboxName),
-  );
 
 export const touchAgentSandbox = (
   sandboxName: string,
@@ -104,7 +96,7 @@ export const touchRunningTurnSandbox = (
     );
 
     const until = Option.map(deadline, (at) =>
-      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_KEEP_UP)),
+      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_LEASE_TTL)),
     );
 
     yield* touchAgentSandbox(sandboxName, Option.getOrUndefined(until));
@@ -178,6 +170,16 @@ export const recordedSandboxBeat = (
     );
 
     if (written) yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+  });
+
+export const touchedHeldSandbox = (
+  sandboxName: string,
+  beat: AgentSandboxBeat,
+): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    yield* loggedIfFailed(Effect.asVoid(recordAgentSandboxBeat(sandboxName, beat, new Date(now))));
+    yield* touchAgentSandbox(sandboxName);
   });
 
 export const recordedSandboxBeatReleased = (

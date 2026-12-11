@@ -3,6 +3,7 @@ import {
   type InboxAnswers,
   type InboxMessageAuthor,
   type InboxReadAsk,
+  type InboxSlackAuthor,
 } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -58,17 +59,11 @@ export const inboxMessage = pgTable(
     answers: jsonb("answers").$type<InboxAnswers>(),
     addresseeId: text("addressee_id").references(() => user.id, { onDelete: "set null" }),
     clientKey: text("client_key"),
-    slackDm: jsonb("slack_dm").$type<{
-      readonly channel: string;
-      readonly ts: string;
-      readonly to?: string;
-      readonly thread?: string;
-      readonly settled?: boolean;
-    }>(),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "cascade" }),
     chatId: text("chat_id"),
     seq: bigint("seq", { mode: "number" }).generatedByDefaultAsIdentity().notNull(),
     authorName: text("author_name"),
+    slackAuthor: jsonb("slack_author").$type<InboxSlackAuthor>(),
     attachments: jsonb("attachments")
       .$type<readonly ManagerChatAttachment[]>()
       .notNull()

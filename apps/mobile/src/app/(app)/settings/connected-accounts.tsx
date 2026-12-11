@@ -4,6 +4,7 @@ import {
   searchServers,
   serverGroups,
 } from "@repo/features/agent-servers-model";
+import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { loadingWords } from "@repo/features/words";
 import {
@@ -13,6 +14,7 @@ import {
   INTEGRATION_MARK_ASSET,
   ListSection,
   PUSH_ROW_GOES,
+  PushRow,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -77,6 +79,15 @@ export default function IntegrationsScreen() {
   const open = (connection: string) =>
     router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
 
+  const request = {
+    label: CONNECTION_REQUEST_WORDS.OPEN,
+    onPress: () =>
+      router.push({
+        pathname: SETTINGS_ROUTE.FEEDBACK,
+        params: { kind: FEEDBACK_KIND.CONNECTION },
+      }),
+  };
+
   const body =
     statuses.answer === undefined ? (
       statuses.readFailed ? (
@@ -90,9 +101,17 @@ export default function IntegrationsScreen() {
         <EmptyState title={READING} symbol={INTEGRATIONS_SYMBOL} loading />
       )
     ) : rows.length === 0 ? (
-      <EmptyState title={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED} symbol={INTEGRATIONS_SYMBOL} />
+      <EmptyState
+        title={INTEGRATIONS_PAGE_WORDS.NONE_OFFERED}
+        symbol={INTEGRATIONS_SYMBOL}
+        action={request}
+      />
     ) : found.length === 0 ? (
-      <EmptyState title={INTEGRATIONS_PAGE_WORDS.NO_MATCH(query)} symbol={GLYPH.SEARCH} />
+      <EmptyState
+        title={INTEGRATIONS_PAGE_WORDS.NO_MATCH(query)}
+        symbol={GLYPH.SEARCH}
+        action={request}
+      />
     ) : (
       <SettingsForm>
         {serverGroups(found).map((group) => (
@@ -112,6 +131,9 @@ export default function IntegrationsScreen() {
             )}
           </ListSection>
         ))}
+        <ListSection footer={CONNECTION_REQUEST_WORDS.LEAD}>
+          <PushRow label={request.label} goes={PUSH_ROW_GOES.PAGE} onPress={request.onPress} />
+        </ListSection>
       </SettingsForm>
     );
 

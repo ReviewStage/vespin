@@ -42,7 +42,6 @@ export interface StackedPointer {
   readonly y: number;
   readonly kind: AgentPointerKind;
   readonly move: string;
-  readonly shown: boolean;
 }
 
 export interface StackedApp {
@@ -142,13 +141,7 @@ function WindowFace({
           alt=""
         />
         {pointer === undefined ? null : (
-          <AgentPointer
-            x={pointer.x}
-            y={pointer.y}
-            kind={pointer.kind}
-            move={pointer.move}
-            shown={pointer.shown}
-          />
+          <AgentPointer x={pointer.x} y={pointer.y} kind={pointer.kind} move={pointer.move} shown />
         )}
       </>
     );

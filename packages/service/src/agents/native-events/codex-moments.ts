@@ -69,6 +69,8 @@ const PLAN_REASON_STATUS: ReadonlyMap<string, PlanStatus> = new Map([
 
 const PLAN_NOT_INCLUDED = "To use Codex with your ChatGPT plan, upgrade";
 
+const MODEL_NOT_IN_PLAN = "not supported when using Codex with a ChatGPT account";
+
 const SAFEGUARD_REFUSALS: ReadonlySet<string | undefined> = new Set([
   CODEX_ERROR_INFO.CYBER_POLICY,
   CODEX_ERROR_INFO.MISALIGNMENT_POLICY_VIOLATION,
@@ -572,6 +574,7 @@ function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
     case CODEX_ERROR_INFO.RATE_LIMIT_EXCEEDED:
     case CODEX_ERROR_INFO.FLEX_UNAVAILABLE:
     case CODEX_ERROR_INFO.SERVER_OVERLOADED:
+    case CODEX_ERROR_INFO.MODEL_NOT_FOUND:
     case CODEX_ERROR_INFO.CYBER_POLICY:
     case CODEX_ERROR_INFO.MISALIGNMENT_POLICY_VIOLATION:
     case CODEX_ERROR_INFO.TOO_MANY_DENIALS:
@@ -630,11 +633,20 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const plan = PLAN_REFUSAL_ORDER.find((status) => found.has(status));
   const kept = failure.slice(0, FAILURE_CHARS);
 
-  const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(
-    codexErrorKind(error?.codexErrorInfo),
-  )
+  const kind = codexErrorKind(error?.codexErrorInfo);
+
+  const planExcludesModel =
+    kind === CODEX_ERROR_INFO.MODEL_NOT_FOUND && said.includes(MODEL_NOT_IN_PLAN);
+
+  const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(kind)
     ? [{ kind: NATIVE_MOMENT.REFUSED, detail: kept }, { kind: NATIVE_MOMENT.RESULT }]
-    : [{ kind: NATIVE_MOMENT.RESULT, failure: kept }];
+    : [
+        {
+          kind: NATIVE_MOMENT.RESULT,
+          failure: kept,
+          ...(planExcludesModel ? { planExcludesModel } : undefined),
+        },
+      ];
 
   return [
     ...ended,

@@ -199,7 +199,8 @@
         "sidebar",
         "setup",
         "share-page",
-        "sign-in"
+        "sign-in",
+        "swipe-card"
       ]
     },
     {
@@ -239,7 +240,8 @@
         "transcript-open",
         "portrait-detail",
         "sidebar",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "swipe-card"
       ]
     },
     {
@@ -398,7 +400,17 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "sign-in"]
+      "flows": [
+        "inbox-feed",
+        "inbox-feed-large",
+        "inbox-feed-landing-focus",
+        "inbox-feed-inline-answer",
+        "sign-in"
+      ]
+    },
+    {
+      "paths": ["packages/host/src/fixture-inbox.ts"],
+      "flows": ["inbox-feed", "inbox-feed-landing-focus", "inbox-feed-inline-answer", "activity"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
@@ -417,7 +429,6 @@
       "paths": [
         "apps/mobile/src/later/",
         "apps/mobile/src/screens/later-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
         "packages/ui-native/src/later-row.tsx"
       ],
       "flows": ["later", "message-reminder"]
@@ -433,6 +444,16 @@
       ],
       "flows": ["asks", "answer", "held-ask"]
     },
+    {
+      "paths": [
+        "apps/mobile/src/inbox/setup-cards.tsx",
+        "apps/mobile/src/inbox/use-setup-settings.ts",
+        "packages/ui-native/src/setup-card.tsx",
+        "packages/features/src/setup-card-model.ts",
+        "packages/host/src/fixture-setup-cards.ts"
+      ],
+      "flows": ["setup-cards"]
+    },
     { "paths": ["apps/mobile/src/inbox/undelivered.ts"], "flows": ["agent-not-delivered"] },
 
     {
@@ -441,7 +462,8 @@
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
-        "packages/ui-native/src/task-row"
+        "packages/ui-native/src/task-row",
+        "packages/ui-native/src/home-tiles.tsx"
       ],
       "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
@@ -579,6 +601,13 @@
       ]
     },
     {
+      "paths": [
+        "apps/mobile/src/agents/use-chat-edit-history.tsx",
+        "packages/ui-native/src/edit-history-sheet.tsx"
+      ],
+      "flows": ["chat-edit-history"]
+    },
+    {
       "paths": ["packages/ui-native/src/chat-reaction-offers.tsx"],
       "flows": ["item-thread-react", "managers"]
     },
@@ -586,6 +615,7 @@
       "paths": ["packages/ui-native/src/transcript.tsx", "patches/@shopify__flash-list"],
       "flows": [
         "agent",
+        "chat-edit-history",
         "agent-description",
         "transcript-open",
         "transcript-switch",
@@ -701,6 +731,15 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": [
+        "apps/mobile/modules/swipe-card/",
+        "apps/mobile/src/screens/swipe-card-screen.tsx",
+        "apps/mobile/src/app/(app)/swipe-card.tsx",
+        "packages/ui-native/src/swipe-card"
+      ],
+      "flows": ["swipe-card"]
+    },
+    {
       "paths": ["apps/mobile/modules/pill-field/ios/"],
       "flows": ["pill-field", "compose", "mention-list", "description-edit"]
     },
@@ -791,7 +830,13 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": ["home-first-read", "lists-new-above", "inbox-feed", "manager-chat-new-below"]
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "manager-chat-new-below"
+      ]
     },
     {
       "paths": [
@@ -905,7 +950,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "home-first-read"]
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
     },
     {
       "paths": [
@@ -933,6 +978,7 @@
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
+        "inbox-feed-landing-focus",
         "share-page",
         "sidebar",
         "skeleton",
@@ -947,6 +993,18 @@
         "packages/ui-native/src/bar-"
       ],
       "flows": ["large-titles", "lists-new-above"]
+    },
+    {
+      "paths": ["apps/mobile/modules/native-interactions/ios/RowMenu.swift"],
+      "flows": [
+        "managers",
+        "message-menu",
+        "parent-row-menu",
+        "inbox-feed",
+        "skeleton",
+        "navigation",
+        "transcript-open"
+      ]
     },
     {
       "paths": [

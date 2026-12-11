@@ -18,6 +18,11 @@ export const RUNNER_ENV = {
   CURSOR_API_KEY: "CURSOR_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   PLACE: "APP_RUNNER_PLACE",
+  GATEWAY: "APP_RUNNER_GATEWAY",
+} as const;
+
+export const RUNNER_GATEWAY = {
+  HANDED: "handed",
 } as const;
 
 export const PROVIDER_CREDENTIALS = [
@@ -824,6 +829,7 @@ export const CODEX_ERROR_INFO = {
   RATE_LIMIT_EXCEEDED: "rateLimitExceeded",
   FLEX_UNAVAILABLE: "flexUnavailable",
   SERVER_OVERLOADED: "serverOverloaded",
+  MODEL_NOT_FOUND: "modelNotFound",
   CYBER_POLICY: "cyberPolicy",
   MISALIGNMENT_POLICY_VIOLATION: "misalignmentPolicyViolation",
   TOO_MANY_DENIALS: "tooManyDenials",

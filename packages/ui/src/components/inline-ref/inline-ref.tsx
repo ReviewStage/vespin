@@ -10,12 +10,19 @@ import {
   useRef,
 } from "react";
 import { middlePressOf } from "../../middle-press.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { INLINE_REF_FIT, type InlineRefFit, useInlineRefFit } from "./inline-ref-fit.js";
+import {
+  INLINE_REF_FIT,
+  type InlineRefFit,
+  InlineRefStillScope,
+  useInlineRefFit,
+  useInlineRefStill,
+} from "./inline-ref-fit.js";
 
 export const INLINE_REF_LOOK = {
   LINK: "link",
@@ -74,6 +81,7 @@ interface InlineRefFace {
   mark?: WordsMark | undefined;
   kind?: string | undefined;
   label: string;
+  drawnLabel?: ReactNode;
   name?: InlineRefName;
   labelHidden?: boolean;
   state?: ReactNode;
@@ -274,12 +282,13 @@ function InlineRefRoot({
   mark,
   kind,
   label,
+  drawnLabel,
   name = INLINE_REF_NAME.NAME,
   labelHidden = false,
   state,
   heard,
   gone = false,
-  onPress,
+  onPress: ownPress,
   pressLabel,
   linkHref,
   leaves = false,
@@ -290,6 +299,7 @@ function InlineRefRoot({
   DataAttributes & {
     carded: boolean;
   }): React.JSX.Element {
+  const onPress = useInlineRefStill() ? undefined : ownPress;
   const linkAddress = useLinkAddress(linkHref);
   const scoped = useInlineRefFit(ownFit);
   const fit = name === INLINE_REF_NAME.WHOLE ? INLINE_REF_FIT.LINE : scoped;
@@ -297,8 +307,20 @@ function InlineRefRoot({
   const pressable = onPress !== undefined;
   const leaving = pressable && leaves && linkHref !== undefined;
   const stated = !(state === undefined || state === null || labelHidden);
-  const labelClassName = labelClass({ look, fit, name, gone, pressable });
+  const labelClassName = `${labelClass({ look, fit, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
+
+  const words =
+    drawnLabel === undefined ? (
+      <MarkedWords words={label} mark={mark} />
+    ) : (
+      <>
+        <span className="ui-visually-hidden">{label}</span>
+        <span inert aria-hidden="true">
+          <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
+        </span>
+      </>
+    );
 
   const face = (
     <>
@@ -322,7 +344,7 @@ function InlineRefRoot({
           end={ONE_LINE_END.FADE}
           words={label}
         >
-          <MarkedWords words={label} mark={mark} />
+          {words}
         </ClippedLine>
       ) : (
         <Text
@@ -335,7 +357,7 @@ function InlineRefRoot({
           {name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.LINE ? (
             <bdi>{label}</bdi>
           ) : (
-            <MarkedWords words={label} mark={mark} />
+            words
           )}
         </Text>
       )}

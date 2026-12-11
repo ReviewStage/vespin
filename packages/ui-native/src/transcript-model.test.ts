@@ -7,12 +7,18 @@ import {
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
   managerChatItems,
   managerThreadItems,
+  NO_TOGGLES,
+  sentByAgentIds,
+  shownMediaIds,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
+  transcriptItems,
 } from "./transcript-model.js";
 
 const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
@@ -273,6 +279,24 @@ describe("a Manager's chat parted by day", () => {
   });
 });
 
+describe("the Slack chip on a Manager's chat message", () => {
+  it("links a message posted to Slack to its own Slack copy, and marks one written in Slack", () => {
+    const posted = "https://slack.com/archives/C0001/p1764000000000200";
+
+    const rows = rowsOf([
+      { ...said(3), slackWritten: true },
+      { ...said(2), slackMessageUrl: posted },
+      said(1),
+    ]);
+
+    expect(rows.map((row) => (row.kind === TRANSCRIPT_ITEM.SAID ? row.slack : null))).toEqual([
+      undefined,
+      { address: posted },
+      { address: undefined },
+    ]);
+  });
+});
+
 describe("a member's picture in a Manager's chat", () => {
   it("reserves its box from the size it was kept at", () => {
     const message: ManagerChatLiveMessage = {
@@ -387,5 +411,58 @@ describe("a Manager's thread on an ask a member resolved", () => {
           : [],
       ),
     ).toEqual([{ name: "Someone", sender: "Someone" }]);
+  });
+});
+
+describe("a Manager's message with words and pictures", () => {
+  it("reads every picture it places in its words", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "Before:\n\nAfter:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9, at: 7 },
+        { id: "p2", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+      ],
+    };
+
+    expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("a message another agent sent into an agent's transcript", () => {
+  it("names the sending agent and its harness, so its row wears that agent's own face", () => {
+    const sender = "8d1f2c3b-4a5e-4f60-9a7b-1c2d3e4f5a6b";
+
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Arm it and let it merge on green." }],
+          sentBy: {
+            name: "Bug Fixer",
+            agent: true,
+            agentId: sender,
+            model: "anthropic/claude-opus-5.5",
+          },
+          sentAt: 1_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    );
+
+    const said = items.find((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+
+    expect(said?.kind === TRANSCRIPT_ITEM.SAID ? said.agent : undefined).toEqual({
+      agentId: sender,
+      harness: MODEL_PROVIDER.ANTHROPIC,
+    });
+    expect(sentByAgentIds(items)).toEqual([sender]);
   });
 });

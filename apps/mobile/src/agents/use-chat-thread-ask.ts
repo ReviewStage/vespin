@@ -1,6 +1,6 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { knownAsk, readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskMessage, chatAskOf } from "@repo/features/manager-chat-ask";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
@@ -16,6 +16,7 @@ function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   return (
     row.status === INBOX_STATUS.OPEN &&
     asking !== undefined &&
+    asking.ask.type !== INBOX_ASK.SETUP &&
     knownAsk(asking.ask) &&
     readersItem(row, readerId)
   );

@@ -1,10 +1,11 @@
+import { notOnHostYetWords } from "@repo/features/agent-failure-words";
 import {
   type AgentFork,
   FORK_WORDS,
   forksOf,
   messageOpening,
 } from "@repo/features/agent-fork-model";
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, MessageAttachment } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
@@ -39,9 +40,10 @@ interface ForkDoors {
   readonly forkedTo: (messageId: string) => readonly ReactNode[];
   readonly onContinue?: ContinueDoor | undefined;
   readonly onSuggest?: SuggestDoor | undefined;
+  readonly unavailable?: string | undefined;
 }
 
-export type ContinueDoor = (words: string, attachments: readonly AgentAttachment[]) => void;
+export type ContinueDoor = (words: string, attachments: readonly MessageAttachment[]) => void;
 
 export type SuggestDoor = (
   suggestion: DraftSuggestion,
@@ -62,13 +64,19 @@ export function ForkProvider({
 }): React.JSX.Element {
   return (
     <ForkContext value={value}>
-      <ForkOfferedContext value={value?.onFork !== undefined}>{children}</ForkOfferedContext>
+      <ForkOfferedContext value={value?.onFork !== undefined || value?.unavailable !== undefined}>
+        {children}
+      </ForkOfferedContext>
     </ForkContext>
   );
 }
 
 export function useContinueDoor(): ContinueDoor | undefined {
   return useContext(ForkContext)?.onContinue;
+}
+
+export function useTakeoverUnavailable(): string | undefined {
+  return useContext(ForkContext)?.unavailable;
 }
 
 export function useSuggestDoor(): SuggestDoor | undefined {
@@ -110,12 +118,19 @@ function agentChip(
   );
 }
 
+function takeoverUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
+  if (agent.takeoverUnavailable !== true) return undefined;
+  const own = me !== undefined && agent.startedBy?.userId === me;
+
+  return notOnHostYetWords(own ? agent.mac?.name : undefined);
+}
+
 export function agentForkDoors(input: {
   agent: AgentSummary;
-  control: Pick<AgentsControl, "agents" | "archived">;
+  control: Pick<AgentsControl, "agents" | "archived" | "me">;
   onFork: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   onSuggest?: SuggestDoor | undefined;
   cards: TranscriptCards | undefined;
@@ -134,7 +149,9 @@ export function agentForkDoors(input: {
 
   const opens = (agentId: string) => listedIds.has(agentId);
   const drafts = agent.archivedAt === undefined;
-  const forkable = onFork !== undefined && drafts;
+  const unavailable = takeoverUnavailable(agent, control.me);
+  const takesOver = drafts && unavailable === undefined;
+  const forkable = onFork !== undefined && takesOver;
 
   const open =
     onOpenTarget === undefined
@@ -147,10 +164,11 @@ export function agentForkDoors(input: {
           onFork({ agentId: agent.id, messageId, opening: messageOpening(words) })
       : undefined,
     onContinue:
-      onContinue !== undefined && drafts
+      onContinue !== undefined && takesOver
         ? (words, attachments) => onContinue(agent.id, words, attachments)
         : undefined,
     onSuggest: drafts ? onSuggest : undefined,
+    unavailable: drafts ? unavailable : undefined,
     forkedTo: (messageId) =>
       (forks.get(messageId) ?? []).map((agentId) => (
         <Fragment key={agentId}>
@@ -177,9 +195,23 @@ export function ForkMessageAction({
   messageId: string;
   words: string;
 }): ReactNode {
-  const onFork = useContext(ForkContext)?.onFork;
+  const doors = useContext(ForkContext);
+  const onFork = doors?.onFork;
 
-  if (onFork === undefined) return null;
+  if (onFork === undefined) {
+    if (doors?.unavailable === undefined) return null;
+
+    return (
+      <MessageAction
+        label={FORK_WORDS.ACTION}
+        tooltip={`${FORK_WORDS.ACTION}: ${doors.unavailable}`}
+        disabled
+        onClick={() => undefined}
+      >
+        <SplitIcon />
+      </MessageAction>
+    );
+  }
 
   return (
     <MessageAction

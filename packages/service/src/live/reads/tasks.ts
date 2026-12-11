@@ -7,6 +7,7 @@ import {
   PULL_REQUEST_ARRAY_OF_AGENT,
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
+import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { agentWorksFor, agentWorksForSeenBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
@@ -66,12 +67,7 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import {
-  AGENT_KIND,
-  type AgentFailure,
-  CONTEXT_WINDOW,
-  type FromMessage,
-} from "@repo/features/agent-wire";
+import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
@@ -124,7 +120,6 @@ const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
 const manager = alias(agentTable, "manager");
-const fromManager = alias(agentTable, "from_manager");
 const subTask = alias(task, "sub_task");
 
 function subTaskCountOf(userId: string, finished: boolean): SQL<number> {
@@ -169,26 +164,6 @@ function followersColumnOf<Value>(
     .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId));
 
   return sql<Value[] | null>`array(${followers})`;
-}
-
-function fromMessageReachedBy(
-  userId: string,
-  fromMessage: typeof task.fromMessage | typeof agentTable.fromMessage,
-): SQL<FromMessage | null> {
-  const reached = exists(
-    queryBuilder
-      .select({ one: sql`1` })
-      .from(fromManager)
-      .where(
-        and(
-          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
-          eq(fromManager.kind, AGENT_KIND.MANAGER),
-          agentReachableBy(userId, fromManager),
-        ),
-      ),
-  );
-
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} else null end`;
 }
 
 function tasksStatement(userId: string, narrowed: SQL = sql`true`) {

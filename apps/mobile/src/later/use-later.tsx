@@ -103,7 +103,10 @@ export interface Later {
   readonly threadMenu: (item: LaterThread | InboxItem) => LaterMenu;
   readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
-  readonly rowMenu: (row: LaterShownRow) => readonly LongPressGroup[];
+  readonly rowMenu: (
+    row: LaterShownRow,
+    onOpen: (row: LaterShownRow) => void,
+  ) => readonly LongPressGroup[];
   readonly rowSwipes: (row: LaterShownRow) => {
     readonly leading: readonly LaterMenu[];
     readonly trailing: readonly RowAction[];
@@ -111,17 +114,28 @@ export interface Later {
   readonly sheet: ReactNode;
 }
 
-export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
+function useAccountLater() {
   const acts = useHostActs();
-  const write = useWrite();
-  const now = useMinute();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = account === undefined ? undefined : signedInAccountId(account);
-  const { menuOf, sheet } = useLaterPick();
 
   useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
 
-  const held = useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+  return useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+}
+
+export function useLaterRows(): readonly LaterShownRow[] | undefined {
+  const all = heldValue(useAccountLater());
+
+  return useMemo(() => all?.filter(knownRow), [all]);
+}
+
+export function useLater(): Later {
+  const acts = useHostActs();
+  const write = useWrite();
+  const now = useMinute();
+  const { menuOf, sheet } = useLaterPick();
+  const held = useAccountLater();
   const all = heldValue(held);
   const rows = useMemo(() => all?.filter(knownRow) ?? NO_ROWS, [all]);
 
@@ -260,20 +274,16 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
             }
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
-      rowMenu: (row) => [
+      rowMenu: (row, onOpen) => [
         [rowTimes(row)],
         [
-          ...(onOpen === undefined
-            ? []
-            : [
-                {
-                  label: VERB.OPEN,
-                  heard: VERB.OPEN,
-                  symbol: GLYPH.OPEN,
-                  tone: ROW_ACTION_TONE.NEUTRAL,
-                  onPress: () => onOpen(row),
-                },
-              ]),
+          {
+            label: VERB.OPEN,
+            heard: VERB.OPEN,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: () => onOpen(row),
+          },
           removeAct(row, ROW_ACTION_TONE.NEUTRAL),
         ],
       ],
@@ -283,17 +293,5 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       }),
       sheet,
     };
-  }, [
-    rows,
-    held.standing,
-    acts,
-    laterOn,
-    laterMenu,
-    rowTimes,
-    removeRow,
-    removeAct,
-    now,
-    onOpen,
-    sheet,
-  ]);
+  }, [rows, held.standing, acts, laterOn, laterMenu, rowTimes, removeRow, removeAct, now, sheet]);
 }

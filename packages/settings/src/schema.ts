@@ -86,6 +86,7 @@ import {
 import {
   SETTING_SECTION,
   SETTING_SIDE_EFFECT,
+  SETTING_TIER,
   SETTINGS_PAGE,
   SETTINGS_RESET_SCOPE,
   type SettingsVisibility,
@@ -106,12 +107,14 @@ import { isZoomPercent, ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
 export {
   SETTING_SECTION,
   SETTING_SIDE_EFFECT,
+  SETTING_TIER,
   SETTINGS_PAGE,
   SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
   type SettingsPage,
   type SettingsResetScope,
+  type SettingTier,
 } from "./schema-types.js";
 
 export { APP_SETTING_ID, isAppSettingId };
@@ -182,6 +185,7 @@ export const APP_SETTING_SCHEMA = {
     order: 5,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   zoom: choiceSetting({
     field: "zoom",
@@ -197,6 +201,7 @@ export const APP_SETTING_SCHEMA = {
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     visible: desktopAppDrawn,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   openAtLogin: toggleSetting({
     field: "openAtLogin",
@@ -207,6 +212,7 @@ export const APP_SETTING_SCHEMA = {
     order: 1,
     visible: desktopAppDrawn,
     sideEffect: SETTING_SIDE_EFFECT.LOGIN_ITEM,
+    tier: SETTING_TIER.JUST_DO,
   }),
   macCommands: choiceSetting({
     field: "macCommands",
@@ -221,6 +227,7 @@ export const APP_SETTING_SCHEMA = {
     order: 2,
     visible: () => false,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.ASK,
   }),
   computerUse: toggleSetting({
     field: "computerUse",
@@ -232,6 +239,7 @@ export const APP_SETTING_SCHEMA = {
     order: 3,
     visible: () => false,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.ASK,
   }),
   computerUseApps: hiddenSetting({
     field: "computerUseApps",
@@ -258,6 +266,7 @@ export const APP_SETTING_SCHEMA = {
     order: 3,
     visible: desktopAppDrawn,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   voice: choiceSetting({
     field: "voice",
@@ -276,6 +285,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.VOICE,
     order: 30,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   linkOpen: choiceSetting({
@@ -291,6 +301,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 300,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   pullRequestOpen: choiceSetting({
@@ -306,6 +317,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 302,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   openNewTask: toggleSetting({
@@ -332,6 +344,7 @@ export const APP_SETTING_SCHEMA = {
     order: 310,
     visible: accountDrawn,
     sideEffect: SETTING_SIDE_EFFECT.USAGE_DATA,
+    tier: SETTING_TIER.ASK,
   }),
   preferBuiltInMicrophone: toggleSetting({
     field: "preferBuiltInMicrophone",
@@ -342,6 +355,7 @@ export const APP_SETTING_SCHEMA = {
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: microphoneRouteDrawn,
   }),
   agentEnter: choiceSetting({
@@ -361,6 +375,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.AGENTS,
     order: 400,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   commitAuthor: choiceSetting({
@@ -381,6 +396,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.AGENTS,
     order: 450,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   agentPermissionMode: choiceSetting({
@@ -397,6 +413,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.NEW_AGENTS,
     order: 100,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
   soundWhen: choiceSetting({
@@ -412,6 +429,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 500,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   completionSound: choiceSetting({
@@ -427,6 +445,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 510,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
       view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
   }),
@@ -444,6 +463,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 515,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: (view) =>
       view.accountDrawn && (view.settings.soundWhen ?? SOUND_WHEN.OFF) !== SOUND_WHEN.OFF,
   }),
@@ -456,6 +476,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.NOTIFICATIONS,
     order: 520,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   setupFinished: accountToggleSetting({
@@ -525,6 +546,7 @@ export const APP_SETTING_SCHEMA = {
     section: SETTING_SECTION.GENERAL,
     order: 306,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
   }),
   lineNumbers: accountToggleSetting({
@@ -537,6 +559,7 @@ export const APP_SETTING_SCHEMA = {
     order: 225,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   wordWrap: accountToggleSetting({
     field: "wordWrap",
@@ -548,6 +571,7 @@ export const APP_SETTING_SCHEMA = {
     order: 220,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffLayout: choiceSetting({
     field: "diffLayout",
@@ -563,6 +587,7 @@ export const APP_SETTING_SCHEMA = {
     order: 200,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffIndicators: choiceSetting({
     field: "diffIndicators",
@@ -578,6 +603,7 @@ export const APP_SETTING_SCHEMA = {
     order: 210,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   inlineDiff: choiceSetting({
     field: "inlineDiff",
@@ -593,6 +619,7 @@ export const APP_SETTING_SCHEMA = {
     order: 205,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffBackgrounds: accountToggleSetting({
     field: "diffBackgrounds",
@@ -604,6 +631,7 @@ export const APP_SETTING_SCHEMA = {
     order: 215,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffDarkTheme: choiceSetting({
     field: "diffDarkTheme",
@@ -620,6 +648,7 @@ export const APP_SETTING_SCHEMA = {
     order: 235,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffLightTheme: choiceSetting({
     field: "diffLightTheme",
@@ -636,6 +665,7 @@ export const APP_SETTING_SCHEMA = {
     order: 240,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffFont: choiceSetting({
     field: "diffFont",
@@ -651,6 +681,7 @@ export const APP_SETTING_SCHEMA = {
     order: 245,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffFontSize: choiceSetting({
     field: "diffFontSize",
@@ -666,6 +697,7 @@ export const APP_SETTING_SCHEMA = {
     order: 250,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffLineHeight: choiceSetting({
     field: "diffLineHeight",
@@ -681,6 +713,7 @@ export const APP_SETTING_SCHEMA = {
     order: 255,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffLigatures: accountToggleSetting({
     field: "diffLigatures",
@@ -692,6 +725,7 @@ export const APP_SETTING_SCHEMA = {
     order: 260,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
   diffMinimizeComments: accountToggleSetting({
     field: "diffMinimizeComments",
@@ -703,5 +737,6 @@ export const APP_SETTING_SCHEMA = {
     order: 230,
     resetScope: SETTINGS_RESET_SCOPE.APPEARANCE,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
   }),
 } as const;

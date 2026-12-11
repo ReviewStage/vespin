@@ -51,7 +51,9 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
-import { cardTitle } from "@repo/features/plain-words";
+import type { PendingPicture } from "@repo/features/picture-chips";
+import { storedTitle } from "@repo/features/plain-words";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -70,6 +72,7 @@ import {
   type ChoiceListLook,
   Composer,
   ComposerFoot,
+  ComposerInCard,
   cardChoice,
   cardFields,
   composerHead,
@@ -92,11 +95,12 @@ import {
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
 import { messageFiles } from "../inbox/message-files.js";
+import { SetupAskCard } from "../inbox/setup-cards.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
 import {
   type ThreadAnswer,
@@ -110,9 +114,11 @@ import {
   attachedFiles,
   dropPictures,
   PICKER_FAILED,
+  type PickedPictures,
   pickPictures,
   takePastedText,
   takePictures,
+  usePendingPictures,
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
@@ -234,6 +240,15 @@ export function threadAsking(
   answer: ThreadAnswer,
   doors: OptionMediaDoors,
 ): ThreadAsking | undefined {
+  const setup = setupThreadCard(item.thread ?? []);
+
+  if (setup !== undefined)
+    return {
+      messageId: setup.messageId,
+      head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
+      card: <SetupAskCard item={item} answer={answer} />,
+    };
+
   const asking = openAskOf(item.thread ?? []);
   const head = threadAskHead(item);
 
@@ -353,7 +368,7 @@ function AskControls({
     );
   }
 
-  if (ask.fields === undefined) return null;
+  if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
   const fields = cardFields(ask.fields, draft);
 
@@ -382,7 +397,7 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
       resolve={undefined}
     >
       <AskControls
-        title={cardTitle(answering.title)}
+        title={storedTitle(answering.title)}
         ask={ask}
         draft={draft}
         onDraft={answering.onDraft}
@@ -463,7 +478,7 @@ export function rowMessageParts(
       : new Map([[askedId, answeredAsk]]),
   );
 
-  const card = { title: cardTitle(item.title), links };
+  const card = { title: storedTitle(item.title), links };
 
   return thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
@@ -510,7 +525,7 @@ export function heldChatAsk(
   const card = (
     <HeldAskCard
       ask={shown}
-      title={cardTitle(row.title)}
+      title={storedTitle(row.title)}
       links={links}
       doors={doors}
       look={CHOICE_LIST_LOOK.BUTTONS}
@@ -528,7 +543,7 @@ export function heldChatAsk(
 
 function undeliveredWords(
   line: UndeliveredReply,
-  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk | undefined },
 ): string {
   const answers = line.answers;
 
@@ -542,7 +557,14 @@ function undeliveredWords(
     .join(" · ");
 }
 
-const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): string {
+  return undeliveredWords(line, {
+    id: openAskOf(item.thread ?? [])?.message.id,
+    ask: openAsk(item),
+  });
+}
+
+export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -573,7 +595,7 @@ export function InPlaceAsk({
   return (
     <OpenAskCard
       glyph={ASK_GLYPH[ask.type]}
-      title={cardTitle(item.title)}
+      title={storedTitle(item.title)}
       onOpen={onOpenThread}
       note={answer.note}
       replies={undelivered.lines.map((line) => (
@@ -641,6 +663,11 @@ export function HeldAskCard({
   );
 }
 
+const CARD_TEST_IDS = {
+  field: "feed-card-composer-field",
+  add: "feed-card-composer-attach",
+} as const;
+
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
 export function ThreadComposer({
@@ -649,6 +676,7 @@ export function ThreadComposer({
   agentName,
   inColumn,
   askInThread,
+  inCard,
   place,
   doors,
   replies,
@@ -664,6 +692,7 @@ export function ThreadComposer({
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
+  readonly inCard?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
@@ -673,15 +702,34 @@ export function ThreadComposer({
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
-  const take = (picked: Awaited<ReturnType<typeof pickPictures>>) => {
-    if (picked.length === 0) return;
-    let note: string | undefined;
-    onDraft((now) => {
-      const taken = takePictures(now.attachments, picked);
-      note = taken.note;
+  const reservations = usePendingPictures(answer.itemId);
+  const heldNames = useRef<readonly string[]>([]);
 
-      return { ...now, attachments: [...now.attachments, ...taken.files] };
-    });
+  useEffect(() => {
+    heldNames.current = draft.attachments.map((file) => file.name);
+  }, [draft.attachments]);
+
+  const reserve = (count: number) => reservations.reserve(heldNames.current, count);
+
+  const take = (picked: PickedPictures, reserved: readonly PendingPicture[]) => {
+    const still = new Set(reservations.waiting().map(({ id }) => id));
+
+    const named = reserved.flatMap(({ id, name }, index) =>
+      still.has(id) ? [{ name, base64: picked[index] }] : [],
+    );
+
+    let note: string | undefined;
+
+    if (named.length > 0) {
+      onDraft((now) => {
+        const taken = takePictures(now.attachments, named);
+        note = taken.note;
+
+        return { ...now, attachments: [...now.attachments, ...taken.files] };
+      });
+    }
+
+    reservations.settle(reserved.map(({ id }) => id));
     setPictureNote(note);
   };
 
@@ -692,18 +740,30 @@ export function ThreadComposer({
   };
 
   const attach = () => {
-    reading(pickPictures(draft.attachments.length))
-      .then(take)
+    let reserved: readonly PendingPicture[] = [];
+
+    reading(
+      pickPictures(draft.attachments.length + reservations.waiting().length, (count) => {
+        reserved = reserve(count);
+      }),
+    )
+      .then((picked) => take(picked, reserved))
       .catch((cause: unknown) => {
+        reservations.settle(reserved.map(({ id }) => id));
         console.error("The photo picker did not open.", cause);
         setPictureNote(PICKER_FAILED);
       });
   };
 
   const drop = (uris: readonly string[], unreadable: number) => {
+    const reserved = reserve(uris.length + unreadable);
+
     reading(dropPictures(uris, unreadable))
-      .then(take)
-      .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
+      .then((picked) => take(picked, reserved))
+      .catch((cause: unknown) => {
+        reservations.settle(reserved.map(({ id }) => id));
+        console.error("The dropped pictures were not read.", cause);
+      });
   };
 
   const pasteText = (words: string): boolean => {
@@ -716,11 +776,12 @@ export function ThreadComposer({
     return true;
   };
 
-  const detach = (name: string) => {
+  const detach = (id: string) => {
+    reservations.settle([id]);
     setPictureNote(undefined);
     onDraft((now) => ({
       ...now,
-      attachments: now.attachments.filter((file) => file.name !== name),
+      attachments: now.attachments.filter((file) => file.name !== id),
     }));
   };
 
@@ -730,7 +791,11 @@ export function ThreadComposer({
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
   const pills = useComposerPills(
-    { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
+    {
+      words: draft.note,
+      onWords: onNote,
+      pictures: { attached: pictures, pending: reservations.pending, detach },
+    },
     { ...place, agentId: item.agentId },
     place.taskId === undefined ? undefined : { taskId: place.taskId },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
@@ -783,6 +848,8 @@ export function ThreadComposer({
       ],
     },
   };
+
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
 

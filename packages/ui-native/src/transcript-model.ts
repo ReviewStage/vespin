@@ -9,6 +9,7 @@ import {
   compactedWords,
   connectionLostCaption,
   connectionLostWords,
+  folderFallbackWords,
   movedTo,
   movedWords,
   NEW_SESSION_WORDS,
@@ -75,6 +76,7 @@ import {
   sizeLabel,
 } from "@repo/features/attachment-model";
 import { carryOnLineWords } from "@repo/features/carry-on-words";
+import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import {
@@ -168,7 +170,9 @@ import {
   type DelegationView,
   delegationView,
   type SentWords,
+  type SetupResult,
   sentWords,
+  setupResultOf,
   shownPageVersion,
   TOOL_TARGET,
   type ToolCallView,
@@ -254,6 +258,7 @@ export const TRANSCRIPT_ITEM = {
   MEDIA: "media",
   PAGE: "page",
   PULL_REQUEST: "pull-request",
+  SETUP: "setup",
   GITHUB: "github",
   TODOS: "todos",
   CARRY_ON: "carry-on",
@@ -277,6 +282,7 @@ export const NOTICE_MARK = {
   COMPACTED: "compacted",
   NEW_SESSION: "new-session",
   MOVED: "moved",
+  FOLDER_FALLBACK: "folder-fallback",
   GOAL: "goal",
   GOAL_MET: "goal-met",
   GOAL_PAUSED: "goal-paused",
@@ -317,6 +323,7 @@ const TRANSCRIPT_PIECE = {
   LINE: "line",
   PAGE: "page",
   PULL_REQUEST: "pull-request",
+  SETUP: "setup",
   MEDIA: "media",
   FOOT: "foot",
   WORKING: "working",
@@ -435,6 +442,10 @@ export interface ChatInboxReply {
   readonly messageId: string;
 }
 
+export interface SlackMark {
+  readonly address: string | undefined;
+}
+
 export interface ChatThreadMark {
   readonly root: string;
   readonly replies: number;
@@ -442,6 +453,11 @@ export interface ChatThreadMark {
   readonly words: string;
   readonly reason?: ThreadReason | undefined;
   readonly last?: string | undefined;
+}
+
+interface SaidAgent {
+  readonly agentId: string | undefined;
+  readonly harness: ModelProvider | undefined;
 }
 
 export interface SaidHead {
@@ -487,18 +503,19 @@ export type TranscriptItem = {
       readonly files?: readonly SaidFile[] | undefined;
       readonly drawn?: string | undefined;
       readonly shown?: readonly ShownMedia[] | undefined;
+      readonly placed?: readonly ChatPiece<ShownMedia>[] | undefined;
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agent?: SaidAgent | undefined;
       readonly manager?: boolean | undefined;
       readonly chat?: boolean | undefined;
       readonly channel?: ChatSender | undefined;
       readonly thread?: ChatThreadMark | undefined;
-      readonly slackMirrored?: boolean | undefined;
-      readonly slackThreadUrl?: string | undefined;
+      readonly slack?: SlackMark | undefined;
       readonly inbox?: ChatInboxReply | undefined;
       readonly answer?: ChatAnswerShown | undefined;
-      readonly edited?: boolean | undefined;
+      readonly editedAt?: number | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
       readonly workShown?: boolean | undefined;
       readonly from?: readonly OriginPart[] | undefined;
@@ -637,6 +654,7 @@ export type TranscriptItem = {
       readonly additions: number | undefined;
       readonly deletions: number | undefined;
     }
+  | { readonly kind: typeof TRANSCRIPT_ITEM.SETUP; readonly result: SetupResult }
   | { readonly kind: typeof TRANSCRIPT_ITEM.NOTICE; readonly notice: TranscriptNotice }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.GAP;
@@ -944,6 +962,15 @@ function senderAddressOf(sentBy: AgentSender, reading: TranscriptReading): strin
   }
 }
 
+function saidAgentOf(sentBy: AgentSender | undefined): SaidAgent | undefined {
+  if (sentBy?.agent !== true) return undefined;
+
+  return {
+    agentId: sentBy.agentId,
+    harness: sentBy.model === undefined ? undefined : providerOf(sentBy.model),
+  };
+}
+
 const PICTURE_TYPES: ReadonlySet<string> = new Set([
   ...Object.values(PICTURE_TYPE),
   AGENT_ATTACHMENT_TYPE.GIF,
@@ -1216,6 +1243,7 @@ function saidItem(
         ? undefined
         : senderAddressOf(line.sentBy, reading),
     received: !own,
+    agent: started || own ? undefined : saidAgentOf(line.sentBy),
     from,
     head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
@@ -1856,6 +1884,12 @@ function noticeOf(
         mark: NOTICE_MARK.MOVED,
         words: movedWords(movedTo(part.mark, undefined)),
       };
+    case AGENT_PART.FOLDER_FALLBACK:
+      return {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.FOLDER_FALLBACK,
+        words: folderFallbackWords(part.notice),
+      };
     case AGENT_PART.CONNECTION_LOST:
       return {
         kind: TRANSCRIPT_NOTICE.CONNECTION_LOST,
@@ -1909,6 +1943,7 @@ function partItems(
     case AGENT_PART.COMPACTED:
     case AGENT_PART.SESSION_CLEARED:
     case AGENT_PART.AGENT_MOVED:
+    case AGENT_PART.FOLDER_FALLBACK:
     case AGENT_PART.CONNECTION_LOST:
     case AGENT_PART.GOAL:
     case AGENT_PART.USAGE_LIMIT:
@@ -2212,6 +2247,7 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.MEDIA,
   TRANSCRIPT_ITEM.PAGE,
   TRANSCRIPT_ITEM.PULL_REQUEST,
+  TRANSCRIPT_ITEM.SETUP,
   TRANSCRIPT_ITEM.TODOS,
   TRANSCRIPT_ITEM.CARRY_ON,
   TRANSCRIPT_ITEM.FOOT,
@@ -2549,6 +2585,18 @@ function chatFileChip(file: ManagerChatAttachment): MessageFileChip {
   };
 }
 
+function placedMedia(
+  text: string,
+  kept: readonly KeptChatFile[],
+  media: readonly ShownMedia[],
+): readonly ChatPiece<ShownMedia>[] {
+  return chatPieces(text, [...media.keys()], (index) => kept[index]?.at).map((piece) =>
+    piece.kind === CHAT_PIECE.WORDS
+      ? piece
+      : { ...piece, pictures: piece.pictures.flatMap((index) => media[index] ?? []) },
+  );
+}
+
 function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
   return files.map((file) => {
     const kind = shownKindOf(file.mediaType);
@@ -2645,19 +2693,38 @@ function chatSaidFiles(
 interface ChatWork {
   readonly shown: boolean | undefined;
   readonly items: readonly TranscriptItem[];
+  readonly setup: readonly TranscriptItem[];
 }
 
 function chatWork(line: ManagerChatLine, view: ManagerChatView, reading: ItemsReading): ChatWork {
   const { message } = line;
   const work = line.work === undefined ? [] : (view.work.get(line.work) ?? []);
 
-  if (work.length === 0) return { shown: undefined, items: [] };
+  if (work.length === 0) return { shown: undefined, items: [], setup: [] };
   const shown = foldTurned(reading.toggles, linePlace(message.id, message.id));
 
   return {
     shown,
     items: shown ? workItems(work, message.id, CHAT_WORK_PLACE.MESSAGE, false, reading) : [],
+    setup: chatSetupItems(message.id, work),
   };
+}
+
+function chatSetupItems(message: string, parts: readonly AgentPart[]): readonly TranscriptItem[] {
+  return parts.flatMap((part) => {
+    const result = part.kind === AGENT_PART.TOOL ? setupResultOf(part.output) : undefined;
+
+    if (result === undefined || part.kind !== AGENT_PART.TOOL) return [];
+
+    return [
+      {
+        place: pieceOf(linePlace(message, part.callId), TRANSCRIPT_PIECE.SETUP),
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.SETUP,
+        result,
+      },
+    ];
+  });
 }
 
 function chatSenderOf(
@@ -2763,6 +2830,14 @@ function threadMarkOf(
   };
 }
 
+function slackMarkOf(message: ManagerChatLiveMessage): SlackMark | undefined {
+  if (message.slackMirrored === true) return { address: message.slackThreadUrl };
+
+  if (message.slackMessageUrl !== undefined) return { address: message.slackMessageUrl };
+
+  return message.slackWritten === true ? { address: undefined } : undefined;
+}
+
 function chatLineItems(
   line: ManagerChatLine,
   view: ManagerChatView,
@@ -2784,9 +2859,8 @@ function chatLineItems(
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
-    slackMirrored: message.slackMirrored,
-    slackThreadUrl: message.slackThreadUrl,
-    edited: message.editedAt !== null,
+    slack: slackMarkOf(message),
+    editedAt: message.editedAt ?? undefined,
     reactions: message.reactions ?? [],
   } as const;
 
@@ -2809,21 +2883,25 @@ function chatLineItems(
   }
 
   const work = chatWork(line, view, reading);
-  const media = chatShownMedia(message.attachments.filter(keptChatFile));
+  const kept = message.attachments.filter(keptChatFile);
+  const media = chatShownMedia(kept);
   const carried = message.attachments.filter((file) => !keptChatFile(file));
+  const placed = text === "" || media.length === 0 ? undefined : placedMedia(text, kept, media);
 
   return [
     {
       ...said,
       ...answered,
       ...chatSaidFiles(text, carried),
-      shown: media.length === 0 ? undefined : media,
+      shown: media.length === 0 || placed !== undefined ? undefined : media,
+      placed,
       sender: undefined,
       received: true,
       manager: true,
       by: undefined,
       workShown: work.shown,
     },
+    ...work.setup,
     ...work.items,
   ];
 }
@@ -3300,6 +3378,17 @@ export function rowsNear(
   return items.slice(Math.max(0, Math.min(...places) - reach), Math.max(...places) + reach + 1);
 }
 
+function saidMedia(
+  item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
+): readonly ShownMedia[] {
+  return [
+    ...(item.shown ?? []),
+    ...(item.placed ?? []).flatMap((piece) =>
+      piece.kind === CHAT_PIECE.PICTURES ? piece.pictures : [],
+    ),
+  ];
+}
+
 function keptIds(media: readonly ShownMedia[]): readonly string[] {
   return media.flatMap(({ id }) => (id === undefined ? [] : [id]));
 }
@@ -3317,7 +3406,7 @@ export function shownPictureIds(items: readonly TranscriptItem[]): readonly stri
 
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
       return [
-        ...pictures(item.shown ?? []),
+        ...pictures(saidMedia(item)),
         ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
           ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
         ),
@@ -3335,10 +3424,22 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return recordings(item.media);
 
-    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(item.shown ?? []);
+    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(saidMedia(item));
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
+}
+
+export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {
+  return [
+    ...new Set(
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.agent?.agentId !== undefined
+          ? [item.agent.agentId]
+          : [],
+      ),
+    ),
+  ];
 }
 
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {
@@ -3351,7 +3452,7 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
 
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
       return [
-        ...keptIds(item.shown ?? []),
+        ...keptIds(saidMedia(item)),
         ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
           ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
         ),

@@ -7,6 +7,7 @@ import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
@@ -18,7 +19,7 @@ import { automation, automationRun } from "../schemas/automation.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/description-comment.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -209,6 +210,7 @@ export const agentApprovalSync = defineSyncTable(agentApproval, {
 });
 
 export const agentSandboxSync = defineSyncTable(agentSandboxTable, {
+  ignore: [agentSandboxTable.releaseAttemptedAt],
   topics: [
     { kind: TOPIC.AGENT, column: agentSandboxTable.agentId },
     {
@@ -243,6 +245,10 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+});
+
+export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
+  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -339,6 +345,7 @@ export const deviceSync = defineSyncTable(device, {
     device.agyExecutable,
     device.capabilities,
     device.setupFailure,
+    device.vmsUnavailable,
     device.updateFailure,
     device.secretHash,
     device.lastSeenAt,
@@ -534,6 +541,14 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
   ignore: [deviceAgentRequest.bytes],
 });
 
+const sandboxRequestSync = defineSyncTable(sandboxRequest, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: sandboxRequest.userId },
+    { kind: TOPIC.DEVICE, column: sandboxRequest.deviceId },
+  ],
+  ignore: [sandboxRequest.sealedArgs],
+});
+
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
   topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
   log: LOG.EVERY,
@@ -601,7 +616,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
-  ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
@@ -631,6 +645,7 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
     },
   ],
   log: LOG.EVERY,
+  logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
 export const attachmentSync = defineSyncTable(attachment, {
@@ -894,11 +909,13 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
+  agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
+  sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
   inboxItemSync,

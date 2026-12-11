@@ -5,6 +5,7 @@ import { MP4_TYPE } from "@repo/features/video-signature";
 import {
   type CommandAsk,
   ptyLinesOf,
+  SANDBOX_CAPABILITY,
   Sandbox,
   type SandboxRunning,
   type SandboxService,
@@ -19,6 +20,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Ref,
   Result,
@@ -48,6 +50,7 @@ import {
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { type SandboxPtyService, sandboxPtyOf } from "../sandbox-pty.js";
@@ -92,6 +95,7 @@ export const BROWSER_UNREACHABLE = {
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
+  UNSUPPORTED: "unsupported",
 } as const;
 
 export type BrowserUnreachableReason =
@@ -102,6 +106,7 @@ const UNREACHABLE_MESSAGE = {
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
+  [BROWSER_UNREACHABLE.UNSUPPORTED]: "the browser isn't available yet on the agent's machine",
 } as const satisfies Record<BrowserUnreachableReason, string>;
 
 export class BrowserUnreachable extends Data.TaggedError("BrowserUnreachable")<{
@@ -384,7 +389,16 @@ export function cdpOverBridge(
   return ownScope(
     Effect.gen(function* () {
       const target = yield* running;
-      const shell = yield* api.openInteractive(target).pipe(Effect.mapError(sandboxUnavailable));
+
+      const shell = yield* api
+        .openInteractive(target)
+        .pipe(
+          Effect.mapError((failure) =>
+            Predicate.isTagged(failure, "SandboxUnsupported")
+              ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+              : sandboxUnavailable(),
+          ),
+        );
 
       const socket = yield* pty
         .connect(shell)
@@ -417,6 +431,10 @@ export function cdpOverBridge(
       orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
     }),
   );
+}
+
+export function hostsNoBrowser(agent: SandboxedAgent): boolean {
+  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
 }
 
 export function agentBrowserOver(

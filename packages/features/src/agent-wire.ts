@@ -27,7 +27,12 @@ import {
 import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
-import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "./device-agent-wire.js";
+import { AUDIO_TYPE } from "./audio-signature.js";
+import {
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  deviceVmsUnavailableSchema,
+} from "./device-agent-wire.js";
 import { isStillGif } from "./gif-frames.js";
 import { agentServerNamed, agentServerNameSchema } from "./integration-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
@@ -44,6 +49,7 @@ import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
+import { MAX_MEDIA_FILE_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const AGENT_BOUNDS = {
   MAX_KEY_CHARS: 128,
@@ -168,6 +174,8 @@ export const fromMessageSchema = EffectSchema.Struct({
   agentId: EffectSchema.String,
   chatId: EffectSchema.String,
   how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
+  threadRoot: EffectSchema.optionalKey(EffectSchema.String),
+  requesterUserId: optionalReadingUnknown(EffectSchema.String),
 });
 
 export type FromMessage = typeof fromMessageSchema.Type;
@@ -196,6 +204,8 @@ export const LOCAL_AGENT_REFUSAL = {
   GITHUB_SIGN_IN: "github-sign-in",
   PERMISSION_MODES: "permission-modes",
   PAUSED: "paused",
+  VMS_UNAVAILABLE: "vms-unavailable",
+  VMS_UNREPORTED: "vms-unreported",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
@@ -205,6 +215,7 @@ export const localAgentRefusalSchema = EffectSchema.Literals(Object.values(LOCAL
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   owner: EffectSchema.optionalKey(EffectSchema.String),
+  vmsUnavailable: optionalReadingUnknown(deviceVmsUnavailableSchema),
 });
 
 export type RefusedDevice = typeof refusedDeviceSchema.Type;
@@ -344,6 +355,9 @@ export const AGENT_ATTACHMENT_TYPE = {
   GIF: "image/gif",
   PDF: "application/pdf",
   TEXT: "text/plain",
+  WEBM: WEBM_TYPE,
+  MP4: MP4_TYPE,
+  ...AUDIO_TYPE,
   OTHER: "application/octet-stream",
 } as const;
 
@@ -351,6 +365,12 @@ export type AgentAttachmentType =
   (typeof AGENT_ATTACHMENT_TYPE)[keyof typeof AGENT_ATTACHMENT_TYPE];
 
 const AGENT_ATTACHMENT_TYPES: ReadonlySet<string> = new Set(Object.values(AGENT_ATTACHMENT_TYPE));
+
+const PLAYED_ATTACHMENT_TYPES: ReadonlySet<string> = new Set([
+  AGENT_ATTACHMENT_TYPE.WEBM,
+  AGENT_ATTACHMENT_TYPE.MP4,
+  ...Object.values(AUDIO_TYPE),
+]);
 
 function isAgentAttachmentType(type: string): type is AgentAttachmentType {
   return AGENT_ATTACHMENT_TYPES.has(type);
@@ -367,6 +387,13 @@ const AGENT_ATTACHMENT_BYTES = {
   [AGENT_ATTACHMENT_TYPE.GIF]: AGENT_BOUNDS.MAX_IMAGE_BYTES,
   [AGENT_ATTACHMENT_TYPE.PDF]: AGENT_BOUNDS.MAX_PDF_BYTES,
   [AGENT_ATTACHMENT_TYPE.TEXT]: AGENT_BOUNDS.MAX_TEXT_BYTES,
+  [AGENT_ATTACHMENT_TYPE.WEBM]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.MP4]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.WAV]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.MP3]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.M4A]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.AAC]: AGENT_BOUNDS.MAX_FILE_BYTES,
+  [AGENT_ATTACHMENT_TYPE.OGG]: AGENT_BOUNDS.MAX_FILE_BYTES,
   [AGENT_ATTACHMENT_TYPE.OTHER]: AGENT_BOUNDS.MAX_FILE_BYTES,
 } as const satisfies Record<AgentAttachmentType, number>;
 
@@ -446,15 +473,19 @@ function attachmentIsReadable(attachment: {
 
   if (attachment.mediaType === AGENT_ATTACHMENT_TYPE.GIF) return spellsStillGif(attachment.data);
 
+  if (PLAYED_ATTACHMENT_TYPES.has(attachment.mediaType)) return attachment.data.length % 4 === 0;
+
   return attachment.mediaType !== AGENT_ATTACHMENT_TYPE.TEXT || spellsUtf8(attachment.data);
 }
 
+const attachmentNameSchema = EffectSchema.Trim.check(
+  EffectSchema.isNonEmpty(),
+  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS),
+  EffectSchema.isPattern(ONE_LINE_PATTERN),
+);
+
 const agentAttachmentSchema = EffectSchema.Struct({
-  name: EffectSchema.Trim.check(
-    EffectSchema.isNonEmpty(),
-    EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS),
-    EffectSchema.isPattern(ONE_LINE_PATTERN),
-  ),
+  name: attachmentNameSchema,
   mediaType: EffectSchema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
   data: EffectSchema.String.check(
     EffectSchema.isNonEmpty(),
@@ -464,14 +495,89 @@ const agentAttachmentSchema = EffectSchema.Struct({
 
 export type AgentAttachment = typeof agentAttachmentSchema.Type;
 
-export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
+export const UPLOADED_ATTACHMENT_TYPES = [
+  AGENT_ATTACHMENT_TYPE.WEBM,
+  AGENT_ATTACHMENT_TYPE.MP4,
+  ...Object.values(AUDIO_TYPE),
+] as const;
+
+export type UploadedAttachmentType = (typeof UPLOADED_ATTACHMENT_TYPES)[number];
+
+const UPLOAD_TOKEN_CHARS = 2_048;
+
+const uploadedAttachmentTypeSchema = EffectSchema.Literals(UPLOADED_ATTACHMENT_TYPES);
+
+const uploadedByteCountSchema = EffectSchema.Int.check(
+  EffectSchema.isBetween({ minimum: 1, maximum: MAX_MEDIA_FILE_BYTES }),
+);
+
+const uploadedAttachmentSchema: EffectSchema.Codec<UploadedAttachment> = EffectSchema.Struct({
+  name: attachmentNameSchema,
+  mediaType: uploadedAttachmentTypeSchema,
+  upload: EffectSchema.String.check(
+    EffectSchema.isNonEmpty(),
+    EffectSchema.isMaxLength(UPLOAD_TOKEN_CHARS),
+  ),
+  byteCount: uploadedByteCountSchema,
+});
+
+export type UploadedAttachment = {
+  readonly name: string;
+  readonly mediaType: UploadedAttachmentType;
+  readonly upload: string;
+  readonly byteCount: number;
+};
+
+export type MessageAttachment = AgentAttachment | UploadedAttachment;
+
+export function isUploadedAttachment(file: MessageAttachment): file is UploadedAttachment {
+  return "upload" in file;
+}
+
+export function inlineAttachmentsOf(
+  files: readonly MessageAttachment[],
+): readonly AgentAttachment[] {
+  return files.filter((file): file is AgentAttachment => !isUploadedAttachment(file));
+}
+
+export const attachmentUploadRequestSchema = EffectSchema.Struct({
+  mediaType: uploadedAttachmentTypeSchema,
+  byteCount: uploadedByteCountSchema,
+});
+
+export type AttachmentUploadRequest = typeof attachmentUploadRequestSchema.Type;
+
+export const attachmentUploadAnswerSchema = EffectSchema.Struct({
+  upload: EffectSchema.String,
+  url: EffectSchema.String,
+  headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
+});
+
+export type AttachmentUploadAnswer = typeof attachmentUploadAnswerSchema.Type;
+
+function inlineBytesOf(attachments: readonly MessageAttachment[]): number {
+  return inlineAttachmentsOf(attachments).reduce(
+    (sum, attachment) => sum + base64Bytes(attachment.data),
+    0,
+  );
+}
+
+const withinAttachmentBounds = [
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
   EffectSchema.makeFilter(
-    (attachments) =>
-      attachments.reduce((sum, attachment) => sum + base64Bytes(attachment.data), 0) <=
-      AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
+    (attachments: readonly MessageAttachment[]) =>
+      inlineBytesOf(attachments) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
   ),
+] as const;
+
+export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
+  ...withinAttachmentBounds,
 );
+
+export const messageAttachmentsSchema: EffectSchema.Codec<readonly MessageAttachment[]> =
+  EffectSchema.Array(EffectSchema.Union([agentAttachmentSchema, uploadedAttachmentSchema])).check(
+    ...withinAttachmentBounds,
+  );
 
 const messageWordsSchema = EffectSchema.Trim.check(
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
@@ -479,7 +585,7 @@ const messageWordsSchema = EffectSchema.Trim.check(
 
 export function hasWordsOrFiles(
   words: string,
-  attachments: readonly AgentAttachment[] | undefined,
+  attachments: readonly MessageAttachment[] | undefined,
 ): boolean {
   return words !== "" || (attachments ?? []).length > 0;
 }
@@ -516,8 +622,6 @@ export const agentRunsOnRequestSchema = EffectSchema.Union([
 
 export type AgentRunsOnRequest = typeof agentRunsOnRequestSchema.Type;
 
-export const agentMoveRequestSchema = EffectSchema.Struct({ runsOn: agentRunsOnRequestSchema });
-
 export const startBranchSchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
@@ -531,7 +635,7 @@ export const agentStartRequestFields = {
   effort: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
   contextWindow: EffectSchema.optionalKey(contextWindowSchema),
   prompt: EffectSchema.optionalKey(messageWordsSchema),
-  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   disabledServers: EffectSchema.optionalKey(disabledServersSchema),
   from: EffectSchema.optionalKey(agentStartFromSchema),
   note: EffectSchema.optionalKey(messageWordsSchema),
@@ -545,7 +649,7 @@ export const agentStartRequestFields = {
 
 function carriesFiles(
   words: string | undefined,
-  attachments: readonly AgentAttachment[] | undefined,
+  attachments: readonly MessageAttachment[] | undefined,
 ): boolean {
   return words === undefined ? attachments === undefined : hasWordsOrFiles(words, attachments);
 }
@@ -559,7 +663,7 @@ export const startBrief = EffectSchema.makeFilter(
     blank,
   }: {
     readonly prompt?: string;
-    readonly attachments?: readonly AgentAttachment[];
+    readonly attachments?: readonly MessageAttachment[];
     readonly from?: AgentStartFrom;
     readonly note?: string;
     readonly blank?: boolean;
@@ -654,7 +758,7 @@ export type MessageComment = typeof messageCommentSchema.Type;
 export const agentMessageRequestSchema = EffectSchema.Struct({
   text: messageWordsSchema,
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   comment: EffectSchema.optionalKey(messageCommentSchema),
   ...spokenFields,
@@ -669,7 +773,7 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   text: messageWordsSchema,
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -699,7 +803,7 @@ export const agentQueueChangeSchema = EffectSchema.Union([
     change: EffectSchema.Literal(QUEUE_CHANGE.ADD),
     id: queuedMessageIdSchema,
     text: messageWordsSchema,
-    attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
     ...spokenFields,
   }).check(
     EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
@@ -709,7 +813,7 @@ export const agentQueueChangeSchema = EffectSchema.Union([
     change: EffectSchema.Literal(QUEUE_CHANGE.EDIT),
     messageId: queuedMessageIdSchema,
     text: messageWordsSchema,
-    attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   }).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments))),
   EffectSchema.Struct({
     change: EffectSchema.Literal(QUEUE_CHANGE.DELETE),
@@ -719,7 +823,7 @@ export const agentQueueChangeSchema = EffectSchema.Union([
     change: EffectSchema.Literal(QUEUE_CHANGE.STEER),
     messageId: queuedMessageIdSchema,
     text: EffectSchema.optionalKey(messageWordsSchema),
-    attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
+    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
   }).check(
     EffectSchema.makeFilter(({ text, attachments }) =>
       text === undefined ? attachments === undefined : hasWordsOrFiles(text, attachments),
@@ -898,6 +1002,9 @@ export const agentSummarySchema = EffectSchema.Struct({
       deviceId: EffectSchema.optionalKey(wireUuidSchema),
     }),
   ),
+  portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  interactiveUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  takeoverUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   createdAt: countedNumber,
   status: agentStatusSchema,
   turnId: EffectSchema.NullOr(wireUuidSchema),
@@ -1131,6 +1238,15 @@ export const listedAgentSchema = EffectSchema.Struct({
 });
 
 export type ListedAgent = typeof listedAgentSchema.Type;
+
+export function agentWorksForPerson(
+  agent: Pick<ListedAgent, "worksFor" | "startedBy">,
+  userId: string,
+): boolean {
+  return agent.worksFor === undefined
+    ? agent.startedBy?.userId === userId
+    : agent.worksFor.includes(userId);
+}
 
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
@@ -1871,6 +1987,18 @@ const agentSubagentTitleSchema = EffectSchema.Struct({
 
 export type AgentSubagentTitle = typeof agentSubagentTitleSchema.Type;
 
+const agentMessageReactionSchema = EffectSchema.Struct({
+  messageId: EffectSchema.String,
+  kind: EffectSchema.String,
+  emoji: EffectSchema.String,
+  agentId: EffectSchema.String,
+  name: EffectSchema.String,
+  model: EffectSchema.optionalKey(EffectSchema.String),
+  face: EffectSchema.optionalKey(managerFaceSchema),
+});
+
+export type AgentMessageReaction = typeof agentMessageReactionSchema.Type;
+
 const agentStandingCallSchema = EffectSchema.Struct({
   callId: EffectSchema.String,
   callerId: EffectSchema.String,
@@ -1885,6 +2013,12 @@ export const AGENT_LAUNCH = {
 } as const;
 
 export type AgentLaunch = (typeof AGENT_LAUNCH)[keyof typeof AGENT_LAUNCH];
+
+const hostAsleepSchema = EffectSchema.Struct({
+  host: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type HostAsleep = typeof hostAsleepSchema.Type;
 
 export const agentMessagesAnswerSchema = EffectSchema.Struct({
   messages: arrayReadingKnown(agentTranscriptMessageSchema),
@@ -1902,9 +2036,11 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   subagentTitles: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentTitleSchema)),
   subagents: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentStandingSchema)),
   calls: EffectSchema.optionalKey(EffectSchema.Array(agentStandingCallSchema)),
+  reactions: EffectSchema.optionalKey(EffectSchema.Array(agentMessageReactionSchema)),
   title: EffectSchema.NullOr(EffectSchema.String),
   failureReason: EffectSchema.optionalKey(agentFailureSchema),
   hostLost: EffectSchema.optionalKey(EffectSchema.Struct({ host: EffectSchema.String })),
+  hostAsleep: EffectSchema.optionalKey(hostAsleepSchema),
   usage: EffectSchema.optionalKey(agentUsageSchema),
   payer: optionalReadingUnknown(agentPayerSchema),
   payerSubscriptionId: EffectSchema.optionalKey(EffectSchema.String),

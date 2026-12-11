@@ -1,5 +1,6 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
@@ -10,7 +11,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import { Effect, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import type { ConversationAdmission } from "../agents/sessions/admitted-conversation.js";
+import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { GITHUB_GRANT_REFUSAL, githubSignInGrant } from "./github-integration.js";
 import {
@@ -26,21 +27,20 @@ interface UnavailableSentences {
   readonly EXPIRED: string;
   readonly NOT_CONFIGURED: string;
   readonly UNREACHABLE: string;
-  readonly NO_ACCOUNT: string;
 }
 
 export function integrationUnavailable(provider: IntegrationProvider): UnavailableSentences {
   const name = INTEGRATION_NAME[provider];
   const signedIn = INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN;
+  const card = ` A Manager offers them a Connect card with ${AGENT_TOOL.SETTINGS} set, key ${provider}.`;
 
   return {
     NOT_CONNECTED: signedIn
-      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`
-      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
-    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
+      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`
+      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
+    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
     NOT_CONFIGURED: `${name} is not set up on this deployment of ${PRODUCT_NAME}; carry on without it.`,
     UNREACHABLE: `${name}'s sign-in service could not be reached just now. Try once more later, or carry on without it.`,
-    NO_ACCOUNT: `This session stands for no account that can use ${name}.`,
   };
 }
 
@@ -48,12 +48,6 @@ interface IntegrationTokenResult {
   readonly token: string;
   readonly expiresAt: number;
 }
-
-export type IntegrationAdmission = Effect.Effect<
-  ConversationAdmission,
-  StoreFailure,
-  DatabaseServices
->;
 
 export type IntegrationTokenAnswer = Result.Result<IntegrationTokenResult, string>;
 
@@ -228,22 +222,11 @@ function orUnreachable<A>(
 
 export function integrationGrant(
   account: IntegrationAccountRef,
-  admission: IntegrationAdmission,
+  admitted: AdmittedConversation,
 ): Effect.Effect<IntegrationGrantAnswer, never, IntegrationTokenServices> {
   const { provider } = account;
 
-  return orUnreachable(
-    provider,
-    Effect.gen(function* () {
-      const admitted = yield* admission;
-
-      if (Result.isFailure(admitted)) {
-        return Result.fail(integrationUnavailable(provider).NO_ACCOUNT);
-      }
-
-      return yield* accountGrant(account, admitted.success.caller);
-    }),
-  );
+  return orUnreachable(provider, accountGrant(account, admitted.caller));
 }
 
 export function grantAccessToken(

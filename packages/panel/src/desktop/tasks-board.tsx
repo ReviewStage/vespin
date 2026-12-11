@@ -920,7 +920,7 @@ export function TasksBoard({
             };
           })}
           value={shown ?? FIRST_SHOWN}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
           panels={(value) => ({ tab: `${ids}tab-${value}`, panel: panelId })}
           onChange={setChosen}
         />

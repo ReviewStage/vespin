@@ -2,6 +2,7 @@ import path from "node:path";
 import type { AppLinkInbox } from "@repo/features/app-links";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { type RunMode, runModeFor } from "@repo/host";
+import type { AppFlavor } from "@repo/host/app-flavor";
 import {
   buildCarriesDeveloperIdSigning,
   resolveAppName,
@@ -33,6 +34,7 @@ export interface BootstrapDependencies {
   showMenuBar: (change?: MenuBarChange) => void;
   appLinks: AppLinkInbox;
   initializeCrashReporting: (runMode: RunMode, environment: SentryEnvironment) => void;
+  flavor: AppFlavor;
 }
 
 function argumentValue(argv: readonly string[], name: string): string | undefined {
@@ -42,7 +44,7 @@ function argumentValue(argv: readonly string[], name: string): string | undefine
 }
 
 export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopConfig {
-  const { app, argv, environment } = dependencies;
+  const { app, argv, environment, flavor } = dependencies;
   const requested = environment.APP_INSTANCE || undefined;
   const instance = resolveInstance({ packaged: app.isPackaged, requested });
 
@@ -55,6 +57,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
   const identity = {
     packaged: app.isPackaged,
     developerIdSigned: buildCarriesDeveloperIdSigning(),
+    flavor,
   };
 
   const appName = resolveAppName({ ...identity, instance });
@@ -73,8 +76,9 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
 
   const commit = buildCommit();
 
-  const accountBaseUrl =
-    (app.isPackaged ? undefined : environment.APP_ACCOUNT_BASE_URL) ?? `${LINK_ORIGIN}/api/auth`;
+  const accountBaseUrl = app.isPackaged
+    ? `${flavor.accountOrigin ?? LINK_ORIGIN}/api/auth`
+    : (environment.APP_ACCOUNT_BASE_URL ?? `${LINK_ORIGIN}/api/auth`);
 
   return {
     stateRoot,
@@ -83,6 +87,7 @@ export function bootstrapDesktop(dependencies: BootstrapDependencies): DesktopCo
     appVersion: app.getVersion(),
     ...(commit ? { commit } : undefined),
     packaged: app.isPackaged,
+    flavor,
     environment,
     platform: process.platform,
     resourceDirectory: dependencies.resourceDirectory,

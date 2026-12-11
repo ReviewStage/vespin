@@ -1,6 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Equal, Struct } from "effect";
-import { AGENT_BOUNDS } from "./agent-wire.js";
+import { AGENT_BOUNDS, type UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
 import {
@@ -93,6 +93,15 @@ export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
 
 export const managerChatEditAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
+});
+
+const managerChatVersionSchema = EffectSchema.Struct({
+  text: EffectSchema.String,
+  writtenAt: countedNumber,
+});
+
+export const managerChatVersionsAnswerSchema = EffectSchema.Struct({
+  versions: EffectSchema.Array(managerChatVersionSchema),
 });
 
 export const managerChatThreadDeleteRequestSchema = EffectSchema.Struct({
@@ -195,6 +204,7 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
     width: EffectSchema.optionalKey(EffectSchema.Number),
     height: EffectSchema.optionalKey(EffectSchema.Number),
     byteCount: EffectSchema.optionalKey(EffectSchema.Number),
+    at: EffectSchema.optionalKey(EffectSchema.Number),
   }),
   EffectSchema.Struct({
     name: EffectSchema.String,
@@ -205,11 +215,9 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
 
 export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
 
-interface SendingChatFile {
-  readonly name: string;
-  readonly mediaType: string;
-  readonly data: string;
-}
+type SendingChatFile =
+  | { readonly name: string; readonly mediaType: string; readonly data: string }
+  | UploadedAttachment;
 
 export function sendingChatAttachments(
   files: readonly SendingChatFile[] | undefined,
@@ -217,7 +225,7 @@ export function sendingChatAttachments(
   return (files ?? []).map((file) => ({
     name: file.name,
     mediaType: file.mediaType,
-    url: `data:${file.mediaType};base64,${file.data}`,
+    url: "upload" in file ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 }
 
@@ -277,6 +285,8 @@ const managerChatThreadSummaryFields = {
 
 export const slackMirroredField = {
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackMessageUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
@@ -363,11 +373,12 @@ export interface ManagerChatThreadSummary {
 
 export type ManagerChatLiveMessage = Omit<
   ManagerChatLiveRow,
-  ReactionLists | ThreadLists | "slackThreadUrl" | "slackAuthorPicture"
+  ReactionLists | ThreadLists | "slackThreadUrl" | "slackMessageUrl" | "slackAuthorPicture"
 > & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackThreadUrl?: string;
+  readonly slackMessageUrl?: string;
   readonly slackAuthorPicture?: string;
 };
 
@@ -414,6 +425,8 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.String),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackMessageUrl: EffectSchema.optionalKey(EffectSchema.String),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.String),
 }));
 
@@ -525,6 +538,22 @@ function threadSummaryOf({
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
 }
 
+function slackWrittenOf<Rest extends object>(
+  rest: Rest,
+  slackWritten: boolean | undefined,
+): Rest & { readonly slackWritten?: true } {
+  return slackWritten === true ? { ...rest, slackWritten: true as const } : rest;
+}
+
+function slackMessageUrlOf<Rest extends object>(
+  rest: Rest,
+  slackMessageUrl: string | null | undefined,
+): Rest & { readonly slackMessageUrl?: string } {
+  return slackMessageUrl === undefined || slackMessageUrl === null
+    ? rest
+    : { ...rest, slackMessageUrl };
+}
+
 function slackMarkOf<Rest extends object>(
   rest: Rest,
   slackMirrored: boolean | undefined,
@@ -557,11 +586,15 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   | "slackMirrored"
   | "slackThreadUrl"
   | "slackAuthorPicture"
+  | "slackWritten"
+  | "slackMessageUrl"
 > & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackMirrored?: true;
   readonly slackThreadUrl?: string;
+  readonly slackWritten?: true;
+  readonly slackMessageUrl?: string;
   readonly slackAuthorPicture?: string;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
@@ -584,6 +617,8 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     askedReplyIds,
     slackMirrored,
     slackThreadUrl,
+    slackWritten,
+    slackMessageUrl,
     slackAuthorPicture,
     pinnedAt,
     pinnedByName,
@@ -611,9 +646,12 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const marked = slackPictureOf(
-    slackMarkOf(rest, slackMirrored, slackThreadUrl),
-    slackAuthorPicture,
+  const marked = slackMessageUrlOf(
+    slackWrittenOf(
+      slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
+      slackWritten,
+    ),
+    slackMessageUrl,
   );
 
   const message = thread === undefined ? marked : { ...marked, thread };

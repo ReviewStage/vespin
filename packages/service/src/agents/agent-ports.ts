@@ -8,8 +8,8 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import type { Sandbox, SandboxError } from "@repo/sandbox";
-import { Effect, Option } from "effect";
+import { SANDBOX_CAPABILITY, type Sandbox, type SandboxError } from "@repo/sandbox";
+import { Data, Effect, Option, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -18,16 +18,49 @@ import {
 import { PageLinks } from "../pages/page-links.js";
 import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
+import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 import { reachedAgentSession, sandboxOrUpstream } from "./terminal/sandbox-reach.js";
 
 type PortsEffect<A> = Effect.Effect<A, HostedRefusal, AgentSandbox | DatabaseServices | PageLinks>;
 
+type RoutedPortsEffect<A, R = AgentSandbox | DatabaseServices | PageLinks> = Effect.Effect<
+  A,
+  HostedRefusal | PortsUnrouted,
+  R
+>;
+
+export class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
+
 const cloudSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), (reached) =>
     reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
   );
+
+const routedSession = (userId: string, id: string) =>
+  Effect.gen(function* () {
+    const reached = yield* reachedAgentSession(userId, id);
+
+    if (sandboxLacks(reached.agent, SANDBOX_CAPABILITY.PORTS)) {
+      return yield* new PortsUnrouted();
+    }
+
+    return runsInSandbox(reached.agent) ? reached.sessionId : undefined;
+  });
+
+const onRoutedSandbox = <A>(
+  call: (sandbox: AgentSandboxService) => Effect.Effect<A, SandboxError>,
+) =>
+  Effect.gen(function* () {
+    const ran = yield* Effect.result(call(yield* AgentSandbox));
+
+    if (Result.isSuccess(ran)) return ran.success;
+
+    if (Predicate.isTagged(ran.failure, "SandboxUnsupported")) return yield* new PortsUnrouted();
+
+    return yield* sandboxOrUpstream(Effect.fail(ran.failure));
+  });
 
 const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, SandboxError>) =>
   Effect.gen(function* () {
@@ -64,6 +97,19 @@ export function listAgentPorts(
   });
 }
 
+export function routedAgentPorts(
+  userId: string,
+  id: string,
+): RoutedPortsEffect<ListeningPortsAnswer, AgentSandbox | DatabaseServices> {
+  return Effect.gen(function* () {
+    const sessionId = yield* routedSession(userId, id);
+
+    if (sessionId === undefined) return { running: false, ports: [], labels: [] };
+
+    return yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
+  });
+}
+
 export function forwardedAgentPorts(
   userId: string,
   id: string,
@@ -91,12 +137,12 @@ export function shareAgentPort(
   userId: string,
   id: string,
   port: number,
-): PortsEffect<PortShareAnswer> {
+): RoutedPortsEffect<PortShareAnswer> {
   return Effect.gen(function* () {
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* routedSession(userId, id);
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
-    const url = yield* onSandbox((sandbox) => sandbox.share(sessionId, port));
+    const url = yield* onRoutedSandbox((sandbox) => sandbox.share(sessionId, port));
 
     if (url === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
 
@@ -104,11 +150,11 @@ export function shareAgentPort(
   });
 }
 
-export function unshareAgentPort(userId: string, id: string): PortsEffect<SharedPortAnswer> {
+export function unshareAgentPort(userId: string, id: string): RoutedPortsEffect<SharedPortAnswer> {
   return Effect.gen(function* () {
-    const sessionId = yield* cloudSession(userId, id);
+    const sessionId = yield* routedSession(userId, id);
 
-    if (sessionId !== undefined) yield* onSandbox((sandbox) => sandbox.unshare(sessionId));
+    if (sessionId !== undefined) yield* onRoutedSandbox((sandbox) => sandbox.unshare(sessionId));
 
     return { shared: null };
   });

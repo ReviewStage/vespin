@@ -26,13 +26,14 @@ export const SANDBOX_DESKTOP = {
   SCROLL_DELAY_MS: 30,
 } as const;
 
-const DESKTOP_ELECTRON_FLAGS = [
+export const DESKTOP_ELECTRON_FLAGS = [
   "--no-sandbox",
   "--disable-gpu",
   "--disable-dev-shm-usage",
 ] as const;
 
 const DESKTOP_EXIT = {
+  LOCKED: 3,
   NO_DISPLAY: 4,
   NO_WINDOW_MANAGER: 5,
   NO_WINDOW: 10,
@@ -48,6 +49,7 @@ const DESKTOP_VERB = {
   ACTIVATE: "activate",
   MOVE: "move",
   CLICK: "click",
+  SCROLL: "scroll",
   DOWN: "down",
   UP: "up",
   TYPE: "type",
@@ -133,7 +135,7 @@ const DESKTOP_SCRIPT = [
   'mkdir -p "$state" && chmod 700 "$state"',
   'export DISPLAY=":$display"',
   'exec 9>"$state/start.lock"',
-  `flock -w ${SANDBOX_DESKTOP.LOCK_WAIT_SECONDS} 9`,
+  `flock -E ${DESKTOP_EXIT.LOCKED} -w ${SANDBOX_DESKTOP.LOCK_WAIT_SECONDS} 9 || exit`,
   'alive() { [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = "$2" ]; }',
   `word=${DESKTOP_START_OUTPUT.ATTACHED}`,
   'if ! alive "$(tr -d " " 2>/dev/null <"/tmp/.X$display-lock")" Xvfb; then',
@@ -162,8 +164,8 @@ const DESKTOP_SCRIPT = [
   "shot() {",
   '  x=0 y=0 w="$width" h="$height"',
   '  if [ "$#" -gt 0 ]; then',
-  '    known "$1"',
-  '    info=$(xwininfo -id "$1" | sed "s/^ *//")',
+  `    info=$(xwininfo -id "$1" 2>/dev/null | sed "s/^ *//") || { echo "no window $1" >&2; exit ${DESKTOP_EXIT.NO_WINDOW}; }`,
+  `    [ "$(geometry "Map State:")" = IsViewable ] || { echo "window $1 is not shown" >&2; exit ${DESKTOP_EXIT.OFF_SCREEN}; }`,
   '    x=$(geometry "Absolute upper-left X:") y=$(geometry "Absolute upper-left Y:")',
   '    right=$((x + $(geometry "Width:"))) bottom=$((y + $(geometry "Height:")))',
   '    [ "$x" -ge 0 ] || x=0; [ "$y" -ge 0 ] || y=0',
@@ -181,6 +183,7 @@ const DESKTOP_SCRIPT = [
   `  ${DESKTOP_VERB.ACTIVATE}) known "$1"; timeout ${SANDBOX_DESKTOP.ACTIVATE_WAIT_SECONDS} xdotool windowactivate --sync "$1" ;;`,
   `  ${DESKTOP_VERB.MOVE}) xdotool mousemove "$1" "$2" ;;`,
   `  ${DESKTOP_VERB.CLICK}) xdotool mousemove "$1" "$2" click --repeat "$4" --delay "$5" "$3" ;;`,
+  `  ${DESKTOP_VERB.SCROLL}) xdotool mousemove "$1" "$2" click --repeat "$4" --delay "$5" "$3" ;;`,
   `  ${DESKTOP_VERB.DOWN}) xdotool mousemove "$1" "$2" mousedown "$3" ;;`,
   `  ${DESKTOP_VERB.UP}) xdotool mousemove "$1" "$2" mouseup "$3" ;;`,
   `  ${DESKTOP_VERB.TYPE}) xdotool type --delay ${SANDBOX_DESKTOP.TYPE_DELAY_MS} -- "$1" ;;`,
@@ -192,6 +195,7 @@ export const DESKTOP_UNREACHABLE = {
   ...SANDBOX_UNREACHABLE,
   NO_DISPLAY: "no-display",
   NO_WINDOW_MANAGER: "no-window-manager",
+  LOCKED: "locked",
 } as const;
 
 type DesktopUnreachableReason = (typeof DESKTOP_UNREACHABLE)[keyof typeof DESKTOP_UNREACHABLE];
@@ -201,9 +205,10 @@ const UNREACHABLE_MESSAGE = {
   [DESKTOP_UNREACHABLE.NO_DISPLAY]: "the desktop's display did not start in the agent's sandbox",
   [DESKTOP_UNREACHABLE.NO_WINDOW_MANAGER]:
     "the desktop's window manager did not start in the agent's sandbox",
+  [DESKTOP_UNREACHABLE.LOCKED]:
+    "the desktop in the agent's sandbox is still starting; try again in a minute",
 } as const satisfies Record<DesktopUnreachableReason, string>;
 
-/** @public */
 export class DesktopUnreachable extends Data.TaggedError("DesktopUnreachable")<{
   readonly reason: DesktopUnreachableReason;
 }> {
@@ -223,12 +228,11 @@ type DesktopRefusalReason = (typeof DESKTOP_REFUSAL)[keyof typeof DESKTOP_REFUSA
 
 const REFUSAL_MESSAGE = {
   [DESKTOP_REFUSAL.NO_WINDOW]: (subject: string) => `no window ${subject} is open on the desktop`,
-  [DESKTOP_REFUSAL.OFF_SCREEN]: (subject: string) => `window ${subject} is off the screen`,
+  [DESKTOP_REFUSAL.OFF_SCREEN]: (subject: string) => `window ${subject} is not shown on the screen`,
   [DESKTOP_REFUSAL.UNKNOWN_KEY]: (subject: string) => `${subject} is not a key the desktop knows`,
   [DESKTOP_REFUSAL.FAILED]: (subject: string) => `the desktop could not ${subject}`,
 } as const satisfies Record<DesktopRefusalReason, (subject: string) => string>;
 
-/** @public */
 export class DesktopRefused extends Data.TaggedError("DesktopRefused")<{
   readonly reason: DesktopRefusalReason;
   readonly subject: string;
@@ -247,7 +251,6 @@ export interface DesktopStanding {
   readonly electronFlags: readonly string[];
 }
 
-/** @public */
 export interface DesktopWindow {
   readonly id: string;
   readonly pid: number;
@@ -255,7 +258,6 @@ export interface DesktopWindow {
   readonly title: string;
 }
 
-/** @public */
 export interface DesktopPoint {
   readonly x: number;
   readonly y: number;
@@ -272,7 +274,6 @@ export interface DesktopShot {
   readonly bounds: DesktopBounds;
 }
 
-/** @public */
 export const DESKTOP_BUTTON_EDGE = { DOWN: "down", UP: "up" } as const;
 
 /** @public */
@@ -313,7 +314,6 @@ export interface SandboxDesktopService {
   readonly pressKey: (sessionId: string, key: string) => Effect.Effect<void, DesktopFailure>;
 }
 
-/** @public */
 export class SandboxDesktop extends Context.Service<SandboxDesktop, SandboxDesktopService>()(
   "SandboxDesktop",
 ) {}
@@ -394,6 +394,8 @@ export function sandboxDesktopOver(
 ): SandboxDesktopService {
   const failureOf = (run: CommandRun, verb: DesktopVerb, subject: string): DesktopFailure => {
     switch (run.exitCode) {
+      case DESKTOP_EXIT.LOCKED:
+        return unreachable(DESKTOP_UNREACHABLE.LOCKED);
       case DESKTOP_EXIT.NO_DISPLAY:
         return unreachable(DESKTOP_UNREACHABLE.NO_DISPLAY);
       case DESKTOP_EXIT.NO_WINDOW_MANAGER:
@@ -484,7 +486,7 @@ export function sandboxDesktopOver(
         String(X_BUTTON[button]),
       ]),
     scroll: (sessionId, at, direction, ticks) =>
-      done(sessionId, DESKTOP_VERB.CLICK, [
+      done(sessionId, DESKTOP_VERB.SCROLL, [
         ...pointArgs(at),
         String(X_WHEEL[direction]),
         String(Math.max(1, Math.round(ticks))),
@@ -501,7 +503,6 @@ export function sandboxDesktopOver(
   };
 }
 
-/** @public */
 export const sandboxDesktopServices: Layer.Layer<SandboxDesktop, never, Sandbox | AgentImage> =
   Layer.effect(
     SandboxDesktop,

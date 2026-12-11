@@ -22,6 +22,7 @@ import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js"
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
+import { useOpenKeptShare } from "../../../share-sheet.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { SPLIT_TAB } from "../../../split-route.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
@@ -44,7 +45,8 @@ export default function TabsLayout() {
 }
 
 function TabsKept() {
-  useKeepInboxShown(useInboxShown());
+  const inboxShown = useInboxShown();
+  useKeepInboxShown(inboxShown);
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
@@ -53,8 +55,10 @@ function TabsKept() {
   const segments: readonly string[] = useSegments();
   useOwedChiefOpening(segments);
   useAppReadyFallback(useChiefOpeningOwed(segments));
-  useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
+  const tab = iosTabOfGroup(tabGroupOf(segments));
+  useTabSurfaceOpen(tab);
   useKeepStandingTab();
+  useOpenKeptShare(tab !== undefined && (tab !== IOS_TAB.INBOX || inboxShown));
 
   return null;
 }
@@ -125,22 +129,22 @@ function AppTabs() {
         <NativeTabs.Trigger
           name="(inbox)"
           hidden={!inboxShown}
-          accessibilityLabel={IOS_PLACE_WORDS.INBOX}
+          accessibilityLabel={IOS_PLACE_WORDS.ACTIVITY}
           testID="inbox-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.ACTIVITY}</NativeTabs.Trigger.Label>
           {waiting === 0 ? null : (
             <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
           )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(tasks)"
-          accessibilityLabel={IOS_PLACE_WORDS.TASKS}
+          accessibilityLabel={IOS_PLACE_WORDS.HOME}
           testID="tasks-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(automations)"

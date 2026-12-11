@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { TURN_STATUS } from "@repo/wire";
 import { test } from "vitest";
+import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
@@ -7,6 +9,7 @@ import {
   FEED_NEED,
   FEED_NOTHING_LAID,
   FEED_SETTLE,
+  type FeedAgent,
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
@@ -16,6 +19,7 @@ import {
   feedFresh,
   feedLay,
   inboxFeedEntries,
+  limitGroupedEntries,
   managerThreadReason,
 } from "./inbox-feed-model.js";
 import {
@@ -71,6 +75,15 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual([...keys(afresh.needsYou), ...keys(afresh.fresh)], []);
   assert.deepEqual(keys(afresh.earlier), ["reply"]);
   assert.deepEqual(keys(afresh.handled), ["ask"]);
+});
+
+test("Needs you counts only the cards that still need the reader, not an answered one it still holds", () => {
+  const first = [card("ask", { need: ASKED }), card("other", { need: ASKED })];
+  const answered = [card("ask", {}), card("other", { need: ASKED })];
+  const held = layTwice(first, answered);
+
+  assert.deepEqual(keys(held.needsYou), ["ask", "other"]);
+  assert.equal(held.needing, 1);
 });
 
 test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {
@@ -346,6 +359,29 @@ test("a Manager's card is titled by its first ask, else by its first message's f
   );
 });
 
+test.each([
+  [
+    "names a mention its stored title opens with",
+    "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the screenshots?",
+    "Grace Hopper approve the screenshots?",
+  ],
+  ["keeps the number its stored title opens with", "1. Overview", "1. Overview"],
+  [
+    "drops the emphasis its stored title wraps around a link",
+    "*Review [**the guide**](https://example.com)*",
+    "Review the guide",
+  ],
+  ["draws no title where its stored title says nothing", " ", undefined],
+])("a card %s", (_, title, shown) => {
+  const asked = taskThread([message("1", 10, false)]);
+  const titled = { ...asked, item: { ...asked.item, title } };
+
+  assert.deepEqual(
+    [feedEntryTitle(titled), feedEntryTitle(managerThread([titled]))],
+    [shown, shown],
+  );
+});
+
 test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {
   const unasked = taskThread([message("1", 10, false)]);
   const asked = taskThread([ASK_MESSAGE, message("1", 10, false)]);
@@ -377,4 +413,79 @@ test("a card's ring marks a no-ask thread done, resolves an ask, and offers noth
       ["Done", undefined, undefined],
     ],
   );
+});
+
+test("lists as failed for the reader the agent a teammate's Manager started on their ask, and the starter's own where the service names no one", () => {
+  const failed = (id: string, rest: Partial<FeedAgent>): FeedAgent => ({
+    id,
+    taskId: null,
+    title: id,
+    status: AGENT_STATUS.FAILED,
+    startedBy: { userId: "user-teammate", name: "Teammate" },
+    settledAt: 10,
+    ...rest,
+  });
+
+  const agents = [
+    failed("asked", { worksFor: [READER] }),
+    failed("teammate's", { worksFor: ["user-teammate"] }),
+    failed("own", { startedBy: { userId: READER, name: "Reader" } }),
+  ];
+
+  const entries = inboxFeedEntries({ groups: [], threads: [], agents, readerId: READER, now: 100 });
+
+  assert.deepEqual(
+    entries
+      .flatMap((entry) => (entry.kind === FEED_ENTRY.AGENT_FAILED ? [entry.agent.id] : []))
+      .toSorted(),
+    ["asked", "own"],
+  );
+});
+
+test("agents a provider's usage limit stopped read as one card naming every one, newest first, apart from other failures", () => {
+  const failed = (id: string, model: string, settledAt: number, limited: boolean) => ({
+    id,
+    taskId: null,
+    title: id,
+    status: AGENT_STATUS.FAILED,
+    startedBy: { userId: READER, name: "Reader" },
+    settledAt,
+    model,
+    turn: {
+      id,
+      queuedAt: 0,
+      status: TURN_STATUS.FAILED,
+      failure: limited ? AGENT_FAILURE.PLAN_LIMIT : AGENT_FAILURE.MODEL,
+    },
+  });
+
+  const entries = limitGroupedEntries(
+    inboxFeedEntries({
+      groups: [],
+      threads: [],
+      agents: [
+        failed("first", "anthropic/claude-opus-5-5", 10, true),
+        failed("crashed", "anthropic/claude-opus-5-5", 20, false),
+        failed("newest", "anthropic/claude-sonnet-5-5", 30, true),
+        failed("codex", "openai/gpt-5.5", 40, true),
+      ],
+      readerId: READER,
+      now: 100,
+    }),
+  );
+
+  const shown = entries.map((entry) =>
+    entry.kind === FEED_ENTRY.AGENT_FAILED
+      ? [
+          entry.limitReached?.limit,
+          entry.limitReached?.agents.map((agent) => agent.id) ?? entry.agent.id,
+        ]
+      : [],
+  );
+
+  assert.deepEqual(shown, [
+    [undefined, "crashed"],
+    ["Claude", ["newest", "first"]],
+    ["Codex", ["codex"]],
+  ]);
 });

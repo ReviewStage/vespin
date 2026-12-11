@@ -283,6 +283,12 @@ import {
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import {
+  fixtureSetupChat,
+  fixtureSetupIntegrations,
+  fixtureSetupItems,
+  fixtureSetupTranscript,
+} from "./fixture-setup-cards.js";
+import {
   FIXTURE_IDS,
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
@@ -409,7 +415,12 @@ const MANAGER_ASKED = {
 } as const;
 
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
-  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+  return {
+    agentId: AGENT.MANAGER,
+    chatId,
+    how: FROM_MESSAGE_HOW.NAMED,
+    requesterUserId: ADA.userId,
+  };
 }
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -596,7 +607,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
         },
       ),
     ],
-    { unread: true },
+    { unread: true, fromMessage: fromManagerChat(MANAGER_ASKED.INVITES) },
   ),
   item(2, AGENT.INVITES, "preview-migration", "Run the memberships migration on preview?", [
     agentSaid(
@@ -1038,11 +1049,16 @@ const AGENT_INBOXES = {
       "c81f0b37",
       "Merge #128 now?",
       [
-        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Merge now" }, { label: "Wait" }],
-          status: INBOX_ASK_STATUS.ANSWERED,
-        }),
+        agentSaid(
+          620,
+          114 * MINUTE,
+          "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Merge now" }, { label: "Wait" }],
+            status: INBOX_ASK_STATUS.ANSWERED,
+          },
+        ),
         adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
           ask: fixtureId(620),
           reply: INBOX_REPLY.CHOSE,
@@ -1213,9 +1229,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
 
 const DEVICE_ITEMS = [...DEVICE_INBOXES.values(), AGENT_INBOXES[AGENT.MANAGER]].flat();
 
+const SETUP_STARTED = LANDED - 3 * HOUR;
+
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
   [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
+  [AGENT.CHIEF_OF_STAFF]: fixtureSetupItems(AGENT.CHIEF_OF_STAFF, ADA, SETUP_STARTED),
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 const LARGE_THREADS = 600;
@@ -3030,7 +3049,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
+      text: "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
       attachments: [
         {
           id: FIXTURE_DIALOG_PICTURE_ID,
@@ -3531,6 +3550,14 @@ function stagedTranscripts(
         { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
       ]),
     ),
+    ...(profile === RUN_PROFILE.INBOX_ASKS
+      ? {
+          [AGENT.CHIEF_OF_STAFF]: {
+            ...held[AGENT.CHIEF_OF_STAFF],
+            [OWN_TRANSCRIPT]: { rows: fixtureSetupTranscript(ADA, SETUP_STARTED) },
+          },
+        }
+      : undefined),
   };
 
   STAGED_TRANSCRIPTS.set(held, staged);
@@ -4077,7 +4104,12 @@ function stagedInboxAppState(
                   ? TOP_RELEASE_MANAGER.chat
                   : reactedManagerChat(),
       },
-      [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+      [AGENT.CHIEF_OF_STAFF]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
+            : CHIEF_OF_STAFF_CHAT,
+      },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
@@ -4102,7 +4134,14 @@ function stagedInboxAppState(
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
+    [LIVE_READ.INTEGRATIONS]: {
+      [ADA.userId]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupIntegrations(INTEGRATIONS)
+            : INTEGRATIONS,
+      },
+    },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
@@ -5314,6 +5353,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
+  [ACT_KIND.AGENTS_CHAT_VERSIONS]: ({ messageId }) => ({
+    versions:
+      messageId === MANAGER_ASKED.INVITES
+        ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
+        : [],
+  }),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

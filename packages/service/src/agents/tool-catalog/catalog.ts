@@ -82,7 +82,7 @@ import {
   runUpdateAutomation,
   UPDATE_AUTOMATION_TOOL,
 } from "../automation-tools.js";
-import type { AgentBrowser } from "../browser/agent-browser.js";
+import { type AgentBrowser, hostsNoBrowser } from "../browser/agent-browser.js";
 import {
   BROWSER_TOOL,
   BROWSER_TOOL_REFUSAL,
@@ -102,6 +102,7 @@ import {
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
 import { MESSAGE_AGENT_TOOL, runMessageAgent } from "../coder-host/agent-message.js";
+import { REACT_TO_AGENT_TOOL, runReactToAgent } from "../coder-host/agent-react.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -144,6 +145,7 @@ import {
   runComputerTool,
   storedComputerOutput,
 } from "../computer-tool.js";
+import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { machineCommandNotRun, RUN_ON_MAC_TOOL, runOnMacTool } from "../machine-command.js";
 import { LIST_MACHINES_TOOL, runAgentListMachines } from "../machines-tool.js";
 import {
@@ -175,6 +177,7 @@ import {
   type SetupReach,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
+import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -208,7 +211,7 @@ export type WorkspaceMcpServices =
   | SlackBot
   | PageLinks;
 
-type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox;
+type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox | SandboxDesktop;
 
 export interface WorkspaceMcpCallContext {
   readonly sandbox: InboxSandboxDoor;
@@ -365,8 +368,16 @@ function computerContent(result: WorkspaceMcpToolResult): readonly McpContent[] 
     : [text, { type: "image", data: shot.data, mimeType: shot.mime }];
 }
 
-function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValue) {
+function runAgentBrowser(
+  admitted: AdmittedConversation,
+  input: UnparsedWireValue,
+  { standing }: DoorContext,
+) {
   const session = admitted.runtimeSessionId;
+
+  if (Option.exists(standing.agent, hostsNoBrowser)) {
+    return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED));
+  }
 
   if (session === undefined) return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX));
 
@@ -374,7 +385,6 @@ function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValu
     browserSession: session,
     conversationId: admitted.target.conversationId,
     transcript: admitted.target,
-    openSandbox: () => Promise.resolve(),
   };
 
   return runBrowserTool(call, input);
@@ -537,6 +547,7 @@ const CATALOG = [
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, LOADED),
+  agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(ADD_SUGGESTION_TOOL, runAddSuggestion, {
     gates: [TOOL_GATE.TASK, TOOL_GATE.REPLY_BUTTONS],
     alwaysLoad: true,
@@ -577,7 +588,17 @@ const CATALOG = [
   }),
   served(
     COMPUTER_TOOL,
-    (admitted, input, { sandbox }) => runComputerTool(admitted.target, input, sandbox),
+    (admitted, input, { sandbox, standing }) =>
+      runComputerTool(
+        {
+          target: admitted.target,
+          sandbox,
+          ...(standing.open.has(TOOL_GATE.SANDBOX) && admitted.runtimeSessionId !== undefined
+            ? { sandboxSession: admitted.runtimeSessionId }
+            : undefined),
+        },
+        input,
+      ),
     {
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
@@ -617,6 +638,7 @@ const CATALOG = [
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];

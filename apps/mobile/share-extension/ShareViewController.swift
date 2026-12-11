@@ -119,6 +119,14 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     ShareToken.read()
   }
 
+  func accountTokens() -> String? {
+    ShareToken.tokens()
+  }
+
+  func keepRenewed(_ tokens: String, token: String, expiresAt: Double) -> Bool {
+    ShareToken.keepRenewed(tokens, token: token, expiresAt: expiresAt)
+  }
+
   func picture(_ address: String) -> String? {
     SharedItems.picture(address)?.base64EncodedString()
   }

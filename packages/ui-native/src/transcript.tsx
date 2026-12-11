@@ -1,5 +1,6 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
+import { CHAT_PIECE } from "@repo/features/chat-picture-places";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -16,7 +17,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
-import type { SentWords } from "@repo/features/tool-call-model";
+import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
 import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -111,7 +112,7 @@ import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
@@ -156,6 +157,7 @@ import {
   type SaidPicture,
   SHOWN_MEDIA,
   type ShownMedia,
+  type SlackMark,
   standsUnderWriter,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
@@ -552,8 +554,16 @@ function ShownRun({
   ));
 }
 
-function slackMarkOf(url: string | undefined, drawing: RowDrawing) {
-  return <SlackThreadMark onOpen={url === undefined ? undefined : () => drawing.onOpenLink(url)} />;
+function slackMarkOf(slack: SlackMark | undefined, drawing: RowDrawing) {
+  if (slack === undefined) return undefined;
+
+  const { address } = slack;
+
+  return (
+    <SlackThreadMark
+      onOpen={address === undefined ? undefined : () => drawing.onOpenLink(address)}
+    />
+  );
 }
 
 function ChannelSaid({
@@ -599,9 +609,10 @@ function ChannelSaid({
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
-      mark={item.slackMirrored === true ? slackMarkOf(item.slackThreadUrl, drawing) : undefined}
+      mark={slackMarkOf(item.slack, drawing)}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
+      onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
@@ -631,7 +642,8 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
-      {item.answer === undefined ? null : (
+      {item.answer === undefined ||
+      (item.answer.stamp === undefined && item.answer.ask === undefined) ? null : (
         <InlineHost matchContents={{ vertical: true }}>
           <MessageAnswer
             message={chatAnswerParts(item.answer, {
@@ -650,38 +662,56 @@ function ChannelSaid({
           drawing={drawing}
         />
       )}
-      {wordless || inboxReply !== undefined ? null : (
-        <MessageMenu
-          words={item.words}
-          at={item.at}
-          link={drawing.messageLink?.(item.place.row)}
-          more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
-          groups={reacting}
-          width={width}
-        >
-          <View>
-            <MessageWords>
-              <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
-                <Markdown
-                  words={words}
-                  look={MARKDOWN_LOOK.CONVERSATION}
-                  typed={!sender.manager}
-                  linkCards
-                  repository={drawing.repository}
-                  linkStanding={drawing.linkStanding}
-                  onOpenLink={drawing.onOpenLink}
-                  width={width}
-                  wordPictures={item.wordPictures}
-                  wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                  after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
-                />
-              </PictureOriginProvider>
-            </MessageWords>
-          </View>
-        </MessageMenu>
-      )}
+      {wordless || inboxReply !== undefined
+        ? null
+        : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) =>
+            piece.kind === CHAT_PIECE.PICTURES ? (
+              <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
+                <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                  <ShownRun media={piece.pictures} drawing={drawing} />
+                </PictureOriginProvider>
+              </HeldLeadProvider>
+            ) : (
+              <MessageMenu
+                key={index}
+                words={item.words}
+                at={item.at}
+                link={drawing.messageLink?.(item.place.row)}
+                more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
+                groups={reacting}
+                width={width}
+              >
+                <View>
+                  <MessageWords>
+                    <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                      <Markdown
+                        words={piece.text}
+                        look={MARKDOWN_LOOK.CONVERSATION}
+                        typed={!sender.manager}
+                        quoteLines
+                        linkCards
+                        repository={drawing.repository}
+                        linkStanding={drawing.linkStanding}
+                        onOpenLink={drawing.onOpenLink}
+                        width={width}
+                        wordPictures={item.wordPictures}
+                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+                        after={
+                          pieces.slice(index + 1).every((each) => each.kind !== CHAT_PIECE.WORDS)
+                            ? editedAfter(item, sender.name, drawing)
+                            : undefined
+                        }
+                      />
+                    </PictureOriginProvider>
+                  </MessageWords>
+                </View>
+              </MessageMenu>
+            ),
+          )}
       {chatAsk === undefined || chatAsk === null ? null : (
-        <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        <OwnPresses>
+          <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
@@ -1601,11 +1631,11 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
   if (line === undefined) return null;
 
   return (
-    <View style={styles.undelivered}>
+    <OwnPresses style={styles.undelivered}>
       <InlineHost matchContents>
         <UndeliveredMark line={line} />
       </InlineHost>
-    </View>
+    </OwnPresses>
   );
 }
 
@@ -1617,6 +1647,7 @@ export interface TranscriptWriters {
   };
   readonly reader: { readonly name: string; readonly userId: string | undefined };
   readonly faces: MessageFaces;
+  readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
 }
 
 interface RowDrawing {
@@ -1657,12 +1688,36 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
   readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
+  readonly onOpenEditHistory?: ((edited: EditedMessage) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
+  readonly setupResult?: ((result: SetupResult) => ReactNode) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
+}
+
+export interface EditedMessage {
+  readonly messageId: string;
+  readonly by: string;
+  readonly text: string;
+  readonly editedAt: number;
+}
+
+function editedAfter(item: MessageItem, by: string, drawing: RowDrawing) {
+  const open = drawing.onOpenEditHistory;
+  const editedAt = item.kind === TRANSCRIPT_ITEM.SAID ? item.editedAt : undefined;
+
+  if (editedAt === undefined) return undefined;
+
+  const edited = { messageId: item.place.row, by, text: item.words, editedAt };
+
+  return {
+    words: CHAT_EDIT_WORDS.EDITED,
+    heard: CHAT_EDIT_WORDS.HISTORY_SHOW,
+    onPress: open === undefined ? undefined : () => open(edited),
+  };
 }
 
 export type MessageItem = Extract<
@@ -2030,13 +2085,7 @@ function LineSaid({
     <View style={styles.message}>
       <MessageRow
         name={name ?? ""}
-        face={
-          <SenderFace
-            sender={{ name: name ?? "", manager: false, userId }}
-            faces={writers?.faces ?? NO_FACES}
-            size={MARK_SIZE.MESSAGE_FACE}
-          />
-        }
+        face={<SaidFace item={item} name={name ?? ""} userId={userId} writers={writers} />}
         address={item.senderAddress}
         opens={opens}
         stamp={item.stamp}
@@ -2088,6 +2137,38 @@ function LineSaid({
         <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </MessageRow>
     </View>
+  );
+}
+
+function SaidFace({
+  item,
+  name,
+  userId,
+  writers,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly name: string;
+  readonly userId: string | undefined;
+  readonly writers: TranscriptWriters | undefined;
+}) {
+  const agent = item.received ? item.agent : undefined;
+
+  if (agent === undefined) {
+    return (
+      <SenderFace
+        sender={{ name, manager: false, userId }}
+        faces={writers?.faces ?? NO_FACES}
+        size={MARK_SIZE.MESSAGE_FACE}
+      />
+    );
+  }
+
+  const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
+
+  return (
+    <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
+      <AgentTile harness={agent.harness} face={face} size={MARK_SIZE.MESSAGE_FACE} />
+    </FaceHost>
   );
 }
 
@@ -2214,6 +2295,7 @@ function RowBody({
               <MessageWords>
                 <Markdown
                   words={item.words}
+                  quoteLines
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
@@ -2371,6 +2453,22 @@ function RowBody({
           </InlineHost>
         </View>
       );
+    case TRANSCRIPT_ITEM.SETUP: {
+      const card = drawing.setupResult?.(item.result);
+
+      return card === undefined ? null : (
+        <View
+          style={[
+            styles.row,
+            { paddingLeft: cardInset(item, drawing), paddingRight: SPACE.S4 },
+            { paddingVertical: SPACE_OFF_GRID.S1_5 },
+          ]}
+        >
+          <InlineHost matchContents={{ vertical: true }}>{card}</InlineHost>
+        </View>
+      );
+    }
+
     case TRANSCRIPT_ITEM.CALL_MARK:
       return (
         <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
@@ -2718,6 +2816,7 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
 
   return (
     <View>
+      {children}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -2725,7 +2824,6 @@ function LandedWash({ children }: { readonly children: ReactNode }) {
           { backgroundColor: `${colors.ACCENT}${LANDED_ALPHA}`, opacity: light },
         ]}
       />
-      {children}
     </View>
   );
 }

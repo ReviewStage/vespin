@@ -3,10 +3,12 @@ import type { LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import {
   type Brand,
   Context,
@@ -14,8 +16,9 @@ import {
   type Duration,
   type Effect,
   type Option,
-  type Redacted,
+  Redacted,
 } from "effect";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
 import type {
   AgentRepositoryRead,
@@ -60,6 +63,7 @@ export interface MachineLayout {
   readonly linesRead: boolean;
   readonly diskSessions: boolean;
   readonly permissionModes: boolean;
+  readonly fetchesFiles: boolean;
 }
 
 export interface RunnerMark {
@@ -94,6 +98,7 @@ export interface FoundPlace {
   readonly runner: RecordedRunner | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
+  readonly sandboxProvider?: SandboxProviderKey | undefined;
 }
 
 interface ResumedPlace {
@@ -127,6 +132,13 @@ export interface RunnerCredential {
 export interface DeliveredCredentials {
   readonly env: Readonly<Record<string, string>>;
   readonly swaps: LaunchSwaps;
+}
+
+export function handedAsValues(credentials: readonly RunnerCredential[]): DeliveredCredentials {
+  return {
+    env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
+    swaps: new Map(),
+  };
 }
 
 export const RESTORE_OUTCOME = {
@@ -269,6 +281,10 @@ export interface AgentMachineService {
     place: MachinePlace,
     files: readonly HomeFile[],
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
+  readonly fetchFiles: (
+    place: MachinePlace,
+    files: readonly StoredRunnerLineFile[],
+  ) => Effect.Effect<readonly string[], SandboxError | LaunchRefused | BlobStoreFailure>;
   readonly checkOutMissing: (
     place: MachinePlace,
     target: ConversationTarget,

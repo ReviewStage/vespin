@@ -1,4 +1,4 @@
-import { arrayReadingKnown, itemKind } from "@repo/wire";
+import { arrayReadingKnown, itemKind, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -6,15 +6,20 @@ import { checkoutRestoreSnapshotSchema } from "./checkout-restore.js";
 import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
 
+const MEDIA_TRANSFER_WAIT_MS = 200_000;
+
 export const DEVICE_AGENT_BOUNDS = {
   WORKTREE_MS: 25 * 60 * 1000,
   MAX_ANSWER_BYTES: 8 * 1024 * 1024,
   MAX_DIFF_CHARS: 8 * 1024 * 1024,
   DIFF_WAIT_MS: 60_000,
+  RESTORE_MS: 120_000,
+  RESTORE_CLAIM_MS: 20_000,
   MAX_FILES_LINE_BYTES: 3_000_000,
   MAX_LINES_READ_BYTES: 2_000_000,
   MAX_PROBE_HEAD_BYTES: 4_096,
-  UPLOAD_WAIT_MS: 100_000,
+  UPLOAD_WAIT_MS: MEDIA_TRANSFER_WAIT_MS,
+  FETCH_WAIT_MS: MEDIA_TRANSFER_WAIT_MS,
 } as const;
 
 export const DEVICE_AGENT_LINE_KIND = {
@@ -52,6 +57,7 @@ export const DEVICE_AGENT_REQUEST_KIND = {
   DIFF_CHECKOUT: "diff_checkout",
   PROBE_FILE: "probe_file",
   UPLOAD_FILE: "upload_file",
+  FETCH_FILE: "fetch_file",
 } as const;
 
 export type DeviceAgentRequestKind =
@@ -67,9 +73,36 @@ export const DEVICE_CAPABILITY = {
   SCRUBBED_ACCOUNT_CREDENTIALS: "account-credentials",
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
   UPLOAD_FILE: "upload-file",
+  FETCH_FILE: "fetch-file",
+  RUNS_VMS: "runs-vms",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
+
+export const DEVICE_VMS_UNAVAILABLE = {
+  NO_KVM: "no-kvm",
+  KVM_NOT_OPENABLE: "kvm-not-openable",
+  SMOLVM_FAILED: "smolvm-failed",
+  BOOT_FAILED: "boot-failed",
+  ROOT_LINUX: "root-linux",
+  UNSUPPORTED_PLATFORM: "unsupported-platform",
+} as const;
+
+export type DeviceVmsUnavailable =
+  (typeof DEVICE_VMS_UNAVAILABLE)[keyof typeof DEVICE_VMS_UNAVAILABLE];
+
+export const deviceVmsUnavailableSchema = EffectSchema.Literals(
+  Object.values(DEVICE_VMS_UNAVAILABLE),
+);
+
+export const DEVICE_VMS_UNAVAILABLE_WHY = {
+  [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
+  [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
+  [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
+  [DEVICE_VMS_UNAVAILABLE.BOOT_FAILED]: "a test VM did not boot",
+  [DEVICE_VMS_UNAVAILABLE.ROOT_LINUX]: "its host runs as root, which smolvm runs no VMs for",
+  [DEVICE_VMS_UNAVAILABLE.UNSUPPORTED_PLATFORM]: "smolvm runs no VMs on its platform, such as WSL",
+} as const satisfies Record<DeviceVmsUnavailable, string>;
 
 export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, DeviceCapability>> =
   {
@@ -160,6 +193,11 @@ const deviceAgentUploadAnswerSchema = EffectSchema.Struct({
   uploaded: EffectSchema.Boolean,
 });
 
+const deviceAgentFetchAnswerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.FETCH_FILE),
+  fetched: EffectSchema.Boolean,
+});
+
 const deviceAgentProbeFields = {
   kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.PROBE_FILE),
   size: EffectSchema.NullOr(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0))),
@@ -182,6 +220,7 @@ export const deviceAgentAnswerSchema = EffectSchema.Union([
     ),
   }),
   deviceAgentUploadAnswerSchema,
+  deviceAgentFetchAnswerSchema,
 ]);
 
 export type DeviceAgentAnswer = typeof deviceAgentAnswerSchema.Type;
@@ -321,6 +360,13 @@ export const deviceAgentUploadArgsSchema = EffectSchema.Struct({
   headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
 });
 
+export const deviceAgentFetchArgsSchema = EffectSchema.Struct({
+  path: EffectSchema.String,
+  url: EffectSchema.String,
+  mode: EffectSchema.Int,
+  byteCount: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
+});
+
 const deviceField = { deviceId: wireUuidSchema };
 
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
@@ -347,6 +393,7 @@ export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS),
     ),
   ),
+  vmsUnavailable: EffectSchema.optionalKey(deviceVmsUnavailableSchema),
 });
 
 export const deviceAgentDeviceRequestSchema = EffectSchema.Struct(deviceField);
@@ -403,6 +450,7 @@ export const deviceAgentAnswerRequestSchema = EffectSchema.Struct({
       ),
     }),
     deviceAgentUploadAnswerSchema,
+    deviceAgentFetchAnswerSchema,
   ]),
 });
 
@@ -429,10 +477,6 @@ export const deviceAgentBeatAnswerSchema = EffectSchema.Struct({
   release: EffectSchema.optionalKey(deviceAgentReleaseSchema),
 });
 
-export const deviceAgentLiveAgentsAnswerSchema = EffectSchema.Struct({
-  agentIds: EffectSchema.Array(wireUuidSchema),
-});
-
 export const deviceAgentLinesAnswerSchema = EffectSchema.Struct({
   lines: EffectSchema.Array(deviceAgentLineSchema),
 });
@@ -448,5 +492,5 @@ export const deviceAgentRequestsAnswerSchema = EffectSchema.Struct({
 });
 
 export const deviceAgentRequestClaimAnswerSchema = EffectSchema.Struct({
-  request: deviceAgentRequestSchema,
+  request: optionalReadingUnknown(deviceAgentRequestSchema),
 });

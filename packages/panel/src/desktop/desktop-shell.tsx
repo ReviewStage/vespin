@@ -66,7 +66,6 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { MACHINES_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
@@ -87,6 +86,7 @@ import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from ".
 import { SignInGate } from "../sign-in-gate.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
+import { cardMessageWords } from "../tasks/card-message-words.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
@@ -119,7 +119,7 @@ import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
-import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
+import { SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { SIDEBAR_OVERLAY, type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
@@ -565,10 +565,6 @@ function titleSubject(
 
   if (place === ROUTED_PLACE.BOARD) {
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
-  }
-
-  if (place === ROUTED_PLACE.MACHINES) {
-    return { signedIn, subject: MACHINES_WORDS, workspace: tasks.workspace };
   }
 
   if (place === ROUTED_PLACE.UNKNOWN_WORKSPACE)
@@ -1036,7 +1032,6 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
-    place === ROUTED_PLACE.MACHINES ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
@@ -1109,6 +1104,7 @@ export function DesktopShell({
 
         return task === undefined ? undefined : homeTaskCardOf(carded, task, now, focus);
       },
+      messageWords: cardMessageWords,
     };
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 
@@ -1290,13 +1286,10 @@ export function ShellPlaces(): React.JSX.Element {
   const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
   const inboxOpen = bar.inbox.open;
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
-  const inboxItemShown = bar.inbox.chosen !== undefined;
 
   const agentPageShown = tasks.agentView.agentId !== undefined && !inboxOpen;
 
-  const panelToggle =
-    ((descriptionToggle || agentPageShown) && room !== SHELL_ROOM.NARROW) ||
-    (inboxOpen && inboxItemShown);
+  const panelToggle = (descriptionToggle || agentPageShown) && room !== SHELL_ROOM.NARROW;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
@@ -1341,7 +1334,7 @@ export function ShellPlaces(): React.JSX.Element {
       data-room={room}
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
-      data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
+      data-panel-toggle={String(panelToggle)}
       data-mobile-bar={String(barShown)}
     >
       <ComposerPoolProvider>
@@ -1423,9 +1416,7 @@ export function ShellPlaces(): React.JSX.Element {
               lead={titleLead}
             />
           )}
-          {panelToggle && room === SHELL_ROOM.NARROW ? (
-            <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
-          ) : panelToggle ? (
+          {panelToggle ? (
             <div
               ref={setToggleRoom}
               className="title-bar-controls"

@@ -1,14 +1,7 @@
 @layer components {
   .ui-tabs {
-    --ui-tab-widest: 200px;
     --ui-tabs-ground: var(--ui-color-well);
-    flex: 0 1
-      calc(
-        var(--ui-tab-count, 1) *
-        (var(--ui-tab-widest) + var(--ui-list-gap)) +
-        2 *
-        var(--ui-focus-ring-reach)
-      );
+    flex: 0 1 auto;
     overflow-x: auto;
     scroll-behavior: var(--ui-scroll-glide);
     margin: calc(-1 * var(--ui-space-8)) calc(-1 * var(--ui-focus-ring-reach));
@@ -17,10 +10,6 @@
 
   .ui-tabs[data-ground="ground"] {
     --ui-tabs-ground: var(--ui-color-ground);
-  }
-
-  .ui-tabs[data-ground="frame"] {
-    --ui-tabs-ground: var(--ui-color-sidebar);
   }
 
   .ui-tab {
@@ -35,20 +24,20 @@
     );
     position: relative;
     min-width: calc(2 * var(--ui-space-8) + var(--ui-control-icon));
-    max-width: var(--ui-tab-widest);
-    flex: 0 1 var(--ui-tab-widest);
+    flex: 0 0 auto;
     color: var(--ui-color-text-muted);
-    container: ui-tab / inline-size;
     transition:
-      background-color var(--ui-duration-hover) var(--ui-motion-exit),
       color var(--ui-duration-hover) var(--ui-motion-exit),
       opacity var(--ui-duration-hover) var(--ui-motion-exit),
       transform var(--ui-duration-fast) var(--ui-spring-fast);
   }
 
+  [data-ui-profile="desktop"] .ui-tab {
+    -webkit-app-region: no-drag;
+  }
+
   @media (hover: hover) {
     .ui-tab:hover {
-      background: var(--ui-color-fill-hover);
       color: var(--ui-color-text);
     }
   }
@@ -59,14 +48,9 @@
 
   .ui-tab[data-dragging="true"] {
     z-index: 1;
-    background:
-      linear-gradient(var(--ui-color-fill-strong), var(--ui-color-fill-strong)),
-      var(--ui-tabs-ground);
-    box-shadow: 0 4px 12px var(--ui-color-shadow);
+    background: var(--ui-tabs-ground);
     color: var(--ui-color-text);
-    transition:
-      background-color var(--ui-duration-hover) var(--ui-motion-exit),
-      color var(--ui-duration-hover) var(--ui-motion-exit);
+    transition: color var(--ui-duration-hover) var(--ui-motion-exit);
   }
 
   .ui-tab[data-selected="true"] {
@@ -75,57 +59,13 @@
     right: calc(-1 * var(--ui-focus-ring-reach));
     left: calc(-1 * var(--ui-focus-ring-reach));
     min-width: 0;
-    flex-grow: 0;
-    flex-shrink: 0;
-    flex-basis: clamp(96px, 60%, var(--ui-tab-widest));
-    background:
-      linear-gradient(var(--ui-color-fill-strong), var(--ui-color-fill-strong)),
-      var(--ui-tabs-ground);
-    color: var(--ui-color-text);
-    container: pinned / scroll-state;
-  }
-
-  .ui-tabs[data-ground="frame"] .ui-tab[data-selected="true"] {
-    background: var(--ui-color-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-color-border),
-      var(--ui-shadow-card);
-  }
-
-  .ui-tabs[data-mark="underline"] {
-    flex: 0 1 auto;
-  }
-
-  .ui-tabs[data-mark="underline"] .ui-tab,
-  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
-    max-width: none;
-    flex: 0 0 auto;
-  }
-
-  .ui-tabs[data-mark="underline"] .ui-tab:not([data-selected="true"]) {
-    container-type: normal;
-  }
-
-  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
     max-width: 60cqi;
     background: var(--ui-tabs-ground);
-    box-shadow: none;
+    color: var(--ui-color-text);
   }
 
-  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"]::after {
-    position: absolute;
-    right: 0;
-    bottom: calc(-1 * var(--ui-tabs-underline-drop, 0px));
-    left: 0;
-    height: var(--ui-space-2);
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-color-text);
-    content: "";
-  }
-
-  .ui-tab[data-selected="true"]:only-child {
-    flex-shrink: 1;
-    flex-basis: var(--ui-tab-widest);
+  .ui-tab[data-closable="true"] {
+    min-width: calc(var(--ui-control-icon) + var(--ui-tab-close) + 2 * var(--ui-tab-close-inset));
   }
 
   .ui-tab[data-closable="true"][data-selected="true"] {
@@ -209,35 +149,7 @@
     }
   }
 
-  @container ui-tab (width < 72px) {
-    .ui-tabs[data-fold="glyph"]
-      .ui-tab:not([data-selected="true"], [data-glyph="false"])
-      :is(.ui-tab-label, .ui-tab-end-mark, .ui-tab-close) {
-      display: none;
-    }
-
-    .ui-tabs[data-fold="glyph"]
-      .ui-tab:not([data-selected="true"], [data-glyph="false"])
-      .ui-tab-button {
-      justify-content: center;
-      padding: 0;
-    }
-
-    .ui-tabs .ui-tab[data-closable="true"][data-selected="false"]:hover .ui-tab-button {
-      mask-image: none;
-    }
-
-    @media (hover: none) {
-      .ui-tabs
-        .ui-tab[data-closable="true"][data-selected="false"][data-marked="false"]
-        .ui-tab-button {
-        mask-image: none;
-      }
-    }
-  }
-
   .ui-tabs[data-fold="label"] .ui-tab {
-    --ui-tab-widest: 160px;
     min-width: 96px;
   }
 

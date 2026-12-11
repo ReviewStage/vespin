@@ -19,6 +19,7 @@ import {
   managerChatPinParamsSchema,
   managerChatReactParamsSchema,
 } from "@repo/features/agent-view";
+import { isUploadedAttachment } from "@repo/features/agent-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
@@ -150,10 +151,10 @@ export const senderSchema = Schema.NullOr(
 export const isChosenId = Schema.is(wireUuidSchema);
 
 function attachmentsOf(sent: SentMessage): readonly ManagerChatAttachment[] {
-  return (sent.attachments ?? []).map(({ name, mediaType, data }) => ({
-    name,
-    mediaType,
-    url: `data:${mediaType};base64,${data}`,
+  return (sent.attachments ?? []).map((file) => ({
+    name: file.name,
+    mediaType: file.mediaType,
+    url: isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 }
 
@@ -162,7 +163,9 @@ export function drawnSend(
   sender: MessageSender | undefined,
   at: number,
 ): PooledMessage {
-  return pooled(
+  const uploads = (sent.attachments ?? []).filter(isUploadedAttachment);
+
+  const row = pooled(
     {
       id: sent.clientKey,
       itemId: sent.itemId,
@@ -201,6 +204,8 @@ export function drawnSend(
     },
     [],
   );
+
+  return uploads.length === 0 ? row : { ...row, uploads };
 }
 
 interface Pressing<Params> {

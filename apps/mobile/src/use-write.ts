@@ -1,4 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import {
+  FAILURE_KIND,
+  refusedAnswer,
+  type WriteFailure,
+  writeFailureReport,
+} from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -7,7 +13,7 @@ import {
   type LiveMark,
   selectLiveMark,
 } from "@repo/host/app-state-reads";
-import { actRefusalSentence } from "@repo/host/contract";
+import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
 import {
   BUZZ,
   type Buzz,
@@ -21,9 +27,10 @@ import {
   writeSent,
   writeSettled,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { reportShownFailure } from "./crash-reports.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { type InPlace, saidInPlace } from "./refusal-place.js";
@@ -141,6 +148,7 @@ export function useNoticeForAccount(): void {
 
 export function useWrite(): Write {
   const notices = useFailureNotices();
+  const client = useQueryClient();
   const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
   const markNow = useRef(mark);
   useLayoutEffect(() => {
@@ -158,8 +166,12 @@ export function useWrite(): Write {
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
-        const failed = (words: string, unreached: boolean, retry: boolean): false => {
+        const failed = (words: string, failure: WriteFailure, retry: boolean): false => {
           buzz(BUZZ.ERROR);
+          reportShownFailure(
+            writeFailureReport(failure, client.getQueryData(appStateQuery.queryKey)),
+          );
+          const unreached = failure.kind === FAILURE_KIND.UNEXPECTED;
           const now = markNow.current;
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
           const said = offline ? LIVE_MARK_WORDS[now].hint : words;
@@ -196,7 +208,9 @@ export function useWrite(): Write {
               ? saying.retry(answer)
               : saying.retry === true;
 
-            if (words !== undefined) return failed(words, false, retry);
+            if (words !== undefined) {
+              return failed(words, refusedAnswer(answer), retry);
+            }
 
             if (saying.went !== undefined) buzz(saying.went);
             saying.done?.();
@@ -207,17 +221,26 @@ export function useWrite(): Write {
             const sentence = actRefusalSentence(cause);
             const retry = saying.retry !== undefined && saying.retry !== false;
 
-            if (sentence !== undefined) return failed(sentence, false, retry);
-            console.error("Failed to write.", cause);
+            if (sentence !== undefined) {
+              const refusal = {
+                cause: actRefusalFacts(cause) ?? cause,
+                kind: FAILURE_KIND.REFUSED,
+              };
 
-            return failed(saying.unanswered ?? ACT_UNREACHED_WORDS, true, retry);
+              return failed(sentence, refusal, retry);
+            }
+
+            console.error("Failed to write.", cause);
+            const unanswered = { cause, kind: FAILURE_KIND.UNEXPECTED };
+
+            return failed(saying.unanswered ?? ACT_UNREACHED_WORDS, unanswered, retry);
           },
         );
       };
 
       return send();
     },
-    [notices],
+    [notices, client],
   );
 
   return write;

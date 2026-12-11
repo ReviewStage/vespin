@@ -38,6 +38,7 @@ import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
 import {
   AGENT_BOUNDS,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -48,6 +49,7 @@ import {
   agentPageAnswerSchema,
   agentThreadDoneAnswerSchema,
   agentThreadRemindAnswerSchema,
+  attachmentUploadAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -61,22 +63,27 @@ import {
   managerChatPinAnswerSchema,
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_CLAIMS, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import { SANDBOX_PROVIDER, type WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
+import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
 import {
   AGENT,
+  AGENT_ATTACHMENT_UPLOADS,
   AGENT_CHAT_MESSAGES,
   AGENT_INBOX,
   AGENT_MESSAGES,
@@ -99,13 +106,18 @@ import {
   request,
   SNAPSHOT,
   sessionCookieOf,
+  startAs,
   startedAgentOf,
   TASK,
   TASK_AGENTS,
   userTexts,
 } from "../testing/agents-app-support.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { STORED_FILE_OPTION } from "./attached-files.js";
+import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { REPOSITORY_REFUSAL } from "./repository-shell.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
 const TRANSCRIPT_ANSWER = Schema.Struct({
@@ -115,7 +127,91 @@ const TRANSCRIPT_ANSWER = Schema.Struct({
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
+const FIXTURE_AUTH_SECRET = "fixture-auth-secret-of-thirty-two-characters";
+
 it.layer(SUITE)("messaging a coding agent", (it) => {
+  it.effect(
+    "a host VM agent whose Mac went to sleep mid-turn ends on the Mac's name for its owner, and on no name for a teammate",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: true,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const unavailable = () =>
+          Effect.map(ask(request(AGENT, owner, { id: agent.id })), (answered) => {
+            const read = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).agent;
+
+            return [read.portsUnavailable, read.interactiveUnavailable, read.takeoverUnavailable];
+          });
+
+        const onCloud = yield* unavailable();
+
+        yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+
+        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        yield* settleRunnerLostTurns(
+          yield* storeWriter({ tools: CODER_TOOL_SET }),
+          stored.conversationId,
+          yield* Clock.currentTimeMillis,
+          HOST_VM_AWAY_DETAIL,
+        );
+
+        const readAs = (userId: string) =>
+          Effect.map(ask(request(AGENT_MESSAGES, userId, { id: agent.id })), (answered) => {
+            const read = readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
+
+            return [read.failureReason, read.hostAsleep, read.hostLost];
+          });
+
+        assert.deepEqual(
+          [yield* readAs(owner), yield* readAs(other)],
+          [
+            [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
+            [AGENT_FAILURE.SANDBOX, {}, undefined],
+          ],
+        );
+        assert.deepEqual(
+          [onCloud, yield* unavailable()],
+          [
+            [undefined, undefined, undefined],
+            [true, true, true],
+          ],
+        );
+      }),
+  );
+
+  it.effect.each([
+    ["the words of a lapse that went before", hostAwayDetail("origin")],
+    ["the words of its own lapse", HOST_VM_AWAY_DETAIL],
+  ])(
+    "a host VM agent whose checkout failed on stderr ending in %s reads as the checkout's failure, never its Mac asleep",
+    ([, words]) =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), { running: true });
+        yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+        const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
+
+        yield* settleRunnerLostTurns(
+          yield* storeWriter({ tools: CODER_TOOL_SET }),
+          stored.conversationId,
+          yield* Clock.currentTimeMillis,
+          `${REPOSITORY_REFUSAL.CHECKOUT_FAILED}: fatal: ${words}`,
+        );
+
+        const read = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        assert.deepEqual([read.failureReason, read.hostAsleep], [AGENT_FAILURE.SANDBOX, undefined]);
+      }),
+  );
+
   it.effect(
     "a teammate's session cookie messages the owner's agent through its harness acting for the owner, and stops it and deletes its task through the harness acting for the teammate and never for the owner the rows name",
     () =>
@@ -216,6 +312,207 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
         assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
+      }),
+  );
+
+  it.effect(
+    "a member's video lands in storage once by a presigned PUT and reaches the agent as a stored file beside a picture sent inline as before",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const video = new Uint8Array(10_000_000);
+        video.set(mp4Bytes(4, 3));
+        const picture = Buffer.from(pngBytes(2, 2)).toString("base64");
+
+        const presigned = readAnswer(
+          attachmentUploadAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(AGENT_ATTACHMENT_UPLOADS, owner, {
+              method: "POST",
+              body: { mediaType: "video/mp4", byteCount: video.byteLength },
+            }),
+          ),
+        );
+
+        blobs.acceptUpload(presigned.url, "video/mp4", video);
+        const stored = new URL(presigned.url).pathname.slice(1);
+
+        const body = {
+          text: "Watch the recording.",
+          clientKey: randomUUID(),
+          attachments: [
+            {
+              name: "recording.mp4",
+              mediaType: "video/mp4",
+              upload: presigned.upload,
+              byteCount: video.byteLength,
+            },
+            { name: "screen.png", mediaType: "image/png", data: picture },
+          ],
+        };
+
+        const sent = yield* ask(messageAs(owner, agent.id, body));
+        const handed = agentSessions.sent.at(-1)?.message.message;
+        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
+        assert.ok(JSON.stringify(body).length < 2_000);
+        assert.deepEqual(
+          files.map((part) => [
+            part.filename,
+            part.data,
+            part.providerOptions?.[STORED_FILE_OPTION],
+          ]),
+          [
+            ["recording.mp4", "", { blobKey: stored, byteCount: video.byteLength }],
+            ["screen.png", `data:image/png;base64,${picture}`, undefined],
+          ],
+        );
+        assert.deepEqual(
+          [...blobs.objects.values()].filter(
+            (object) => object.bytes.byteLength === video.byteLength,
+          ).length,
+          1,
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's upload gone from storage or past its landing window is refused, and the agent is handed nothing",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const video = new Uint8Array(1_000_000);
+        video.set(mp4Bytes(4, 3));
+
+        const uploaded = Effect.gen(function* () {
+          const presigned = readAnswer(
+            attachmentUploadAnswerSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* ask(
+              request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                method: "POST",
+                body: { mediaType: "video/mp4", byteCount: video.byteLength },
+              }),
+            ),
+          );
+
+          blobs.acceptUpload(presigned.url, "video/mp4", video);
+
+          return { presigned, stored: new URL(presigned.url).pathname.slice(1) };
+        });
+
+        const sendWith = (upload: string) =>
+          ask(
+            messageAs(owner, agent.id, {
+              text: "Watch the recording.",
+              clientKey: randomUUID(),
+              attachments: [
+                {
+                  name: "Screen Recording.mov",
+                  mediaType: "video/mp4",
+                  upload,
+                  byteCount: video.byteLength,
+                },
+              ],
+            }),
+          );
+
+        const unkept = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT);
+        const gone = yield* uploaded;
+        blobs.objects.delete(gone.stored);
+
+        assert.deepEqual(yield* sendWith(gone.presigned.upload), unkept);
+
+        const lapsed = yield* uploaded;
+        yield* TestClock.adjust(Duration.seconds(CLIENT_UPLOAD_LANDING_SECONDS + 1));
+
+        assert.deepEqual(yield* sendWith(lapsed.presigned.upload), unkept);
+        assert.equal(agentSessions.sent.length, 0);
+      }),
+  );
+
+  it.effect(
+    "a start hands its first turn a member's uploaded video in the order attached, and one whose upload is gone is refused with nothing handed",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
+        const agentSessions = fakeAgentSessions();
+        const { owner, task, ask, blobs } = yield* openTask({ agentSessions });
+        const video = new Uint8Array(5_000_000);
+        video.set(mp4Bytes(4, 3));
+        const picture = Buffer.from(pngBytes(2, 2)).toString("base64");
+
+        const uploaded = Effect.gen(function* () {
+          const presigned = readAnswer(
+            attachmentUploadAnswerSchema,
+            HOSTED_HTTP_STATUS.OK,
+            yield* ask(
+              request(AGENT_ATTACHMENT_UPLOADS, owner, {
+                method: "POST",
+                body: { mediaType: "video/mp4", byteCount: video.byteLength },
+              }),
+            ),
+          );
+
+          blobs.acceptUpload(presigned.url, "video/mp4", video);
+
+          return { upload: presigned.upload, stored: new URL(presigned.url).pathname.slice(1) };
+        });
+
+        const startWith = (upload: string) =>
+          ask(
+            startAs(owner, task.id, {
+              idempotencyKey: randomUUID(),
+              task: "Watch the recording.",
+              attachments: [
+                {
+                  name: "recording.mp4",
+                  mediaType: "video/mp4",
+                  upload,
+                  byteCount: video.byteLength,
+                },
+                { name: "screen.png", mediaType: "image/png", data: picture },
+              ],
+            }),
+          );
+
+        const kept = yield* uploaded;
+        const started = yield* startWith(kept.upload);
+        const handed = agentSessions.opened.at(-1)?.message.message;
+        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+
+        assert.equal(started.status, HOSTED_HTTP_STATUS.CREATED, JSON.stringify(started.body));
+        assert.deepEqual(
+          files.map((part) => [part.filename, part.providerOptions?.[STORED_FILE_OPTION]]),
+          [
+            ["recording.mp4", { blobKey: kept.stored, byteCount: video.byteLength }],
+            ["screen.png", undefined],
+          ],
+        );
+
+        const gone = yield* uploaded;
+        blobs.objects.delete(gone.stored);
+        const handedBefore = agentSessions.opened.length;
+
+        assert.deepEqual(
+          yield* startWith(gone.upload),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.UPLOAD_NOT_KEPT),
+        );
+        assert.equal(agentSessions.opened.length, handedBefore);
       }),
   );
 
@@ -471,6 +768,35 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           lines: [SNAPSHOT, "Rename the subject line too."],
           status: AGENT_STATUS.RUNNING,
         });
+      }),
+  );
+
+  it.effect(
+    "an agent in a VM on its starter's Mac is offered the harnesses its payer reaches, as a cloud agent is",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+
+        const read = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        assert.deepEqual(
+          ["anthropic", "openai"].map((each) => read.switchReach?.paidProviders.includes(each)),
+          [true, false],
+        );
       }),
   );
 
@@ -1052,7 +1378,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const threadReminder = (userId: string) =>
           Effect.gen(function* () {
             const statements = Option.getOrThrow(
-              managerThreadsRead.statements({ userId, before: "" }),
+              managerThreadsRead.statements({
+                userId,
+                before: "",
+                claims: MANAGER_THREADS_CLAIMS.UNSERVED,
+              }),
             );
 
             const sqlClient = yield* SqlClient.SqlClient;

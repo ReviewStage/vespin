@@ -102,7 +102,13 @@ import {
 } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
-import { INBOX_THREADS, LIVE_READ, type LiveRead, pagedSyncParams } from "@repo/features/live-wire";
+import {
+  INBOX_RECENT,
+  INBOX_THREADS,
+  LIVE_READ,
+  type LiveRead,
+  pagedSyncParams,
+} from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
@@ -183,7 +189,12 @@ import {
   keptAccountInbox,
   keptAnswers,
 } from "./account-inbox-follow.js";
-import { type AccountItemsPart, followAccountItems } from "./account-items-follow.js";
+import {
+  type AccountItemsPart,
+  followAccountItems,
+  type SettledPins,
+  settledPins,
+} from "./account-items-follow.js";
 import {
   agentDefaultWritten,
   chaptersProviderWritten,
@@ -261,6 +272,7 @@ import {
   inboxSent,
   itemOf,
   type PlacedInboxFields,
+  type PlacedInboxItem,
   type PlacedInboxRow,
   placedItem,
   threadItemOf,
@@ -375,6 +387,7 @@ export type AgentClient = Pick<
   | "start"
   | "startFrom"
   | "createManager"
+  | "attachmentUpload"
   | "messagesNow"
   | "agentPart"
   | "messagesNewest"
@@ -383,6 +396,7 @@ export type AgentClient = Pick<
   | "chatReact"
   | "chatPin"
   | "chatEdit"
+  | "chatVersions"
   | "chatThreadDelete"
   | "chatSend"
   | "choose"
@@ -467,6 +481,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   inboxKeeping?: () => InboxKeeping;
   inboxKeepingKnown?: Effect.Effect<void>;
   retryInboxRows?: Effect.Effect<void>;
+  accountSettingsMoved?: Effect.Effect<void>;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -486,6 +501,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
   reaches?: Reaches;
+  itemHome?: (row: PlacedInboxItem) => string | undefined;
+  taskListMoves?: Effect.Effect<Stream.Stream<unknown>, never, Scope.Scope>;
   recordProductEvent: RecordProductEvent;
 }
 
@@ -743,13 +760,33 @@ export function composeAgents(
         dependencies.kernel.emit(GATEWAY_EVENT.INBOX_FOUND_CHANGED, carried(found)),
     });
 
+    const pins = settledPins();
+
     const olderKeep = inboxOlderKeep({
       older,
       kept: dependencies.held === undefined ? undefined : keptInboxOlder(dependencies.held),
       reachesWorkspace: (workspaceId) => reachesOf(dependencies).workspace(workspaceId),
+      homeOf: (row) => dependencies.itemHome?.(row),
+      reachedUnhomed: (row) =>
+        row.taskId === null
+          ? reachesOf(dependencies).agent(row.agentId)
+          : reachesOf(dependencies).task(row.taskId),
     });
 
+    const taskListMoves = dependencies.taskListMoves;
+
+    if (taskListMoves !== undefined) {
+      yield* Effect.forkScoped(
+        Effect.scoped(
+          Effect.flatMap(taskListMoves, (moves) =>
+            Stream.runForEach(moves, () => Effect.sync(() => olderKeep.unreached())),
+          ),
+        ),
+      );
+    }
+
     const searchFibers = yield* FiberSet.make<void>();
+    const rereads = yield* FiberSet.make<void>();
 
     const holders = yield* holderInboxes(inboxes, {
       gate,
@@ -908,7 +945,7 @@ export function composeAgents(
     const followAccount = (userId: string) =>
       followAccountItems(
         {
-          seal: (account, sync, page) =>
+          seal: (account, sync, page, settledFrom) =>
             asked(
               client.liveRead(
                 INBOX_ITEMS_READ,
@@ -916,10 +953,14 @@ export function composeAgents(
                   userId: account,
                   ...pagedSyncParams(sync, page),
                   [INBOX_THREADS.QUERY]: INBOX_THREADS.PAGED,
+                  ...(settledFrom === undefined
+                    ? undefined
+                    : { [INBOX_RECENT.SETTLED_FROM]: settledFrom }),
                 },
                 {},
               ),
             ),
+          pins,
           thread: (account) => (itemId) =>
             asked(client.liveRead(INBOX_THREAD_READ, { userId: account, id: itemId }, {})),
           pool: dependencies.pool,
@@ -931,7 +972,12 @@ export function composeAgents(
           ...(dependencies.keptWords === undefined
             ? undefined
             : { keptWords: dependencies.keptWords }),
-          carried: older.carried,
+          carried: olderKeep.carried,
+          leftLive: (userId, dropped) =>
+            Effect.andThen(
+              Effect.sync(() => olderKeep.demote(userId, dropped)),
+              FiberSet.run(rereads, olderKeep.again(userId)),
+            ),
           ...(dependencies.inboxAnswered === undefined
             ? undefined
             : { answers: dependencies.inboxAnswered }),
@@ -951,6 +997,7 @@ export function composeAgents(
       tell: (held: AppAccountPreferences) =>
         dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
       kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
+      storedMoved: dependencies.accountSettingsMoved,
     });
 
     const holdPreferences = (userId: string) =>
@@ -1019,7 +1066,9 @@ export function composeAgents(
         holdPreferences,
         older,
         olderKeep,
+        pins,
         searchFibers,
+        rereads,
       },
       {
         repositoryChapters,
@@ -1062,7 +1111,9 @@ interface SessionReads {
   readonly holdPreferences: (userId: string) => Effect.Effect<void>;
   readonly older: OlderInboxItems;
   readonly olderKeep: InboxOlderKeep;
+  readonly pins: SettledPins;
   readonly searchFibers: FiberSet.FiberSet<void>;
+  readonly rereads: FiberSet.FiberSet<void>;
 }
 
 interface SearchAsked {
@@ -1386,7 +1437,9 @@ function composed(
     holdPreferences,
     older,
     olderKeep,
+    pins,
     searchFibers,
+    rereads,
   }: SessionReads,
   {
     repositoryChapters,
@@ -1477,14 +1530,24 @@ function composed(
 
   const olderRead = (
     userId: string,
+    workspaceId: string | undefined,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
     before: string | undefined,
   ): Effect.Effect<OlderPageRead | undefined> =>
     Effect.gen(function* () {
+      const settledFrom = yield* pins.drawn(userId);
+
+      if (settledFrom === undefined) return undefined;
+
       const sealed = yield* asked(
         client.liveRead(
           INBOX_OLDER_READ,
-          { userId, ...(before === undefined ? undefined : { before }) },
+          {
+            userId,
+            ...(before === undefined ? undefined : { before }),
+            ...(workspaceId === undefined ? undefined : { workspaceId }),
+            [INBOX_RECENT.SETTLED_FROM]: settledFrom,
+          },
           {},
         ),
       );
@@ -1509,16 +1572,16 @@ function composed(
       return { items: placed, holders, next: sealed.next };
     });
 
-  const olderPage = (before: string | undefined) =>
+  const olderPage = (before: string | undefined, workspaceId: string | undefined) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
       const drawHolders = dependencies.coldMarked?.();
 
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
 
-      const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
+      const read = (at: string | undefined) => olderRead(userId, workspaceId, drawHolders, at);
 
-      return yield* olderKeep.page(userId, before, read, drawHolders);
+      return yield* olderKeep.page(userId, workspaceId, before, read, drawHolders);
     });
 
   const placedPastFeed = (
@@ -2373,6 +2436,7 @@ function composed(
           queues.messageAsked,
         ),
     }),
+    AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
     AGENTS_CHAT_SEND: managerChats.sending((params) =>
       messageWritten.sends(params)
         ? messageWritten.sent(params)
@@ -2476,6 +2540,8 @@ function composed(
     },
     AGENTS_PART: ({ agentId, messageId, index, callId }) =>
       asked(client.agentPart(agentId, messageId, index, callId)),
+    AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
+      asked(client.chatVersions(agentId, messageId)),
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),
@@ -2492,7 +2558,7 @@ function composed(
     AGENTS_INBOX_READ_STATE: inboxEither(leanWrites.readState, wholeWrites.readState),
     AGENTS_INBOX_REMIND: inboxEither(leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
-    AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
+    AGENTS_INBOX_OLDER_PAGE: ({ before, workspaceId }) => olderPage(before, workspaceId),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
       threadOlder(itemId, before, workspaceId, continues),
     AGENTS_INBOX_THREAD_OLDER_SLID: ({ workspaceId, itemId, ...slid }) =>
@@ -2714,8 +2780,10 @@ function composed(
 
     yield* sessionReads.end;
     yield* searchesEnd;
+    yield* FiberSet.clear(rereads);
     older.clear();
     olderKeep.clear();
+    pins.clear();
     yield* preferences.end;
     yield* tools.end;
     yield* shownAgents.end;

@@ -27,6 +27,7 @@ import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
+import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const LOGIN_LIFETIME = Duration.minutes(10);
 
@@ -72,6 +73,16 @@ export interface GeminiPlanPoll {
   readonly loginUrl?: string;
   readonly connectedNow: boolean;
 }
+
+const planLoginRejected = (
+  userId: string,
+  rejection: Exclude<GeminiPlanLoginSettled, typeof GEMINI_PLAN_LOGIN.CONNECTED>,
+) =>
+  providerKeyRejected(userId, {
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+    rejection,
+  });
 
 function sandboxNameOf(loginId: string): string {
   return `${SANDBOX_NAME}${createHash("sha256").update(loginId).digest("hex").slice(0, 32)}`;
@@ -138,7 +149,9 @@ const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, imag
     const commandId = yield* Effect.option(loginStarted(sandboxName, image));
 
     if (Option.isNone(commandId)) {
-      yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+      const settled = yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+
+      if (settled) yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
       yield* sandboxDeleted(sandboxName);
 
       return;
@@ -226,16 +239,15 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       if (row.outcome !== null) return answer(row.outcome);
       const api = yield* Sandbox;
 
-      const settle = (outcome: GeminiPlanLoginSettled) =>
-        Effect.andThen(
-          Effect.andThen(
-            settleGeminiPlanLogin(owner, outcome),
-            sandboxDeletedLater(row.sandboxName),
-          ),
-          Effect.succeed(
-            answer(outcome, { connectedNow: outcome === GEMINI_PLAN_LOGIN.CONNECTED }),
-          ),
-        );
+      const settle = Effect.fnUntraced(function* (outcome: GeminiPlanLoginSettled) {
+        yield* settleGeminiPlanLogin(owner, outcome);
+        yield* sandboxDeletedLater(row.sandboxName);
+
+        if (outcome === GEMINI_PLAN_LOGIN.CONNECTED) return answer(outcome, { connectedNow: true });
+        yield* planLoginRejected(owner.userId, outcome);
+
+        return answer(outcome);
+      });
 
       const now = yield* DateTime.nowAsDate;
 
@@ -302,6 +314,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
 
       if (now.getTime() >= row.expiresAt.getTime()) {
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.EXPIRED);
+        yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.EXPIRED);
         yield* sandboxDeletedLater(row.sandboxName);
 
         return GEMINI_PLAN_LOGIN.EXPIRED;
@@ -318,6 +331,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
 
       if (Option.isNone(sent)) {
         yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+        yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
         yield* sandboxDeletedLater(row.sandboxName);
 
         return GEMINI_PLAN_LOGIN.REFUSED;

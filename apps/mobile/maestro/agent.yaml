@@ -35,6 +35,15 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
+      ELEMENT: "Triage manager"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-manager-message
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
       ELEMENT: "Run the memberships migration on preview\\?"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
@@ -477,6 +486,10 @@ env:
     timeout: 5000
 - assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
+- tapOn: "A resend mints a fresh link.*"
+- extendedWaitUntil:
+    notVisible: "Look Up"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

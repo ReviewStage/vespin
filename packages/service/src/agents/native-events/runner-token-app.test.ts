@@ -15,7 +15,9 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, DateTime, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -126,6 +128,7 @@ const agentOn = (
   payer: AgentPayer,
   model = "openai/gpt-5.5",
   machine: AgentMachineKind = AGENT_MACHINE.VERCEL,
+  sandboxProvider?: SandboxProviderKey,
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -135,7 +138,14 @@ const agentOn = (
     const deviceId = randomUUID();
 
     if (machine === AGENT_MACHINE.DEVICE) {
-      yield* registerDevice(userId, { id: deviceId, name: "rack-1", ...DEVICE_LAYOUT });
+      yield* registerDevice(userId, {
+        id: deviceId,
+        name: "rack-1",
+        ...DEVICE_LAYOUT,
+        ...(sandboxProvider === undefined
+          ? undefined
+          : { capabilities: [DEVICE_CAPABILITY.RUNS_VMS] }),
+      });
     }
 
     const started = yield* createAgent(userId, {
@@ -149,6 +159,7 @@ const agentOn = (
       runtime,
       payer,
       ...(machine === AGENT_MACHINE.DEVICE ? { machine, deviceId } : undefined),
+      ...(sandboxProvider === undefined ? undefined : { sandboxProvider }),
     });
 
     const agent = Option.getOrThrow(started).agent;
@@ -219,6 +230,17 @@ it.layer(getTestDB())("the runner's token route", (it) => {
           chatgptAccountId: WORKSPACE,
         });
         assert.equal(openai.state.renewals, 1);
+
+        const inHostVm = yield* agentOn(
+          CONVERSATION_RUNTIME.CODEX,
+          AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+          "openai/gpt-5.5",
+          AGENT_MACHINE.DEVICE,
+          SANDBOX_PROVIDER.HOST,
+        );
+
+        yield* signIn(inHostVm.userId, 60);
+        assert.equal((yield* ask(inHostVm.bearer)).status, HOSTED_HTTP_STATUS.OK);
 
         const log = logged.join("\n");
 

@@ -10,7 +10,7 @@ import {
   goalRuns,
   readGoal,
 } from "@repo/features/agent-goal-model";
-import { movedTo } from "@repo/features/agent-notice-words";
+import { folderFallbackWords, movedTo } from "@repo/features/agent-notice-words";
 import {
   AGENT_PART,
   type AgentPart,
@@ -102,6 +102,7 @@ import {
   delegationView,
   isServerCallTool,
   loadedSkill,
+  sentMessageIdOf,
   sentWords,
   shownPageVersion,
   TARGET_HINT,
@@ -165,6 +166,7 @@ import {
   ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
+  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
@@ -354,6 +356,7 @@ import {
   MessagePlaceProvider,
   useMessageReveal,
 } from "./message-links.js";
+import { type MessageReactions, MessageReactionsOn } from "./message-reactions.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -377,6 +380,7 @@ import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import {
   CallPlaceProvider,
+  CallReactions,
   TranscriptNote,
   TranscriptOpeningCall,
   TranscriptReasoning,
@@ -596,6 +600,18 @@ function calledAgentActor(
   };
 }
 
+function SentReactions({
+  part,
+}: {
+  part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>;
+}): ReactNode {
+  const reactions = useContext(MessageReactionsOn);
+  const messageId = sentMessageIdOf(part.tool, part.output);
+  const shown = messageId === undefined ? undefined : reactions.get(messageId);
+
+  return shown === undefined ? null : <CallReactions reactions={shown} />;
+}
+
 export function ToolCallView({
   part,
   jobs,
@@ -672,6 +688,7 @@ export function ToolCallView({
       )}
       <ComputerPermissionNote tool={part.tool} output={part.output} />
       <MachineCallCard tool={part.tool} output={part.output} />
+      <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
       {limit === undefined ? null : (
         <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
@@ -897,7 +914,7 @@ function OpeningCallView({
   const view = toolCallView(part);
   const known = useKnownNames();
 
-  return (
+  const opening = (
     <TranscriptOpeningCall
       callId={part.callId}
       kind={view.kind}
@@ -909,6 +926,13 @@ function OpeningCallView({
       sent={sentWords(part.tool, part.input)}
       onOpen={onOpen}
     />
+  );
+
+  return (
+    <>
+      {opening}
+      <SentReactions part={part} />
+    </>
   );
 }
 
@@ -1114,6 +1138,8 @@ function AgentPartView({
       return <AgentMovedLine mark={part.mark} />;
     case AGENT_PART.GOAL:
       return <GoalNoticeView notice={part.notice} />;
+    case AGENT_PART.FOLDER_FALLBACK:
+      return <FolderFallbackLine words={folderFallbackWords(part.notice)} />;
     case AGENT_PART.TEXT:
       return (
         <div {...{ [REPLY_SCOPE]: "" }}>
@@ -1873,10 +1899,12 @@ export function TurnWorkRows({
   parts,
   moving,
   delegation,
+  reactions,
 }: {
   parts: readonly AgentPart[];
   moving: boolean;
   delegation: DelegationDoors | undefined;
+  reactions: MessageReactions;
 }): React.JSX.Element {
   const rows = useMemo(() => workRows(parts, moving), [parts, moving]);
 
@@ -1888,9 +1916,11 @@ export function TurnWorkRows({
   );
 
   return (
-    <MessageContent>
-      <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
-    </MessageContent>
+    <MessageReactionsOn value={reactions}>
+      <MessageContent>
+        <TranscriptRows rows={rows}>{drawPart}</TranscriptRows>
+      </MessageContent>
+    </MessageReactionsOn>
   );
 }
 
@@ -2632,7 +2662,7 @@ function AgentTranscriptView({
           {loose.length === 0 ? null : (
             <div className="agent-loose-approvals flex flex-col">
               {loose.map((ask) => (
-                <ToolCallView key={ask.approval.id} part={heldCallPart(ask.approval)} />
+                <ToolCallView key={ask.approval.id} part={heldCallPart(ask)} />
               ))}
             </div>
           )}
@@ -3233,86 +3263,89 @@ function AgentTabView({
                         <AutomationsWanted wanted={automationLines}>
                           <ApprovalsProvider asks={approvals.asks}>
                             <GoalConditions value={conditions}>
-                              <AgentTranscriptView
-                                messages={lines}
-                                standingCalls={transcript.calls}
-                                brief={agent.brief}
-                                briefSender={briefSender}
-                                briefFor={forWhom}
-                                origin={origin}
-                                readerId={readerId}
-                                agentId={agent.id}
-                                payerSubscriptionId={transcript.payerSubscriptionId}
-                                taskId={agent.taskId ?? undefined}
-                                replay={replay}
-                                delegation={{
-                                  models,
-                                  own: { model: agent.model, effort: agent.effort },
-                                  starts:
-                                    delegationStarts &&
-                                    workerStarts(delegationStarts, transcript.subagents),
-                                  onOpen: openSubagent,
-                                  onOpenTarget: openTarget,
-                                  cards,
-                                  standings: transcript.subagents,
-                                }}
-                                reading={transcript.reading && !firstBoot}
-                                failed={transcript.failed}
-                                failedWith={transcript.failedWith}
-                                working={standing.drawsLine && !booting}
-                                boot={bootFailed ? bootDrawn : undefined}
-                                starting={bootFailed ? undefined : bootDrawn}
-                                phase={standing.phase}
-                                waitsUntil={standing.waitsUntil}
-                                turnId={standing.turnId ?? agent.turnId}
-                                startedAt={
-                                  !counts
-                                    ? undefined
-                                    : composer.rewinding
-                                      ? composer.rewoundAt
-                                      : (agentWorkingSince(lines) ?? startedAt)
-                                }
-                                ended={
-                                  transcript.pages === 0 || standing.working || booting
-                                    ? undefined
-                                    : endLineParts(
-                                        standing.status,
-                                        standing.failure,
-                                        starter,
-                                        continuable,
-                                        transcript.hostLost,
-                                        transcript.launchStopped === undefined
-                                          ? undefined
-                                          : {
-                                              step: transcript.launchStopped,
-                                              runtime: agent.runtime,
-                                              unstarted: transcript.launchUnstarted,
-                                            },
-                                      )
-                                }
-                                endReason={endLineReason(standing.failure, starter)}
-                                keyProvider={keyProvider}
-                                noticeHarness={noticeHarness}
-                                onOpenApiKeys={
-                                  onOpenApiKeys === undefined
-                                    ? undefined
-                                    : () => onOpenApiKeys(keyProvider)
-                                }
-                                endPress={endPress}
-                                endTrail={endTrail}
-                                signIn={signIn}
-                                onRetry={transcript.onRetry}
-                                onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
-                                loadingOlder={transcript.loadingOlder}
-                                olderFailed={transcript.olderFailed}
-                                gaps={transcript.gaps}
-                                onGap={transcript.readGap}
-                                fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                overComposer
-                                overEnd={appsRoom}
-                                bringIn={bringIn}
-                                approvals={mode === undefined ? undefined : approvals}
-                              />
+                              <MessageReactionsOn value={transcript.reactions}>
+                                <AgentTranscriptView
+                                  messages={lines}
+                                  standingCalls={transcript.calls}
+                                  brief={agent.brief}
+                                  briefSender={briefSender}
+                                  briefFor={forWhom}
+                                  origin={origin}
+                                  readerId={readerId}
+                                  agentId={agent.id}
+                                  payerSubscriptionId={transcript.payerSubscriptionId}
+                                  taskId={agent.taskId ?? undefined}
+                                  replay={replay}
+                                  delegation={{
+                                    models,
+                                    own: { model: agent.model, effort: agent.effort },
+                                    starts:
+                                      delegationStarts &&
+                                      workerStarts(delegationStarts, transcript.subagents),
+                                    onOpen: openSubagent,
+                                    onOpenTarget: openTarget,
+                                    cards,
+                                    standings: transcript.subagents,
+                                  }}
+                                  reading={transcript.reading && !firstBoot}
+                                  failed={transcript.failed}
+                                  failedWith={transcript.failedWith}
+                                  working={standing.drawsLine && !booting}
+                                  boot={bootFailed ? bootDrawn : undefined}
+                                  starting={bootFailed ? undefined : bootDrawn}
+                                  phase={standing.phase}
+                                  waitsUntil={standing.waitsUntil}
+                                  turnId={standing.turnId ?? agent.turnId}
+                                  startedAt={
+                                    !counts
+                                      ? undefined
+                                      : composer.rewinding
+                                        ? composer.rewoundAt
+                                        : (agentWorkingSince(lines) ?? startedAt)
+                                  }
+                                  ended={
+                                    transcript.pages === 0 || standing.working || booting
+                                      ? undefined
+                                      : endLineParts(
+                                          standing.status,
+                                          standing.failure,
+                                          starter,
+                                          continuable,
+                                          transcript.hostLost,
+                                          transcript.launchStopped === undefined
+                                            ? undefined
+                                            : {
+                                                step: transcript.launchStopped,
+                                                runtime: agent.runtime,
+                                                unstarted: transcript.launchUnstarted,
+                                              },
+                                          transcript.hostAsleep,
+                                        )
+                                  }
+                                  endReason={endLineReason(standing.failure, starter)}
+                                  keyProvider={keyProvider}
+                                  noticeHarness={noticeHarness}
+                                  onOpenApiKeys={
+                                    onOpenApiKeys === undefined
+                                      ? undefined
+                                      : () => onOpenApiKeys(keyProvider)
+                                  }
+                                  endPress={endPress}
+                                  endTrail={endTrail}
+                                  signIn={signIn}
+                                  onRetry={transcript.onRetry}
+                                  onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                  loadingOlder={transcript.loadingOlder}
+                                  olderFailed={transcript.olderFailed}
+                                  gaps={transcript.gaps}
+                                  onGap={transcript.readGap}
+                                  fromStart={transcript.pages > 0 && !transcript.hasOlder}
+                                  overComposer
+                                  overEnd={appsRoom}
+                                  bringIn={bringIn}
+                                  approvals={mode === undefined ? undefined : approvals}
+                                />
+                              </MessageReactionsOn>
                             </GoalConditions>
                           </ApprovalsProvider>
                         </AutomationsWanted>
@@ -3350,12 +3383,7 @@ function AgentTabView({
         )}
         <AgentPicturesProvider value={pictures}>
           <CallPlaceProvider owner={macOwner} route={callRoute}>
-            <ComputerDock
-              agentId={agent.id}
-              inUse={appsDocked}
-              working={standing.working}
-              onRoom={setAppsRoom}
-            />
+            <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
           <AgentQueueDock
             messages={queue.messages}

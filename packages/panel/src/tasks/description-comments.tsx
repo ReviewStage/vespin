@@ -3,6 +3,7 @@ import {
   AGENT_BOUNDS,
   type AgentAttachment,
   base64Bytes,
+  inlineAttachmentsOf,
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
@@ -693,10 +694,16 @@ function CommentEntry({
   };
 
   const editFiles: EditFilesHolder = {
-    files: { dropped: edited.draft.dropped ?? [], attachments: edited.draft.attachments },
+    files: {
+      dropped: edited.draft.dropped ?? [],
+      attachments: inlineAttachmentsOf(edited.draft.attachments),
+    },
     update: (next) =>
       edited.update((was) => {
-        const files = next({ dropped: was.dropped ?? [], attachments: was.attachments });
+        const files = next({
+          dropped: was.dropped ?? [],
+          attachments: inlineAttachmentsOf(was.attachments),
+        });
 
         return { ...was, dropped: files.dropped, attachments: files.attachments };
       }),

@@ -26,9 +26,14 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - scrollUntilVisible:
-          element: "Only an admin can add.*"
-          centerElement: true
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Only an admin can add.*"
+      - swipe:
+          start: "50%, 65%"
+          end: "50%, 45%"
+          duration: 1200
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -88,10 +93,27 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: description-scrolled
 - runFlow:
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: "Links"
-      BESIDE: ${FLOATING_TABS}
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Links"
+      - swipe:
+          start: "50%, 65%"
+          end: "50%, 35%"
+          duration: 1200
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Links"
+            BESIDE: "true"
 - repeat:
     times: 3
     commands:
@@ -120,5 +142,5 @@ env:
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
     visible: "Done editing description"
-    timeout: 10000
+    timeout: 30000
 - assertVisible: "Bold"

@@ -15,7 +15,6 @@ import {
   AUTOMATIONS_WORDS,
   HOME_WORDS,
   INBOX_WORDS,
-  MACHINES_WORDS,
   SETTINGS_WORDS,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
@@ -58,7 +57,6 @@ const PLACE_WORDS: ReadonlyMap<RoutedPlace, string> = new Map<RoutedPlace, strin
   [ROUTED_PLACE.INBOX, INBOX_WORDS],
   [ROUTED_PLACE.BOARD, "Tasks"],
   [ROUTED_PLACE.AUTOMATIONS, AUTOMATIONS_WORDS],
-  [ROUTED_PLACE.MACHINES, MACHINES_WORDS],
   [ROUTED_PLACE.SETTINGS, SETTINGS_WORDS],
   [ROUTED_PLACE.ADMIN, ADMIN_WORDS],
   [ROUTED_PLACE.VERSION_HISTORY, VERSION_HISTORY_WORDS],
@@ -75,6 +73,7 @@ const holdWait = createWait();
 interface CardLook {
   readonly label: string;
   readonly labelReplayUnmasked?: boolean | undefined;
+  readonly labelReplayPrivate?: boolean | undefined;
   readonly detail: string | undefined;
   readonly detailIcon?: React.JSX.Element | undefined;
   readonly endMark?: React.JSX.Element | undefined;
@@ -123,6 +122,7 @@ function taskLook(
   return {
     label: title?.label ?? TASK_WORDS,
     labelReplayUnmasked: title?.label === undefined,
+    labelReplayPrivate: title?.label !== undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
     detailIcon: column?.icon,
     endMark: column?.endMark,
@@ -201,6 +201,7 @@ function ScreenCard({
       icon={<StepGlyph step={step} />}
       label={look.label}
       labelReplayUnmasked={look.labelReplayUnmasked}
+      labelReplayPrivate={look.labelReplayPrivate}
       detail={look.detail}
       detailIcon={look.detailIcon}
       endMark={look.endMark}
@@ -333,7 +334,7 @@ export function TabSwitcher({
     };
 
     const left = () => {
-      if (latest.current.held) keys.current.letGo(true);
+      if (latest.current.held) keys.current.letGo(false);
     };
 
     window.addEventListener("keydown", down, true);

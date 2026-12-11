@@ -143,8 +143,9 @@ component, or add the component or variant there.
   integration trigger's event (a Sentry issue or alert as Vespin's Sentry
   integration delivers it), may reach that run's agent task, transcript and
   traces. And a workspace environment variable, which the workspace's owners
-  and admins set, may reach that workspace's cloud agents: their sandbox's
-  environment, the model, and the agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
+  and admins set, may reach that workspace's cloud agents and its agents in a VM on a
+  member's own Mac: their sandbox's or VM's environment, the model, and the
+  agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
   @Vespin mention or a DM), or writes as a reply in a channel thread an agent
   was started from or posts to, with the earlier messages of the Slack thread it
   stands in, may reach the agent it starts or is sent to: that agent's task,
@@ -166,7 +167,9 @@ component, or add the component or variant there.
   Slack are posted to that Slack thread as their own message and files
   (`packages/service/src/slack/slack-chat-mirror.ts`), readable by whoever can
   read that channel; a later edit or delete in Vespin leaves Slack's copy as it
-  stands, and none of it goes into a trace, a counted event, or a fixture. And
+  stands, but an answer to an ask, posted there as its answerer's message with
+  the ask's options or steps, follows its edits in Vespin, marked "(edited)";
+  none of it goes into a trace, a counted event, or a fixture. And
   an automation webhook secret may be shown once, in the window that
   minted it, at creation or rotation; never anywhere else. And a voice call's audio goes only between the caller's panel and the GPT-Live session the service opens on the caller's own OpenAI key, which never leaves the service, and is never stored. What the caller and the voice said is kept as text in the agent's conversation, one message to each utterance: the caller's words reach the agent as its messages, transcript, and traces, as a typed line does, and the voice's words stand in that transcript but are never handed to the agent's model. Nothing else of a call is kept past its end but its seconds on the member's day: while a call stands, the service keeps one row of who is calling which agent and the state of its session, deleted when the call closes; a counted event carries only its length, and none of it goes into a fixture. And an agent's cloud
   browser, a
@@ -205,7 +208,7 @@ component, or add the component or variant there.
   post such a recording, or any WebM it recorded in its sandbox, to a thread in
   one of its workspace's channels
   (`packages/service/src/agents/coder-host/inbox-image.ts`), kept beside the
-  thread's message, up to 4 MB, as a picture posted there is, shown to whoever
+  thread's message, up to 100 MB, as a picture posted there is, shown to whoever
   may read that thread, and on its delete unreachable at once and purged
   from storage within about a minute, and none of it goes into a trace,
   a counted event, or a fixture. Such a recording may also be added to its
@@ -215,7 +218,7 @@ component, or add the component or variant there.
   who can open the task, and on a delete of the plan unreachable at once and
   purged from storage within about a minute; `look_at_picture` refuses
   it (`packages/service/src/tasks/picture-look.ts`), so no model is handed it,
-  and none of it goes into a trace, a counted event, or a fixture. An agent may likewise show, or post to a thread, a sound clip it made in its sandbox (a WAV, MP3, M4A, AAC, or Ogg file, up to 4 MB), and a clip may be added to its task's description, from the file viewer's Add to description or an agent's `edit_description`, kept, shown, and deleted on the terms of a recording, with an AAC copy kept beside an Ogg one for a phone that plays no Ogg; `look_at_picture` refuses it, so no model is handed it, and none of it goes into a trace, a counted event, or a fixture. And a window on a member's own Mac,
+  and none of it goes into a trace, a counted event, or a fixture. An agent may likewise show, or post to a thread, a sound clip it made in its sandbox (a WAV, MP3, M4A, AAC, or Ogg file, up to 100 MB), and a clip may be added to its task's description, from the file viewer's Add to description or an agent's `edit_description`, kept, shown, and deleted on the terms of a recording, with an AAC copy kept beside an Ogg one for a phone that plays no Ogg; `look_at_picture` refuses it, so no model is handed it, and none of it goes into a trace, a counted event, or a fixture. And a window on a member's own Mac,
   which an agent's `computer` tool reads only for an app the member allowed,
   reaches the model as a bounded copy, and its full-size copy and the app's
   icon are kept beside the transcript the call is written to, as
@@ -244,7 +247,7 @@ component, or add the component or variant there.
   events (`POST /api/agents/runner-pictures`,
   `packages/service/src/agents/native-events/runner-pictures-app.ts`), is kept
   beside the transcript the call is written to, as `show_media`'s pictures
-  are, up to 4 MB each and 200 MB a conversation, shown to the members who can
+  are, up to 4 MB each, shown to the members who can
   open the task, and on a delete of the conversation, its task or agent, or
   the account, unreachable at once and purged from storage within about a
   minute. The model sees it only as its harness handed it, never from the
@@ -268,12 +271,11 @@ component, or add the component or variant there.
   from the desktop, the browser, and the iOS app, and a log line, a local variable, or an
   error's words from any of them; a credential among it is replaced only where
   Sentry's denylist catches it by name, and `PRIVACY.md` says so.
-- Session replay records the rendered panel with every word masked
-  (`packages/panel/src/session-replay.ts`) unless it sits under `@repo/ui`'s
-  unmask mark (`ReplayUnmask`) with no nearer mask mark (`ReplayMask`), so
-  what leaves the machine is layout and the app's own words, not a person's;
-  an unmasked attribute or a new way of drawing words is what would change
-  that.
+- Session replay (`packages/panel/src/session-replay.ts`) records app chrome
+  and names, and masks inputs, code (`pre`, `code`), media/canvases, and any
+  user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
+  across shadow roots). Wrap any new surface showing user content or secrets
+  in `ReplayPrivate`.
 - The iOS app's session replay is Sentry's mobile replay
   (`apps/mobile/src/crash-reports.ts`), recorded every session with everything
   masked (`REPLAY_MASKING`: every word, field, symbol, vector, and picture the
@@ -299,7 +301,9 @@ component, or add the component or variant there.
   only fixture or test data is the agent's, held by the tool's words and
   review.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
-  user explicitly approved the addition.
+  user explicitly approved the addition. Keep entries in AGENTS.md and
+  PRIVACY.md to 1–2 plain sentences by category or invariant — never
+  exhaustive lists of screens, fields, or internal mechanics.
 
 ## The scheduled sweep
 

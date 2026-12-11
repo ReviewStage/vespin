@@ -32,6 +32,7 @@ export const RADIUS_OFF_GRID = {
   BADGE: 4,
   BLOCK: 8,
   TILE: 12,
+  CARD: 24,
 } as const;
 
 export const GLYPH_GAP = {

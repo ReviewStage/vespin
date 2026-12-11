@@ -8,7 +8,9 @@ import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { createTask, updateTask } from "@repo/database/models/task-store";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -20,11 +22,17 @@ import {
   getTestDB,
   joinWorkspace,
   openChiefOfStaff,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  takeChatLine,
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_REPOSITORYLESS } from "@repo/features/account-inbox-wire";
-import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  type AgentAttachment,
+  FROM_MESSAGE_HOW,
+} from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -272,7 +280,9 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         userId,
         since: String(since),
         threads: "",
+        settledFrom: "",
         settledSince: String(settledSince),
+        recent: "",
         wordless: "",
         threadsPaged: "",
       }),
@@ -529,6 +539,102 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           INBOX_STATUS.OPEN,
           INBOX_STATUS.OPEN,
         ]);
+      }),
+  );
+
+  it.effect(
+    "a thread an agent opens carries the member's chat message that agent was started from, and one a Manager opens the chat message its turn took, to whoever can read that chat and no one else",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const chief = yield* openChiefOfStaff(agent.userId, workspaceId);
+        const manager = chief.id;
+
+        yield* db.insert(inboxMessage).values({
+          agentId: manager,
+          chatId: "a1a1a1a1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          authorName: "Ada",
+          text: "Ship the invitations.",
+          threadRoot: null,
+          clientKey: randomUUID(),
+          createdAt: new Date("2026-11-29T20:00:00Z"),
+        });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager, chatId: "a1a1a1a1" },
+          requesterUserId: agent.userId,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.agentId }, [
+          { originId, how: ORIGIN_LINK_HOW.NAMED },
+        ]);
+        const posted = yield* post(agent);
+
+        const fromMessageOf = (reader: string) =>
+          Effect.gen(function* () {
+            const statements = Option.getOrThrow(
+              taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
+            );
+
+            const sql = yield* SqlClient.SqlClient;
+
+            const rowsOf = (statement: LiveStatement) =>
+              sql.unsafe(statement.sql, [...statement.params]);
+
+            const live = inboxOfLiveRows(
+              yield* Schema.decodeUnknownEffect(TASK_INBOX_READ.rows)(
+                yield* Effect.all({
+                  items: rowsOf(statements.items),
+                  messages: rowsOf(statements.messages),
+                  files: rowsOf(statements.files),
+                }),
+              ),
+            ).find((item) => item.id === posted.id);
+
+            const held = (yield* taskInboxItems(reader, agent.taskId ?? "")).find(
+              (item) => item.id === posted.id,
+            );
+
+            return { seen: live !== undefined, live: live?.fromMessage, held: held?.fromMessage };
+          });
+
+        const said = {
+          agentId: manager,
+          chatId: "a1a1a1a1",
+          how: FROM_MESSAGE_HOW.INFERRED,
+          requesterUserId: agent.userId,
+        };
+
+        assert.deepEqual(yield* fromMessageOf(agent.userId), {
+          seen: true,
+          live: said,
+          held: said,
+        });
+        assert.deepEqual(yield* fromMessageOf(teammate), {
+          seen: true,
+          live: undefined,
+          held: undefined,
+        });
+
+        const turnId = yield* openRunningTurn(chief, []);
+        yield* takeChatLine(chief, { member: agent.userId, chatId: "c3c3c3c3", turnId });
+
+        const asked = yield* post(
+          { userId: agent.userId, taskId: null, agentId: manager },
+          { ...SETTINGS, key: "release-notes" },
+        );
+
+        const managerItems = yield* memberAgentInboxItems(agent.userId, manager);
+        assert.deepEqual(managerItems.find((item) => item.id === asked.id)?.fromMessage, {
+          agentId: manager,
+          chatId: "c3c3c3c3",
+          how: FROM_MESSAGE_HOW.ONLY,
+          requesterUserId: agent.userId,
+        });
       }),
   );
 

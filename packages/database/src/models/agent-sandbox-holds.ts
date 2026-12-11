@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Duration, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -14,9 +14,8 @@ import {
 const BEAT_EVERY = Duration.minutes(1);
 
 const AGENT_SANDBOX_HOLD = {
-  BEAT_EVERY,
+  WRITE_AFTER: Duration.subtract(BEAT_EVERY, Duration.seconds(15)),
   FRESH: Duration.times(BEAT_EVERY, 2),
-  CHAT_FRESH: Duration.times(BEAT_EVERY, 3),
 } as const;
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -143,32 +142,16 @@ const deleteTerminals = SqlSchema.void({
 const EVERY_BEAT: readonly AgentSandboxBeatKind[] = Object.values(AGENT_SANDBOX_BEAT_KIND);
 
 export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
+  AGENT_SANDBOX_BEAT_KIND.TERMINAL,
   AGENT_SANDBOX_BEAT_KIND.FORWARD,
   AGENT_SANDBOX_BEAT_KIND.VIEW,
   AGENT_SANDBOX_BEAT_KIND.COPY,
 ];
 
-const freshFor = (kind: AgentSandboxBeatKind) =>
-  kind === AGENT_SANDBOX_BEAT_KIND.CHAT ? AGENT_SANDBOX_HOLD.CHAT_FRESH : AGENT_SANDBOX_HOLD.FRESH;
-
-function freshBeat(at: Date, kind: AgentSandboxBeatKind) {
-  const fresh = before(at, freshFor(kind)).toISOString();
-
-  return sql`(${agentSandboxBeatTable.kind} = ${kind} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
-}
-
 function heldAt(at: Date, beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT) {
-  const fresh = sql.join(
-    beats.map((kind) => freshBeat(at, kind)),
-    sql` or `,
-  );
+  const fresh = before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString();
 
-  return or(
-    sql`exists (select 1 from ${agentSandboxTerminalTable} where ${agentSandboxTerminalTable.sandboxName} = ${agentSandboxTable.sandboxName})`,
-    beats.length === 0
-      ? undefined
-      : sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and (${fresh}))`,
-  );
+  return sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...beats])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
 }
 
 const findHeld = SqlSchema.findAll({
@@ -184,6 +167,28 @@ const findHeld = SqlSchema.findAll({
         .select({ sandboxName: agentSandboxTable.sandboxName })
         .from(agentSandboxTable)
         .where(and(eq(agentSandboxTable.sandboxName, sandboxName), heldAt(at, beats))),
+    ),
+});
+
+const findFreshBeatKinds = SqlSchema.findAll({
+  Request: Schema.Struct({
+    sandboxName: Schema.String,
+    at: Schema.Date,
+    beats: Schema.Array(BeatSchema.fields.kind),
+  }),
+  Result: Schema.Struct({ kind: BeatSchema.fields.kind }),
+  execute: ({ sandboxName, at, beats }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ kind: agentSandboxBeatTable.kind })
+        .from(agentSandboxBeatTable)
+        .where(
+          and(
+            eq(agentSandboxBeatTable.sandboxName, sandboxName),
+            inArray(agentSandboxBeatTable.kind, [...beats]),
+            sql`${agentSandboxBeatTable.beatAt} > ${before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString()}::timestamptz`,
+          ),
+        ),
     ),
 });
 
@@ -211,7 +216,7 @@ export function recordAgentSandboxBeat(
       sandboxName,
       ...beat,
       at,
-      writtenBefore: before(at, AGENT_SANDBOX_HOLD.BEAT_EVERY),
+      writtenBefore: before(at, AGENT_SANDBOX_HOLD.WRITE_AFTER),
     }),
     (rows) => rows.length > 0,
   );
@@ -236,7 +241,13 @@ export function recordAgentSandboxTerminalEnded(
   sandboxName: string,
   terminalId: string,
 ): HoldEffect<void> {
-  return deleteTerminals({ sandboxName, ended: [terminalId] });
+  return Effect.andThen(
+    deleteTerminals({ sandboxName, ended: [terminalId] }),
+    deleteBeats({
+      sandboxName,
+      beat: { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: terminalId },
+    }),
+  );
 }
 
 export function keepAgentSandboxTerminals(
@@ -257,6 +268,16 @@ export function agentSandboxHeld(
   beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
 ): HoldEffect<boolean> {
   return Effect.map(findHeld({ sandboxName, at: now, beats }), (rows) => rows.length > 0);
+}
+
+export function agentSandboxHolds(
+  sandboxName: string,
+  now: Date,
+  beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
+): HoldEffect<readonly AgentSandboxBeatKind[]> {
+  return Effect.map(findFreshBeatKinds({ sandboxName, at: now, beats }), (fresh) =>
+    beats.filter((kind) => fresh.some((row) => row.kind === kind)),
+  );
 }
 
 export function heldAgentSandboxes(now: Date, limit: number): HoldEffect<readonly string[]> {

@@ -9,9 +9,9 @@ import { AUDIO_TYPE } from "@repo/features/audio-signature";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { mediaSampler } from "@repo/features/media-signature";
 import {
+  MAX_MEDIA_FILE_BYTES,
   MP4_TYPE,
   mp4IsSoundOnly,
-  PHONE_VIDEO_BOUNDS,
   streamableMp4,
 } from "@repo/features/video-signature";
 import { Context, Effect, Option, Schedule } from "effect";
@@ -25,7 +25,7 @@ import {
   type PresignedUpload,
 } from "./blob-store.js";
 
-export const SANDBOX_UPLOAD_SECONDS = 120;
+export const SANDBOX_UPLOAD_SECONDS = 240;
 
 const UPLOAD_LANDING_SECONDS = 2 * SANDBOX_UPLOAD_SECONDS;
 
@@ -64,10 +64,10 @@ export function phoneCopyType(contentType: string): string | undefined {
   return contentType === CONVERSATION_MEDIA_TYPE.OGG ? AUDIO_TYPE.M4A : undefined;
 }
 
-export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, AttachmentUploads> =
-  Effect.gen(function* () {
-    const id = crypto.randomUUID();
-
+export function recordedUpload(
+  id: string,
+): Effect.Effect<ReservedUpload, never, AttachmentUploads> {
+  return Effect.gen(function* () {
     const blobKey = attachmentBlobPath(id);
     const phoneBlobKey = attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.PHONE);
     const uploads = yield* AttachmentUploads;
@@ -75,6 +75,10 @@ export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, Attac
 
     return { id, blobKey, phoneBlobKey, recordPhone: uploads.record({ id, keys: [phoneBlobKey] }) };
   });
+}
+
+export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, AttachmentUploads> =
+  Effect.suspend(() => recordedUpload(crypto.randomUUID()));
 
 export function putAttachment(
   bytes: Uint8Array,
@@ -189,6 +193,58 @@ export function readLandedUpload(
   });
 }
 
+export interface StreamedBody {
+  readonly stream: ReadableStream<Uint8Array>;
+  readonly byteCount: number;
+}
+
+export function landStream(
+  pathname: string,
+  body: StreamedBody,
+  terms: { readonly contentType: string; readonly maxBytes: number },
+): Effect.Effect<Option.Option<LandedUpload>, BlobStoreFailure> {
+  return Effect.gen(function* () {
+    if (body.byteCount > terms.maxBytes) {
+      yield* Effect.promise(() => body.stream.cancel().catch(() => undefined));
+
+      return Option.none();
+    }
+
+    const hash = createHash("sha256");
+    const sampler = mediaSampler();
+    let byteCount = 0;
+
+    const counted = body.stream.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, controller) => {
+          byteCount += chunk.byteLength;
+
+          if (byteCount > body.byteCount) {
+            controller.error(new Error("landStream: the body ran past its stated size."));
+
+            return;
+          }
+
+          hash.update(chunk);
+          sampler.take(chunk);
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+
+    const store = yield* BlobStore;
+    yield* store.putStream(pathname, counted, terms.contentType);
+
+    if (byteCount !== body.byteCount) {
+      yield* store.delete([pathname]);
+
+      return Option.none();
+    }
+
+    return Option.some({ byteCount, sha256: hash.digest("hex"), sample: sampler.sample() });
+  });
+}
+
 export function copiedUpload(
   blobKey: string,
   contentType: string,
@@ -224,7 +280,7 @@ export function copyAttachment(
 }
 
 function isPhoneCopy(copyType: string, landed: LandedUpload): boolean {
-  if (landed.byteCount > PHONE_VIDEO_BOUNDS.MAX_BYTES) return false;
+  if (landed.byteCount > MAX_MEDIA_FILE_BYTES) return false;
 
   return copyType === MP4_TYPE ? streamableMp4(landed.sample) : mp4IsSoundOnly(landed.sample);
 }
@@ -241,7 +297,7 @@ export function storeSandboxPhoneCopy(
 
     const presigned = yield* store.presignPut(pathname, {
       contentType: copyType,
-      maxBytes: PHONE_VIDEO_BOUNDS.MAX_BYTES,
+      maxBytes: MAX_MEDIA_FILE_BYTES,
       validForSeconds: SANDBOX_UPLOAD_SECONDS,
     });
 
@@ -250,7 +306,7 @@ export function storeSandboxPhoneCopy(
     const landed = uploaded
       ? yield* readLandedUpload(pathname, {
           contentType: copyType,
-          maxBytes: PHONE_VIDEO_BOUNDS.MAX_BYTES,
+          maxBytes: MAX_MEDIA_FILE_BYTES,
         })
       : Option.none<LandedUpload>();
 
@@ -266,8 +322,9 @@ export function storeSandboxPhoneCopy(
 
 function settle(
   uploads: readonly AttachmentUpload[],
+  landingSeconds: number,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return tombstoneUnwrittenUploads(uploads, UPLOAD_LANDING_SECONDS).pipe(
+  return tombstoneUnwrittenUploads(uploads, landingSeconds).pipe(
     Effect.retry(Schedule.recurs(SETTLE_RETRIES)),
     Effect.catch((failure) =>
       Effect.logError(`Attachment uploads left unsettled: ${failure._tag}`),
@@ -290,6 +347,7 @@ const outsideTransaction: Effect.Effect<void, never, SqlClient.SqlClient> = Effe
 
 export function withAttachmentUploads<A, E, R>(
   write: Effect.Effect<A, E, R>,
+  landingSeconds: number = UPLOAD_LANDING_SECONDS,
 ): Effect.Effect<A, E, Exclude<R, AttachmentUploads> | DatabaseServices> {
   return Effect.gen(function* () {
     const standing = yield* Effect.serviceOption(AttachmentUploads);
@@ -306,7 +364,7 @@ export function withAttachmentUploads<A, E, R>(
     };
 
     return yield* Effect.provideService(write, AttachmentUploads, uploads).pipe(
-      Effect.ensuring(Effect.suspend(() => settle(made))),
+      Effect.ensuring(Effect.suspend(() => settle(made, landingSeconds))),
     );
   });
 }

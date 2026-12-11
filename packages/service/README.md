@@ -750,10 +750,14 @@ local run never spend one, set or not. Only a Vespin admin's account (the
 Preview holds one; every other account is left on its own keys, as in
 production. Wherever an admin's own API key for that provider is missing
 or does not open, the stand-in pays instead (`src/accounts/own-api-key.ts`):
-Start counts it as an API key, a Claude Code or Codex agent on an API key
-launches on it, held at its sandbox's firewall as an account's key is or
-handed to a Mac's runner, and the calls beside an agent (chapters, a
-replay's summary, dictation) spend it. The account's own key still wins
+Start counts it as an API key, a Claude Code or Codex cloud agent on an
+API key launches on it, held at its sandbox's firewall as an account's key
+is, and the calls beside an agent (chapters, a replay's summary, dictation)
+spend it. It never reaches a member's Mac, in a host VM or a folder: Start
+and launch read one key environment for the agent's place
+(`keyEnvironmentOn`), so a host VM Start whose only API key is the stand-in
+is refused as missing a credential, and one whose saved key does not open
+here as unreadable, before anything starts. The account's own key still wins
 wherever it opens, and a plan is untouched. Give it a key of its own with a
 low spending limit, never a member's:
 
@@ -1628,9 +1632,13 @@ conversation's lock, so an agent's turns land as `turns` rows naming its model
 and effort and its `messages` rows as `UIMessage`s, and a batch posted again
 writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
-Sync. The runner stays warm past its turn, and the sandbox, its credential
-on the firewall, stops five minutes after anything last touched it
-(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`). The instructions (`src/agents/coder-host/instructions.ts`, worded for the
+Sync. The sandbox, its credential on the firewall, stops as soon as its turn
+ends unless an open chat, a Terminal, the browser, a shared port, or a
+repository copy holds it (`AGENT_SANDBOX_BEAT_KIND` and the terminal rows)
+(`sandboxStoppedIfUnheld` in `src/agents/coder-host/runner-sessions.ts`);
+the provider's timeout, five minutes past the last touch
+(`@repo/sandbox`'s `SANDBOX_LEASE_TTL`), is only the backstop should that
+stop miss. The instructions (`src/agents/coder-host/instructions.ts`, worded for the
 harness and handed to it at every launch) tell the agent to read `AGENTS.md`
 and `CLAUDE.md` first, reread the code the description names and say where it no
 longer fits, run the repository's checks, work on an `agent/<slug>` branch and
@@ -2932,7 +2940,6 @@ The sweep ends what no request will. `MaintenanceSweeps`
 answers what each did; one that fails is logged and answered as failed while
 the rest still run, and any failure fails the cron's check-in. In order:
 
-- `syncLog`: the sync log's transactions older than its keep pruned.
 - `turns`: the coding agents' turns past their deadline failed with why
   (`src/agents/coder-host/reconcile.ts`), a sweep's worth of agents at a time.
 

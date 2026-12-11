@@ -55,20 +55,6 @@ export const FIXTURE_DESTINATIONS: ShareDestinations = {
       at: AT - 60,
     },
     {
-      kind: SHARE_DESTINATION_KIND.TASK,
-      id: "t-share",
-      name: "iOS share sheet",
-      status: TASK_STATUS.IN_PROGRESS,
-      at: AT - 6,
-    },
-    {
-      kind: SHARE_DESTINATION_KIND.TASK,
-      id: "t-refresh",
-      name: "Fix the refresh on resume",
-      status: TASK_STATUS.TODO,
-      at: AT - 70,
-    },
-    {
       kind: SHARE_DESTINATION_KIND.AGENT,
       id: "a-refresh",
       name: "Refresh fix",

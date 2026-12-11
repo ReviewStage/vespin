@@ -16,6 +16,8 @@ export * from "./agent-browser-tab.js";
 
 export * from "./agent-follower.js";
 
+export * from "./agent-message-reaction.js";
+
 export * from "./agent-pin.js";
 
 export * from "./agent-pull-request.js";
@@ -82,6 +84,8 @@ export * from "./held-push.js";
 
 export * from "./host-pairing.js";
 
+export * from "./host-sandbox.js";
+
 export * from "./inbox.js";
 
 export * from "./inbox-item-read.js";
@@ -89,6 +93,8 @@ export * from "./inbox-item-read.js";
 export * from "./inbox-message.js";
 
 export * from "./inbox-message-alias.js";
+
+export * from "./inbox-message-version.js";
 
 export * from "./installed-skill.js";
 

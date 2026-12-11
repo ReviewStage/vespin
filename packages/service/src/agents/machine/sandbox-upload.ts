@@ -4,7 +4,7 @@ export const UPLOAD_URL_VARIABLE = "VESPIN_UPLOAD_URL";
 
 const SANDBOX_UPLOAD_EXIT = { NO_FILE: 3 } as const;
 
-const UPLOAD_SECONDS = 60;
+const UPLOAD_SECONDS = 200;
 
 export const UPLOAD_FUNCTION = [
   "upload() {",
@@ -41,7 +41,7 @@ export interface FileProbe {
   readonly head: Uint8Array;
 }
 
-function assertConfigSafe(url: string): void {
+export function assertConfigSafe(url: string): void {
   if (/["\\\r\n]/.test(url)) {
     throw new Error("sandbox-upload: a presigned URL holds no quote, backslash, or line break.");
   }

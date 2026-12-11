@@ -101,6 +101,7 @@ export function PasteSteps({
   onChange,
   onSave,
   onEscape,
+  beforeField,
 }: {
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
@@ -116,6 +117,7 @@ export function PasteSteps({
   onChange: (value: string) => void;
   onSave: (value: string) => void;
   onEscape?: (() => void) | undefined;
+  beforeField?: ReactNode;
 }): React.JSX.Element {
   const [firstDone, setFirstDone] = useState(false);
 
@@ -147,6 +149,7 @@ export function PasteSteps({
           {first.body(() => setFirstDone(true))}
         </Step>
         <Step number={2} state={fieldStep}>
+          {beforeField}
           <SecretField
             ref={fieldRef}
             label={label}
@@ -157,6 +160,9 @@ export function PasteSteps({
             placeholder={placeholder}
             value={value}
             onChange={onChange}
+            onEnter={() => {
+              if (!busy && !accepted) onSave(value);
+            }}
             onPasted={onSave}
             onEscape={onEscape}
           />

@@ -137,7 +137,7 @@ import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
-  reachedAgentSession,
+  reachedShellSession,
   sandboxOrUpstream,
   shellRefusal,
   startedWaking,
@@ -358,7 +358,7 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const reachedSession = (userId: string, id: string) =>
-  Effect.map(reachedAgentSession(userId, id), ({ sessionId }) => sessionId);
+  Effect.map(reachedShellSession(userId, id), ({ sessionId }) => sessionId);
 
 export const agentChangesOf = (
   userId: string,
@@ -748,9 +748,6 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    move: signedIn.move.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-    }),
     rewind: signedIn.rewind.effect(function* ({ input, context }) {
       return {
         agent: yield* inSandbox(
@@ -826,7 +823,7 @@ export function agentsProcedures(
       return listed;
     }),
     openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent } = yield* reachedAgentSession(context.userId, input.params.id);
+      const { sessionId, agent } = yield* reachedShellSession(context.userId, input.params.id);
 
       if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       const { title } = input.body;
