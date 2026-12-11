@@ -365,7 +365,7 @@ const FEED_SKELETON_CARDS = [
 const SKELETON_NAME = "112px";
 const SKELETON_TIME = "40px";
 
-interface FeedActs {
+export interface FeedActs {
   readonly marks: InboxReadMarks;
   readonly markAgent: (input: {
     readonly agentId: string;
@@ -449,7 +449,7 @@ function threadWriteRefused(words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks): FeedActs {
+export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
@@ -549,6 +549,13 @@ function readEntry(
   drafted?: ItemDrafted,
 ): void {
   readSeen(entry, READ_BY.HAND, acts, drafted);
+}
+
+export function readViewedEntry(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  if (entry.unread) readSeen(entry, READ_BY.VIEW, acts, undefined);
 }
 
 function EarlierFold({
@@ -829,7 +836,7 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
-interface CardDoors {
+export interface CardDoors {
   readonly tasks: TasksControl;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
@@ -2483,7 +2490,7 @@ function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-function FeedEntryCard({
+export function FeedEntryCard({
   entry,
   whole,
   doors,
@@ -2740,6 +2747,60 @@ function InboxFeedSkeleton(): React.JSX.Element {
         ))}
       </FeedCards>
     </SkeletonRegion>
+  );
+}
+
+export function InboxFocusCard({
+  holder,
+  row,
+  whole,
+  tasks,
+  agents,
+  marks,
+}: {
+  holder: InboxAnyHolder;
+  row: InboxRow;
+  whole: InboxItem | undefined;
+  tasks: TasksControl;
+  agents: AgentsControl;
+  marks: InboxReadMarks;
+}): React.JSX.Element {
+  const place = useItemPlace(holder, tasks);
+  const task = holderTask(holder);
+  const [shownUnread] = useState(() => isUnread(row));
+
+  const openPlace = () => {
+    if (task === undefined) tasks.agentView.onOpen(row.agentId);
+    else tasks.onShowTask(task.id);
+  };
+
+  return (
+    <FeedCard
+      place={place}
+      title={row.title}
+      glyph={<PlaceMark entity={holderEntity(holder, row.agentId)} name={place} />}
+      onOpenPlace={openPlace}
+      unread={shownUnread}
+    >
+      <TaskThread
+        holder={holder}
+        row={row}
+        unread={shownUnread}
+        whole={whole}
+        tasks={tasks}
+        agents={agents}
+        marks={marks}
+        allReplies={false}
+        onView={undefined}
+        boxed
+        frame={(messages, box) => (
+          <>
+            {messages}
+            <ReplyBoxPart>{box}</ReplyBoxPart>
+          </>
+        )}
+      />
+    </FeedCard>
   );
 }
 
