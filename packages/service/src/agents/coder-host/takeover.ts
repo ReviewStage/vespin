@@ -36,8 +36,8 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
-import { START_LINE_BRIEF } from "@repo/wire";
+import { SANDBOX_CAPABILITY, SANDBOX_STATUS, Sandbox, sandboxProviderCan } from "@repo/sandbox";
+import { DEFAULT_SANDBOX_PROVIDER, START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SERVER_AGENT_START_KIND, type ServerAgentStartKind } from "../../events/server-events.js";
@@ -233,6 +233,13 @@ export function inheritedPlaceOf(
   return { machine, deviceId: source.deviceId };
 }
 
+function forksDriveOn(place: InheritedPlace): boolean {
+  return (
+    place.machine !== AGENT_MACHINE.DEVICE &&
+    sandboxProviderCan(DEFAULT_SANDBOX_PROVIDER, SANDBOX_CAPABILITY.DRIVE_FORK)
+  );
+}
+
 export function whereOf(place: StartWhere): StartWhere {
   if (place.taskId !== null) return { taskId: place.taskId };
   const { workspaceId, repository, extraRepositories } = place;
@@ -353,6 +360,7 @@ const sourceWorkOf = (
   repository: string | null,
   forked: boolean,
   idempotencyKey: string,
+  forksDrive: boolean,
 ) => {
   const missed: SourceWork = {
     on: TAKEN_ON.COPY,
@@ -368,7 +376,7 @@ const sourceWorkOf = (
     }
 
     const [session] =
-      source.repository?.toLowerCase() === repository?.toLowerCase()
+      forksDrive && source.repository?.toLowerCase() === repository?.toLowerCase()
         ? yield* standingSessionsOf(source.userId, [source.conversationId])
         : [];
 
@@ -404,7 +412,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   place: StartWhere,
   from: AgentStartFrom,
   noteFiles: readonly AgentAttachment[],
-  idempotencyKey: string,
+  { idempotencyKey, runsOn }: Pick<TakeoverAsk, "idempotencyKey" | "runsOn">,
 ): Effect.fn.Return<StartFrom, HostedRefusal, DatabaseServices | SourceCopyServices> {
   const [found] = yield* hostedStoreOrUnavailable(listPublishedAgentsById(userId, [from.agentId]));
 
@@ -435,7 +443,8 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey);
+  const forksDrive = forksDriveOn(runsOn ?? inheritedPlaceOf(userId, source));
+  const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey, forksDrive);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
   const [, ...extras] = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id));
   const edited = yield* transcript.edited;
@@ -487,13 +496,7 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isSome(other)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  const from = yield* startFromOf(
-    userId,
-    whereOf(ask),
-    asked,
-    ask.attachments ?? [],
-    ask.idempotencyKey,
-  );
+  const from = yield* startFromOf(userId, whereOf(ask), asked, ask.attachments ?? [], ask);
 
   return { made: undefined, from };
 });

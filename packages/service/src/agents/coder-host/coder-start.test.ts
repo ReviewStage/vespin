@@ -69,7 +69,14 @@ import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
 
-const sandboxes = memorySandbox();
+const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
+
+const sandboxes = memorySandbox({
+  run: (ran) =>
+    ran.ask.command === "sh"
+      ? { exitCode: 0, stdout: `${COPIED.commit} ${COPIED.head}\n`, stderr: "" }
+      : undefined,
+});
 
 const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 
@@ -663,11 +670,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a cloud agent whose stopped sandbox holds its work is refused a continue or fork into a VM on a Mac with the Mac's name, starting nothing, since the VM cannot open that sandbox",
+    "a cloud agent whose stopped sandbox holds its work, continued into a VM on a Mac, has that work copied from the sandbox to a branch it starts on, since the VM cannot open the sandbox",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const { opened, agentSessions } = fakeAgentSessions();
+        const { agentSessions } = fakeAgentSessions();
         const studio = randomUUID();
         yield* registerDevice(owner, {
           id: studio,
@@ -695,31 +702,28 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           name: `${name}-drive`,
           forkedFrom: undefined,
         });
-        const openedBefore = opened.length;
 
-        const intoVm = (from: { agentId: string }) =>
-          Effect.result(
-            startAgent(agentSessions, owner, {
-              ...ask,
-              prompt: undefined,
-              from,
-              idempotencyKey: randomUUID(),
-              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-            }).pipe(Effect.provide(services)),
-          );
+        const continued = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          prompt: undefined,
+          from: { agentId: source.id },
+          idempotencyKey: randomUUID(),
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(services));
 
-        const continued = yield* intoVm({ agentId: source.id });
-
-        assert.ok(Result.isFailure(continued));
+        const agent = Option.getOrThrow(yield* readAgent(owner, continued.agent.id));
+        const copy = sandboxes.state.commands.find((each) => each.name === name);
+        const pushed = copy?.ask.args?.[3];
+        assert.ok(pushed !== undefined, "the copy ran in the source's stopped sandbox");
         assert.deepEqual(
-          continued.failure,
-          localAgentRefused(LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM, { name: "Studio" }),
+          [
+            agent.machine,
+            agent.sandboxProvider,
+            agent.startedFrom?.branch,
+            agent.startedFrom?.sandbox,
+          ],
+          [AGENT_MACHINE.DEVICE, SANDBOX_PROVIDER.HOST, pushed, undefined],
         );
-        assert.equal(
-          startRefusalWords(continued.failure),
-          `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn {"machine":"vercel"}.`,
-        );
-        assert.equal(opened.length, openedBefore, "the refused continue opens no session");
       }),
   );
 
