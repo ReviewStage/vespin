@@ -12,11 +12,7 @@ const CHANGE_CLASS = {
   [VERSION_CHANGE.CHANGED]: " version-changed",
 } as const;
 
-export function EditHistoryMarkdown({
-  version,
-  previous,
-  view,
-}: EditHistoryBody): React.JSX.Element {
+function EditHistoryMarkdown({ version, previous, view }: EditHistoryBody): React.JSX.Element {
   const openLink = useOpenLink();
 
   const diff = useMemo(
