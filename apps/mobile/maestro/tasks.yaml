@@ -179,8 +179,8 @@ env:
             true: ${SIDE_RAIL == 'true'}
           commands:
             - swipe:
-                start: "12%, 42%"
-                end: "28%, 42%"
+                start: "12%, 65%"
+                end: "28%, 65%"
                 duration: 600
       - runFlow:
           when:

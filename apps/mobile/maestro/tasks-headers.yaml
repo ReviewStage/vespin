@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -92,7 +93,7 @@ env:
       TAB: Tasks
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
     commands:
       - scrollUntilVisible:
           element: "Experiments"
@@ -168,12 +169,25 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element:
-      text: "My tasks"
-      childOf: "My tasks, [0-9]+"
-    direction: DOWN
-    centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "My tasks"
+            childOf: "My tasks, [0-9]+"
+          direction: DOWN
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' || SIDE_RAIL == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "My tasks"
+            childOf: "My tasks, [0-9]+"
+          direction: DOWN
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
