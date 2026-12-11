@@ -9,7 +9,6 @@ import {
   type MarkdownTokenizer,
   type NodeViewRenderer,
 } from "@tiptap/core";
-import Code from "@tiptap/extension-code";
 import Heading from "@tiptap/extension-heading";
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import Paragraph from "@tiptap/extension-paragraph";
@@ -61,6 +60,7 @@ import {
   withLf,
   withLineEnding,
 } from "./document-source.js";
+import { InlineCode } from "./inline-code.js";
 import { historyOf, historyStepped, historyTakenUp } from "./kept-history.js";
 import { mentionNode, pastedMention } from "./mention-node.js";
 import {
@@ -167,8 +167,6 @@ const DocumentOrderedList = OrderedList.extend({
       : { ...read, content: (read.content ?? []).map(withWordsLine) };
   },
 });
-
-const DocumentCode = Code.extend({ excludes: "code", priority: 99 });
 
 const EMPTY_TASK_WORDS = "&nbsp;";
 
@@ -329,7 +327,7 @@ function markdownExtensions(
     blockRulesOutOfCells(
       withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram)),
     ),
-    withoutTipTapChords(DocumentCode),
+    withoutTipTapChords(InlineCode),
     blockRulesOutOfCells(quoteNode(false)),
     withoutTipTapChords(DocumentParagraph),
     blockRulesOutOfCells(withoutTipTapChords(DocumentHeading)),

@@ -98,7 +98,6 @@ interface Reading {
   readonly atoms: ReadonlyMap<number, number>;
   readonly dropped: boolean[];
   readonly ranges: MarkRange[];
-  readonly codes: { range: MarkRange; syntax: readonly number[] }[];
   readonly escapes: number[];
 }
 
@@ -240,15 +239,13 @@ function codeSpan(reading: Reading, at: number): number {
   const words = reading.line.slice(at + run, close);
   const padded = words.length >= 2 && words.startsWith(SPACE) && words.endsWith(SPACE);
   const pad = padded && words.trim() !== "" ? 1 : 0;
-  const syntax: number[] = [];
-
-  for (let each = at; each < at + run + pad; each += 1) syntax.push(each);
-
-  for (let each = close - pad; each < close + run; each += 1) syntax.push(each);
-  const range = { start: at + run + pad, end: close - pad, mark: { name: INLINE_MARK.CODE } };
-  reading.codes.push({ range, syntax });
-
-  for (const each of syntax) reading.dropped[each] = true;
+  drop(reading, at, at + run + pad);
+  drop(reading, close - pad, close + run);
+  reading.ranges.push({
+    start: at + run + pad,
+    end: close - pad,
+    mark: { name: INLINE_MARK.CODE },
+  });
 
   return close + run;
 }
@@ -315,18 +312,6 @@ function scanned(reading: Reading): void {
   emphasis(reading, delimiters, 0);
 }
 
-function overlaps(a: LineRange, b: LineRange): boolean {
-  return a.start < b.end && b.start < a.end;
-}
-
-function settledCodes(reading: Reading): void {
-  for (const code of reading.codes) {
-    if (reading.ranges.some((each) => overlaps(each, code.range))) {
-      for (const each of code.syntax) reading.dropped[each] = false;
-    } else reading.ranges.push(code.range);
-  }
-}
-
 function settledEscapes(reading: Reading): void {
   for (const at of reading.escapes) {
     const marked = reading.ranges.some(
@@ -350,12 +335,10 @@ export function readInline(line: string, atoms: readonly LineRange[]): InlineSpa
     atoms: new Map(atoms.map((atom) => [atom.start, atom.end])),
     dropped: Array.from({ length: line.length }, () => false),
     ranges: [],
-    codes: [],
     escapes: [],
   };
 
   scanned(reading);
-  settledCodes(reading);
   settledEscapes(reading);
   const spans: InlineSpan[] = [];
   let words: { from: number; to: number; marks: readonly InlineMark[] } | undefined;
@@ -494,9 +477,17 @@ export function writeInline(pieces: readonly InlinePiece[]): WriteInlineResult {
 
   pieces.forEach((piece, index) => {
     const marks = piece.atom ? [] : ordered(piece.marks);
+    const outer = marks.filter((mark) => mark.name !== INLINE_MARK.CODE);
 
-    if (marks.some((mark) => mark.name === INLINE_MARK.CODE)) {
-      closeTo(0);
+    if (outer.length !== marks.length) {
+      closeTo(keptOpen(open, outer));
+
+      for (const mark of outer) {
+        if (open.some((each) => each.name === mark.name && each.href === mark.href)) continue;
+        text += opening(mark);
+        open.push(mark);
+      }
+
       const { fence, pad } = codeFences(piece.text);
       write(`${fence}${pad}`);
       write(piece.text, index);
