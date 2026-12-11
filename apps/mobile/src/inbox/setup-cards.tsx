@@ -29,6 +29,7 @@ import {
   type SetupCardMark,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
+import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
@@ -37,6 +38,7 @@ import {
 } from "../integrations/use-integration-statuses.js";
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWrite } from "../use-write.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
 import { useInboxThread } from "./use-inbox.js";
@@ -72,6 +74,7 @@ function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
 function useSetupDoors(provider: IntegrationProvider | undefined) {
   const acts = useHostActs();
   const write = useWrite();
+  const router = useRouter();
   const statuses = useIntegrationStatuses(provider !== undefined);
 
   const settingsOf = useSetupSettings(
@@ -108,6 +111,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
     connect,
     undo,
     openDownload: () => openInSafari(DESKTOP_DOWNLOAD_URL),
+    openMachines: () => router.push(SETTINGS_ROUTE.MACHINES),
   };
 }
 
@@ -158,7 +162,8 @@ export function SetupAskCard({
   if (asked === undefined) return null;
 
   const view = setupAskCard(asked.ask, asked.reply, { ...SETUP_WORDS, account: doors.account });
-  const settings = doors.settingsOf(view.key);
+  const mac = asked.ask.card === SETUP_CARD.MAC;
+  const settings = mac ? doors.openMachines : doors.settingsOf(view.key);
   const connecting = view.provider;
 
   const reply = (press: typeof INBOX_REPLY.APPROVED | typeof INBOX_REPLY.DECLINED) =>
@@ -185,7 +190,7 @@ export function SetupAskCard({
   return (
     <DrawnSetupCard
       view={view}
-      mac={asked.ask.card === SETUP_CARD.MAC}
+      mac={mac}
       onAct={onAct}
       onSettings={settings}
       onDismiss={reply(INBOX_REPLY.DECLINED)}
