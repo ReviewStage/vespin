@@ -1,4 +1,4 @@
-import { fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
+import { ASK_PRESS, fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
 import {
   type InboxDraft,
@@ -242,14 +242,17 @@ export function catchUpTally({ sent, skipped }: Pick<CatchUpDeck, "sent" | "skip
 export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
   const ask = openAskOf(thread)?.ask;
   const doing = ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.DO;
-  const sending = doing ? { ...draft, press: INBOX_REPLY.DONE } : draft;
+  const pressed = draft.press === INBOX_REPLY.NOT_DONE ? INBOX_REPLY.NOT_DONE : INBOX_REPLY.DONE;
+  const sending = doing ? { ...draft, press: pressed } : draft;
 
   if (inboxThreadSend(thread, sending) === undefined) {
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 
   const detail = doing
-    ? CATCH_UP_WORDS.MARK_DONE
+    ? pressed === INBOX_REPLY.NOT_DONE
+      ? ASK_PRESS.NOT_DONE
+      : CATCH_UP_WORDS.MARK_DONE
     : draft.choices.length > 0
       ? picksDetail(draft.choices)
       : undefined;

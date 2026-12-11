@@ -20,6 +20,7 @@ import { holderName, knownAsk } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
+  AskNote,
   BUZZ,
   buzz,
   CatchUpCard,
@@ -45,14 +46,18 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
 import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { useReplyDrawnCount } from "../reply-drawn.js";
 import { SPLIT_TAB } from "../split-route.js";
 import type { AskSeen } from "./inbox-ask.js";
 import { olderLine, useThreadDrawn } from "./inbox-screens.js";
 
-type CardRef = RefObject<SwipeCardHandle | null>;
+interface CardDoor {
+  readonly card: RefObject<SwipeCardHandle | null>;
+  readonly refuse: () => void;
+}
 
 interface DeckDoors {
-  readonly keep: (id: string, card: CardRef | undefined) => void;
+  readonly keep: (id: string, door: CardDoor | undefined) => void;
   readonly left: (id: string, left: CatchUpLeft) => void;
   readonly gone: (id: string) => void;
 }
@@ -86,12 +91,16 @@ function DeckThreadCard({
 }) {
   const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
   const [own, setOwn] = useState(false);
+  const [told, setTold] = useState(false);
   const seen = own ? undefined : catchUpDraft;
+
+  useReplyDrawnCount(listed.item.thread);
 
   const answer: ThreadAnswer = {
     ...stored,
     onDraft: (next) => {
       setOwn(true);
+      setTold(false);
       stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
     },
   };
@@ -106,12 +115,13 @@ function DeckThreadCard({
   const { keep } = doors;
 
   useEffect(() => {
-    keep(id, card);
+    keep(id, { card, refuse: () => setTold(true) });
 
     return () => keep(id, undefined);
   }, [id, keep]);
 
   const sending = catchUpSend(messages, draft);
+  const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
     ?.writer;
@@ -161,6 +171,9 @@ function DeckThreadCard({
         left={LEFT_FACE}
         rightBlocked={sending.kind === CATCH_UP_SEND.BLOCKED ? { title: sending.words } : undefined}
         onCommit={committed}
+        onCancel={(side, blocked) => {
+          if (side === SWIPE_SIDE.RIGHT && blocked) setTold(true);
+        }}
         onGone={gone}
         style={CARD_STYLE}
         testID="catch-up-card"
@@ -171,7 +184,19 @@ function DeckThreadCard({
             messages={thread.messages}
             newFrom={catchUpNewFrom(item, readerId)}
             older={olderLine(thread.older, thread.carried)}
-            asking={thread.asking}
+            asking={
+              thread.asking === undefined || refusal === undefined
+                ? thread.asking
+                : {
+                    ...thread.asking,
+                    card: (
+                      <>
+                        {thread.asking.card}
+                        <AskNote words={refusal} />
+                      </>
+                    ),
+                  }
+            }
             {...thread.drawing}
           />
         </CatchUpFace>
@@ -233,13 +258,13 @@ export function CatchUpScreen() {
   const { run, stillAsks, setRun } = useCatchUpRun();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [gone, setGone] = useState<string | undefined>(undefined);
-  const cards = useRef(new Map<string, CardRef>());
+  const cards = useRef(new Map<string, CardDoor>());
 
   const doors = useMemo(
     (): DeckDoors => ({
-      keep: (id, card) => {
-        if (card === undefined) cards.current.delete(id);
-        else cards.current.set(id, card);
+      keep: (id, door) => {
+        if (door === undefined) cards.current.delete(id);
+        else cards.current.set(id, door);
       },
       left: (id, left) => {
         setRun((was) => catchUpLeave(was, id, left));
@@ -254,24 +279,30 @@ export function CatchUpScreen() {
   if (run === undefined) return <CatchUpReading />;
 
   const deck = catchUpDeck(run, stillAsks);
-  const undoShown = run.undo !== undefined && gone === run.undo;
+  const undoable = run.undo !== undefined && (stillAsks === undefined || stillAsks.has(run.undo));
+
+  const undoShown = undoable && gone === run.undo;
   const closes = run.left.size > 0;
   const mounted = new Set([deck.front, deck.behind, leaving]);
 
   const press = async (side: SwipeSide) => {
     if (deck.front === undefined) return;
-    const went = await cards.current.get(deck.front)?.current?.commit(side);
+    const door = cards.current.get(deck.front);
+    const went = await door?.card.current?.commit(side);
 
-    if (went !== true) buzz(BUZZ.WARNING);
+    if (went === true) return;
+    buzz(BUZZ.WARNING);
+
+    if (side === SWIPE_SIDE.RIGHT) door?.refuse();
   };
 
   const undo = () => {
     const back = run.undo;
 
-    if (back === undefined) return;
+    if (back === undefined || !undoable) return;
     setRun(catchUpUndo);
     setGone(undefined);
-    void cards.current.get(back)?.current?.bringBack();
+    void cards.current.get(back)?.card.current?.bringBack();
   };
 
   const done = () => {
@@ -329,7 +360,7 @@ export function CatchUpScreen() {
         acts={acts}
       >
         {[...run.order].reverse().map((id) => (
-          <CatchUpSlot key={id}>
+          <CatchUpSlot key={id} front={id === deck.front}>
             {mounted.has(id) ? <DeckCard id={id} doors={doors} /> : null}
           </CatchUpSlot>
         ))}

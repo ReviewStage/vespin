@@ -132,16 +132,19 @@ describe("catchUpSend", () => {
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
   });
 
-  it("marks a do ask done", () => {
+  it.each([
+    { pressed: undefined, sent: INBOX_REPLY.DONE },
+    { pressed: INBOX_REPLY.NOT_DONE, sent: INBOX_REPLY.NOT_DONE },
+  ])("sends a do ask pressed $pressed as $sent", ({ pressed, sent }) => {
     const thread = asked({
       type: INBOX_ASK.DO,
       steps: ["Rotate the key", "Restart the worker"],
       status: INBOX_ASK_STATUS.OPEN,
     });
 
-    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toMatchObject({
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, press: pressed })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      draft: { press: INBOX_REPLY.DONE },
+      draft: { press: sent },
     });
   });
 });

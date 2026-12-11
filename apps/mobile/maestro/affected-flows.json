@@ -346,7 +346,8 @@
         "answer",
         "answer-field-focus",
         "ask-scroll",
-        "answer-edit"
+        "answer-edit",
+        "catch-up"
       ]
     },
 
@@ -377,7 +378,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react", "catch-up"]
     },
     {
       "paths": [
@@ -391,7 +392,8 @@
         "thread-latest",
         "agent",
         "message-reminder",
-        "item-thread-react"
+        "item-thread-react",
+        "catch-up"
       ]
     },
     {
@@ -434,7 +436,7 @@
         "packages/ui-native/src/held-",
         "packages/ui-native/src/choice-"
       ],
-      "flows": ["asks", "answer", "held-ask"]
+      "flows": ["asks", "answer", "held-ask", "catch-up"]
     },
     { "paths": ["apps/mobile/src/inbox/undelivered.ts"], "flows": ["agent-not-delivered"] },
 

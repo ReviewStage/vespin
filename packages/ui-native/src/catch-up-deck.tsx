@@ -20,9 +20,21 @@ const styles = StyleSheet.create({
   foot: { alignSelf: "stretch" },
 });
 
-export function CatchUpSlot({ children }: { readonly children?: ReactNode }) {
+export function CatchUpSlot({
+  front,
+  children,
+}: {
+  readonly front: boolean;
+  readonly children?: ReactNode;
+}) {
   return (
-    <View style={StyleSheet.absoluteFill} collapsable={false} pointerEvents="box-none">
+    <View
+      style={StyleSheet.absoluteFill}
+      collapsable={false}
+      pointerEvents={front ? "box-none" : "none"}
+      accessibilityElementsHidden={!front}
+      importantForAccessibility={front ? "auto" : "no-hide-descendants"}
+    >
       {children}
     </View>
   );
