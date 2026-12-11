@@ -143,8 +143,9 @@ component, or add the component or variant there.
   integration trigger's event (a Sentry issue or alert as Vespin's Sentry
   integration delivers it), may reach that run's agent task, transcript and
   traces. And a workspace environment variable, which the workspace's owners
-  and admins set, may reach that workspace's cloud agents: their sandbox's
-  environment, the model, and the agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
+  and admins set, may reach that workspace's cloud agents and its agents in a VM on a
+  member's own Mac: their sandbox's or VM's environment, the model, and the
+  agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
   @Vespin mention or a DM), or writes as a reply in a channel thread an agent
   was started from or posts to, with the earlier messages of the Slack thread it
   stands in, may reach the agent it starts or is sent to: that agent's task,
