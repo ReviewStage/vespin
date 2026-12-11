@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { SANDBOX_PROVIDER as PROVIDER } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
 import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import {
@@ -189,7 +192,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
   );
 
   it.effect(
-    "reads as idle only a live sandbox last used between the bounds and not put away since",
+    "reads as idle only a live sandbox of a swept provider, last used between the bounds and not put away since",
     () =>
       Effect.gen(function* () {
         const opened = (at: string) =>
@@ -225,11 +228,19 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         yield* putAway(yield* opened("2026-12-04T11:53:00Z"), "2026-12-04T11:54:00Z");
         const resumed = yield* opened("2026-12-04T11:51:00Z");
         yield* putAway(resumed, "2026-12-04T11:50:00Z");
+        const onHost = yield* opened("2026-12-04T11:52:30Z");
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ sandboxProvider: PROVIDER.HOST })
+            .where(eq(agentTable.id, onHost.agentId)),
+        );
 
         const read = yield* idleAgentSandboxes(
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
           10,
+          [PROVIDER.VERCEL],
         );
 
         assert.deepEqual(read, [resumed, idle]);

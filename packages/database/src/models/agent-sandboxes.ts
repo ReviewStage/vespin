@@ -1,4 +1,9 @@
 import {
+  DEFAULT_SANDBOX_PROVIDER,
+  SANDBOX_PROVIDER_KEYS,
+  type SandboxProviderKey,
+} from "@repo/wire";
+import {
   and,
   asc,
   eq,
@@ -441,9 +446,14 @@ const IdleSandboxSchema = Schema.Struct({
 export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
 const findIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ usedBy: Schema.Date, usedAfter: Schema.Date, limit: Schema.Int }),
+  Request: Schema.Struct({
+    usedBy: Schema.Date,
+    usedAfter: Schema.Date,
+    limit: Schema.Int,
+    providers: Schema.Array(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
+  }),
   Result: IdleSandboxSchema,
-  execute: ({ usedBy, usedAfter, limit }) =>
+  execute: ({ usedBy, usedAfter, limit, providers }) =>
     Database.use((db) =>
       db
         .select({
@@ -467,6 +477,9 @@ const findIdle = SqlSchema.findAll({
             isNull(agentSandboxTable.bootingSince),
             lte(agentSandboxTable.usedAt, usedBy),
             gt(agentSandboxTable.usedAt, usedAfter),
+            inArray(sql`coalesce(${agentTable.sandboxProvider}, ${DEFAULT_SANDBOX_PROVIDER})`, [
+              ...providers,
+            ]),
             or(
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
@@ -618,6 +631,7 @@ export function idleAgentSandboxes(
   usedBy: Date,
   usedAfter: Date,
   limit: number,
+  providers: readonly SandboxProviderKey[],
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ usedBy, usedAfter, limit });
+  return findIdle({ usedBy, usedAfter, limit, providers });
 }
