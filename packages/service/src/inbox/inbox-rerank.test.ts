@@ -70,6 +70,7 @@ const deliveredAt = (check: DueCheck | undefined, at: number | undefined) =>
 const toldOf = (userId: string, chiefId: string) =>
   Effect.gen(function* () {
     const chief = Option.getOrThrow(yield* readAgent(userId, chiefId));
+
     const rows = yield* Database.use((db) =>
       db
         .select({ parts: messages.parts })

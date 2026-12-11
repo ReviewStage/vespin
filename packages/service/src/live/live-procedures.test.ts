@@ -5904,15 +5904,15 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
 const RANKED_BEFORE = 23;
 
 const askItemsAs = (bearer: string, sync: string, apiVersion: number) =>
-  askHeld(bearer, `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=1`, sync, undefined, {
-    build: {
-      [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
-      [CLIENT_HEADER.API_VERSION]: String(apiVersion),
-    },
-  });
-
-const queriesOf = (body: unknown) =>
-  Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries;
+  Effect.map(
+    askHeld(bearer, `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=1`, sync, undefined, {
+      build: {
+        [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+        [CLIENT_HEADER.API_VERSION]: String(apiVersion),
+      },
+    }),
+    (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+  );
 
 const CHIEF_CHOICE = {
   model: "anthropic/claude-opus-5.5",
@@ -5947,8 +5947,8 @@ it.layer(getTestDB())("the inbox items' priority, by the client's API version", 
         );
 
         const olderBefore = yield* askItemsAs(dana, "", RANKED_BEFORE);
-        const olderPast = queriesOf(olderBefore).items.sync?.next;
-        const ranked = queriesOf(yield* askItemsAs(dana, "", INBOX_PRIORITY_SERVED.API_VERSION));
+        const olderPast = olderBefore.items.sync?.next;
+        const ranked = yield* askItemsAs(dana, "", INBOX_PRIORITY_SERVED.API_VERSION);
         const rankedPast = ranked.items.sync?.next;
 
         expect(olderPast).toBeDefined();
@@ -5968,20 +5968,18 @@ it.layer(getTestDB())("the inbox items' priority, by the client's API version", 
 
         const held = yield* Effect.forkChild(askItemsAs(dana, olderPast ?? "", RANKED_BEFORE));
         yield* TestClock.adjust(Duration.seconds(25));
-        const olderHeld = queriesOf(yield* Fiber.join(held));
+        const olderHeld = yield* Fiber.join(held);
 
         expect(Object.values(olderHeld).flatMap((part) => idsOf(part))).toEqual([]);
 
         const olderAfter = yield* askItemsAs(dana, "", RANKED_BEFORE);
-        const rowsBefore = queriesOf(olderBefore).items.rows;
-        const rowsAfter = queriesOf(olderAfter).items.rows;
+        const rowsBefore = olderBefore.items.rows;
+        const rowsAfter = olderAfter.items.rows;
 
         expect(JSON.stringify(rowsAfter)).toBe(JSON.stringify(rowsBefore));
         expect(Object.keys(rowsAfter?.[0] ?? {})).not.toContain("priority");
 
-        const moved = queriesOf(
-          yield* askItemsAs(dana, rankedPast ?? "", INBOX_PRIORITY_SERVED.API_VERSION),
-        );
+        const moved = yield* askItemsAs(dana, rankedPast ?? "", INBOX_PRIORITY_SERVED.API_VERSION);
 
         expect(idsOf(moved.stamps)).toEqual([itemId]);
         expect(moved.items.rows).toEqual([
