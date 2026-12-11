@@ -829,6 +829,7 @@ export const CODEX_ERROR_INFO = {
   RATE_LIMIT_EXCEEDED: "rateLimitExceeded",
   FLEX_UNAVAILABLE: "flexUnavailable",
   SERVER_OVERLOADED: "serverOverloaded",
+  MODEL_NOT_FOUND: "modelNotFound",
   CYBER_POLICY: "cyberPolicy",
   MISALIGNMENT_POLICY_VIOLATION: "misalignmentPolicyViolation",
   TOO_MANY_DENIALS: "tooManyDenials",
