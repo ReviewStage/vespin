@@ -349,6 +349,13 @@ export function findTurnCause(
   });
 }
 
+export function findTurnCarriedOrigins(
+  caller: FromMessageCaller,
+  turnId: string,
+): Effect.Effect<readonly CarriedOrigin[], StoreFailure, DatabaseServices> {
+  return Effect.map(findTurnCarried({ ...caller, turnId }), carriedOf);
+}
+
 export function fromMessageReachedBy(
   userId: string,
   fromMessage: AnyColumn | SQL,
