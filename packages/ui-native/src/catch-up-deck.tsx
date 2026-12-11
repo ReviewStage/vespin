@@ -2,13 +2,13 @@ import { Host, HStack } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
 import { type ReactNode, useEffect, useState } from "react";
 import { Animated, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { READING_WIDTH, SPACE } from "./tokens/space.js";
 
 export interface CatchUpFootAct {
   readonly label: string;
@@ -21,8 +21,11 @@ const END_FADE_MS = 300;
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: SPACE.S3, gap: SPACE.S3 },
   deck: { flex: 1 },
+  reading: { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" },
   foot: { alignSelf: "stretch" },
 });
+
+const UNDER_BARS_EDGES = ["bottom"] as const;
 
 export function CatchUpSlot({
   front,
@@ -121,17 +124,46 @@ export function CatchUpDeck({
   barRoom,
   end,
   acts,
+  underBars = false,
   testID,
   children,
 }: {
   readonly barRoom: number | undefined;
   readonly end: ReactNode;
   readonly acts: readonly CatchUpFootAct[];
+  readonly underBars?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const paddingTop = (barRoom ?? insets.top) + SPACE.S3;
+
+  const deck = (
+    <View
+      style={[styles.deck, underBars ? styles.reading : undefined]}
+      collapsable={false}
+      testID={testID}
+    >
+      {end}
+      {children}
+    </View>
+  );
+
+  if (underBars) {
+    return (
+      <SafeAreaView
+        edges={UNDER_BARS_EDGES}
+        style={[
+          styles.page,
+          { backgroundColor: colors.GROUND, paddingTop, paddingBottom: SPACE.S3 },
+        ]}
+      >
+        {deck}
+        {acts.length === 0 ? null : <CatchUpFoot acts={acts} />}
+      </SafeAreaView>
+    );
+  }
 
   return (
     <View
@@ -139,15 +171,12 @@ export function CatchUpDeck({
         styles.page,
         {
           backgroundColor: colors.GROUND,
-          paddingTop: (barRoom ?? insets.top) + SPACE.S3,
+          paddingTop,
           paddingBottom: Math.max(insets.bottom, SPACE.S3),
         },
       ]}
     >
-      <View style={styles.deck} collapsable={false} testID={testID}>
-        {end}
-        {children}
-      </View>
+      {deck}
       <CatchUpFoot acts={acts} />
     </View>
   );

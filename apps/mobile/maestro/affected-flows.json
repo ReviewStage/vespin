@@ -89,7 +89,7 @@
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
+        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work", "inbox-focus"],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
           "packages/ui-native/src/frozen-when-hidden.tsx",
@@ -747,7 +747,7 @@
         "apps/mobile/src/app/(app)/swipe-card.tsx",
         "packages/ui-native/src/swipe-card"
       ],
-      "flows": ["swipe-card", "catch-up"]
+      "flows": ["swipe-card", "catch-up", "inbox-focus"]
     },
     {
       "paths": [
@@ -756,7 +756,18 @@
         "packages/ui-native/src/catch-up-deck.tsx",
         "packages/features/src/catch-up-model.ts"
       ],
-      "flows": ["catch-up"]
+      "flows": ["catch-up", "inbox-focus"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/screens/inbox-focus.tsx",
+        "apps/mobile/src/inbox/inbox-view-menu.ts",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox)/inbox/index.tsx",
+        "apps/mobile/src/app/(app)/settings/experimental.tsx",
+        "packages/features/src/inbox-deck-model.ts",
+        "packages/settings/src/inbox-view.ts"
+      ],
+      "flows": ["inbox-focus", "inbox-feed"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],

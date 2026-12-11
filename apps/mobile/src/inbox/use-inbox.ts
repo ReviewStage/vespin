@@ -661,9 +661,9 @@ export function useInboxActs(): {
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
-  readonly readEach: (items: readonly InboxRow[]) => void;
+  readonly readEach: (items: readonly InboxRow[]) => Promise<boolean>;
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
-  readonly resolveMany: (items: readonly InboxFields[]) => void;
+  readonly resolveMany: (items: readonly InboxFields[]) => Promise<boolean>;
   readonly refresh: () => Promise<void>;
   readonly refreshTasks: () => Promise<void>;
 } {
@@ -739,12 +739,13 @@ export function useInboxActs(): {
       );
     };
 
-    const markState = (items: readonly InboxRow[], unread: boolean) => {
-      if (items.length === 0) return;
+    const markState = (items: readonly InboxRow[], unread: boolean): Promise<boolean> => {
+      if (items.length === 0) return Promise.resolve(true);
       const itemIds = items.map((item) => item.id);
       let pending = itemIds;
       let marked = 0;
-      write(
+
+      return write(
         () =>
           Promise.all(
             pending.map((itemId) =>
@@ -770,7 +771,7 @@ export function useInboxActs(): {
 
     const markMany = (items: readonly InboxRow[], unread: boolean) => {
       if (!unread) nodRead(items);
-      markState(items, unread);
+      void markState(items, unread);
     };
 
     return {
@@ -845,7 +846,8 @@ export function useInboxActs(): {
       markMany,
       readEach: (items) => {
         nodRead(items);
-        markState(items.filter(isUnread), false);
+
+        return markState(items.filter(isUnread), false);
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
@@ -876,11 +878,12 @@ export function useInboxActs(): {
       resolveMany: (items) => {
         const open = items.filter((item) => item.status === INBOX_STATUS.OPEN);
 
-        if (open.length === 0) return;
+        if (open.length === 0) return Promise.resolve(true);
         const keyed: readonly SettledThread[] = open.map((item) => ({ item, key: randomUUID() }));
         let pending = keyed;
         let taken: readonly SettledThread[] = [];
-        write(
+
+        return write(
           () =>
             Promise.all(
               pending.map(({ item, key }) =>

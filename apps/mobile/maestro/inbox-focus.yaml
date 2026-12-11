@@ -1,0 +1,75 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-experimental"
+- tapOn:
+    id: "settings-experimental"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Focus"
+- tapOn: "Focus"
+- waitForAnimationToEnd
+- takeScreenshot: inbox-focus-setting
+- runFlow:
+    file: subflows/close-sheet.yaml
+- runFlow:
+    when:
+      visible:
+        id: "settings-experimental"
+    commands:
+      - runFlow:
+          file: subflows/close-sheet.yaml
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible:
+      id: "focus-card"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "1 of [0-9]+"
+- takeScreenshot: inbox-focus
+- tapOn: "Skip"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "2 of [0-9]+"
+- takeScreenshot: inbox-focus-skipped
+- tapOn: "Later"
+- waitForAnimationToEnd
+- takeScreenshot: inbox-focus-later
+- runFlow:
+    file: subflows/dismiss.yaml
+- tapOn: "Done"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    id: "focus-card"
+- takeScreenshot: inbox-focus-done
+- tapOn: "Inbox view"
+- tapOn: "Feed"
+- waitForAnimationToEnd
+- assertVisible: "Needs you.*"
+- assertNotVisible:
+    id: "focus-card"
+- takeScreenshot: inbox-focus-feed
