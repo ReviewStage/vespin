@@ -114,6 +114,12 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
+  LIST_OPEN_ASKS_TOOL,
+  RANK_INBOX_TOOL,
+  runListOpenAsks,
+  runRankInbox,
+} from "../coder-host/inbox-rank-tools.js";
+import {
   EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
@@ -639,6 +645,8 @@ const CATALOG = [
   agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
+  agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];
