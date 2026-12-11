@@ -485,13 +485,28 @@ export const smolvmResume = (
     },
   );
 
+const deleted = (socket: string, name: string, force: boolean) =>
+  called(socket, {
+    method: HTTP_METHOD.DELETE,
+    path: force ? `${machinePath(name)}?force=true` : machinePath(name),
+  });
+
+const goneOrRefused = (answer: SmolvmAnswer): Effect.Effect<void, SmolvmFailure> =>
+  answer.status === HTTP.OK || answer.status === HTTP.NOT_FOUND
+    ? Effect.void
+    : Effect.fail(refusedBy(answer));
+
 export const smolvmDelete = (socket: string, name: string): Effect.Effect<void, SmolvmFailure> =>
-  Effect.flatMap(
-    called(socket, { method: HTTP_METHOD.DELETE, path: machinePath(name) }),
-    (answer) =>
-      answer.status === HTTP.OK || answer.status === HTTP.NOT_FOUND
-        ? Effect.void
-        : Effect.fail(refusedBy(answer)),
+  Effect.flatMap(deleted(socket, name, false), goneOrRefused);
+
+export const smolvmDeleteForcedOnConflict = (
+  socket: string,
+  name: string,
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.flatMap(deleted(socket, name, false), (plain) =>
+    plain.status === HTTP.CONFLICT
+      ? Effect.flatMap(deleted(socket, name, true), goneOrRefused)
+      : goneOrRefused(plain),
   );
 
 export const smolvmExec = (

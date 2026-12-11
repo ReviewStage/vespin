@@ -12,6 +12,7 @@ MAC_LABEL="dev.vespin.host.standalone"
 MAC_SMOLVM_LABEL="dev.vespin.host.standalone.smolvm"
 MAC_LOG_FOLDER="Library/Logs/Vespin Host"
 OWNED_AGENTS="owned-agents"
+DEVICE_RECORD="device.json"
 AGENTS_FOLDER=".vespin/agents"
 
 account_home() {
@@ -65,6 +66,14 @@ remove_launch_agent() {
   fi
 }
 
+host_command() {
+  APP_HOST_STATE_ROOT="$HOME/$ACCOUNT_STATE" "$root/node/bin/node" "$root/lib/vespin-host.mjs" "$@"
+}
+
+vms_listed() {
+  host_command count-vms 2>/dev/null || printf 'unknown\n'
+}
+
 uninstall_account() {
   home="$1"
   keep_agents="$2"
@@ -77,10 +86,11 @@ uninstall_account() {
     [ -e "$owned" ] && [ -e "$HOME/$AGENTS_FOLDER/${owned##*/}" ] || continue
     agents=$((agents + 1))
   done
-  if [ "$keep_agents" = no ] && [ "$agents" -gt 0 ]; then
-    printf 'This removes the folders under %s of the agents Vespin host ran here (%s). Work in them that was not pushed goes with them.\n' "$HOME/$AGENTS_FOLDER" "$agents" >&2
+  vm_agents="$(vms_listed)"
+  if [ "$keep_agents" = no ] && { [ "$agents" -gt 0 ] || [ "$vm_agents" != 0 ]; }; then
+    printf 'This removes the folders under %s of the agents Vespin host ran here (%s), and deletes the VMs it ran agents in (%s). Work in them that was not pushed goes with them.\n' "$HOME/$AGENTS_FOLDER" "$agents" "$vm_agents" >&2
     if [ -t 0 ]; then
-      printf 'Remove Vespin host and those folders? [y/N] ' >&2
+      printf 'Remove Vespin host, those folders and those VMs? [y/N] ' >&2
       read -r go_on || go_on=""
       case "$go_on" in
         y | Y | yes | Yes | YES) ;;
@@ -96,15 +106,22 @@ uninstall_account() {
     Darwin) remove_launch_agent "$MAC_LABEL" yes ;;
     *) remove_user_unit "$ACCOUNT_UNIT" ;;
   esac
-  if ! APP_HOST_STATE_ROOT="$HOME/$ACCOUNT_STATE" "$root/node/bin/node" "$root/lib/vespin-host.mjs" delete-vms; then
-    printf 'Could not delete the VMs Vespin host ran here; they stop with smolVM.\n' >&2
+  stopped=yes
+  if [ "$keep_agents" = yes ]; then
+    if ! host_command stop-vms; then
+      stopped=no
+      printf 'Could not stop every VM Vespin host ran agents in.\n' >&2
+    fi
+  else
+    host_command delete-vms || printf 'Could not delete every VM Vespin host ran agents in.\n' >&2
   fi
+  vms_left="$(vms_listed)"
   case "$kernel" in
     Darwin) remove_launch_agent "$MAC_SMOLVM_LABEL" "$keep_agents" ;;
     *) remove_user_unit "$ACCOUNT_SMOLVM_UNIT" ;;
   esac
   left=no
-  if APP_HOST_STATE_ROOT="$HOME/$ACCOUNT_STATE" "$root/node/bin/node" "$root/lib/vespin-host.mjs" leave; then
+  if host_command leave; then
     left=yes
   fi
   for owned in "$HOME/$ACCOUNT_STATE/$OWNED_AGENTS"/*; do
@@ -118,11 +135,33 @@ uninstall_account() {
   if [ "$keep_agents" = yes ] && [ -e "$HOME/$AGENTS_FOLDER" ]; then
     printf 'Kept the agents'"'"' folders in %s, with any work in them that was not pushed.\n' "$HOME/$AGENTS_FOLDER"
   fi
-  for folder in "${HOME:?}/$ACCOUNT_STATE" "${HOME:?}/$ACCOUNT_RELEASES"; do
-    [ -e "$folder" ] || continue
-    rm -rf "$folder"
-    printf 'Removed %s.\n' "$folder"
-  done
+  state="${HOME:?}/$ACCOUNT_STATE"
+  case "$vms_left" in
+    0)
+      if [ -e "$state" ]; then
+        rm -rf "$state"
+        printf 'Removed %s.\n' "$state"
+      fi
+      ;;
+    unknown)
+      rm -f "$state/$DEVICE_RECORD"
+      printf 'smolVM did not answer, so %s stays with any VM Vespin host ran agents in. Install Vespin host again and run vespin-host uninstall to delete them.\n' "$state"
+      ;;
+    *)
+      rm -f "$state/$DEVICE_RECORD"
+      if [ "$keep_agents" = yes ] && [ "$stopped" = no ]; then
+        printf 'Kept the VMs Vespin host ran agents in (%s) in %s, but not every one stopped, and one still running keeps running.\n' "$vms_left" "$state"
+      elif [ "$keep_agents" = yes ]; then
+        printf 'Kept the VMs Vespin host ran agents in (%s), stopped, in %s. A paused one stays paused, keeping its memory on disk.\n' "$vms_left" "$state"
+      else
+        printf 'smolVM still lists VMs Vespin host ran agents in (%s), so %s stays with them, and one still running keeps running. Install Vespin host again and run vespin-host uninstall to delete them.\n' "$vms_left" "$state"
+      fi
+      ;;
+  esac
+  if [ -e "$HOME/$ACCOUNT_RELEASES" ]; then
+    rm -rf "${HOME:?}/$ACCOUNT_RELEASES"
+    printf 'Removed %s.\n' "$HOME/$ACCOUNT_RELEASES"
+  fi
   link="$HOME/$ACCOUNT_LINK"
   case "$(readlink "$link" 2>/dev/null)" in
     "$HOME/$ACCOUNT_RELEASES"/* | "$home/$ACCOUNT_RELEASES"/*)

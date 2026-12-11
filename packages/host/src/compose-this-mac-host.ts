@@ -284,11 +284,25 @@ export function composeThisMacHost(
         : Effect.void,
     );
 
-    const vmsReleased = (command: HostVmsCommand) =>
+    const vmsRanReported = (command: HostVmsCommand) =>
       Effect.flatMap(host.vmsRan(command), (done) =>
         Result.isFailure(done)
-          ? Effect.sync(() => report(`this Mac's host: ${command} failed: ${done.failure}`))
-          : Effect.void,
+          ? Effect.sync(() => {
+              report(`this Mac's host: ${command} failed: ${done.failure}`);
+
+              return false;
+            })
+          : Effect.succeed(true),
+      );
+
+    const vmsReleased = (command: HostVmsCommand) =>
+      vmsRanReported(command).pipe(Effect.ensuring(serveGone));
+
+    const noneListed = Effect.map(host.vmsRan(HOST_VMS_COMMAND.CHECK), Result.isSuccess);
+
+    const vmsGoneAfter = (command: HostVmsCommand) =>
+      Effect.flatMap(vmsRanReported(command), (released) =>
+        command === HOST_VMS_COMMAND.DELETE ? Effect.succeed(released) : noneListed,
       ).pipe(Effect.ensuring(serveGone));
 
     const uninstalled = (removeAgentFolders: boolean) =>
@@ -301,23 +315,25 @@ export function composeThisMacHost(
         return HOST_LEAVE_OUTCOME.LEFT;
       });
 
-    const removed = (removeAgentFolders: boolean) =>
+    const removed = (removeAgentFolders: boolean, vms: HostVmsCommand) =>
       host.registers
-        ? Effect.andThen(
-            Effect.andThen(unregistered, vmsReleased(HOST_VMS_COMMAND.DELETE)),
-            Effect.exit(
-              uninstallBundledHost({
-                stateRoot: host.stateRoot,
-                home: host.home,
-                version: HOST_RELEASE?.VERSION ?? "0.0.0",
-                removeAgentFolders,
-              }),
+        ? Effect.andThen(unregistered, vmsGoneAfter(vms)).pipe(
+            Effect.flatMap((vmsGone) =>
+              Effect.exit(
+                uninstallBundledHost({
+                  stateRoot: host.stateRoot,
+                  home: host.home,
+                  version: HOST_RELEASE?.VERSION ?? "0.0.0",
+                  removeAgentFolders,
+                  vmsGone,
+                }),
+              ),
             ),
           )
         : Effect.exit(uninstalled(removeAgentFolders));
 
     const removedRefused = Effect.gen(function* () {
-      const exit = yield* removed(false);
+      const exit = yield* removed(false, HOST_VMS_COMMAND.DELETE);
 
       if (Exit.isFailure(exit)) {
         return yield* Effect.fail<FailedStep>({
@@ -451,7 +467,9 @@ export function composeThisMacHost(
           const record = Option.filter(device, (kept) => kept.refused !== true);
 
           if (Option.isSome(record) && !(yield* accountOwns(record.value))) return ANOTHER_ACCOUNTS;
-          const exit = yield* removed(deleteFolders);
+          const refused = Option.exists(device, (kept) => kept.refused === true);
+          const vms = deleteFolders || refused ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP;
+          const exit = yield* removed(deleteFolders, vms);
 
           if (Exit.isSuccess(exit)) {
             report("this Mac's host was removed");

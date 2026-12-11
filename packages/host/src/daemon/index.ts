@@ -43,6 +43,8 @@ export {
   HOST_VM_GUEST_SUBNET,
   hostVms,
   hostVmsDeleted,
+  hostVmsListed,
+  hostVmsNoneListed,
   hostVmsStopped,
 } from "./host-vms.js";
 
