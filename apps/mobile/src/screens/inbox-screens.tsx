@@ -172,7 +172,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
+import { type InboxFeedRead, type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
 import { useItemReactions } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
@@ -1164,42 +1164,40 @@ function useInboxFeedScreen(held: InboxHeld) {
   return { shown, foldOf, refresh: acts.refresh };
 }
 
+export function inboxNotRead({ standing, retry, retryThreads }: InboxFeedRead): ReactNode {
+  if (standing === HELD_STANDING.NEVER_FAILED) {
+    return (
+      <EmptyState
+        title={FEED_WORDS.notRead}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+      />
+    );
+  }
+
+  if (retryThreads === undefined) return undefined;
+
+  return (
+    <EmptyState
+      title={THREADS_NOT_READ}
+      symbol={GLYPH.FAILED}
+      readFailed
+      action={{ label: TRY_AGAIN_WORDS, onPress: retryThreads, look: BUTTON_LOOK.BORDERED }}
+    />
+  );
+}
+
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
-  const { standing, retry } = screen.shown;
+  const { standing } = screen.shown;
   const words = FEED_WORDS;
 
   if (standing === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
-  if (standing === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={words.notRead}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{
-          label: TRY_AGAIN_WORDS,
-          onPress: retry,
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
-    );
-  }
+  const notRead = inboxNotRead(screen.shown);
 
-  if (screen.shown.retryThreads !== undefined) {
-    return (
-      <EmptyState
-        title={THREADS_NOT_READ}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{
-          label: TRY_AGAIN_WORDS,
-          onPress: screen.shown.retryThreads,
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
-    );
-  }
+  if (notRead !== undefined) return notRead;
 
   if (screen.shown.retryOlder !== undefined) {
     return (

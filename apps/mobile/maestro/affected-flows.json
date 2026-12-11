@@ -403,7 +403,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "sign-in"]
+      "flows": ["inbox-feed", "inbox-feed-large", "sign-in", "catch-up"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],

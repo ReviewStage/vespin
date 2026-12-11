@@ -44,12 +44,12 @@ import { Stack, useRouter } from "expo-router";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
-import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
+import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { SPLIT_TAB } from "../split-route.js";
 import type { AskSeen } from "./inbox-ask.js";
-import { olderLine, useThreadDrawn } from "./inbox-screens.js";
+import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
@@ -216,14 +216,16 @@ function DeckCard({ id, doors }: { readonly id: string; readonly doors: DeckDoor
 }
 
 function useCatchUpRun() {
-  const { entries, landed } = useInboxNeedsYou();
+  const { entries, landed, read } = useInboxNeedsYou();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
   const [run, setHeld] = useState<CatchUpRun | undefined>(undefined);
 
+  const whole = landed && read.retryThreads === undefined;
+
   const stillAsks = useMemo(
-    () => (landed ? new Set(catchUpAsks(entries, readerId, now)) : undefined),
-    [landed, entries, readerId, now],
+    () => (whole ? new Set(catchUpAsks(entries, readerId, now)) : undefined),
+    [whole, entries, readerId, now],
   );
 
   let shown = run;
@@ -239,15 +241,17 @@ function useCatchUpRun() {
     [],
   );
 
-  return { run: shown, stillAsks, setRun };
+  return { run: shown, stillAsks, setRun, read };
 }
 
-function CatchUpReading() {
+function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
   return (
     <>
       <Stack.Screen options={{ title: CATCH_UP_WORDS.TITLE }} />
       <Screen>
-        <EmptyState title={CATCH_UP_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
+        {inboxNotRead(read) ?? (
+          <EmptyState title={CATCH_UP_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
+        )}
       </Screen>
     </>
   );
@@ -255,7 +259,7 @@ function CatchUpReading() {
 
 export function CatchUpScreen() {
   const router = useRouter();
-  const { run, stillAsks, setRun } = useCatchUpRun();
+  const { run, stillAsks, setRun, read } = useCatchUpRun();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [gone, setGone] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
@@ -276,7 +280,7 @@ export function CatchUpScreen() {
     [setRun],
   );
 
-  if (run === undefined) return <CatchUpReading />;
+  if (run === undefined) return <CatchUpReading read={read} />;
 
   const deck = catchUpDeck(run, stillAsks);
   const undoable = run.undo !== undefined && (stillAsks === undefined || stillAsks.has(run.undo));
