@@ -1,5 +1,9 @@
 import { HStack, Image } from "@expo/ui/swift-ui";
-import { accessibilityHidden, accessibilityIdentifier } from "@expo/ui/swift-ui/modifiers";
+import {
+  accessibilityHidden,
+  accessibilityIdentifier,
+  fixedSize,
+} from "@expo/ui/swift-ui/modifiers";
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
 import { useScaledSize } from "./accessibility.js";
 import { GlyphPress } from "./ask-card.js";
@@ -64,7 +68,7 @@ export function SetupCard({
 }) {
   const end =
     act === undefined && onSettings === undefined && onDismiss === undefined ? null : (
-      <HStack spacing={SPACE.S1}>
+      <HStack spacing={SPACE.S1} modifiers={[fixedSize()]}>
         {act === undefined ? null : (
           <Button
             label={act.label}
