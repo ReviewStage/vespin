@@ -435,7 +435,7 @@ it.effect("a running session handed back seconds before its timeout is extended 
     const { vcpus: _vcpus, ...unsized } = CREATE_ASK;
     yield* api.getOrCreate(unsized);
 
-    assert.deepEqual(extended, [5 * 60_000 - left]);
+    assert.deepEqual(extended, [10 * 60_000 - left]);
   }),
 );
 
