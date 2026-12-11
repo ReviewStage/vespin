@@ -217,7 +217,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
@@ -424,9 +424,11 @@ const ONE_STEP: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.NEXT_TASK,
 ]);
 
+const LISTED_AS_AGENT: ReadonlySet<AppCommand> = new Set([APP_COMMAND.HOME]);
+
 const LISTED_COMMANDS: readonly AppCommand[] = [
   ...APP_SHORTCUT_GROUPS.flatMap((group) => group.commands).filter(
-    (command) => !escapeOnly(command) && !ONE_STEP.has(command),
+    (command) => !escapeOnly(command) && !ONE_STEP.has(command) && !LISTED_AS_AGENT.has(command),
   ),
   APP_COMMAND.NEW_TERMINAL,
   APP_COMMAND.MARK_TASK_DONE,
@@ -1118,7 +1120,6 @@ function inboxRow(
 }
 
 const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
-  APP_COMMAND.HOME,
   APP_COMMAND.TASKS,
   APP_COMMAND.INBOX,
   APP_COMMAND.AUTOMATIONS,
@@ -1171,14 +1172,10 @@ function commandLabel(command: AppCommand, experiments: ExperimentChoices): stri
   return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
 }
 
-function placeName(command: AppCommand, label: string): string {
-  return command === APP_COMMAND.HOME ? label : label.toLowerCase();
-}
-
 function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
   const label = commandLabel(command, experiments);
 
-  return PLACE_COMMANDS.has(command) ? `Go to ${placeName(command, label)}` : label;
+  return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
 }
 
 function actionRows(
@@ -2031,12 +2028,6 @@ const PaletteBody = memo(function PaletteBody({
   const agentsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
-  const { managers } = useWorkspaceManagers(
-    tasks.workspace?.id,
-    tasks.signedIn && open && (pageEmpty || agentsAsked),
-    tasks.agentsCarried,
-  );
-
   const managerChoices = useManagerChoices(
     tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
   );
@@ -2125,7 +2116,9 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.AGENTS]: () =>
       agentsAsked
         ? [
-            managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+            managerRows(managerChoices, (agentId) =>
+              onTasks(() => tasks.agentView.onOpen(agentId)),
+            ),
             listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
           ]
         : [],
@@ -2256,7 +2249,7 @@ const PaletteBody = memo(function PaletteBody({
           const listed = collections.agents.get(id);
 
           return listed === undefined || listed.kind === AGENT_KIND.MANAGER
-            ? managers?.find((manager) => manager.id === id)
+            ? managerChoices.find((manager) => manager.id === id)
             : listed;
         },
       },
@@ -2280,7 +2273,9 @@ const PaletteBody = memo(function PaletteBody({
       {
         id: PAGE_GROUP.MANAGERS,
         label: GO_TO_WORDS.MANAGERS,
-        rows: managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+        rows: managerRows(managerChoices, (agentId) =>
+          onTasks(() => tasks.agentView.onOpen(agentId)),
+        ),
       },
       { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand, experiments) },
     ];
