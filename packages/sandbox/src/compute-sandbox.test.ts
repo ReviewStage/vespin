@@ -18,8 +18,6 @@ const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
 
-const SHELL_TIER_JOB = "jmb2x7k4q0123456789abcdef";
-
 const BOX_FILES: readonly (readonly [string, number])[] = [
   ["/tmp/.sandbox-env/stale", 30],
   ["/tmp/.sandbox-env/in-flight", 2],
@@ -102,6 +100,36 @@ it.effect.each([
     refusal: { status: 401, message: "unauthorized" },
     answered: { tag: "SandboxCredentialRefused", retryable: false },
   },
+  {
+    said: "a 404 is gone, never taken again",
+    refusal: { status: 404, message: "no such machine" },
+    answered: { tag: "SandboxGone", retryable: false },
+  },
+  {
+    said: "a 410 whose words name a snapshot is a gone snapshot",
+    refusal: { status: 410, message: "snapshot expired" },
+    answered: { tag: "SnapshotGone", retryable: false },
+  },
+  {
+    said: "a 402 is a plan limit, never taken again",
+    refusal: { status: 402, message: "payment required" },
+    answered: { tag: "SandboxPlanLimit", retryable: false },
+  },
+  {
+    said: "a 429 that names no quota is a rate limit, taken again",
+    refusal: { status: 429, message: "slow down" },
+    answered: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "a 5xx is unavailable and taken again",
+    refusal: { status: 503, message: "service unavailable" },
+    answered: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "a refusal that carries no status is unavailable and never taken again",
+    refusal: { message: "the socket closed" },
+    answered: { tag: "SandboxUnavailable", retryable: false },
+  },
 ])("$said", ({ refusal, answered }) =>
   Effect.gen(function* () {
     const memory = memorySandbox({
@@ -118,8 +146,8 @@ it.effect.each([
       answered,
     );
     assert.equal(
-      failure.message.includes(`(\`${refusal.limit}\`)`),
-      answered.tag === "SandboxPlanLimit",
+      "limit" in refusal && failure.message.includes(`(\`${refusal.limit}\`)`),
+      "limit" in refusal,
     );
     assert.equal(
       failure.message.startsWith("the sandbox provider refused this deployment's credential: "),
@@ -483,36 +511,6 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
 
     assert.equal(stale._tag, "SandboxGone");
-  }),
-);
-
-it.effect.each([
-  {
-    said: "a job a runner started on the shell tier before the deploy still reads its exit",
-    standing: true,
-    exit: 3,
-  },
-  {
-    said: "a shell-tier job the sandbox no longer holds reads as gone",
-    standing: false,
-    exit: COMMAND_GONE,
-  },
-])("$said", ({ standing, exit }) =>
-  Effect.gen(function* () {
-    const memory = memorySandbox();
-    const opened = yield* memory.service.create(CREATE_ASK);
-
-    if (standing) {
-      memory.state.shellTierJobs.push({
-        id: SHELL_TIER_JOB,
-        running: opened.running,
-        exit: 3,
-        stdout: "",
-        stderr: "",
-      });
-    }
-
-    assert.equal(yield* memory.service.commandExit(opened, SHELL_TIER_JOB), exit);
   }),
 );
 

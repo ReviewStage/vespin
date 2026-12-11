@@ -27,7 +27,6 @@ import {
   type SnapshotSourceReader,
 } from "./compute-sandbox.js";
 import type { NativeCommands } from "./native-commands.js";
-import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
 import {
   PUT_AWAY,
@@ -71,12 +70,11 @@ export interface SandboxProviderDeclared {
 export interface SandboxProviderEntry {
   readonly key: SandboxProviderKey;
   readonly open: (placement: SandboxPlacement) => Provider;
-  readonly commands: NativeCommands;
+  readonly commands?: NativeCommands;
   readonly lifetime: Duration.Duration | undefined;
   readonly ids: SandboxIds;
   readonly vcpus: SandboxVcpus;
   readonly capabilities: SandboxCapabilities;
-  readonly classify: RefusalClassifier;
   readonly files: SandboxFileBytes;
   readonly vcpusOf: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader;
@@ -167,7 +165,6 @@ function openedOver(
     lifetimeCap: options.cap?.lifetime,
     ids: entry.ids,
     vcpus: entry.vcpus,
-    classify: entry.classify,
     files: entry.files,
     vcpusOf: entry.vcpusOf,
     sessionOf: entry.sessionOf,

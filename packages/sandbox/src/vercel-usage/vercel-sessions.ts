@@ -1,8 +1,7 @@
 import { cutText } from "@repo/wire";
 import { Sandbox } from "@vercel/sandbox";
 import { Data, Duration, Effect, Layer, Schedule } from "effect";
-import { vercelRefusal } from "../provider/refusals.js";
-import { errorWords, REFUSAL } from "../refusal.js";
+import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
 import { SANDBOX_CALL, type SandboxError, SandboxGone, SandboxUnavailable } from "../vocabulary.js";
 import {
   type EndedSessions,
@@ -44,7 +43,7 @@ function said(text: string): string {
 
 function unreadOf(cause: unknown): SessionsUnread {
   return new SessionsUnread({
-    gone: vercelRefusal(cause).code === REFUSAL.GONE,
+    gone: sandboxRefusal(cause).code === REFUSAL.GONE,
     detail: said(errorWords(cause)),
   });
 }

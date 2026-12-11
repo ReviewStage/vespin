@@ -9,13 +9,9 @@ import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Effect } from "effect";
 import { afterEach, vi } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
-import { onInstance } from "../native-commands.js";
 import { SNAPSHOT_PROGRESS, type SnapshotProgress } from "../vocabulary.js";
 import { instaboxFileBytes, vercelFileBytes } from "./file-bytes.js";
-import { instaboxCommands } from "./instabox-commands.js";
-import { instaboxRefusal, vercelRefusal } from "./refusals.js";
 import { instaboxSnapshotProgressOf, vercelSnapshotProgressOf } from "./snapshot-progress.js";
-import { vercelCommands } from "./vercel-commands.js";
 
 const SANDBOX = "sandbox-fixture";
 
@@ -70,9 +66,7 @@ it.effect.each([
 
       const api = computeSandbox(instabox({ apiKey: "key-fixture" }), {
         vcpus: 4,
-        classify: instaboxRefusal,
         snapshotProgressOf: instaboxSnapshotProgressOf,
-        commands: onInstance(instaboxCommands),
         files: instaboxFileBytes,
       });
 
@@ -125,9 +119,7 @@ it.effect.each([
       vercel({ token: "token-fixture", teamId: "team-fixture", projectId: "project-fixture" }),
       {
         vcpus: 2,
-        classify: vercelRefusal,
         snapshotProgressOf: vercelSnapshotProgressOf,
-        commands: onInstance(vercelCommands),
         files: vercelFileBytes,
       },
     );

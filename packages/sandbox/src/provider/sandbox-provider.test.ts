@@ -5,6 +5,7 @@ import { Duration, Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { capabilitiesOf } from "../compute-sandbox.js";
 import { SANDBOX_PLACEMENT, sandboxRegistry } from "../registry.js";
+import { SHELL_TIER_COMMANDS } from "../shell-tier-commands.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 
 const InstaboxCreateAsked = Schema.Struct({
@@ -62,7 +63,7 @@ it.effect("declares each provider's capabilities as its ComputeSDK provider repo
 
       assert.deepEqual(
         entry.capabilities,
-        capabilitiesOf(provider, entry.commands.stdin),
+        capabilitiesOf(provider, SHELL_TIER_COMMANDS.stdin),
         entry.key,
       );
     }

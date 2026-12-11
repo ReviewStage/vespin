@@ -1,5 +1,5 @@
 import type { ProviderInstance } from "computesdk";
-import { Data, Duration, Option } from "effect";
+import { Data, Duration, type Option } from "effect";
 import type { CommandAsk, DetachedCommandAsk } from "./vocabulary.js";
 
 export const COMMAND_SIGNAL = {
@@ -17,7 +17,7 @@ export class CommandGone extends Data.TaggedError("CommandGone")<{
   readonly detail: string;
 }> {}
 
-export interface CommandOutput {
+interface CommandOutput {
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -72,17 +72,4 @@ export function abortedWith<A>(signal: AbortSignal, work: Promise<A>): Promise<A
     signal.addEventListener("abort", onAbort, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
-}
-
-export function endWithin(
-  within: Duration.Duration,
-  signal: AbortSignal,
-  ending: (signal: AbortSignal) => Promise<number | undefined>,
-): Promise<Option.Option<number | undefined>> {
-  const window = AbortSignal.timeout(Duration.toMillis(within));
-
-  return ending(AbortSignal.any([signal, window])).then(
-    (exit) => Option.some(exit),
-    (cause: unknown) => (window.aborted && !signal.aborted ? Option.none() : Promise.reject(cause)),
-  );
 }

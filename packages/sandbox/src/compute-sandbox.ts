@@ -21,10 +21,10 @@ import {
   type NativeProcess,
 } from "./native-commands.js";
 import { providerRequestsTraced } from "./provider-requests.js";
-import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
+import { type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
 import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import { scrubbedOutput } from "./scrubbed-output.js";
-import { isShellTierJob, shellTierAttached } from "./shell-tier-jobs.js";
+import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -381,7 +381,6 @@ export interface SandboxSnapshotExpiry {
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
-  readonly classify: RefusalClassifier;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
@@ -393,7 +392,7 @@ export interface ComputeSandboxConfig {
   readonly lifetime?: Duration.Duration | undefined;
   readonly lifetimeCap?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
-  readonly commands: NativeCommands;
+  readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
   readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
   readonly volumeStands?: SandboxVolumeReader | undefined;
@@ -436,7 +435,8 @@ function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never
 
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const providerName = config.name ?? provider.name;
-  const capabilities = capabilitiesOf(provider, config.commands.stdin);
+  const commands = config.commands ?? SHELL_TIER_COMMANDS;
+  const capabilities = capabilitiesOf(provider, commands.stdin);
   const putAway = putAwayOf(capabilities, config.putAway);
   const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
@@ -460,7 +460,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
                   ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
                   : new Refused({
                       call,
-                      refusal: config.classify(cause),
+                      refusal: sandboxRefusal(cause),
                       detail: causeDetail(cause),
                     }),
         }),
@@ -516,11 +516,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
     Effect.flatMap(reached(call, target), (instance) =>
-      called(call, (signal) =>
-        isShellTierJob(commandId)
-          ? shellTierAttached(instance, commandId)
-          : config.commands.attach(instance, commandId, signal),
-      ),
+      called(call, (signal) => commands.attach(instance, commandId, signal)),
     );
 
   const attached = <A, R>(
@@ -779,7 +775,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const ranOn = (instance: ProviderInstance, ask: CommandAsk, within: Duration.Duration) =>
     Effect.acquireUseRelease(
-      called(SANDBOX_CALL.CMD, (signal) => config.commands.run(instance, { ask, within }, signal)),
+      called(SANDBOX_CALL.CMD, (signal) => commands.run(instance, { ask, within }, signal)),
       (process) => ranBounded(process, within),
       (process) => Effect.sync(() => process.released()),
     );
@@ -941,7 +937,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
 
           const process = yield* called(SANDBOX_CALL.CMD, (signal) =>
-            config.commands
+            commands
               .start(instance, ask, signal)
               .then((started) => (signal.aborted ? startedLate(started, signal) : started)),
           );

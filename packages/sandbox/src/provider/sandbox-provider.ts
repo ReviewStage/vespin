@@ -4,7 +4,6 @@ import { vercel } from "@computesdk/vercel";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Drive, DriveAPIError } from "@vercel/sandbox";
 import { Duration, Effect } from "effect";
-import { onInstance } from "../native-commands.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import {
@@ -14,9 +13,6 @@ import {
   type SandboxCapabilities,
 } from "../vocabulary.js";
 import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
-import { instaboxCommands } from "./instabox-commands.js";
-import { instaboxRefusal, sailRefusal, vercelRefusal } from "./refusals.js";
-import { sailCommands } from "./sail-commands.js";
 import {
   instaboxSnapshotProgressOf,
   sailSnapshotProgressOf,
@@ -26,7 +22,6 @@ import {
 import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
 import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
-import { vercelCommands } from "./vercel-commands.js";
 
 const VERCEL_CAPABILITIES: SandboxCapabilities = {
   extendTimeout: false,
@@ -57,7 +52,7 @@ const INSTABOX_CAPABILITIES: SandboxCapabilities = {
   snapshotEventual: true,
   sizes: false,
   pause: true,
-  stdin: false,
+  stdin: true,
   volumes: false,
 };
 
@@ -84,12 +79,10 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
       ports: [SANDBOX_ROUTED_PORT],
       daemonSsePort: false,
     }),
-  commands: onInstance(vercelCommands),
   lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   ids: SANDBOX_IDS.LABELED,
   vcpus: SANDBOX_VCPUS.TWO,
   capabilities: VERCEL_CAPABILITIES,
-  classify: vercelRefusal,
   files: vercelFileBytes,
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
@@ -110,12 +103,10 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.SAIL,
   open: () => sail({}),
-  commands: onInstance(sailCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.TWO,
   capabilities: SAIL_CAPABILITIES,
-  classify: sailRefusal,
   files: sailFileBytes,
   vcpusOf: sailVcpusOf,
   snapshotProgressOf: sailSnapshotProgressOf,
@@ -132,12 +123,10 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
   open: () => instabox({ vault: false }),
-  commands: onInstance(instaboxCommands),
   lifetime: undefined,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.FOUR,
   capabilities: INSTABOX_CAPABILITIES,
-  classify: instaboxRefusal,
   files: instaboxFileBytes,
   vcpusOf: instaboxVcpusOf,
   snapshotProgressOf: instaboxSnapshotProgressOf,

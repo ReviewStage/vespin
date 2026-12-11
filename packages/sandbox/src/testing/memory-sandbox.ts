@@ -30,7 +30,6 @@ import {
   memoryFileBytes,
   memoryInstanceName,
   memoryProvider,
-  memoryRefusal,
   memorySessionOf,
   memorySessionOpened,
   memorySnapshotCreated,
@@ -64,7 +63,6 @@ export function memorySandboxEntry(
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
     capabilities: capabilitiesOf(provider, commands.stdin),
-    classify: memoryRefusal,
     files: memoryFileBytes,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
@@ -146,7 +144,6 @@ export function memorySandbox(
     sent: [],
     started: { last: 0 },
     sessions: { opened: 0 },
-    shellTierJobs: [],
     published: [],
     volumes: new Set(),
     deletedVolumes: [],
@@ -158,7 +155,6 @@ export function memorySandbox(
 
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
-    classify: memoryRefusal,
     files: memoryFileBytes,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,

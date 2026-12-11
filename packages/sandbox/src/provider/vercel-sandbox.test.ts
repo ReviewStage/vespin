@@ -2,31 +2,16 @@ import { Readable } from "node:stream";
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import {
-  APIError,
-  Command,
-  CommandFinished,
-  Sandbox as VercelSandbox,
-  Snapshot as VercelSnapshot,
-} from "@vercel/sandbox";
+import { APIError, Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
 import { Duration, Effect, Predicate } from "effect";
 import { afterEach, vi } from "vitest";
-import { computeSandbox } from "../compute-sandbox.js";
-import { onInstance } from "../native-commands.js";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
-import { vercelFileBytes } from "./file-bytes.js";
-import { vercelRefusal } from "./refusals.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
-import { vercelCommands } from "./vercel-commands.js";
 
 const NAME = "agent-sandbox-fixture";
 
 const AT = Date.UTC(2026, 11, 9);
-
-const SECRET = "fixture-secret-env-value-0123456789";
-
-const AGENT_IDENTITY = { HOME: "/home/agent", USER: "agent", LOGNAME: "agent" } as const;
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
@@ -196,38 +181,6 @@ it.effect.each([
   }),
 );
 
-const DEPLOYMENT_ENV = {
-  VERCEL_TOKEN: "",
-  VERCEL_TEAM_ID: "",
-  VERCEL_PROJECT_ID: "prj_deployment_fixture",
-  VERCEL_OIDC_TOKEN: "",
-} as const;
-
-function oidcContextMissing() {
-  return Object.assign(new Error("Could not get credentials from OIDC context."), {
-    name: "VercelOidcContextError",
-  });
-}
-
-it.effect("a deployment with no OIDC context is a refused credential", () =>
-  Effect.gen(function* () {
-    for (const [name, value] of Object.entries(DEPLOYMENT_ENV)) vi.stubEnv(name, value);
-    vi.spyOn(VercelSandbox, "create").mockRejectedValue(oidcContextMissing());
-
-    const unconfigured = computeSandbox(vercel({}), {
-      name: "vercel",
-      classify: vercelRefusal,
-      vcpus: 2,
-      files: vercelFileBytes,
-      commands: onInstance(vercelCommands),
-    });
-
-    const failure = yield* Effect.flip(unconfigured.create(CREATE_ASK));
-
-    assert.deepEqual(failed(failure), { tag: "SandboxCredentialRefused", retryable: undefined });
-  }),
-);
-
 it.effect(
   "a create hands Vercel the ask's tags and makes the sandbox persistent, so it can pause",
   () =>
@@ -248,97 +201,6 @@ it.effect(
         { tags, persistent: true },
       );
     }),
-);
-
-function commandData(id: string) {
-  return {
-    id,
-    name: "sudo",
-    args: [],
-    cwd: "/vercel/sandbox",
-    sessionId: SESSION.id,
-    exitCode: null,
-    startedAt: AT,
-  };
-}
-
-function commandOf(id: string) {
-  return new Command({ sessionId: SESSION.id, cmd: commandData(id) });
-}
-
-function startedOf(id: string) {
-  return new CommandFinished({ sessionId: SESSION.id, exitCode: 0, cmd: commandData(id) });
-}
-
-it.effect(
-  "a command as another user hands Vercel its env values in the env field, never its argv, and lets sudo set its identity",
-  () =>
-    Effect.gen(function* () {
-      const box = runningBox();
-      vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
-      const started = vi.spyOn(box, "runCommand").mockResolvedValue(startedOf("cmd_runner"));
-
-      yield* (yield* vercelSandbox).start(NAME, {
-        command: "node",
-        args: ["runner.js"],
-        env: { TOKEN: SECRET, ...AGENT_IDENTITY },
-        user: "agent",
-      });
-
-      const [sent] = started.mock.calls[0] ?? [];
-      assert.ok(sent !== undefined);
-
-      assert.deepEqual(
-        { argv: [sent.cmd, ...(sent.args ?? [])], env: sent.env },
-        {
-          argv: [
-            "sudo",
-            "-H",
-            "-u",
-            "agent",
-            "--preserve-env=TOKEN",
-            "--",
-            "bash",
-            "-c",
-            'cd "$1" || exit 1; shift; exec "$@"',
-            "bash",
-            "/home/agent",
-            "node",
-            "runner.js",
-          ],
-          env: { TOKEN: SECRET },
-        },
-      );
-    }),
-);
-
-it.effect("input for a running command reaches its stdin, never a command's argv", () =>
-  Effect.gen(function* () {
-    const box = runningBox();
-    const command = commandOf("cmd_login");
-    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
-    vi.spyOn(box, "getCommand").mockResolvedValue(command);
-    const started = vi.spyOn(box, "runCommand");
-    const written: string[] = [];
-
-    vi.spyOn(command, "writeStdin").mockImplementation(async (data) => {
-      written.push(Buffer.from(data).toString());
-    });
-
-    vi.spyOn(command, "closeStdin").mockImplementation(async () => {
-      written.push("EOF");
-    });
-
-    yield* (yield* vercelSandbox).commandInput(NAME, "cmd_login", {
-      bytes: new TextEncoder().encode(`${SECRET}\n`),
-      close: true,
-    });
-
-    assert.deepEqual(
-      { written, commandsRun: started.mock.calls.length },
-      { written: [`${SECRET}\n`, "EOF"], commandsRun: 0 },
-    );
-  }),
 );
 
 it.effect.each([

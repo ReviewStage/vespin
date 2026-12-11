@@ -24,18 +24,26 @@ export type ProviderRefusal =
       readonly capability: SandboxCapability;
     };
 
-export type RefusalClassifier = (cause: unknown) => ProviderRefusal;
-
 const ANSWERED = {
   UNAUTHORIZED: 401,
+  PAYMENT_REQUIRED: 402,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
   GONE: 410,
-  ENDING: 422,
+  UNPROCESSABLE: 422,
   TOO_MANY_REQUESTS: 429,
   SERVER_ERROR: 500,
 } as const;
+
+const GONE_STATUSES: ReadonlySet<number> = new Set([ANSWERED.NOT_FOUND, ANSWERED.GONE]);
+
+const ENDING_STATUSES: ReadonlySet<number> = new Set([ANSWERED.NAME_TAKEN, ANSWERED.UNPROCESSABLE]);
+
+const CREDENTIAL_STATUSES: ReadonlySet<number> = new Set([
+  ANSWERED.UNAUTHORIZED,
+  ANSWERED.FORBIDDEN,
+]);
 
 const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
 
@@ -43,62 +51,99 @@ const SNAPSHOT_SAID = /snapshot/iu;
 
 const ENDING_SAID = /stopping|snapshotting/iu;
 
+const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
+
+const EnvelopeSchema = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    type: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+});
+
 const AnsweredSchema = Schema.Struct({
   status: Schema.optional(Schema.Number),
   statusCode: Schema.optional(Schema.Number),
   response: Schema.optional(Schema.Struct({ status: Schema.optional(Schema.Number) })),
+  retryable: Schema.optional(Schema.Boolean),
+  code: Schema.optional(Schema.String),
+  body: Schema.optional(Schema.Unknown),
+  json: Schema.optional(Schema.Unknown),
 });
 
 const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
 
+const envelopeOf = Schema.decodeUnknownOption(EnvelopeSchema);
+
+type Answered = typeof AnsweredSchema.Type;
+
 export function refused(code: AnsweredCode, retryable = false): ProviderRefusal {
   return { code, retryable };
-}
-
-function goneRefusal(said: string): ProviderRefusal {
-  return refused(SNAPSHOT_SAID.test(said) ? REFUSAL.SNAPSHOT_GONE : REFUSAL.GONE);
 }
 
 export function errorWords(cause: unknown): string {
   return cause instanceof Error ? cause.message : "";
 }
 
-function answeredStatus(cause: unknown): number | undefined {
-  const answered = Option.getOrUndefined(answeredOf(cause));
+function statusOf(answered: Answered | undefined, words: string): number | undefined {
   const carried = answered?.status ?? answered?.statusCode ?? answered?.response?.status;
 
-  if (carried !== undefined) return carried;
-  const written = STATUS_SAID.exec(errorWords(cause))?.[1];
+  if (carried !== undefined && carried > 0) return carried;
+  const written = STATUS_SAID.exec(words)?.[1];
 
   return written === undefined ? undefined : Number(written);
 }
 
-export function answeredStatusRefusal(status: number | undefined): ProviderRefusal {
-  if (status === ANSWERED.NOT_FOUND) return refused(REFUSAL.GONE);
+function codesOf(answered: Answered | undefined): readonly string[] {
+  const envelope = Option.getOrUndefined(envelopeOf(answered?.body ?? answered?.json))?.error;
 
-  if (status === ANSWERED.NAME_TAKEN) return refused(REFUSAL.NAME_TAKEN);
-
-  if (status === ANSWERED.UNAUTHORIZED || status === ANSWERED.FORBIDDEN) {
-    return refused(REFUSAL.CREDENTIAL);
-  }
-
-  return refused(
-    REFUSAL.UNAVAILABLE,
-    status !== undefined &&
-      (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR),
+  return [envelope?.code, envelope?.type, answered?.code].filter(
+    (each): each is string => each !== undefined && each !== null && each !== "",
   );
 }
 
-function statusRefusal(status: number | undefined, said: string): ProviderRefusal {
-  if (status === ANSWERED.NOT_FOUND) return goneRefusal(said);
+function planLimitOf(
+  status: number | undefined,
+  codes: readonly string[],
+): ProviderRefusal | undefined {
+  const named = codes.find((each) => QUOTA_SAID.test(each));
 
-  if (status === ANSWERED.GONE && SNAPSHOT_SAID.test(said)) return refused(REFUSAL.SNAPSHOT_GONE);
+  if (status !== ANSWERED.PAYMENT_REQUIRED && named === undefined) return undefined;
+  const limit = named ?? codes[0];
 
-  if (status === ANSWERED.ENDING && ENDING_SAID.test(said)) return refused(REFUSAL.ENDING);
-
-  return answeredStatusRefusal(status);
+  return limit === undefined
+    ? { code: REFUSAL.PLAN_LIMIT, retryable: false }
+    : { code: REFUSAL.PLAN_LIMIT, retryable: false, limit };
 }
 
-export function answeredRefusal(cause: unknown): ProviderRefusal {
-  return statusRefusal(answeredStatus(cause), errorWords(cause));
+function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {
+  if (GONE_STATUSES.has(status)) {
+    return refused(SNAPSHOT_SAID.test(said) ? REFUSAL.SNAPSHOT_GONE : REFUSAL.GONE);
+  }
+
+  if (ENDING_STATUSES.has(status) && ENDING_SAID.test(said)) return refused(REFUSAL.ENDING);
+
+  if (status === ANSWERED.NAME_TAKEN) return refused(REFUSAL.NAME_TAKEN);
+
+  if (CREDENTIAL_STATUSES.has(status)) return refused(REFUSAL.CREDENTIAL);
+
+  if (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR) {
+    return refused(REFUSAL.UNAVAILABLE, true);
+  }
+
+  return refused(REFUSAL.UNAVAILABLE, retryable);
+}
+
+export function sandboxRefusal(cause: unknown): ProviderRefusal {
+  const answered = Option.getOrUndefined(answeredOf(cause));
+  const codes = codesOf(answered);
+  const words = errorWords(cause);
+  const status = statusOf(answered, words);
+  const retryable = answered?.retryable ?? false;
+  const limited = planLimitOf(status, codes);
+
+  if (limited !== undefined) return limited;
+
+  return status === undefined
+    ? refused(REFUSAL.UNAVAILABLE, retryable)
+    : statusRefusal(status, [words, ...codes].join(" "), retryable);
 }
