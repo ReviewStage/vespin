@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS } from "@repo/agent-runner/protocol";
+import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { isRecord, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Option, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { ExperimentsOn } from "../workspace-experiment-on.js";
-import { loadsFirst, offeredTools, TOOL_CATALOG } from "./catalog.js";
+import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
@@ -211,5 +212,18 @@ describe("loadsFirst", () => {
         "update_task",
       ].toSorted(),
     );
+  });
+});
+
+describe("offeredTools", () => {
+  it("drops deprecated inbox_post for Managers while keeping it for unmanaged coding agents", () => {
+    const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
+    const unmanagedCoder = standingWith([TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
+
+    expect(offers(manager, INBOX_TOOL.POST)).toBe(false);
+    expect(offeredTools(manager).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
+
+    expect(offers(unmanagedCoder, INBOX_TOOL.POST)).toBe(true);
+    expect(offeredTools(unmanagedCoder).map((tool) => tool.name)).toContain(INBOX_TOOL.POST);
   });
 });
