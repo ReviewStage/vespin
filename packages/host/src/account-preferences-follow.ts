@@ -117,7 +117,7 @@ function followPreferences(
   const storedTaken = (rows: readonly AccountPreferencesLiveRow[]) =>
     Effect.suspend(() => {
       const next = rows[0]?.storedDigest;
-      const moved = storedDigest !== undefined && next !== undefined && next !== storedDigest;
+      const moved = next !== undefined && next !== storedDigest;
       storedDigest = next ?? storedDigest;
 
       return moved ? (dependencies.storedMoved ?? Effect.void) : Effect.void;
