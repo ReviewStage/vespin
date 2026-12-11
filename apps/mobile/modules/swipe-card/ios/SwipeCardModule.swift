@@ -196,7 +196,6 @@ final class AxisPan: UIGestureRecognizer {
     }
     guard hypot(across, down) >= AxisPan.decideDistance else { return }
     moved = abs(across) > abs(down)
-    if moved { claim(touch) }
     state = moved ? .began : .failed
   }
 
@@ -241,14 +240,6 @@ final class AxisPan: UIGestureRecognizer {
   private func inside(_ other: UIGestureRecognizer) -> Bool {
     guard let mine = view, let theirs = other.view else { return false }
     return theirs.isDescendant(of: mine) && theirs !== mine
-  }
-
-  private func claim(_ touch: UITouch) {
-    for other in touch.gestureRecognizers ?? [] where inside(other) && !(other is UIPanGestureRecognizer) {
-      guard other.isEnabled else { continue }
-      other.isEnabled = false
-      other.isEnabled = true
-    }
   }
 
   private func note(_ time: TimeInterval, _ x: CGFloat) {
