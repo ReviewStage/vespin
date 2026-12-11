@@ -7,7 +7,6 @@ import {
   LIVE_ACTIVITY_TOKEN,
   type LiveActivityPhone,
   type LiveActivityRead,
-  listLiveActivityMembers,
   listLiveActivityPhones,
   listOverdueLiveActivityMembers,
   listRunningAgentsOfTask,
@@ -36,9 +35,8 @@ import {
 } from "@repo/features/live-activity-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
-import { causeKind } from "@repo/runtime/effect";
 import { cutText } from "@repo/wire";
-import { Cause, Clock, Context, Duration, Effect, Option, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   DUE_CHECK_ACTED,
@@ -53,7 +51,6 @@ import {
   inboxWaitingCount,
   taskThreadMembers,
 } from "../inbox/inbox-store.js";
-import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
@@ -80,9 +77,6 @@ const LIVE_ACTIVITY_PUSH = {
   ROTATE_AFTER: Duration.minutes(7 * 60 + 45),
   LONGEST_TURN: Duration.hours(8),
   START_HOLD: Duration.minutes(1),
-  SWEEP_BATCH: 200,
-  SWEEP_CONCURRENCY: 8,
-  SWEEP_BUDGET: Duration.seconds(60),
   RETRY_AFTER: Duration.minutes(1),
   FOLLOW_UP: Duration.seconds(1),
 } as const;
@@ -975,33 +969,3 @@ export const liveActivityDueCheck: DueCheckHandler = {
       members.map((member) => ({ id: member.userId, dueAt: member.dueAt.getTime() })),
     ),
 };
-
-export function refreshLiveActivities(
-  late?: LateCatches,
-): Effect.Effect<number, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const members = yield* listLiveActivityMembers(LIVE_ACTIVITY_PUSH.SWEEP_BATCH);
-    const read = yield* Clock.currentTimeMillis;
-    const until = read + Duration.toMillis(LIVE_ACTIVITY_PUSH.SWEEP_BUDGET);
-
-    const refreshed = (userId: string) =>
-      Effect.gen(function* () {
-        if ((yield* Clock.currentTimeMillis) >= until) return;
-        const { wasDue } = yield* refreshedAndArmed(userId, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        late?.add(lateAmong(wasDue === null ? [] : [wasDue], read));
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning(`a live activity was not refreshed: ${causeKind(cause)}`),
-        ),
-      );
-
-    yield* Effect.forEach(members, refreshed, {
-      concurrency: LIVE_ACTIVITY_PUSH.SWEEP_CONCURRENCY,
-      discard: true,
-    });
-
-    return members.length;
-  });
-}
