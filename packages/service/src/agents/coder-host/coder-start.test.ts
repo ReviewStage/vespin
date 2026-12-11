@@ -11,7 +11,6 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
@@ -34,7 +33,6 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
@@ -65,6 +63,7 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
+import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
@@ -495,13 +494,14 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "with the host VMs switch on, a Start on a Mac that runs VMs is placed on the host provider there, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs; the switch off leaves it unplaced as a folder agent, and a Mac that has not yet reported whether it runs VMs is refused with its name, never placed as a folder agent",
+    "a Start on a Mac that runs VMs is placed on the host provider there with no experiment, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs, while a Mac that has not reported whether it runs VMs, or reports it cannot, starts a folder agent there",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
         const runsVms = randomUUID();
-        const noVms = randomUUID();
+        const unreported = randomUUID();
+        const noKvm = randomUUID();
         yield* registerDevice(owner, {
           id: runsVms,
           name: "Studio",
@@ -509,85 +509,69 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
         });
         yield* registerDevice(owner, {
-          id: noVms,
+          id: unreported,
           name: "Laptop",
           ...DEVICE_LAYOUT,
           capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
         });
+        yield* registerDevice(owner, {
+          id: noKvm,
+          name: "Server",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+          vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+        });
 
-        const switched = (on: boolean) =>
-          setWorkspaceExperiment({
-            organizationId: workspaceId,
-            experiment: EXPERIMENT.HOST_VMS,
-            on,
-            by: owner,
-          });
-
-        const startedOn = (deviceId: string, model?: string) =>
-          Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
-            Effect.result(
-              startAgent(agentSessions, owner, {
-                ...ask,
-                choice: model === undefined ? undefined : { model, effort: "high" },
-                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
-              }).pipe(Effect.provide(services)),
-            ),
-          );
-
-        const placed = (
-          started: Result.Result<{ readonly agent: { readonly id: string } }, unknown>,
-        ) =>
+        const placedOn = (deviceId: string, model?: string) =>
           Effect.gen(function* () {
-            assert.ok(Result.isSuccess(started));
-            const id = started.success.agent.id;
-            const agent = Option.getOrThrow(yield* readAgent(owner, id));
-            const routing = Option.getOrThrow(yield* readAgentRouting(owner, id));
+            const ask = yield* promptAsk(owner, workspaceId);
+
+            const started = yield* startAgent(agentSessions, owner, {
+              ...ask,
+              choice: model === undefined ? undefined : { model, effort: "high" },
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+            }).pipe(Effect.provide(services));
+
+            const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+            const routing = Option.getOrThrow(yield* readAgentRouting(owner, started.agent.id));
 
             return [agent.deviceId, agent.sandboxProvider, routing.payer];
           });
 
-        yield* switched(true);
-        const inVm = yield* startedOn(runsVms);
-        const apiKeyOnlyInVm = yield* startedOn(runsVms, API_KEY_ONLY_MODEL);
-        const onMac = yield* startedOn(noVms);
-        yield* switched(false);
-        const switchedOff = yield* startedOn(runsVms);
-
-        assert.deepEqual(yield* placed(inVm), [
+        assert.deepEqual(yield* placedOn(runsVms), [
           runsVms,
           SANDBOX_PROVIDER.HOST,
           AGENT_PAYER.API_KEY,
         ]);
         assert.deepEqual(
-          yield* placed(apiKeyOnlyInVm),
+          yield* placedOn(runsVms, API_KEY_ONLY_MODEL),
           [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
           "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
         );
-        assert.ok(Result.isFailure(onMac));
         assert.deepEqual(
-          onMac.failure,
-          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name: "Laptop" }),
-        );
-        assert.equal(
-          startRefusalWords(onMac.failure),
-          `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn {"machine":"vercel"}.`,
-        );
-        assert.ok(Result.isFailure(switchedOff));
-        assert.deepEqual(
-          switchedOff.failure,
-          localAgentRefused(LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN),
-          "with the switch off the Mac's own GitHub sign-in is asked for again",
+          [(yield* placedOn(unreported)).slice(0, 2), (yield* placedOn(noKvm)).slice(0, 2)],
+          [
+            [unreported, null],
+            [noKvm, null],
+          ],
         );
       }),
   );
 
   it.effect(
-    "with the host VMs switch on, a Start on a Mac that reports it cannot run VMs is refused with the Mac's name and its reason and starts nothing, never placed as a folder agent",
+    "with the refuse fallback, a Start on a Mac that has not reported whether it runs VMs, or reports it cannot, is refused with the Mac's name and its reason and starts nothing, never placed as a folder agent",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { opened, agentSessions } = fakeAgentSessions();
+        const unreported = randomUUID();
         const noKvm = randomUUID();
+        yield* registerDevice(owner, {
+          id: unreported,
+          name: "Laptop",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
         yield* registerDevice(owner, {
           id: noKvm,
           name: "Studio",
@@ -595,31 +579,46 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
           vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
         });
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.HOST_VMS,
-          on: true,
-          by: owner,
-        });
-        const ask = yield* promptAsk(owner, workspaceId);
 
-        const started = yield* Effect.result(
-          startAgent(agentSessions, owner, {
-            ...ask,
-            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: noKvm },
-          }).pipe(Effect.provide(services)),
-        );
+        const refusalOn = (deviceId: string) =>
+          Effect.gen(function* () {
+            const ask = yield* promptAsk(owner, workspaceId);
 
-        assert.ok(Result.isFailure(started));
+            const started = yield* Effect.result(
+              startAgent(agentSessions, owner, {
+                ...ask,
+                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+              }).pipe(
+                Effect.provide(services),
+                Effect.provideService(DeviceWithoutVms, HOST_VM_FALLBACK.REFUSE),
+              ),
+            );
+
+            assert.ok(Result.isFailure(started));
+
+            return started.failure;
+          });
+
+        const unreportedRefusal = yield* refusalOn(unreported);
+        const noKvmRefusal = yield* refusalOn(noKvm);
+
         assert.deepEqual(
-          started.failure,
+          unreportedRefusal,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name: "Laptop" }),
+        );
+        assert.equal(
+          startRefusalWords(unreportedRefusal),
+          `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn {"machine":"vercel"}.`,
+        );
+        assert.deepEqual(
+          noKvmRefusal,
           localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
             name: "Studio",
             vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
           }),
         );
         assert.equal(
-          startRefusalWords(started.failure),
+          startRefusalWords(noKvmRefusal),
           'Not started: VMs unavailable on Studio: it has no hypervisor. Start it in the cloud with runsOn {"machine":"vercel"}, or on another machine.',
         );
         assert.equal(opened.length, 0);
@@ -627,7 +626,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "with the host VMs switch on, a Start on a Mac that cannot run VMs for a reason this build does not know is refused as VMs unavailable, without a reason",
+    "with a Mac without VMs refused, a Start on a Mac that cannot run VMs for a reason this build does not know is refused as VMs unavailable, without a reason",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -645,19 +644,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             .set({ vmsUnavailable: sql`'no-nested-virtualization'` })
             .where(eq(device.id, refusing)),
         );
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.HOST_VMS,
-          on: true,
-          by: owner,
-        });
         const ask = yield* promptAsk(owner, workspaceId);
 
         const started = yield* Effect.result(
           startAgent(agentSessions, owner, {
             ...ask,
             runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: refusing },
-          }).pipe(Effect.provide(services)),
+          }).pipe(
+            Effect.provide(services),
+            Effect.provideService(DeviceWithoutVms, HOST_VM_FALLBACK.REFUSE),
+          ),
         );
 
         assert.ok(Result.isFailure(started));
@@ -681,12 +677,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           name: "Studio",
           ...DEVICE_LAYOUT,
           capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
-        });
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.HOST_VMS,
-          on: true,
-          by: owner,
         });
         const ask = yield* promptAsk(owner, workspaceId);
         const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
@@ -741,12 +731,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           name: "Studio",
           ...DEVICE_LAYOUT,
           capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
-        });
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.HOST_VMS,
-          on: true,
-          by: owner,
         });
 
         const preview = Layer.succeed(HostedEnvironment, {
@@ -805,12 +789,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           name: "Studio",
           ...DEVICE_LAYOUT,
           capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
-        });
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.HOST_VMS,
-          on: true,
-          by: owner,
         });
         yield* db
           .update(accountProviderKey)
