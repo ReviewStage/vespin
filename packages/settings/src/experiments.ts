@@ -7,6 +7,7 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
+  INBOX_VIEWS: "inbox-views",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -102,6 +103,16 @@ export const EXPERIMENTS = [
       "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
     owner: "Dean",
     since: "2026-12-10",
+  },
+  {
+    key: EXPERIMENT.INBOX_VIEWS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Inbox views",
+    detail:
+      "Try prototype Inbox views: choose the one your Inbox opens on, and switch between them from the Inbox head.",
+    owner: "Dean",
+    since: "2026-12-11",
   },
   {
     key: EXPERIMENT.REWIND_FILES,

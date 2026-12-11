@@ -7,7 +7,12 @@ import {
   type WorkspaceExperimentChoice,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type ExperimentChoices, type ExperimentEntry, experimentSwitchOn } from "@repo/settings";
+import {
+  EXPERIMENT,
+  type ExperimentChoices,
+  type ExperimentEntry,
+  experimentSwitchOn,
+} from "@repo/settings";
 import {
   EXPERIMENTAL_WORDS,
   experimentChangedLine,
@@ -16,12 +21,23 @@ import {
   experimentTurnedWords,
   type WorkspaceExperimentEntry,
 } from "@repo/settings/experimental-page";
+import {
+  chosenInboxView,
+  INBOX_VIEW_LABEL,
+  INBOX_VIEW_LIST,
+  INBOX_VIEW_WORDS,
+  type InboxView,
+  inboxViewsOn,
+  inboxViewWrites,
+  isInboxView,
+} from "@repo/settings/inbox-view";
 import { EXPERIMENT_ANCHOR } from "@repo/settings/settings-anchors";
 import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
   EmptyState,
+  SETTINGS_ROW_INDENT,
   SettingsRowStateLine,
   SettingsSection,
   TEXT_BUTTON_TONE,
@@ -35,7 +51,7 @@ import {
 import { ACTION_RESULT_STATUS, type ActionResult, actionRefused } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { FlaskConicalIcon } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -43,6 +59,7 @@ import { confirmFailure } from "../failure-report.js";
 import { MemberDirectory, usePerson } from "../member-directory.js";
 import { useOpenFeedback } from "../open-feedback.js";
 import { rowWrite } from "./row-write.js";
+import { SelectRow } from "./select-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
 
@@ -183,6 +200,35 @@ function AccountExperimentRow({
   );
 }
 
+const INBOX_VIEW_OPTIONS = INBOX_VIEW_LIST.map((view) => ({
+  value: view,
+  label: INBOX_VIEW_LABEL[view],
+}));
+
+function parseInboxView(raw: string): InboxView | undefined {
+  return isInboxView(raw) ? raw : undefined;
+}
+
+function InboxViewRow({ experiments }: { experiments: ExperimentChoices }): React.JSX.Element {
+  const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
+
+  return (
+    <SelectRow
+      label={INBOX_VIEW_WORDS.LABEL}
+      labelReplayUnmasked
+      detail={INBOX_VIEW_WORDS.DETAIL}
+      indent={SETTINGS_ROW_INDENT.MARK}
+      value={chosenInboxView(experiments)}
+      options={INBOX_VIEW_OPTIONS}
+      parse={parseInboxView}
+      busy={mutation.isPending}
+      onChange={(next) => {
+        for (const write of inboxViewWrites(experiments, next)) mutation.mutate(write);
+      }}
+    />
+  );
+}
+
 export function ExperimentalPage({
   entries,
   experiments,
@@ -231,11 +277,12 @@ export function ExperimentalPage({
       {accountEntries.length === 0 ? null : (
         <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_ACCOUNT)}>
           {accountEntries.map((entry) => (
-            <AccountExperimentRow
-              key={entry.key}
-              entry={entry}
-              on={experimentSwitchOn(experiments, entry.key)}
-            />
+            <Fragment key={entry.key}>
+              <AccountExperimentRow entry={entry} on={experimentSwitchOn(experiments, entry.key)} />
+              {entry.key === EXPERIMENT.INBOX_VIEWS && inboxViewsOn(experiments) ? (
+                <InboxViewRow experiments={experiments} />
+              ) : null}
+            </Fragment>
           ))}
         </SettingsSection>
       )}
