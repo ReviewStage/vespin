@@ -53,6 +53,6 @@ env:
           visible: "Thread"
           timeout: 30000
       - extendedWaitUntil:
-          visible: ".*needs a schema change.*"
+          visible: "Left before it ships.*"
           timeout: 10000
       - takeScreenshot: activity-manager-ask-thread
