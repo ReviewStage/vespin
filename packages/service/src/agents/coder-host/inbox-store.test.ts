@@ -22,8 +22,10 @@ import {
   getTestDB,
   joinWorkspace,
   openChiefOfStaff,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  takeChatLine,
 } from "@repo/database/testing";
 import { ACCOUNT_INBOX_REPOSITORYLESS } from "@repo/features/account-inbox-wire";
 import {
@@ -539,14 +541,15 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "a thread an agent opens carries the member's chat message that agent was started from, to whoever can read that chat and no one else",
+    "a thread an agent opens carries the member's chat message that agent was started from, and one a Manager opens the chat message its turn took, to whoever can read that chat and no one else",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const { agent, workspaceId } = yield* openAgentIn;
         const teammate = yield* openUser;
         yield* joinWorkspace(workspaceId, teammate);
-        const manager = (yield* openChiefOfStaff(agent.userId, workspaceId)).id;
+        const chief = yield* openChiefOfStaff(agent.userId, workspaceId);
+        const manager = chief.id;
 
         yield* db.insert(inboxMessage).values({
           agentId: manager,
@@ -607,6 +610,21 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           seen: true,
           live: undefined,
           held: undefined,
+        });
+
+        const turnId = yield* openRunningTurn(chief, []);
+        yield* takeChatLine(chief, { member: agent.userId, chatId: "c3c3c3c3", turnId });
+
+        const asked = yield* post(
+          { userId: agent.userId, taskId: null, agentId: manager },
+          { ...SETTINGS, key: "release-notes" },
+        );
+
+        const managerItems = yield* memberAgentInboxItems(agent.userId, manager);
+        assert.deepEqual(managerItems.find((item) => item.id === asked.id)?.fromMessage, {
+          agentId: manager,
+          chatId: "c3c3c3c3",
+          how: FROM_MESSAGE_HOW.ONLY,
         });
       }),
   );

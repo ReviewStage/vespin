@@ -28,11 +28,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import {
-  linkOrigins,
-  type OriginSubject,
-  readAgentOriginsUngated,
-} from "@repo/database/models/origins";
+import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -66,7 +62,12 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
-import { type AgentAttachment, fromMessageSchema } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentAttachment,
+  type AgentKind,
+  fromMessageSchema,
+} from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
@@ -151,6 +152,7 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
+import { causeOfThread, linkCause } from "../agents/coder-host/from-message.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -606,6 +608,8 @@ const lockAgent = SqlSchema.findOneOption({
     id: Schema.String,
     organizationId: Schema.String,
     workspaceStep: Schema.String,
+    kind: Schema.Literals(Object.values(AGENT_KIND)),
+    conversationId: Schema.String,
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -614,6 +618,8 @@ const lockAgent = SqlSchema.findOneOption({
           id: agentTable.id,
           organizationId: agentTable.organizationId,
           workspaceStep: AGENT_WORKSPACE_STEP,
+          kind: agentTable.kind,
+          conversationId: agentTable.conversationId,
         })
         .from(agentTable)
         .where(
@@ -2864,6 +2870,11 @@ interface LockedWorkspace {
   readonly workspaceStep: string;
 }
 
+interface LockedAgent extends LockedWorkspace {
+  readonly kind: AgentKind;
+  readonly conversationId: string;
+}
+
 function itemPlace(agent: InboxAgent, itemId: string): InboxItemPlace {
   return { kind: LINK_DESTINATION.INBOX_ITEM, agentId: agent.agentId, itemId };
 }
@@ -2966,18 +2977,35 @@ function askedOnChatRow(
   );
 }
 
-function linkToAgentOrigins(agent: InboxAgent, subject: OriginSubject): InboxStoreEffect<void> {
+function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<void> {
   return Effect.flatMap(readAgentOriginsUngated(agent.agentId), (origins) =>
     linkOrigins(
-      subject,
+      { kind: ORIGIN_SUBJECT.ASK, messageId },
       origins.map((each) => ({ originId: each.id, how: ORIGIN_LINK_HOW.INHERITED })),
     ),
   );
 }
 
+function linkThreadToCause(
+  agent: InboxAgent,
+  locked: LockedAgent,
+  messageId: string,
+): InboxStoreEffect<void> {
+  const poster = {
+    id: agent.agentId,
+    userId: agent.userId,
+    conversationId: locked.conversationId,
+    kind: locked.kind,
+  };
+
+  return Effect.flatMap(causeOfThread(poster), (cause) =>
+    linkCause({ kind: ORIGIN_SUBJECT.MESSAGE, messageId }, cause),
+  );
+}
+
 function keepPost(
   agent: InboxAgent,
-  workspace: LockedWorkspace,
+  workspace: LockedAgent,
   post: PostWrite,
   now: Date,
 ): InboxStoreEffect<InboxThreadPosted> {
@@ -3021,13 +3049,11 @@ function keepPost(
       withdrawnAt: null,
     });
 
-    if (revision === 1) {
-      yield* linkToAgentOrigins(agent, { kind: ORIGIN_SUBJECT.MESSAGE, messageId: message.id });
-    }
+    if (revision === 1) yield* linkThreadToCause(agent, workspace, message.id);
 
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
-      yield* linkToAgentOrigins(agent, { kind: ORIGIN_SUBJECT.ASK, messageId: message.id });
+      yield* linkAskToAgent(agent, message.id);
     }
 
     const replaced = ask === null ? [] : yield* replaceThreadAsksIn(agent, post.key, now);
