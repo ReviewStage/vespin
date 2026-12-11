@@ -162,14 +162,14 @@ const teamChannels: SlackWebApi = (method) =>
       : { ok: false, error: "unknown_method" },
   );
 
-const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
+const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title = "Test") =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
     const agent = yield* openManagerAgent(userId, workspaceId);
 
-    yield* db.update(agentTable).set({ title: "Test" }).where(eq(agentTable.id, agent.id));
+    yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
 
     yield* linkSlackInstallation({
       organizationId: workspaceId,
@@ -350,7 +350,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   );
 
   it.effect(
-    "answers Slack's refusal with its reason as a failure the panel can show, storing nothing",
+    "answers Slack's refusal of a typed handle with its reason, never retrying under another name and storing nothing",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManagerWithToken(
@@ -362,7 +362,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           }).layer,
         );
 
-        const refused = yield* manager.create();
+        const refused = yield* manager.create("release-bot");
 
         assert.deepEqual(
           [refused.status, JSON.parse(refused.text)],
@@ -385,7 +385,7 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
   it.effect('creates the app under "<title> Manager" when Slack refuses the generated name', () =>
     Effect.gen(function* () {
       const slack = slackApi({ refusal: "invalid_manifest", refusedCreates: 1 });
-      const manager = yield* openManagerWithToken(slack.layer);
+      const manager = yield* openManagerWithToken(slack.layer, "Product");
       const created = yield* manager.create();
       const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
 
@@ -397,8 +397,8 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         ],
         [
           { app: { appId: slack.appId, state: "created" } },
-          ["Test (Vespin)", "Test Manager"],
-          Option.some("Test Manager"),
+          ["Product", "Product Manager"],
+          Option.some("Product Manager"),
         ],
       );
     }),

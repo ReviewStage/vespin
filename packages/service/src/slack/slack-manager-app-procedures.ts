@@ -33,7 +33,6 @@ import { slackManagerAuthorizeUrl } from "./slack-manager-app-install.js";
 import {
   type SlackManagerAppManifest,
   slackManagerAppManifest,
-  slackManagerBotName,
   slackManagerDefaultHandle,
   slackManagerFallbackHandle,
   slackManagerTitle,
@@ -293,20 +292,23 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   const naming = yield* managerNaming(agent);
   const token = yield* memberConfigToken(ring, organizationId, userId);
   const fallback = slackManagerFallbackHandle(naming.title);
+  const channelNames = handle === null ? yield* workspaceChannelNames(organizationId) : undefined;
 
-  const generated =
-    handle === null || handle === slackManagerBotName(naming.title, naming.memberNames);
+  const named =
+    handle ?? slackManagerDefaultHandle(naming.title, naming.memberNames, channelNames ?? []);
 
-  const createNamed = (named: string | null) =>
+  const createNamed = (picked: string) =>
     createFromManifest(
       token,
-      slackManagerAppManifest({ agentId: agent.id, ...naming, handle: named, origin }),
-    ).pipe(Effect.map((app) => ({ app, handle: named })));
+      slackManagerAppManifest({ agentId: agent.id, ...naming, handle: picked, origin }),
+    ).pipe(Effect.map((app) => ({ app, handle: picked })));
 
-  const created = yield* createNamed(handle).pipe(
+  const created = yield* createNamed(named).pipe(
     Effect.catchIf(
       ({ failure }) =>
-        generated && handle !== fallback && failure === SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
+        handle === null &&
+        named !== fallback &&
+        failure === SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
       () => createNamed(fallback),
     ),
   );
@@ -321,7 +323,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
       clientSecret: created.app.clientSecret,
       signingSecret: created.app.signingSecret,
       createdByUserId: userId,
-      ...(created.handle === null ? undefined : { handle: created.handle }),
+      handle: created.handle,
     }),
   );
 

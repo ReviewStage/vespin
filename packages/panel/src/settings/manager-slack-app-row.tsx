@@ -258,7 +258,7 @@ export function ManagerSlackAppRow({
                 busy={installing.isPending}
                 busyLabel={WORDS.OPENING}
                 disabled={handle.trim() === ""}
-                onClick={install(handle)}
+                onClick={install(typed)}
               >
                 {WORDS.CREATE}
               </Button>

@@ -998,7 +998,9 @@ export class HostedAgentClient {
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   list(
