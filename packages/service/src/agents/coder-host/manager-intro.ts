@@ -4,6 +4,7 @@ import { latestTurnsOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -106,11 +107,11 @@ function kickoffScript(
 }
 
 function managerKickoff(
-  agent: Pick<Agent, "managerRole" | "title" | "instructions">,
+  agent: Pick<Agent, "kind" | "managerRole" | "managerTemplate" | "title" | "instructions">,
   maker: ManagerMaker,
   asks: boolean,
 ): string {
-  const instructed = (agent.instructions?.trim() ?? "") !== "";
+  const instructed = (resolvedManagerInstructions(agent)?.trim() ?? "") !== "";
   const name = introName(agent);
 
   const script =

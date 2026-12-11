@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { managerTemplateMatchingInstructions } from "@repo/features/manager-templates";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -32,6 +33,13 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
+  const rawInstructions = request.instructions === "" ? undefined : request.instructions;
+
+  const matchedTemplate =
+    rawInstructions === undefined
+      ? undefined
+      : managerTemplateMatchingInstructions(rawInstructions);
+
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     taskId: null,
     workspaceId,
@@ -46,7 +54,8 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     title: request.name,
     kind: AGENT_KIND.MANAGER,
     face: request.face,
-    instructions: request.instructions === "" ? undefined : request.instructions,
+    managerTemplate: matchedTemplate,
+    instructions: matchedTemplate === undefined ? rawInstructions : undefined,
     cause,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 

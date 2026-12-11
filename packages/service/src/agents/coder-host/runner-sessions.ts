@@ -68,6 +68,7 @@ import {
   readInstallScript,
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import {
   AGENT_SANDBOX_BEAT_KIND,
@@ -85,8 +86,10 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { leadingCommand } from "@repo/features/slash-command";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
@@ -534,6 +537,22 @@ function stdinText(lines: readonly InputLine[]): string {
 
 function stopLine(launch: number): InputLine {
   return { type: INPUT_LINE.STOP, launch };
+}
+
+function resolvedInstructionsOf(agent: Agent) {
+  if (
+    agent.kind === AGENT_KIND.MANAGER &&
+    agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+    agent.instructions === null
+  ) {
+    return readAccountNames([agent.userId]).pipe(
+      Effect.map((names) => resolvedManagerInstructions(agent, names.get(agent.userId))),
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => resolvedManagerInstructions(agent)),
+    );
+  }
+
+  return Effect.succeed(resolvedManagerInstructions(agent));
 }
 
 function launchFingerprint(
@@ -1068,7 +1087,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             integrations,
             permissionModeOf(agent),
             variables,
-            agent.instructions,
+            yield* resolvedInstructionsOf(agent),
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -1782,7 +1801,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
-          agent.instructions,
+          yield* resolvedInstructionsOf(agent),
         );
 
         return now !== runner.fingerprint;
