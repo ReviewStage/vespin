@@ -21,12 +21,20 @@ export interface CloudBrowserDraft {
 
 const NO_DRAFTS: readonly CloudBrowserDraft[] = [];
 
+export interface CloudDesktop {
+  readonly id: string;
+  readonly agentId: string;
+}
+
+const NO_DESKTOPS: readonly CloudDesktop[] = [];
+
 interface AccountTabs {
   readonly opened: ReadonlyMap<string, readonly AgentBrowserTab[]>;
   readonly drafts: ReadonlyMap<string, readonly CloudBrowserDraft[]>;
+  readonly desktops: ReadonlyMap<string, readonly CloudDesktop[]>;
 }
 
-const NOTHING_HERE: AccountTabs = { opened: new Map(), drafts: new Map() };
+const NOTHING_HERE: AccountTabs = { opened: new Map(), drafts: new Map(), desktops: new Map() };
 
 const held = new Store<ReadonlyMap<string | undefined, AccountTabs>>(new Map());
 
@@ -102,6 +110,57 @@ export function useCloudBrowserDrafts(
   );
 
   return listing ? read : NO_DRAFTS;
+}
+
+export function openCloudDesktop(
+  account: string | undefined,
+  place: BrowserTabsPlace,
+  agentId: string,
+): CloudDesktop {
+  const key = browserTabsPlaceId(place);
+  const standing = ownedOf(held.state, account).desktops.get(key) ?? NO_DESKTOPS;
+  const open = standing.find((each) => each.agentId === agentId);
+
+  if (open !== undefined) return open;
+  const desktop = { id: crypto.randomUUID(), agentId };
+  changeOwned(account, (owned) => ({
+    ...owned,
+    desktops: new Map(owned.desktops).set(key, [...standing, desktop]),
+  }));
+
+  return desktop;
+}
+
+export function closeCloudDesktop(
+  account: string | undefined,
+  place: BrowserTabsPlace,
+  desktopId: string,
+): void {
+  const key = browserTabsPlaceId(place);
+  const standing = ownedOf(held.state, account).desktops.get(key) ?? NO_DESKTOPS;
+
+  if (!standing.some((each) => each.id === desktopId)) return;
+  changeOwned(account, (owned) => ({
+    ...owned,
+    desktops: new Map(owned.desktops).set(
+      key,
+      standing.filter((each) => each.id !== desktopId),
+    ),
+  }));
+}
+
+export function useCloudDesktops(
+  place: BrowserTabsPlace | undefined,
+  listing: boolean,
+): readonly CloudDesktop[] {
+  const account = useWindowAccount();
+  const key = place === undefined ? undefined : browserTabsPlaceId(place);
+
+  const read = useSelector(held, (all) =>
+    key === undefined ? NO_DESKTOPS : (ownedOf(all, account).desktops.get(key) ?? NO_DESKTOPS),
+  );
+
+  return listing ? read : NO_DESKTOPS;
 }
 
 function withOpened(
