@@ -17,10 +17,13 @@ function heldText(read: Promise<string | null>): Effect.Effect<string | undefine
   );
 }
 
-export function extensionToken(origin: string): Promise<string | undefined> {
+export function extensionToken(
+  origin: string,
+  keptRead: Promise<string | null>,
+): Promise<string | undefined> {
   return Effect.runPromise(
     Effect.gen(function* () {
-      const keptToken = yield* heldText(shareExtensionModule.accessToken());
+      const keptToken = yield* heldText(keptRead);
 
       const vaultText =
         keptToken === undefined ? yield* heldText(shareExtensionModule.accountTokens()) : undefined;

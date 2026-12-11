@@ -162,7 +162,10 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const token = await extensionToken(snapshot.service.origin).catch(() => undefined);
+    const token = await extensionToken(
+      snapshot.service.origin,
+      shareExtensionModule.accessToken(),
+    ).catch(() => undefined);
 
     const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,
