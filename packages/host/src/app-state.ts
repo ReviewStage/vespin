@@ -138,6 +138,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
+  INBOX_PRIORITY: "inbox-priority",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
   AGENT_PULL_REQUEST: "agent-pull-request",
