@@ -206,6 +206,7 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
+import { turnLinesOf } from "@repo/features/turn-lines";
 import {
   agentCallLine,
   CALL_KIND,
@@ -484,6 +485,14 @@ export interface SaidCard {
   readonly open: boolean;
 }
 
+export interface TurnFiles {
+  readonly files: number;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly line: string | undefined;
+  readonly at: number;
+}
+
 interface TurnHead {
   readonly at: number | undefined;
 }
@@ -600,6 +609,7 @@ export type TranscriptItem = {
       readonly words: string;
       readonly copy: string;
       readonly spoken?: boolean | undefined;
+      readonly files?: TurnFiles | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.CALL_MARK;
@@ -712,9 +722,11 @@ interface TranscriptReading {
   readonly calls?: readonly AgentStandingCall[] | undefined;
   readonly memberName?: ((userId: string) => string | undefined) | undefined;
   readonly gaps?: readonly TranscriptGap[] | undefined;
+  readonly turnChanges?: boolean | undefined;
 }
 
-interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
+interface ChatReading
+  extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps" | "turnChanges"> {
   readonly chatGaps?: readonly ChatGap[] | undefined;
   readonly greeting?: string | undefined;
   readonly heads?: Set<string> | undefined;
@@ -2411,6 +2423,24 @@ function chatGapsOver(
   return { over, after: waiting.map((gap) => gapItem(String(gap.below), gap.above)) };
 }
 
+function turnFilesOf(
+  message: AgentTranscriptMessage,
+  lines: ReadonlyMap<string, string> | undefined,
+  at: number,
+): TurnFiles | undefined {
+  const changed = message.changedFiles;
+
+  if (lines === undefined || changed === undefined || changed.total === 0) return undefined;
+
+  return {
+    files: changed.total,
+    additions: changed.additions,
+    deletions: changed.deletions,
+    line: lines.get(message.id),
+    at,
+  };
+}
+
 function spokenFoot(message: AgentTranscriptMessage, now: number): TranscriptItem {
   return {
     place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
@@ -2448,6 +2478,8 @@ export function transcriptItems(
     : undefined;
 
   const writing = newest?.finishedAt === undefined ? newest?.id : undefined;
+
+  const turnLines = reading.turnChanges === true ? turnLinesOf(messages) : undefined;
 
   const running = new Map(
     [...(reading.workers?.values() ?? [])].map(
@@ -2513,6 +2545,7 @@ export function transcriptItems(
               kind: TRANSCRIPT_ITEM.FOOT,
               words: workedForText(startedAt, finishedAt, reading.now),
               copy: messageWords(message),
+              files: turnFilesOf(message, turnLines, finishedAt),
             },
           ];
 

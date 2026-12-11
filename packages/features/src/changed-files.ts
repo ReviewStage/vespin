@@ -28,6 +28,15 @@ export const CHANGES_WORDS = {
   UNPLACED_THREADS: "Comments on lines this diff does not show",
 } as const;
 
+export const TURN_CHANGES_WORDS = {
+  READING: "Loading the turn's changes",
+  FAILED: "The turn's changes could not be read.",
+  GONE: "These changes are no longer available.",
+  GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",
+  EMPTY: "This turn changed no files.",
+  TRUNCATED: "This turn's changes are too large to show whole; some files or lines are left out.",
+} as const;
+
 export const STATUS_LETTER = {
   [CHANGED_FILE_STATUS.ADDED]: "A",
   [CHANGED_FILE_STATUS.MODIFIED]: "M",
@@ -66,6 +75,18 @@ export function changesRuns(changed: ChangesTally): readonly ChangesRun[] {
     { words: `+${changed.additions}`, count: CHANGES_COUNT.ADDED },
     { words: " " },
     { words: `${MINUS}${changed.deletions}`, count: CHANGES_COUNT.REMOVED },
+  ];
+}
+
+export function turnFilesRuns(changed: ChangesTally): readonly ChangesRun[] {
+  return [
+    { words: filesWords(changed.files) },
+    ...(changed.additions > 0
+      ? [{ words: ` +${changed.additions}`, count: CHANGES_COUNT.ADDED }]
+      : []),
+    ...(changed.deletions > 0
+      ? [{ words: ` ${MINUS}${changed.deletions}`, count: CHANGES_COUNT.REMOVED }]
+      : []),
   ];
 }
 

@@ -154,6 +154,7 @@ export interface MobileHostOptions {
   readonly fixtureSuggestion?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureNoChiefOfStaff?: boolean | undefined;
+  readonly fixtureTurnChanges?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
@@ -369,6 +370,7 @@ const stagedFixture = (
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
   flipMarks: boolean,
+  turnChanges: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -390,6 +392,7 @@ const stagedFixture = (
         pullRequestChips,
         emptyTasks,
         noChiefOfStaff,
+        turnChanges,
       );
       yield* publishAppStateChanges(
         state,
@@ -612,6 +615,7 @@ export function composeMobile(
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
               options.fixtureFlipMarks === true,
+              options.fixtureTurnChanges === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

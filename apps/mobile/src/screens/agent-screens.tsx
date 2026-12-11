@@ -67,8 +67,14 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
-import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import {
+  selectExperiment,
+  selectInboxReader,
+  selectWorkspaces,
+  shareAppState,
+} from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -122,6 +128,7 @@ import {
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
+  type TurnFiles,
   taskLead,
   toggledAt,
   transcriptItems,
@@ -262,6 +269,7 @@ import { answerEditHead } from "./inbox-ask.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
+import { TURN_CHANGES_ROUTE } from "./turn-changes-screens.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
@@ -569,6 +577,8 @@ function AgentComposerBar({
 }
 
 const NONE_SHOWN: readonly TranscriptItem[] = [];
+
+const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
 
 function AgentComposerArea({
   id,
@@ -885,6 +895,7 @@ const AgentConversation = memo(function AgentConversation({
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
 
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
@@ -1115,6 +1126,7 @@ const AgentConversation = memo(function AgentConversation({
             calls,
             memberName,
             gaps: transcript?.gaps,
+            turnChanges,
           }),
     [
       chat,
@@ -1136,6 +1148,7 @@ const AgentConversation = memo(function AgentConversation({
       calls,
       memberName,
       transcript?.gaps,
+      turnChanges,
     ],
   );
 
@@ -1443,6 +1456,14 @@ const AgentConversation = memo(function AgentConversation({
       params: { id, call: callId },
     });
 
+  const openTurnChanges = ({ line, at }: TurnFiles) => {
+    if (line === undefined) return;
+    router.push({
+      pathname: onOwnTab(TURN_CHANGES_ROUTE.LIST),
+      params: { id, line, at: String(at) },
+    });
+  };
+
   const [landed, setLanded] = useState<string | undefined>(undefined);
   const seeking = chat && message !== undefined && landed !== message;
   const heldThreads = managerThreads.page?.threads;
@@ -1703,6 +1724,7 @@ const AgentConversation = memo(function AgentConversation({
             onOpenWorker={chat ? undefined : openWorker}
             onOpenThread={openThread}
             onEndPress={endLine.onPress}
+            onOpenTurnChanges={chat ? undefined : openTurnChanges}
             undelivered={undelivered}
             onOpenPullRequest={(item) => openPullRequest(item.url)}
             pullRequestActs={pullRequestActs}

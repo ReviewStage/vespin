@@ -26,6 +26,7 @@ const LAUNCH_ARGUMENT = {
   PULL_REQUEST_CHIPS: "pullRequestChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
+  TURN_CHANGES: "turnChanges",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -191,6 +192,10 @@ export function launchEmptyTasks(): boolean {
 
 export function launchNoChiefOfStaff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF);
+}
+
+export function launchTurnChanges(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.TURN_CHANGES);
 }
 
 export function launchPullRequestChips(): boolean {
