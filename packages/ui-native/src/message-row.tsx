@@ -78,7 +78,13 @@ export function SenderFace({
   return <FaceHost size={size}>{face}</FaceHost>;
 }
 
-function FaceHost({ size, children }: { readonly size: number; readonly children: ReactNode }) {
+export function FaceHost({
+  size,
+  children,
+}: {
+  readonly size: number;
+  readonly children: ReactNode;
+}) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <InlineHost style={{ width: size, height: size }}>{children}</InlineHost>
