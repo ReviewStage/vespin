@@ -1,0 +1,44 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000046"
+- extendedWaitUntil:
+    visible: ".*approve the screenshots, or ask for changes.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rotate-open-1-portrait
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rotate-open-2-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rotate-open-3-portrait
+- tapOn: "Approve.*"
+- tapOn: "Send"
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: rotate-answered-1-portrait
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rotate-answered-2-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: rotate-answered-3-portrait
