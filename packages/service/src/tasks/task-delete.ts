@@ -7,6 +7,7 @@ import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { startedBlank } from "../agents/coder-host/status.js";
 import { everyStoppedForGood, standsStopped } from "../agents/coder-host/stop.js";
+import { hostVmsDeletedWithAgents } from "../agents/device-discard.js";
 import { retiredBeforeDelete, retiringReach } from "../agents/retire-sessions.js";
 import {
   HOSTED_REFUSAL,
@@ -58,6 +59,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* refreshLiveActivitiesAfterResponse(members);
+  yield* hostVmsDeletedWithAgents(agents);
 
   return deleted.value;
 });
@@ -68,7 +70,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
   const retiring = yield* retiringReach(userId);
 
@@ -101,6 +103,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* refreshLiveActivitiesAfterResponse(members);
+  yield* hostVmsDeletedWithAgents(agents);
 
   return deleted.value;
 });

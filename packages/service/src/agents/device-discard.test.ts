@@ -18,6 +18,7 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { SANDBOX_CALL, Sandbox, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -25,6 +26,7 @@ import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { archivedWithDoneTask } from "./agent-change.js";
+import { deletedStoppedAgent } from "./agent-lifecycle.js";
 import { CODER } from "./coder-host/bounds.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import { accountHostVmsDeleted, hostVmsDeletedOrLogged } from "./device-discard.js";
@@ -227,5 +229,25 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
         assert.deepEqual(cloud.state.deletedDrives, []);
       }),
+  );
+
+  it.effect("are deleted when it is deleted, though it was never archived", () =>
+    Effect.gen(function* () {
+      const onHost = memorySandbox();
+      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const userId = yield* openAccount;
+      const deleted = yield* hostVmAgent(yield* openHost(userId));
+      const standing = yield* hostVmAgent(yield* openHost(userId));
+
+      standingOn(onHost, [...deleted.vms, ...standing.vms]);
+
+      yield* deletedStoppedAgent(userId, deleted.id).pipe(
+        Effect.provideService(Sandbox, sandbox),
+        Effect.provide(fakeHttpClientLayer(() => assert.fail("a delete reaches no network"))),
+      );
+
+      assert.deepEqual(onHost.state.deletedDrives, deleted.vms);
+      assert.deepEqual(cloud.state.deletedDrives, []);
+    }),
   );
 });
