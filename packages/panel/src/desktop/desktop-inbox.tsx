@@ -86,11 +86,13 @@ type InboxHeadView = (typeof INBOX_HEAD_VIEW)[keyof typeof INBOX_HEAD_VIEW];
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   [INBOX_HEAD_VIEW.FEED]: "Inbox",
+  [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
+  [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
 } as const satisfies Record<InboxView, React.ReactNode>;
 
 function inboxViews(
