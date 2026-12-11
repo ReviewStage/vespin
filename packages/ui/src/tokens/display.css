@@ -1,4 +1,7 @@
 [data-ui-profile="web"] {
+  --ui-flight-paper: #faf4e8;
+  --ui-flight-sky: #feecd1;
+  --ui-flight-sun: #e74016;
   --ui-flight-title: clamp(4rem, 7.45vw, 10rem);
   --ui-flight-title-narrow: clamp(3.25rem, 14.5vw, 5.5rem);
   --ui-flight-subtitle: clamp(3rem, 4.6vw, 5rem);

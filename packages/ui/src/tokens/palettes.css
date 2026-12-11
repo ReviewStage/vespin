@@ -80,10 +80,6 @@
 
 [data-ui-profile="web"],
 [data-ui-profile="web"][data-ui-theme="light"] {
-  --ui-flight-paper: #faf4e8;
-  --ui-flight-sky: #feecd1;
-  --ui-flight-sun: #e74016;
-
   --ui-color-ink-inverse: var(--ui-color-ground);
 
   --ui-color-code-text: #1f2328;
