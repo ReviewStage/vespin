@@ -35,7 +35,7 @@ import { bindLiveRead } from "../live-read-binding.js";
 import { wordlessShownTo } from "../manager-chat-rows.js";
 import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
-const ITEMS_A_PAGE = 25;
+const ITEMS_A_PAGE = 100;
 
 const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItemRead.itemId }];
 
