@@ -218,7 +218,12 @@ export function ThreadReplies({
           ) : (
             <>
               <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
-                {drafted && count === 0 ? <PencilLineIcon aria-hidden="true" /> : null}
+                {drafted && count === 0 ? (
+                  <>
+                    <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
+                    <PencilLineIcon aria-hidden="true" />
+                  </>
+                ) : null}
                 {threadButtonWords(count, drafted)}
               </span>
               {mark === undefined ? null : (
