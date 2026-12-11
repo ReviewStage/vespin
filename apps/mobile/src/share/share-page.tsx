@@ -109,7 +109,7 @@ export interface SharePageProps {
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
   readonly holdsPictures: boolean;
-  readonly initialPick?: string | undefined;
+  readonly initialPicks?: readonly string[] | undefined;
   readonly held?: boolean | undefined;
   readonly note?: string | undefined;
   readonly onSend: (to: string, words: string) => boolean;
@@ -119,7 +119,7 @@ export interface SharePageProps {
 export function SharePage(props: SharePageProps) {
   const { Bar, destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
   const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState<string | undefined>(props.initialPick);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
 
   const pick = (id: string) => {
     if (props.held !== true) setChosen(id);
@@ -135,7 +135,12 @@ export function SharePage(props: SharePageProps) {
     [searching, all, rows, search],
   );
 
-  const picked = all.find((each) => each.id === chosen);
+  const picked =
+    chosen === undefined
+      ? (props.initialPicks ?? [])
+          .map((id) => all.find((each) => each.id === id))
+          .find((row) => row !== undefined)
+      : all.find((each) => each.id === chosen);
 
   const held = picked === undefined || props.held === true;
 
