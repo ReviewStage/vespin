@@ -8,6 +8,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AccountExperiment,
   EXPERIMENT,
   type ExperimentChoices,
   type ExperimentEntry,
@@ -209,6 +210,17 @@ function parseInboxView(raw: string): InboxView | undefined {
   return isInboxView(raw) ? raw : undefined;
 }
 
+async function writeInOrder(
+  writes: readonly { readonly experiment: AccountExperiment; readonly on: boolean }[],
+  send: (write: { experiment: AccountExperiment; on: boolean }) => Promise<ActionResult>,
+): Promise<void> {
+  for (const write of writes) {
+    const answer = await send({ ...write });
+
+    if (actionRefused(answer) !== undefined) return;
+  }
+}
+
 function InboxViewRow({ experiments }: { experiments: ExperimentChoices }): React.JSX.Element {
   const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
 
@@ -223,7 +235,7 @@ function InboxViewRow({ experiments }: { experiments: ExperimentChoices }): Reac
       parse={parseInboxView}
       busy={mutation.isPending}
       onChange={(next) => {
-        for (const write of inboxViewWrites(experiments, next)) mutation.mutate(write);
+        void writeInOrder(inboxViewWrites(experiments, next), mutation.mutateAsync);
       }}
     />
   );

@@ -53,10 +53,12 @@ export function inboxViewWrites(
   choices: ExperimentChoices,
   next: InboxView,
 ): readonly InboxViewWrite[] {
-  return INBOX_VIEW_LIST.flatMap((view) => {
+  const writes = INBOX_VIEW_LIST.flatMap((view) => {
     const flag = INBOX_VIEW_FLAG[view];
     const on = view === next;
 
     return flag === undefined || (choices[flag] === true) === on ? [] : [{ experiment: flag, on }];
   });
+
+  return writes.toSorted((one, other) => Number(other.on) - Number(one.on));
 }
