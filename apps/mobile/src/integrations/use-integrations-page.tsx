@@ -71,6 +71,46 @@ function bySignIn(provider: IntegrationProvider): boolean {
   return INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN;
 }
 
+interface ConnectDoors {
+  readonly acts: ReturnType<typeof useHostActs>;
+  readonly write: ReturnType<typeof useWrite>;
+  readonly statuses: Pick<IntegrationStatuses, "signInBegun">;
+}
+
+export function connectWrite(
+  { acts, write, statuses }: ConnectDoors,
+  asked: {
+    readonly provider: IntegrationProvider;
+    readonly connection: string;
+    readonly name: string;
+    readonly anew: boolean;
+  },
+  inPlace?: ((words: string) => void) | undefined,
+): Promise<boolean> {
+  const { provider, connection, name, anew } = asked;
+
+  return write(
+    () =>
+      acts[ACT_KIND.INTEGRATIONS_CONNECT]({
+        provider,
+        ...(anew ? { add: true } : connection === provider ? undefined : { connection }),
+      }).then((answer) => {
+        if (!("failure" in answer)) statuses.signInBegun(answer.connection ?? connection);
+
+        return answer;
+      }),
+    {
+      refused: (answer) =>
+        "failure" in answer
+          ? answer.failure === INTEGRATION_CALL_FAILURE.NOT_OPENED
+            ? INTEGRATION_ROW_WORDS.NOT_OPENED
+            : INTEGRATION_REFUSED.CONNECT(name)
+          : undefined,
+      ...(inPlace === undefined ? undefined : { inPlace }),
+    },
+  );
+}
+
 export function rowLines(row: ServerRow, refusal: string | undefined): readonly ConnectionLine[] {
   const standing: ConnectionLine | undefined =
     row.problem !== undefined
@@ -133,25 +173,8 @@ function useIntegrationActs(
     const anew = add || (place > 1 && !statuses.listed(connection) && ended);
     said(connection, undefined);
     held(connection, () =>
-      write(
-        () =>
-          acts[ACT_KIND.INTEGRATIONS_CONNECT]({
-            provider,
-            ...(anew ? { add: true } : connection === provider ? undefined : { connection }),
-          }).then((answer) => {
-            if (!("failure" in answer)) statuses.signInBegun(answer.connection ?? connection);
-
-            return answer;
-          }),
-        {
-          refused: (answer) =>
-            "failure" in answer
-              ? answer.failure === INTEGRATION_CALL_FAILURE.NOT_OPENED
-                ? INTEGRATION_ROW_WORDS.NOT_OPENED
-                : INTEGRATION_REFUSED.CONNECT(name)
-              : undefined,
-          inPlace: (words) => said(connection, words),
-        },
+      connectWrite({ acts, write, statuses }, { provider, connection, name, anew }, (words) =>
+        said(connection, words),
       ),
     );
   };
