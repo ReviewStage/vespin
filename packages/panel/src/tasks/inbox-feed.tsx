@@ -22,7 +22,6 @@ import {
   type FeedSection,
   type FeedSectionsOpen,
   type FeedSettle,
-  type FeedStanding,
   type FeedTaskThread,
   feedEntryHandled,
   feedEntryMark,
@@ -30,7 +29,6 @@ import {
   feedEntryTitle,
   feedFresh,
   feedLay,
-  feedNeedsYouCount,
   feedOrder,
   feedReminderMark,
   INBOX_FEED_WORDS,
@@ -2469,12 +2467,6 @@ function sectionCount(entries: readonly unknown[]): { value: number } | undefine
   return entries.length === 0 ? undefined : { value: entries.length };
 }
 
-function needsYouCount(entries: readonly FeedStanding[]): { value: number } | undefined {
-  const value = feedNeedsYouCount(entries);
-
-  return value === 0 ? undefined : { value };
-}
-
 function InboxSections({
   laidOut,
   folds,
@@ -2491,7 +2483,7 @@ function InboxSections({
   };
   slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
 }): React.JSX.Element {
-  const { needsYou, fresh, earlier } = laidOut;
+  const { needsYou, needing, fresh, earlier } = laidOut;
 
   const inPlace = useMemo(() => ({ folds, openAtFirst: true }), [folds]);
   const handledPlace = useMemo(() => ({ folds, openAtFirst: false }), [folds]);
@@ -2527,7 +2519,7 @@ function InboxSections({
           <GroupHeader
             look={GROUP_LOOK.SECTION}
             label={FEED_WORDS.NEEDS_YOU}
-            count={needsYouCount(needsYou)}
+            count={needing === 0 ? undefined : { value: needing }}
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
