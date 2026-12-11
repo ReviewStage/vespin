@@ -126,7 +126,7 @@ export const SETUP_NAMED = {
   SLACK_CHANNEL: "slack-channel",
 } as const;
 
-export type SetupNamedKind = (typeof SETUP_NAMED)[keyof typeof SETUP_NAMED];
+type SetupNamedKind = (typeof SETUP_NAMED)[keyof typeof SETUP_NAMED];
 
 const KEY_NAMED: ReadonlyMap<string, SetupNamedKind> = new Map([
   [WORKSPACE_SETUP_KEY.MEMBER_REMOVE, SETUP_NAMED.PERSON],
