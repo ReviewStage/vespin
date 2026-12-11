@@ -201,7 +201,7 @@ const DESKTOP_SCRIPT = [
   "}",
   'case "$verb" in',
   `  ${DESKTOP_VERB.ENSURE}) printf "%s\\n%s\\n" "$word" "$(cat "$state/dbus-address")" ;;`,
-  `  ${DESKTOP_VERB.WINDOWS}) listed=$(wmctrl -lpx 2>&1) || { case "$listed" in "Cannot get client list properties"*) listed= ;; *) printf '%s\\n' "$listed" >&2; exit 1 ;; esac; }; [ -z "$listed" ] || printf '%s\\n' "$listed" ;;`,
+  `  ${DESKTOP_VERB.WINDOWS}) listed=$(LC_ALL=C wmctrl -lpx 2>"$state/wmctrl.err") || { case "$(cat "$state/wmctrl.err")" in "Cannot get client list properties"*) wmctrl -m >/dev/null 2>&1 || { cat "$state/wmctrl.err" >&2; exit ${DESKTOP_EXIT.NO_WINDOW_MANAGER}; }; listed= ;; *) cat "$state/wmctrl.err" >&2; exit 1 ;; esac; }; [ -z "$listed" ] || printf '%s\\n' "$listed" ;;`,
   `  ${DESKTOP_VERB.SHOT}) shot "$@" ;;`,
   `  ${DESKTOP_VERB.ACTIVATE}) known "$1"; timeout ${SANDBOX_DESKTOP.ACTIVATE_WAIT_SECONDS} xdotool windowactivate --sync "$1" ;;`,
   `  ${DESKTOP_VERB.MOVE}) xdotool mousemove "$1" "$2" ;;`,
