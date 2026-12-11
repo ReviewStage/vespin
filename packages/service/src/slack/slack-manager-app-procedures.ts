@@ -7,6 +7,7 @@ import {
   slackManagerAppOfAgent,
   slackManagerAppStandings,
 } from "@repo/database/models/slack-manager-app-store";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
@@ -244,13 +245,19 @@ const syncManagerSlackApp = Effect.fn("web/syncManagerSlackApp")(function* (
   origin: string,
 ) {
   const { agent, app } = reached;
+  const { createdByUserId } = app;
   const actingToken = memberConfigToken(ring, agent.organizationId, userId);
 
-  const token = yield* app.createdByUserId === null
-    ? actingToken
-    : memberConfigToken(ring, agent.organizationId, app.createdByUserId).pipe(
+  const creatorStillMember =
+    createdByUserId !== null &&
+    createdByUserId !== userId &&
+    (yield* hostedStoreOrUnavailable(isWorkspaceMember(createdByUserId, agent.organizationId)));
+
+  const token = yield* creatorStillMember
+    ? memberConfigToken(ring, agent.organizationId, createdByUserId).pipe(
         Effect.catchTag("SlackManagerAppRefused", () => actingToken),
-      );
+      )
+    : actingToken;
 
   const manifest = yield* managerManifest(agent, app.handle, origin);
 

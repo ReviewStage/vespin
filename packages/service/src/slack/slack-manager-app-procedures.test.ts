@@ -11,6 +11,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import {
   getTestDB,
   joinWorkspace,
+  leaveWorkspace,
   openAccount,
   openManagerAgent,
   openWorkspace,
@@ -220,7 +221,7 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
     const renamed = (title: string, byUserId = userId) =>
       Effect.gen(function* () {
         yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
-        const stored = Option.getOrThrow(yield* readAgent(userId, agent.id));
+        const stored = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
 
         yield* pushedManagerSlackApp(byUserId, stored, ORIGIN).pipe(Effect.provide(services));
       });
@@ -240,7 +241,9 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
       return teammateId;
     });
 
-    return { workspaceId, agentId: agent.id, create, list, renamed, teammate };
+    const creatorLeaves = leaveWorkspace(workspaceId, userId);
+
+    return { workspaceId, agentId: agent.id, create, list, renamed, teammate, creatorLeaves };
   });
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
@@ -398,5 +401,19 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
           [["Releases", `Bearer ${ACCESS_TOKEN}`]],
         );
       }),
+  );
+
+  it.effect("never pushes with the config token of a creator who left the workspace", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer);
+
+      yield* manager.create();
+      const teammateId = yield* manager.teammate;
+      yield* manager.creatorLeaves;
+      yield* manager.renamed("Releases", teammateId);
+
+      assert.deepEqual(slack.updatedBy, []);
+    }),
   );
 });
