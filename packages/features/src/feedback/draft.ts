@@ -83,7 +83,7 @@ export function signatureLine(
     ? [
         signature.name,
         signature.email,
-        workspace === undefined ? undefined : oneLine(workspace.name),
+        workspace === undefined ? undefined : `${oneLine(workspace.name)} workspace`,
       ]
         .filter(Boolean)
         .join(" · ")
