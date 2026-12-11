@@ -1761,14 +1761,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a host VM agent on a host that reaches its own loopback is handed an http gateway there, still never one on the member's LAN",
+    "a host VM agent on a host that reaches its own loopback is handed an http gateway there before a public one behind it, still never one on the member's LAN",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
 
         assert.deepEqual(
           yield* gatewayLaunchedOnVm(
-            [ON_LAN, ON_LOOPBACK],
+            [ON_LAN, ON_LOOPBACK, ON_INTERNET],
             HOST_REACHING_ITS_LOOPBACK,
             RELAY_THROUGH_THE_HOST,
           ),

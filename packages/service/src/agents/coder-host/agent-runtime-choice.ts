@@ -570,12 +570,13 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
 export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
+  reach: KeyReach = KEY_REACH.CLOUD,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* payersOf(userId, provider);
+  const stood = yield* payersOf(userId, provider, reach);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, keys, ordered, environment, now } = asked
-    ? yield* payersOf(userId, provider)
+    ? yield* payersOf(userId, provider, reach)
     : stood;
 
   const first = firstPayerRow(ordered, now) ?? keys[0];
@@ -594,8 +595,9 @@ const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,
+  reach: KeyReach,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const chosen = yield* nextTurnPayerOf(userId, provider);
+  const chosen = yield* nextTurnPayerOf(userId, provider, reach);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
   return chosen;
@@ -655,7 +657,10 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "deviceId"> & SandboxedAgent,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  if (runsInSandbox(agent)) return yield* turnPayerOf(userId, agent.id, provider);
+  if (runsInSandbox(agent)) {
+    return yield* turnPayerOf(userId, agent.id, provider, yield* keyReachOf(userId, agent));
+  }
+
   const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
   yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
 

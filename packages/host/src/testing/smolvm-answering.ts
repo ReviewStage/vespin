@@ -11,6 +11,7 @@ export const SMOLVM_INTERCEPTOR = { address: "127.0.0.1:9", token: "0".repeat(64
 export const ENV_KEPT_DECIDER: GatewayDecider = {
   interceptorFor: () => Effect.succeed(SMOLVM_INTERCEPTOR),
   envFor: (_name, env) => Effect.succeed(env),
+  forget: () => Effect.void,
 };
 
 export interface SmolvmAsked {

@@ -50,25 +50,29 @@ const flowAnswer = (decider: string, prelude: Buffer) =>
 
 describe("gatewayDecider", () => {
   it.effect(
-    "carries a VM's flow to the http loopback gateway its command named, and denies one it did not",
+    "carries a VM's flow to the http loopback gateway the service handed its command, across a restart, and denies any other until the VM is deleted",
     () =>
       Effect.gen(function* () {
         const gateway = portOf(yield* listeningEcho);
         const decider = yield* gatewayDecider;
         const { address, token } = yield* decider.interceptorFor(MACHINE);
+        const unhanded = { OPENAI_BASE_URL: `http://127.0.0.1:${gateway - 1}/v1` };
+
+        expect(yield* decider.envFor(MACHINE, unhanded)).toEqual(unhanded);
 
         const env = yield* decider.envFor(MACHINE, {
           ANTHROPIC_BASE_URL: `http://127.0.0.1:${gateway}/v1`,
           OPENAI_BASE_URL: "https://gateway.example.com/v1",
-          NO_COLOR: "1",
+          APP_RUNNER_GATEWAY: "handed",
         });
 
         expect(env).toEqual({
           ANTHROPIC_BASE_URL: `http://192.0.2.1:${gateway}/v1`,
           OPENAI_BASE_URL: "https://gateway.example.com/v1",
-          NO_COLOR: "1",
+          APP_RUNNER_GATEWAY: "handed",
         });
 
+        yield* decider.interceptorFor(MACHINE);
         const carried = yield* flowAnswer(address, preludeOf(token, [192, 0, 2, 1], gateway));
         expect(carried.toString("latin1")).toBe(`\u0002${SAID}`);
 
@@ -78,6 +82,11 @@ describe("gatewayDecider", () => {
         );
 
         expect([...elsewhere]).toEqual([1]);
+
+        yield* decider.forget(MACHINE);
+        const forgotten = yield* flowAnswer(address, preludeOf(token, [192, 0, 2, 1], gateway));
+
+        expect([...forgotten]).toEqual([1]);
       }).pipe(Effect.scoped),
   );
 });

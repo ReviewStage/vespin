@@ -734,6 +734,7 @@ const vmAnswers = (
           Effect.sync(() => report("a VM whose create failed was not deleted")),
         ),
       ),
+      Effect.andThen(decider.forget(name)),
     );
 
   const stood = (acted: SmolvmActed) =>
@@ -1016,10 +1017,16 @@ const vmAnswers = (
     );
 
   const deleted = (name: string) =>
-    Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
-      outcome: SANDBOX_OUTCOME.DONE,
-      answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
-    } satisfies SandboxOutcome);
+    Effect.as(
+      Effect.andThen(
+        smolvmDelete(socket, name),
+        Effect.andThen(following.forgotten(name), decider.forget(name)),
+      ),
+      {
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+      } satisfies SandboxOutcome,
+    );
 
   const answered = (
     name: string,

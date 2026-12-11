@@ -29,9 +29,15 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
+import { HOST_VM_GATEWAY_STAND_IN } from "./daemon/gateway-decider.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
-import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm/smolvm-client.js";
+import {
+  SMOLVM_EGRESS_ACTION,
+  SMOLVM_MACHINE_STATE,
+  SMOLVM_STREAM,
+  SMOLVM_TRANSPORT,
+} from "./node/smolvm/smolvm-client.js";
 import { ENV_KEPT_DECIDER, SMOLVM_INTERCEPTOR } from "./testing/smolvm-answering.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
@@ -91,7 +97,11 @@ const decodeMade = Schema.decodeUnknownSync(
 );
 
 const HOST_VM_RULES = [
-  { transport: "tcp", cidr: "192.0.2.1/32", action: "redirect" },
+  {
+    transport: SMOLVM_TRANSPORT.TCP,
+    cidr: `${HOST_VM_GATEWAY_STAND_IN}/32`,
+    action: SMOLVM_EGRESS_ACTION.REDIRECT,
+  },
   ...[
     "127.0.0.0/8",
     "::1/128",
@@ -105,8 +115,8 @@ const HOST_VM_RULES = [
     "224.0.0.0/4",
     "ff00::/8",
     "255.255.255.255/32",
-  ].map((cidr) => ({ cidr, action: "deny" })),
-  { action: "allow" },
+  ].map((cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY })),
+  { action: SMOLVM_EGRESS_ACTION.ALLOW },
 ];
 
 interface FakeMachine {

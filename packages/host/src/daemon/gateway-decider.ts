@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { pipeline } from "node:stream";
-import { GATEWAY_ENV } from "@repo/agent-runner/protocol";
+import { GATEWAY_ENV, RUNNER_ENV, RUNNER_GATEWAY } from "@repo/agent-runner/protocol";
 import { gatewayThroughHost } from "@repo/features/gateway-base-url";
 import { Data, Effect, Predicate, type Scope } from "effect";
 import type { SmolvmInterceptor } from "../node/smolvm/smolvm-client.js";
@@ -22,12 +22,21 @@ const PRELUDE = {
   ADDRESS_BYTES: { 4: 4, 6: 16 },
 } as const;
 
+const PRELUDE_SHORT = {
+  UNREAD: "unread",
+  REFUSED: "refused",
+} as const;
+
+type PreludeShort = (typeof PRELUDE_SHORT)[keyof typeof PRELUDE_SHORT];
+
 const DECISION = {
   DENY: 1,
   REDIRECT: 2,
 } as const;
 
 const UPSTREAM_WITHIN_MS = 10_000;
+
+const DECIDED_WITHIN_MS = 10_000;
 
 const HTTP_PORT = 80;
 
@@ -55,20 +64,26 @@ export interface GatewayDecider {
     name: string,
     env: Readonly<Record<string, string>> | undefined,
   ) => Effect.Effect<Readonly<Record<string, string>> | undefined>;
+  readonly forget: (name: string) => Effect.Effect<void>;
 }
 
 const v4Of = (bytes: Buffer) => [...bytes].join(".");
 
-const flowOf = (bytes: Buffer): Flow | undefined => {
+const flowOf = (bytes: Buffer): Flow | PreludeShort => {
+  const magic = bytes.subarray(0, PRELUDE.MAGIC.length);
+
+  if (!PRELUDE.MAGIC.subarray(0, magic.length).equals(magic)) return PRELUDE_SHORT.REFUSED;
+
+  if (bytes.length <= PRELUDE.FAMILY_AT) return PRELUDE_SHORT.UNREAD;
   const family = bytes[PRELUDE.FAMILY_AT];
 
-  if (family !== 4 && family !== 6) return undefined;
+  if (family !== 4 && family !== 6) return PRELUDE_SHORT.REFUSED;
   const lengthAt = PRELUDE.ADDRESS_AT + PRELUDE.ADDRESS_BYTES[family];
 
-  if (bytes.length < lengthAt + PRELUDE.LENGTH_BYTES) return undefined;
+  if (bytes.length < lengthAt + PRELUDE.LENGTH_BYTES) return PRELUDE_SHORT.UNREAD;
   const restAt = lengthAt + PRELUDE.LENGTH_BYTES + bytes.readUInt16BE(lengthAt);
 
-  if (bytes.length < restAt) return undefined;
+  if (bytes.length < restAt) return PRELUDE_SHORT.UNREAD;
 
   return {
     token: bytes.subarray(PRELUDE.TOKEN_AT, PRELUDE.TOKEN_AT + TOKEN_BYTES),
@@ -99,10 +114,14 @@ const denied = (guest: Socket) => guest.end(Buffer.of(DECISION.DENY));
 
 const redirected = (guest: Socket, origin: GatewayOrigin, opening: Buffer) => {
   const upstream = connect({ host: origin.host, port: origin.port, allowHalfOpen: true });
-  upstream.setTimeout(UPSTREAM_WITHIN_MS, () => upstream.destroy());
+  upstream.setTimeout(UPSTREAM_WITHIN_MS, () => {
+    upstream.destroy();
+    denied(guest);
+  });
   upstream.once("error", () => denied(guest));
   upstream.once("connect", () => {
     upstream.setTimeout(0);
+    guest.setTimeout(0);
     upstream.removeAllListeners("error");
     guest.write(Buffer.of(DECISION.REDIRECT));
     upstream.write(opening);
@@ -149,23 +168,22 @@ export const gatewayDecider: Effect.Effect<GatewayDecider, GatewayDeciderUnbound
       guests.add(guest);
       guest.once("close", () => guests.delete(guest));
       guest.on("error", () => undefined);
+      guest.setTimeout(DECIDED_WITHIN_MS, () => guest.destroy());
+      guest.once("end", () => guest.destroy());
       let held = Buffer.alloc(0);
 
       const read = (chunk: Buffer) => {
         held = Buffer.concat([held, chunk]);
+        const flow = flowOf(held);
 
-        if (
-          held.length > PRELUDE.MAGIC.length &&
-          !held.subarray(0, PRELUDE.MAGIC.length).equals(PRELUDE.MAGIC)
-        ) {
+        if (flow === PRELUDE_SHORT.REFUSED) {
           guest.destroy();
 
           return;
         }
 
-        const flow = flowOf(held);
-
-        if (flow === undefined) return;
+        if (flow === PRELUDE_SHORT.UNREAD) return;
+        guest.removeAllListeners("end");
         guest.off("data", read);
         guest.pause();
         const origin = originFor(flow);
@@ -192,15 +210,21 @@ export const gatewayDecider: Effect.Effect<GatewayDecider, GatewayDeciderUnbound
 
     const interceptorFor = (name: string) =>
       Effect.sync(() => {
-        const token = randomBytes(TOKEN_BYTES);
+        const token = tokens.get(name) ?? randomBytes(TOKEN_BYTES);
         tokens.set(name, token);
 
         return { address, token: token.toString("hex") };
       });
 
+    const forget = (name: string) =>
+      Effect.sync(() => {
+        tokens.delete(name);
+        gateways.delete(name);
+      });
+
     const envFor = (name: string, env: Readonly<Record<string, string>> | undefined) =>
       Effect.sync(() => {
-        if (env === undefined) return env;
+        if (env === undefined || env[RUNNER_ENV.GATEWAY] !== RUNNER_GATEWAY.HANDED) return env;
 
         const through = GATEWAY_URLS.flatMap((key) => {
           const raw = env[key];
@@ -225,5 +249,5 @@ export const gatewayDecider: Effect.Effect<GatewayDecider, GatewayDeciderUnbound
         };
       });
 
-    return { interceptorFor, envFor } satisfies GatewayDecider;
+    return { interceptorFor, envFor, forget } satisfies GatewayDecider;
   });
