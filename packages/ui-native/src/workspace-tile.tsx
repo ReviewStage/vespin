@@ -22,6 +22,13 @@ import { tileHue } from "./workspace-tile-model.js";
 
 const LETTER_SCALE = 0.5;
 
+export const WORKSPACE_TILE_SEAT = {
+  PAGE: "page",
+  GLASS: "glass",
+} as const;
+
+export type WorkspaceTileSeat = (typeof WORKSPACE_TILE_SEAT)[keyof typeof WORKSPACE_TILE_SEAT];
+
 export type SwitcherWorkspace = {
   readonly id: string;
   readonly name: string;
@@ -42,12 +49,15 @@ function tilePicture(workspace: SwitcherWorkspace, size: number): string | undef
 export function WorkspaceTile({
   workspace,
   size = MARK_SIZE.AVATAR,
+  seat = WORKSPACE_TILE_SEAT.PAGE,
 }: {
   readonly workspace: SwitcherWorkspace;
   readonly size?: number | undefined;
+  readonly seat?: WorkspaceTileSeat | undefined;
 }) {
   const dark = useColorScheme() === "dark";
   const corner = size * TILE_ROUNDING;
+  const photoCorner = seat === WORKSPACE_TILE_SEAT.GLASS ? size / 2 : corner;
   const [failed, setFailed] = useState<string | undefined>(undefined);
 
   if (workspace.menuPhoto !== undefined) {
@@ -58,7 +68,7 @@ export function WorkspaceTile({
           resizable(),
           aspectRatio({ contentMode: "fill" }),
           frame({ width: size, height: size }),
-          SwiftModifiers.clipShape("roundedRectangle", corner),
+          SwiftModifiers.clipShape("roundedRectangle", photoCorner),
           accessibilityHidden(),
         ]}
       />
@@ -91,7 +101,7 @@ export function WorkspaceTile({
         <AvatarPhoto
           address={picture}
           size={size}
-          corner={corner}
+          corner={photoCorner}
           onFail={() => setFailed(picture)}
         />
       ) : null}
