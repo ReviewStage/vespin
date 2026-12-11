@@ -1500,7 +1500,7 @@ body,
   .desktop-task
   > .side-panel {
   margin-left: 0;
-  box-shadow: inset 1px 0 0 var(--ui-color-border);
+  border-left: 1px solid var(--ui-color-border);
 }
 
 :where(:root):not([data-ui-room="narrow"])
