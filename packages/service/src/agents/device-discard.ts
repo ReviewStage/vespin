@@ -33,7 +33,7 @@ const vmsDeleted = /* @__PURE__ */ Effect.fnUntraced(function* (
     standing,
     ({ name }) =>
       sandbox
-        .deleteDrive(name)
+        .delete(name)
         .pipe(
           Effect.catch((failure) =>
             Effect.logWarning(`${whose} host VM was not deleted: ${failure._tag}`),

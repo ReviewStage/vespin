@@ -13,9 +13,12 @@ import {
 } from "@repo/sandbox";
 import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
-import { HostSandbox } from "./host-sandbox.js";
+import { HostSandbox, type HostSandboxService } from "./host-sandbox.js";
 
-export type SandboxProviderRegistry = Readonly<Record<SandboxProviderKey, SandboxService>>;
+export interface SandboxProviderRegistry {
+  readonly [SANDBOX_PROVIDER.VERCEL]: SandboxService;
+  readonly [SANDBOX_PROVIDER.HOST]: HostSandboxService;
+}
 
 export class SandboxProviders extends Context.Service<SandboxProviders, SandboxProviderRegistry>()(
   "@repo/service/SandboxProviders",
@@ -95,7 +98,10 @@ export function providedSandbox(
     create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
     getOrCreate: (ask, onCreate) =>
       creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask, onCreate)),
-    delete: (name) => via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)),
+    delete: (name) =>
+      via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)).pipe(
+        Effect.tap(() => providerOf.forget(name)),
+      ),
     deleteDrive: (name) =>
       via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)).pipe(
         Effect.tap(() => providerOf.forget(name)),
