@@ -2695,14 +2695,37 @@ it.effect(
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
       const mentioned = threadReasonOf(harness, "root-60");
+      const older = threadsRows(threadsDown(101, 51));
+
+      harness.live.managerThreadsOlder.set({
+        threads: older.threads.map((thread) =>
+          thread.rootId === "root-60" ? (claiming[0] ?? thread) : thread,
+        ),
+        messages: [...older.messages, MENTIONING_REPLY],
+      });
+
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      const moved = threadsRows(threadsDown(152, 102));
+
+      harness.live.managerThreads.set({
+        threads: [...moved.threads, ...claiming],
+        messages: [...moved.messages, rootRow("root-60", 60), MENTIONING_REPLY],
+      });
+
+      yield* nextPoll;
+      const scrolled = toldThreads(harness).roots;
 
       harness.live.managerThreads.set(newest);
       yield* nextPoll;
       const read = threadReasonOf(harness, "root-60");
 
       assert.deepEqual(
-        { mentioned, read },
-        { mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION], read: undefined },
+        { mentioned, scrolled, read },
+        {
+          mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION],
+          scrolled: threadRoots(152, 52),
+          read: undefined,
+        },
       );
     }),
 );

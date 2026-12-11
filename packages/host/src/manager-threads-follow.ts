@@ -195,6 +195,10 @@ function mergedByActivity(
   return [...merged, ...fresh.slice(at)];
 }
 
+function byActivity(threads: readonly ThreadView[]): readonly ThreadView[] {
+  return threads.toSorted((one, other) => other.latestSeq - one.latestSeq);
+}
+
 function unclaimed(thread: ThreadView): ThreadView {
   return threadClaimsReader(thread) ? { ...thread, mentionsUnread: false, remindAt: null } : thread;
 }
@@ -234,7 +238,7 @@ function threadsJoined(
   if (meets) {
     const reached = reachedTo(held, floor);
 
-    return heldOf([...threads, ...below], reached.before, reached.gaps);
+    return heldOf(byActivity([...threads, ...below]), reached.before, reached.gaps);
   }
 
   const gap: ManagerThreadsGap = {
@@ -242,7 +246,7 @@ function threadsJoined(
     ...(held.before === undefined ? undefined : { after: held.before }),
   };
 
-  return heldOf([...threads, ...below], floor, [gap, ...(held.gaps ?? [])]);
+  return heldOf(byActivity([...threads, ...below]), floor, [gap, ...(held.gaps ?? [])]);
 }
 
 function olderThreadsLaid(
