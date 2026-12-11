@@ -525,7 +525,7 @@ index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4
    }
  }
 diff --git a/ios/DataListForEachView.swift b/ios/DataListForEachView.swift
-index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae13dcbc5d 100644
+index 54537d46a6cca2858468222db5378de244d3327f..685af7c8108e4076cc5f73d205ac3194f25f9093 100644
 --- a/ios/DataListForEachView.swift
 +++ b/ios/DataListForEachView.swift
 @@ -66,7 +66,11 @@ struct DataListForEachItemView: ExpoSwiftUI.View {
@@ -541,7 +541,15 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
  
  // Holds the recycled slots, so mounting a slot never republishes the list's own props.
  struct DataListForEachPoolView: ExpoSwiftUI.View {
-@@ -117,13 +121,15 @@ private struct DataListForEachRow: View {
+@@ -92,6 +96,7 @@ struct DataListForEachView: ExpoSwiftUI.View {
+   var body: some View {
+     let revision = props.revision
+     let pool = (props.children ?? []).lazy.compactMap { ($0.childView as? DataListForEachPoolView)?.props }.first
++    let _ = NSLog("[Vespin] trace foreach body rev %ld keys %ld pool %ld", revision, props.itemKeys.count, pool == nil ? 0 : 1)
+     if let pool {
+       ForEach(Array(props.itemKeys.enumerated()), id: \.element) { index, key in
+         DataListForEachRow(itemKey: key, index: index, listProps: props, poolProps: pool, window: window)
+@@ -117,13 +122,15 @@ private struct DataListForEachRow: View {
    @State private var appeared = false
    @State private var visibilityID = UUID()
  
@@ -561,7 +569,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
    }
  
    // A `Group`, not a stack, so the row's traits reach `List`.
-@@ -167,10 +173,12 @@ private struct DataListForEachPlaceholder: View {
+@@ -167,10 +174,12 @@ private struct DataListForEachPlaceholder: View {
    let size: CGFloat
    let axis: DataListForEachAxis
  
@@ -576,7 +584,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
        .accessibilityHidden(true)
    }
  }
-@@ -186,8 +194,31 @@ private struct DataListForEachSlotContent: View {
+@@ -186,8 +195,31 @@ private struct DataListForEachSlotContent: View {
    // we use this state so swiftui re-layouts when the slot is reused for a different item
    @State private var showsContent = false
  
@@ -609,7 +617,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
    }
  
    var body: some View {
-@@ -211,7 +242,7 @@ private struct DataListForEachSlotContent: View {
+@@ -211,7 +243,7 @@ private struct DataListForEachSlotContent: View {
          )
        }
      }
@@ -618,11 +626,12 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
      .onChange(of: matches) { showsContent = $0 }
    }
  }
-@@ -238,8 +269,10 @@ private final class DataListForEachWindow: ObservableObject {
+@@ -238,8 +270,11 @@ private final class DataListForEachWindow: ObservableObject {
        return
      }
      revision = props.revision
 -    sizes.removeAll()
++    NSLog("[Vespin] trace revision %ld keys %ld", revision, props.itemKeys.count)
      let positions = Dictionary(uniqueKeysWithValues: props.itemKeys.enumerated().map { ($0.element, $0.offset) })
 +    // Note that a row still listed keeps the size it was measured at (patched), since sizes are
 +    // keyed by item, so a change to the data sizes no placeholder anew but the new rows'.
@@ -630,6 +639,14 @@ index 54537d46a6cca2858468222db5378de244d3327f..746852f70c78de6b2ee1fe160b190bae
      appeared = positions.filter { appeared[$0.key] != nil }
      visibilityTokens = visibilityTokens.filter { positions[$0.key] != nil }
      lastSent = []
+@@ -303,6 +338,7 @@ private final class DataListForEachWindow: ObservableObject {
+         return
+       }
+       self.lastSent = event
++      NSLog("[Vespin] trace window %ld-%ld rev %ld", first, last, self.revision)
+       props.onWindowChange(["first": first, "last": last, "revision": self.revision])
+     }
+     pending = work
 diff --git a/ios/ExpoUIModule.swift b/ios/ExpoUIModule.swift
 index 265f3186bb9e52f5b8d1f7dc7a95fa12e593459b..e4afbec6280b0c76a93bb9e419a2f09dd386d7a5 100644
 --- a/ios/ExpoUIModule.swift
@@ -789,10 +806,10 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
                let url = URL(string: url),
                let data = try? Data(contentsOf: url),
 diff --git a/ios/ListView.swift b/ios/ListView.swift
-index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..5272dd651725a95f1d2436044617be4da519fbf7 100644
+index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..b22c58d0dec5206f35379fdd77e9afae3b9e8178 100644
 --- a/ios/ListView.swift
 +++ b/ios/ListView.swift
-@@ -5,13 +5,19 @@ import SwiftUI
+@@ -5,15 +5,22 @@ import SwiftUI
  
  final class ListProps: UIBaseViewProps {
    @Field var selection: [Either<String, Double>]?
@@ -811,8 +828,11 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..5272dd651725a95f1d2436044617be4d
 +  @State private var editMode: EditMode = .inactive
  
    var body: some View {
++    let _ = NSLog("[Vespin] trace list body")
      list
-@@ -21,15 +27,40 @@ struct ListView: ExpoSwiftUI.View {
+       .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { crossAxisSize = $0 })
+       .environment(\.containerCrossAxisSize, crossAxisSize)
+@@ -21,15 +28,40 @@ struct ListView: ExpoSwiftUI.View {
  
    @ViewBuilder
    private var list: some View {
@@ -856,7 +876,7 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..5272dd651725a95f1d2436044617be4d
        }
        .onChange(of: selection) { newSelection in
          handleSelectionChange(selection: newSelection)
-@@ -53,7 +84,25 @@ struct ListView: ExpoSwiftUI.View {
+@@ -53,7 +85,25 @@ struct ListView: ExpoSwiftUI.View {
        }
        return nil
      }
