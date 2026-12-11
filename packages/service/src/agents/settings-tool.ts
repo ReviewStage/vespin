@@ -85,7 +85,7 @@ const SETTINGS_INPUT = Schema.Struct({
     describeWire(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
       "For set on an integration: one short sentence its Connect card carries in place of the " +
-        "generic line, saying what you will do once it is connected.",
+        "generic line, naming the integration and saying what you will do once it is connected.",
     ),
   ),
 });
@@ -111,6 +111,8 @@ const SETTINGS_REFUSAL = {
   NO_KEY: "Not run: get and set name a setting's key, as list answers it.",
   UNKNOWN: "Not run: no setting has that key; list names them.",
   NOT_TAKEN: "Not set: the setting does not take that value; get lists what it takes.",
+  UNNAMED_REASON:
+    "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
 } as const;
@@ -180,6 +182,10 @@ function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["
   }
 
   return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
+}
+
+function namesSetting(reason: string, setting: TieredSetting): boolean {
+  return reason.toLowerCase().includes(setting.label.toLowerCase());
 }
 
 function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"], reason?: string) {
@@ -293,6 +299,10 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (already) {
       return { status: ACTION_RESULT_STATUS.ACCEPTED, already: `${setting.label} is connected.` };
+    }
+
+    if (reason !== undefined && !namesSetting(reason, setting)) {
+      return agentToolRejected(SETTINGS_REFUSAL.UNNAMED_REASON);
     }
 
     return yield* cardPosted(call, setting, sandbox, undefined, reason);

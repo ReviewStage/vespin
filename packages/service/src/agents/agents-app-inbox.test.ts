@@ -1478,11 +1478,13 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Connect card the Manager gives a reason posts that reason in place of the generic line",
+    "a Connect card's reason that names its integration replaces the generic line, and one that does not is refused",
     () =>
       Effect.gen(function* () {
         const { manager, db, settings } = yield* managerOpened;
         const reason = "Connect Gmail and I'll watch your inbox for the invite replies.";
+        const unnamed = yield* settings({ action: "set", key: "gmail", reason: "  " });
+        assert.equal(unnamed.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unnamed));
         const set = yield* settings({ action: "set", key: "gmail", reason });
         assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
 
