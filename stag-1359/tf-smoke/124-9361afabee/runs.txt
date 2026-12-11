@@ -1,0 +1,13 @@
+TF 124 tf-smoke, 9361afabeeb0d65d4f944349323789aae1ffd129 (JS bundled over Vmain-30e996e835 native, fp fec90cf3; 9361afabee fp dd3992f373), Rig TF124 iPhone 18 Pro (iOS 27.2), fixture only
+2026-12-11T09:52:30Z | FLOW light inbox rc=0 secs=106 load={ 8.35 9.93 5.63 } runs/light/inbox
+2026-12-11T10:01:03Z | FLOW light answer rc=0 secs=512 load={ 2.93 4.32 4.48 } runs/light/answer
+2026-12-11T10:08:46Z | FLOW light agent rc=0 secs=463 load={ 2.83 3.49 4.01 } runs/light/agent
+2026-12-11T10:10:29Z | FLOW light manager-chat-dock rc=0 secs=102 load={ 2.29 3.14 3.81 } runs/light/manager-chat-dock
+2026-12-11T10:18:59Z | FLOW light tasks rc=0 secs=509 load={ 3.37 3.12 3.46 } runs/light/tasks
+2026-12-11T10:22:51Z | FLOW light message-reminder rc=0 secs=232 load={ 3.18 3.28 3.46 } runs/light/message-reminder
+2026-12-11T10:24:41Z | FLOW dark inbox rc=0 secs=109 load={ 3.57 3.57 3.56 } runs/dark/inbox
+2026-12-11T10:33:18Z | FLOW dark answer rc=0 secs=517 load={ 4.18 3.55 3.54 } runs/dark/answer
+2026-12-11T10:41:13Z | FLOW dark agent rc=0 secs=474 load={ 3.15 3.33 3.43 } runs/dark/agent
+2026-12-11T10:42:58Z | FLOW dark manager-chat-dock rc=0 secs=104 load={ 2.27 3.02 3.30 } runs/dark/manager-chat-dock
+2026-12-11T10:51:43Z | FLOW dark tasks rc=0 secs=525 load={ 2.71 2.91 3.13 } runs/dark/tasks
+2026-12-11T10:55:36Z | FLOW dark message-reminder rc=0 secs=233 load={ 4.15 3.40 3.28 } runs/dark/message-reminder
