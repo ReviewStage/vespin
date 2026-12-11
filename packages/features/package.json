@@ -465,6 +465,7 @@
     "./page-find": "./src/page-find.js",
     "./page-keys": "./src/page-keys.js",
     "./page-link": "./src/page-link.js",
+    "./page-outline": "./src/page-outline.js",
     "./parsed-url": "./src/parsed-url.js",
     "./page-pick": "./src/page-pick.js",
     "./page-size": "./src/page-size.js",
