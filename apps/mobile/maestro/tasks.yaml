@@ -178,6 +178,21 @@ env:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
+            - repeat:
+                times: 20
+                while:
+                  notVisible:
+                    id: "home-tile-later"
+                commands:
+                  - swipe:
+                      start: "50%, 40%"
+                      end: "50%, 54%"
+                      duration: 1500
+            - swipe:
+                start: "50%, 35%"
+                end: "50%, 55%"
+                duration: 1500
+            - waitForAnimationToEnd
             - swipe:
                 start: "12%, 65%"
                 end: "28%, 65%"
