@@ -121,34 +121,45 @@ const HOST_VM_DENIED_RANGES = [
   "255.255.255.255/32",
 ] as const;
 
+const HOST_VM_DENIES: readonly SmolvmEgressRule[] = HOST_VM_DENIED_RANGES.map((cidr) => ({
+  cidr,
+  action: SMOLVM_EGRESS_ACTION.DENY,
+}));
+
 export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = [
   {
     transport: SMOLVM_TRANSPORT.TCP,
     cidr: `${HOST_VM_GATEWAY_STAND_IN}/32`,
     action: SMOLVM_EGRESS_ACTION.REDIRECT,
   },
-  ...HOST_VM_DENIED_RANGES.map((cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY })),
+  ...HOST_VM_DENIES,
   { action: SMOLVM_EGRESS_ACTION.ALLOW },
 ];
 
-export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
+const egressRulesAre = (machine: SmolvmMachine, kept: readonly SmolvmEgressRule[]) => {
   const rules = machine.egressRules ?? [];
 
   return (
-    rules.length === HOST_VM_EGRESS_RULES.length &&
-    HOST_VM_EGRESS_RULES.every((kept, index) => {
+    rules.length === kept.length &&
+    kept.every((each, index) => {
       const rule = rules[index];
 
       return (
         rule !== undefined &&
-        rule.cidr === kept.cidr &&
-        rule.action === kept.action &&
-        rule.transport === kept.transport &&
+        rule.cidr === each.cidr &&
+        rule.action === each.action &&
+        rule.transport === each.transport &&
         rule.ports === undefined
       );
     })
   );
 };
+
+export const hostVmReachesGateways = (machine: SmolvmMachine) =>
+  egressRulesAre(machine, HOST_VM_EGRESS_RULES);
+
+export const hostVmEgressRulesKept = (machine: SmolvmMachine) =>
+  hostVmReachesGateways(machine) || egressRulesAre(machine, HOST_VM_DENIES);
 
 export const HOST_VM_DISK = {
   STORAGE_GB: 50,

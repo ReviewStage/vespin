@@ -32,7 +32,7 @@ const THROUGH_HOST_V4: readonly (readonly [readonly [number, number, number, num
   [[100, 64, 0, 0], 10],
 ];
 
-const THROUGH_HOST_NAME = /^(?:localhost|\[::1\]|.+\.ts\.net)$/u;
+const THROUGH_HOST_NAME = /^(?:localhost|\[::1\]|\[fd7a:115c:a1e0:[0-9a-f:]*\]|.+\.ts\.net)$/u;
 
 const DOTTED_QUAD = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u;
 

@@ -224,12 +224,13 @@ const apiKeyOnHostVm = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
   environment: AccountKeyEnvironment,
+  reach: KeyReach,
 ): Effect.fn.Return<
   void,
   StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable,
   DatabaseServices
 > {
-  const key = yield* agentApiKeyOf(userId, provider, environment, KEY_REACH.CLOUD, undefined);
+  const key = yield* agentApiKeyOf(userId, provider, environment, reach, undefined);
 
   if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
 
@@ -251,11 +252,13 @@ const deploymentEnvironment = Effect.map(
 
 type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
 
+type PlacedAgent = SandboxedAgent & { readonly deviceId?: string | null | undefined };
+
 const providerRuntimeChoice = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
   rows: AccountKeyRows,
-  place: SandboxedAgent,
+  place: PlacedAgent,
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const deployment = yield* deploymentEnvironment;
   const environment = deployment === undefined ? undefined : keyEnvironmentOn(place, deployment);
@@ -264,7 +267,7 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
   if (plans.length > 0) return onPlan(provider);
 
   if (runsOnHostVm(place) && environment !== undefined) {
-    yield* apiKeyOnHostVm(userId, provider, environment);
+    yield* apiKeyOnHostVm(userId, provider, environment, yield* keyReachOf(userId, place));
 
     return onApiKey(provider);
   }
@@ -279,7 +282,7 @@ export const placedRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   model: string,
   rows: AccountKeyRows | undefined,
-  place: SandboxedAgent,
+  place: PlacedAgent,
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const provider = yield* providerOfModel(model);
 
@@ -484,7 +487,7 @@ const hostMeets = (userId: string, deviceId: string | null | undefined, floor: s
 
 export const keyReachOf = (
   userId: string,
-  agent: Pick<Agent, "deviceId"> & SandboxedAgent,
+  agent: PlacedAgent,
 ): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
   if (runsOnHostVm(agent)) {
     return Effect.map(hostMeets(userId, agent.deviceId, HOST_VM_GATEWAY_HOST_FLOOR), (meets) =>

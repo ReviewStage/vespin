@@ -609,7 +609,7 @@ function startRuntimeOf(
   userId: string,
   model: string,
   keys: AccountKeyRows,
-  asked: SandboxedAgent,
+  asked: SandboxedAgent & { readonly deviceId?: string | undefined },
 ) {
   if (!runsInSandbox(asked)) return localAgentRuntimeChoice(model);
 

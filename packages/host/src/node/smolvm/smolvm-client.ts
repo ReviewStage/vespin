@@ -341,9 +341,18 @@ const createBody = (create: SmolvmCreate): typeof SmolvmApi.CreateMachineRequest
   guestSubnet: create.guestSubnet,
 });
 
-const boundBody = (interceptor: SmolvmInterceptor) => ({
-  egressInterceptor: { address: interceptor.address, token: interceptor.token, mediated: true },
-});
+const boundBody = (interceptor: SmolvmInterceptor | undefined) =>
+  interceptor === undefined
+    ? undefined
+    : {
+        body: {
+          egressInterceptor: {
+            address: interceptor.address,
+            token: interceptor.token,
+            mediated: true,
+          },
+        },
+      };
 
 export type SmolvmGeneratedApi = SmolvmApi.SmolvmApi;
 
@@ -444,12 +453,12 @@ export const smolvmCreate = (
 export const smolvmStart = (
   socket: string,
   name: string,
-  interceptor: SmolvmInterceptor,
+  interceptor: SmolvmInterceptor | undefined,
 ): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> =>
   Effect.flatMap(
     called(socket, {
       request: HttpClientRequest.post(machinePath(name, "start")),
-      body: boundBody(interceptor),
+      ...boundBody(interceptor),
     }),
     (answer): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> => {
       if (answer.status === HTTP.NOT_FOUND) return Effect.succeed(undefined);
@@ -516,12 +525,12 @@ export type SmolvmResumed =
 export const smolvmResume = (
   socket: string,
   name: string,
-  interceptor: SmolvmInterceptor,
+  interceptor: SmolvmInterceptor | undefined,
 ): Effect.Effect<SmolvmResumed, SmolvmFailure> =>
   Effect.flatMap(
     called(socket, {
       request: HttpClientRequest.post(machinePath(name, "resume")),
-      body: boundBody(interceptor),
+      ...boundBody(interceptor),
     }),
     (answer): Effect.Effect<SmolvmResumed, SmolvmFailure> => {
       if (answer.status === HTTP.CONFLICT) return Effect.succeed({ kind: SMOLVM_RESUMED.CONFLICT });

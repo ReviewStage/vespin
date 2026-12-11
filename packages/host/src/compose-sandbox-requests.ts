@@ -42,6 +42,7 @@ import {
   HOST_VM_GUEST_SUBNET,
   type HostVmsServe,
   hostVmEgressRulesKept,
+  hostVmReachesGateways,
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
@@ -57,6 +58,7 @@ import {
   type SmolvmExecAsk,
   type SmolvmExecSession,
   type SmolvmFailure,
+  type SmolvmInterceptor,
   type SmolvmMachine,
   smolvmCreate,
   smolvmDelete,
@@ -742,12 +744,12 @@ const vmAnswers = (
 
   const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
 
-  const startedNow = (name: string) =>
-    Effect.flatMap(
-      Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
-        smolvmStart(socket, name, interceptor),
-      ),
-      (machine) => (machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine)),
+  const interceptorOf = (name: string, machine: SmolvmMachine) =>
+    hostVmReachesGateways(machine) ? decider.interceptorFor(name) : Effect.undefined;
+
+  const startedNow = (name: string, interceptor: SmolvmInterceptor | undefined) =>
+    Effect.flatMap(smolvmStart(socket, name, interceptor), (machine) =>
+      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
   const leftoverDeleted = (name: string) =>
@@ -794,7 +796,9 @@ const vmAnswers = (
       ),
       Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
-        startedNow(name).pipe(
+        Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
+          startedNow(name, interceptor),
+        ).pipe(
           Effect.catchTag("VmMissing", () =>
             Effect.fail(new VmStepFailed({ reason: REASON.VANISHED })),
           ),
@@ -867,15 +871,16 @@ const vmAnswers = (
       discard: true,
     }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
 
-  const startedFromStopped = (name: string) =>
+  const startedFromStopped = (name: string, interceptor: SmolvmInterceptor | undefined) =>
     following.forgotten(name).pipe(
-      Effect.andThen(startedNow(name)),
+      Effect.andThen(startedNow(name, interceptor)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
     (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
-      Effect.andThen(startedFromStopped(name)),
+      Effect.andThen(interceptorOf(name, machine)),
+      Effect.flatMap((interceptor) => startedFromStopped(name, interceptor)),
     );
 
   const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
@@ -884,14 +889,12 @@ const vmAnswers = (
       Effect.catch(() => startedAfresh(name, machine)),
     );
 
-  const resumedNatively = (name: string) =>
-    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
-      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
-        Effect.flatMap(
-          Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
-            smolvmResume(socket, name, interceptor),
-          ),
-          (resumed) => {
+  const resumedNatively = (name: string, paused: SmolvmMachine) =>
+    Effect.flatMap(
+      Effect.all([unendedExecsOf(name), interceptorOf(name, paused)]),
+      ([leftAcrossPause, interceptor]) => {
+        const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
+          Effect.flatMap(smolvmResume(socket, name, interceptor), (resumed) => {
             if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
               return resumedClean(name, leftAcrossPause, resumed.machine);
             }
@@ -899,24 +902,24 @@ const vmAnswers = (
             if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
 
             return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
-              gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
+              gaveUp ? startedFromStopped(name, interceptor) : settledAfterConflict(tries),
             );
-          },
-        );
+          });
 
-      const settledAfterConflict = (tries: number) =>
-        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-          if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
+        const settledAfterConflict = (tries: number) =>
+          Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+            if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
-          if (!isPausedOrPausing(now)) return startedAfresh(name, now);
+            if (!isPausedOrPausing(now)) return startedAfresh(name, now);
 
-          return tries > 1
-            ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
-            : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
-        });
+            return tries > 1
+              ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
+              : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
+          });
 
-      return resumedWithin(RESUME_HELD.TRIES);
-    });
+        return resumedWithin(RESUME_HELD.TRIES);
+      },
+    );
 
   const woken = (name: string) =>
     Effect.flatMap(
@@ -924,7 +927,9 @@ const vmAnswers = (
       (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
         if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-        return isPausedOrPausing(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+        return isPausedOrPausing(machine)
+          ? resumedNatively(name, machine)
+          : startedAfresh(name, machine);
       },
     );
 

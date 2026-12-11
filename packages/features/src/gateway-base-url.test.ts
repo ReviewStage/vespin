@@ -26,6 +26,8 @@ describe("gatewayThroughHost", () => {
     ["localhost over http", "http://localhost:8317", true],
     ["a tailnet address over http", "http://100.101.102.103:8317", true],
     ["a tailnet name over http", "http://proxy.tail1234.ts.net.:8317", true],
+    ["a tailnet IPv6 address over http", "http://[fd7a:115c:a1e0::1]:8317", true],
+    ["another unique local IPv6 address over http", "http://[fd00::1]:8317", false],
     ["loopback over https", "https://127.0.0.1:8317", false],
     ["RFC 1918 over http", "http://192.168.1.4:8317", false],
     ["a lookalike name", "http://proxy.ts.net.example.com", false],

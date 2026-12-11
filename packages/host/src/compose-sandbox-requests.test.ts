@@ -1100,6 +1100,29 @@ describe("composeSandboxRequests", () => {
       }),
   );
 
+  it.effect.each([
+    { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
+    { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
+  ] as const)(
+    "wakes a VM made before the gateway rule on its deny rules alone, binding no interceptor ($kind)",
+    ({ kind, standing }) =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        vm.rules.set(
+          SANDBOX,
+          HOST_VM_RULES.filter((rule) => rule.action === SMOLVM_EGRESS_ACTION.DENY),
+        );
+
+        const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], standing);
+
+        expect(outcomes.map((each) => each.outcome)).toEqual([SANDBOX_OUTCOME.DONE]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+        expect(
+          calls.filter((call) => /\/(start|resume)$/u.test(call.path)).map((call) => call.body),
+        ).toEqual([undefined]);
+      }),
+  );
+
   it.effect("stops a running VM made before the local-network rules when read, keeping it", () =>
     Effect.gen(function* () {
       const vm = fakeVm();
