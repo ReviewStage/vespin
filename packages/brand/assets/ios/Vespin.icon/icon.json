@@ -1,15 +1,7 @@
 {
   "fill": {
-    "solid": "srgb:0.6549,0.3804,0.1059,1"
+    "solid": "srgb:0.0902,0.0784,0.0706,1"
   },
-  "fill-specializations": [
-    {
-      "appearance": "dark",
-      "value": {
-        "solid": "srgb:0.0902,0.0784,0.0706,1"
-      }
-    }
-  ],
   "groups": [
     {
       "layers": [
@@ -18,16 +10,8 @@
           "name": "mark",
           "glass": true,
           "fill": {
-            "solid": "srgb:1,1,1,1"
-          },
-          "fill-specializations": [
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.8118,0.4824,0.149,1"
-              }
-            }
-          ]
+            "solid": "srgb:0.8118,0.4824,0.149,1"
+          }
         }
       ],
       "shadow": {

@@ -188,7 +188,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     helper: guideHelper,
     bundlePath: appBundlePath(),
     appIcon: () =>
-      nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
+      nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-dark.png")),
     openExternal: config.openExternal,
     onCoach: coachedBy(COACH_FLOW.GUIDE),
   });
