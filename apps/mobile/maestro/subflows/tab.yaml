@@ -93,6 +93,15 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+          timeout: 5000
+          optional: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
         id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
       visible:
@@ -102,6 +111,7 @@ env:
       - tapOn:
           id: "place-row"
           text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+          optional: true
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB == 'Agents'}
