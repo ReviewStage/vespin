@@ -1,7 +1,9 @@
 import { SETTLED_DID, SETTLED_SAID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   answerCopyWords,
+  answeredAsk,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   type InboxItem,
   type InboxMessage,
   type InboxSlackAuthor,
@@ -17,13 +19,30 @@ import {
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { MessageFileChip } from "@repo/features/message-files";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, type EditHistory, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import {
+  ChannelMessage,
+  type EditHistory,
+  type LaterMark,
+  MetaReasonWords,
+  STATUS_TONE,
+  TIME_LOOK,
+  Time,
+} from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
+import { askAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
+import {
+  type AgentPictureDoor,
+  AgentPicturesProvider,
+  useAgentPictureDoor,
+} from "./agent-pictures.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
 import {
@@ -43,7 +62,7 @@ import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
-import type { SentMessageBody } from "./skill-chip.js";
+import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { useItemMarks } from "./use-item-thread.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -569,5 +588,81 @@ export function ChatThreadMessage({
         </FeedMessage>
       )}
     </ChatMessageBody>
+  );
+}
+
+const SENT_NO_WORDS = "Sent with no text";
+
+function useSentPictureDoor(sent: SentRow): AgentPictureDoor {
+  const agentDoor = useAgentPictureDoor(sent.agentId);
+  const itemId = sent.place === SENT_PLACE.ITEM ? sent.itemId : null;
+
+  const readInbox = useCallback(
+    (owner: string, attachmentId: string) =>
+      askAct(ACT_KIND.AGENTS_INBOX_ATTACHMENT, { itemId: owner, attachmentId }),
+    [],
+  );
+
+  return useMemo(
+    () => (itemId === null ? agentDoor : { owner: itemId, read: readInbox }),
+    [agentDoor, itemId, readInbox],
+  );
+}
+
+export function sentCopiedWords(sent: SentRow): string {
+  const { answers } = sent;
+
+  return answers === null || answers === undefined
+    ? sent.text
+    : answerCopyWords(answeredAsk(undefined, answers), sent.text);
+}
+
+export function SentFeedMessage({
+  sent,
+  writer,
+  actions,
+}: {
+  sent: SentRow;
+  writer: FeedWriter;
+  actions: ChatMessageActions;
+}): React.JSX.Element {
+  const pictureDoor = useSentPictureDoor(sent);
+  const answers = sent.answers ?? undefined;
+
+  const files = useMemo<readonly MessageFileChip[]>(
+    () =>
+      (sent.files ?? []).map(({ name, mediaType, pictureId }) => ({
+        name,
+        mediaType,
+        url: "",
+        ...(pictureId === undefined ? undefined : { pictureId }),
+      })),
+    [sent.files],
+  );
+
+  const hasContent = sent.text.trim() !== "" || files.length > 0;
+
+  const hasAnswer =
+    answers !== undefined &&
+    (answers.reply !== INBOX_REPLY.ANSWERED || (answers.steps?.length ?? 0) > 0);
+
+  return (
+    <AgentPicturesProvider value={pictureDoor}>
+      <SentMessage files={files} words={sent.text}>
+        {(body) => (
+          <FeedMessage messageId={sent.id} writer={writer} at={sent.sentAt} actions={actions}>
+            <ThreadAnswer thread={[]} answers={answers} />
+            {hasContent ? (
+              <>
+                {body.files}
+                {body.words}
+              </>
+            ) : hasAnswer ? null : (
+              <MetaReasonWords reason={{ words: SENT_NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
+            )}
+          </FeedMessage>
+        )}
+      </SentMessage>
+    </AgentPicturesProvider>
   );
 }

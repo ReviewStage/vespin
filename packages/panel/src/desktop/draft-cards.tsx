@@ -27,8 +27,6 @@ import {
   MetaReason,
   MetaReasonWords,
   STATUS_TONE,
-  TIME_LOOK,
-  Time,
   useConfirmDialog,
 } from "@repo/ui";
 import { ACTOR_KIND } from "@repo/ui/actor-model";
@@ -56,6 +54,8 @@ import {
   ChatThreadMessage,
   FEED_WRITER,
   type FeedWriter,
+  SentFeedMessage,
+  sentCopiedWords,
   usePersonParts,
 } from "../tasks/feed-message.js";
 import { HeldControls } from "../tasks/inbox-ask-controls.js";
@@ -73,7 +73,6 @@ const WORDS = {
   THREAD: "Thread",
   REPLY: "Reply",
   AGENT: "Agent",
-  NO_WORDS: "Sent with no text",
 } as const;
 
 const DELETE_QUESTION: DialogQuestion = {
@@ -293,14 +292,19 @@ function useAgentPlace(agentId: string, title: string | null) {
   return { agent, name };
 }
 
-function useMe() {
+function useMeWho() {
   const { readerId } = useMemberDirectory();
   const accountId = useSignedInAccountId();
   const userId = readerId ?? accountId;
   const me = useReader(userId);
-  const name = me.kind === ACTOR_KIND.PERSON ? me.name : "";
 
-  return usePersonParts(userId === undefined ? undefined : { userId, name }, undefined);
+  return userId === undefined
+    ? undefined
+    : { userId, name: me.kind === ACTOR_KIND.PERSON ? me.name : "" };
+}
+
+function useMe() {
+  return usePersonParts(useMeWho(), undefined);
 }
 
 function PlaceGlyph({ agentId, name }: { agentId: string; name: string }): ReactNode {
@@ -549,13 +553,13 @@ export function SentCard({
   onOpenAgent: () => void;
 }): React.JSX.Element {
   const { name } = useAgentPlace(sent.agentId, sent.agentTitle);
-  const me = useMe();
+  const who = useMeWho();
   const reply = sent.place === SENT_PLACE.ITEM;
   const threaded = reply || sent.threadRoot !== null;
   const titled = reply ? (sent.itemTitle ?? WORDS.REPLY) : undefined;
 
   const actions = useMessageActions({
-    words: sent.text,
+    words: sentCopiedWords(sent),
     onThread: threaded ? onOpen : undefined,
     link,
   });
@@ -568,22 +572,7 @@ export function SentCard({
       onOpenPlace={onOpenAgent}
       onPress={onOpen}
     >
-      <ChannelMessage
-        avatar={me.avatar}
-        name={me.name}
-        at={<Time at={sent.sentAt} look={TIME_LOOK.DAY} />}
-        sentAt={sent.sentAt}
-        actions={actions.bar}
-        contextMenu={actions.contextMenu}
-        held={actions.held}
-      >
-        {sent.text === "" ? (
-          <MetaReason reason={{ words: WORDS.NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
-        ) : (
-          <SendingReplyWords text={sent.text} attachments={[]} uploading={false} />
-        )}
-      </ChannelMessage>
-      {actions.menu}
+      <SentFeedMessage sent={sent} writer={{ kind: FEED_WRITER.PERSON, who }} actions={actions} />
     </FeedCard>
   );
 }
