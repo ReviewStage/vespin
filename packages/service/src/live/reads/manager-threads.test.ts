@@ -34,6 +34,7 @@ import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_READ,
+  type ManagerThreadView,
   managerChatPinsOf,
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
@@ -448,6 +449,40 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         });
 
         assert.ok(laid.messages.some((message) => message.chatId === mentioned));
+      }),
+  );
+
+  it.effect(
+    "sends every reply from a thread's open ask onward, however many came after it, and folds them again once it is answered",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const root = yield* say(reader, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, "Looking", 1, root);
+        const asked = yield* say(owner, manager, "Which branch?", 2, root);
+        const item = yield* askKeyedBy(owner, workspace, manager, asked, reader);
+        const after = [];
+
+        for (const minutes of [3, 4, 5, 6]) {
+          after.push(yield* say(owner, manager, `Still waiting ${String(minutes)}`, minutes, root));
+        }
+
+        const heldOf = (thread: ManagerThreadView | undefined) =>
+          [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map(({ id }) => id);
+
+        assert.deepEqual(heldOf((yield* threadsOf(reader))[0]), [asked, ...after]);
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.ANSWERED, answeredBy: reader })
+          .where(eq(inboxItem.id, item));
+
+        assert.deepEqual(heldOf((yield* threadsOf(reader))[0]), [asked, ...after.slice(1)]);
       }),
   );
 

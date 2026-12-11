@@ -26,6 +26,7 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_PINS_SHOWN,
@@ -79,6 +80,10 @@ const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
 const UNPINNED_TABLE = alias(inboxMessage, "unpinned_message");
 
 const STILL_PINNED_TABLE = alias(inboxMessage, "still_pinned_message");
+
+const OPEN_ASKED_TABLE = alias(inboxMessage, "open_asked_message");
+
+const OPEN_ASKED = chatColumnsOf(OPEN_ASKED_TABLE);
 
 function beforeOf(before: string): SQL | undefined {
   if (before === "") return undefined;
@@ -204,9 +209,27 @@ const ASK_KEYED = exists(
     .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
+const FROM_OPEN_ASK = exists(
+  queryBuilder
+    .select({ one: sql`1` })
+    .from(OPEN_ASKED_TABLE)
+    .innerJoin(
+      inboxItem,
+      and(eq(inboxItem.agentId, OPEN_ASKED.agentId), eq(inboxItem.key, OPEN_ASKED.id)),
+    )
+    .where(
+      and(
+        eq(OPEN_ASKED.agentId, chatColumns.agentId),
+        eq(OPEN_ASKED.threadRoot, chatColumns.threadRoot),
+        sql`${OPEN_ASKED.seq} <= ${chatColumns.seq}`,
+        eq(inboxItem.status, INBOX_STATUS.OPEN),
+      ),
+    ),
+);
+
 const SHOWN_IN_THREAD = and(
   sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED),
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK),
 );
 
 function inThreads(threads: SQL): SQL {
@@ -242,7 +265,7 @@ const PINNED = exists(
 
 const PINNED_SHOWN = and(
   sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK, PINNED),
 );
 
 function pinnedPageOf(userId: string, agentId: string) {
@@ -288,7 +311,13 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
             eq(chatColumns.agentId, agentId),
             inPage,
             sql`not ${settlesAsk(inboxMessage)}`,
-            or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
+            or(
+              isNull(chatColumns.threadRoot),
+              AMONG_LATEST_REPLIES,
+              ASK_KEYED,
+              FROM_OPEN_ASK,
+              PINNED,
+            ),
           ),
         ),
   );
@@ -699,7 +728,13 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
         inThreads(sql`${pinnedPageOf(userId, agentId)}`),
         sql`not ${settlesAsk(inboxMessage)}`,
         not(
-          or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED) ?? sql`false`,
+          or(
+            isNull(chatColumns.threadRoot),
+            AMONG_LATEST_REPLIES,
+            ASK_KEYED,
+            FROM_OPEN_ASK,
+            PINNED,
+          ) ?? sql`false`,
         ),
       ),
     );

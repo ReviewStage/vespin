@@ -1305,7 +1305,11 @@ function TaskThreadBody({
     true,
   );
 
-  const skipped = unfolded ? 0 : replies.length - latest.length;
+  const asking = openAskOf(thread);
+  const askedAt = replies.findIndex((each) => each.id === asking?.message.id);
+  const folded = replies.length - latest.length;
+  const askFloor = askedAt < 0 ? folded : askedAt;
+  const skipped = unfolded ? 0 : Math.min(folded, askFloor);
   const shown = replies.slice(skipped);
 
   const keys = useMemo(() => {
@@ -1365,9 +1369,7 @@ function TaskThreadBody({
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
-  const asking = openAskOf(thread);
-
-  const askedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
+  const otherAskedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
 
   const askUnder =
     ask?.kind === CHAT_ASK.OTHER ? (
@@ -1385,7 +1387,7 @@ function TaskThreadBody({
       return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
     }
 
-    if (message.id === askedAt) return askUnder;
+    if (message.id === otherAskedAt) return askUnder;
     const held = setAsideAsks.get(message.id);
 
     return held === undefined ? undefined : (
@@ -1882,6 +1884,24 @@ function openedEarlierOf(
     .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }
 
+function heldRepliesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
+  return [...thread.askedEarlier, ...thread.replies].toSorted((one, other) => one.seq - other.seq);
+}
+
+function openAskOnward(
+  replies: readonly ManagerThreadMessage[],
+  asks: ManagerAsks | undefined,
+  readerId: string | undefined,
+): readonly ManagerThreadMessage[] {
+  const opened = replies.findIndex((reply) => {
+    const item = asks?.byMessage.get(reply.id);
+
+    return item !== undefined && chatAskOf(item, readerId) !== undefined;
+  });
+
+  return opened < 0 ? [] : replies.slice(opened);
+}
+
 interface CardPinned {
   readonly onUnpin: () => void;
 }
@@ -1949,15 +1969,21 @@ function ManagerThreadCard({
   const from = newFrom ?? read.replies.length;
 
   const kept = useShownReplies(entry.key, near, read.replies.slice(Math.max(0, from - 1)), true);
-  const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
+  const held = heldRepliesOf(read);
+  const newest = new Map(held.map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
 
   const pinnedEarlier =
-    pinned === undefined
-      ? []
-      : read.replies.filter((reply) => isChatPinned(reply) && !keptIds.has(reply.id));
+    pinned === undefined ? [] : read.replies.filter((reply) => isChatPinned(reply));
 
-  const latest = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
+  const unfolded = new Set(
+    [...pinnedEarlier, ...openAskOnward(held, asks, readerId)].map((reply) => reply.id),
+  );
+
+  const latest = [
+    ...held.filter((reply) => unfolded.has(reply.id) && !keptIds.has(reply.id)),
+    ...kept.map((reply) => newest.get(reply.id) ?? reply),
+  ].toSorted((one, other) => one.seq - other.seq);
 
   const shown = earlierOpen
     ? [
@@ -1976,7 +2002,7 @@ function ManagerThreadCard({
   const thread: ManagerThreadView = {
     ...read,
     replies: shown,
-    askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
+    askedEarlier: held.filter((reply) => !shownIds.has(reply.id)),
   };
 
   const managerName =
