@@ -21,6 +21,7 @@ export const HELD_WORDS = {
 export const APPROVAL_PRESS_WORDS = {
   ALLOW: "Allow",
   ALLOW_FOR_AGENT: "Always allow",
+  ALLOW_SENDERS: "Always allow these senders",
   ALLOWING: "Allowing",
   DENY: "Deny",
   DENYING: "Denying",
@@ -54,10 +55,20 @@ export const SETTLED_WORD = {
   [APPROVAL_STATUS.EXPIRED]: HELD_WORDS.EXPIRED,
 } as const satisfies Record<ApprovalStatus, string | undefined>;
 
-export function offersAlwaysAllow(approval: AgentPendingApproval): boolean {
-  if (approval.connection === undefined) return true;
+export const ALWAYS_ALLOW = {
+  NONE: "none",
+  AGENT: "agent",
+  SENDERS: "senders",
+} as const;
 
-  return approval.choices?.includes(CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS) ?? false;
+export type AlwaysAllow = (typeof ALWAYS_ALLOW)[keyof typeof ALWAYS_ALLOW];
+
+export function alwaysAllowOf(approval: AgentPendingApproval): AlwaysAllow {
+  if (approval.connection === undefined) return ALWAYS_ALLOW.AGENT;
+
+  return approval.choices?.includes(CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS) === true
+    ? ALWAYS_ALLOW.SENDERS
+    : ALWAYS_ALLOW.NONE;
 }
 
 export interface HeldAsk<Answering, Failure> {

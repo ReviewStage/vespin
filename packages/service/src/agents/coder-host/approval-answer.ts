@@ -6,7 +6,7 @@ import {
   releaseApprovalClaim,
 } from "@repo/database/models/agent-approvals";
 import type { Agent } from "@repo/database/models/agent-store";
-import { offersAlwaysAllow } from "@repo/features/agent-approval-model";
+import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
 import {
   type AgentPendingApproval,
   APPROVAL_STATUS,
@@ -28,7 +28,8 @@ import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
 
 function connectionStatusOf(ask: AgentPendingApproval, status: ApprovalStatus): ApprovalStatus {
-  if (status !== APPROVAL_STATUS.ALLOWED_FOR_AGENT || offersAlwaysAllow(ask)) return status;
+  if (status !== APPROVAL_STATUS.ALLOWED_FOR_AGENT || alwaysAllowOf(ask) !== ALWAYS_ALLOW.NONE)
+    return status;
 
   return APPROVAL_STATUS.ALLOWED;
 }

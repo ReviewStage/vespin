@@ -22,7 +22,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { offersAlwaysAllow } from "@repo/features/agent-approval-model";
+import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
@@ -658,7 +658,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         );
 
         const [ask] = yield* askedOf(member);
-        assert.ok(ask !== undefined && offersAlwaysAllow(ask.ask));
+        assert.ok(ask !== undefined && alwaysAllowOf(ask.ask) === ALWAYS_ALLOW.SENDERS);
 
         yield* answerApproval({
           userId: member.userId,
