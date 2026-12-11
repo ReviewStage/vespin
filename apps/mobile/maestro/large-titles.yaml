@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - runFlow:
     when:
@@ -42,10 +43,19 @@ env:
       - scroll
       - waitForAnimationToEnd
       - takeScreenshot: large-title-agents-scrolled
-      - assertVisible:
-          text: "Agents"
-          rightOf:
-            id: "workspace-switcher"
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL != 'true'}
+          commands:
+            - assertVisible:
+                text: "Agents"
+                rightOf:
+                  id: "workspace-switcher"
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Agents"
       - launchApp:
           clearState: true
           arguments:

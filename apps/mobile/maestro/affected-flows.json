@@ -431,7 +431,7 @@
         "apps/mobile/src/screens/later-screens.tsx",
         "packages/ui-native/src/later-row.tsx"
       ],
-      "flows": ["later", "message-reminder"]
+      "flows": ["later", "message-reminder", "large-titles"]
     },
     {
       "paths": [
@@ -707,7 +707,7 @@
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx"
       ],
-      "flows": ["managers", "ipad-sidebar"]
+      "flows": ["managers", "ipad-sidebar", "large-titles"]
     },
     {
       "paths": [
