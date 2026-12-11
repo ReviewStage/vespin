@@ -5,8 +5,8 @@ readonly REMOTE="${1:-origin}"
 readonly REPOSITORY_PATTERN='[:/]ReviewStage/vespin(\.git)?/?$'
 readonly RELEASE_FILE=".github/workflows/release.yml"
 readonly BRANCH="agent/host-only-preview-flavor"
-readonly OLD_HEAD="c416d8822518ac919735980daafd4aa5cfb13e89"
-readonly NEW_TREE="7fe47c0219975fdeceaa70374155e662218823ad"
+readonly OLD_HEAD="16c0532ee8da664b0a6aca7231831e60fd5b2ee2"
+readonly NEW_TREE="4d4913a750d0430c6069db97f6a970e544d6d1f6"
 readonly PATCH_SHA256="cf03abad63181a1cf60f0cbe72fbaf48c7e2e3d2e0b0167ad32763bd33507bd7"
 readonly REF_SPACE="refs/push-host-only-preview-ci"
 
