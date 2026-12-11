@@ -24,6 +24,19 @@ env:
       DIRECTION: UP
 - assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"
+- runFlow:
+    when:
+      visible:
+        id: "agent-ports-chip"
+      notVisible:
+        text: "3 replies.*"
+        above:
+          id: "agent-ports-chip"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
+          duration: 800
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-chat-summaries
