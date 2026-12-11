@@ -1,0 +1,38 @@
+dev.vespin.ios: 41573
+CARD 12 91 378 709 UNDO 145.5 826 SEND 315.000010172526 826 SKIP 84.1666653951009 826
+REC_PID 42341
+CHECK rest x 26.612399999999997 status "Swipe the card"
+CHECK slow20-1.5s-0 sent 2.18s before "Nothing to undo" -> "Canceled right short" expected "Canceled right short" load 21.5 PASS
+CHECK slow20-1.5s-held-0 sent 4.06s before "Nothing to undo" -> "Canceled right short" expected "Canceled right short" card-while-held 97pt load 19.3 PASS
+CHECK slow40-1.5s-0 sent 2.27s before "Nothing to undo" -> "Gone right off" expected "Gone right off" load 17.8 PASS
+CHECK slow40-1.5s-held-0 sent 4.23s before "Back" -> "Gone right off" expected "Gone right off" card-while-held 187pt load 16.5 PASS
+CHECK flick25-50ms-0 sent 0.17s before "Back" -> "Gone right off" expected "Gone right off" load 15.3 PASS
+CHECK slow20-1.5s-1 sent 2.24s before "Back" -> "Canceled left short" expected "Canceled left short" load 14.4 PASS
+CHECK slow20-1.5s-held-1 sent 4.19s before "Nothing to undo" -> "Canceled left short" expected "Canceled left short" card-while-held -28pt load 13.5 PASS
+CHECK slow40-1.5s-1 sent 2.32s before "Nothing to undo" -> "Gone left off" expected "Gone left off" load 12.6 PASS
+CHECK slow40-1.5s-held-1 sent 4.37s before "Back" -> "Gone left off" expected "Gone left off" card-while-held -29pt load 11.2 PASS
+CHECK flick25-50ms-1 sent 0.17s before "Back" -> "Gone left off" expected "Gone left off" load 10.4 PASS
+CHECK slow40-3s-0 sent 4.33s before "Back" -> "Gone right off" expected "Gone right off" load 9.0 PASS
+CHECK vscroll-0 messages [1, 2, 3, 4, 5, 6, 7, 8] -> [7, 8, 9, 10, 11, 12, 13] status "Back" (unchanged = card didn't move) PASS
+CHECK vscroll-1 messages [7, 8, 9, 10, 11, 12, 13] -> [12, 13, 14, 15, 16, 17, 18, 19] status "Nothing to undo" (unchanged = card didn't move) PASS
+CHECK press-Send-0 sent 0.16s before "Nothing to undo" -> "Gone right off" expected "Gone right off" load 6.7 PASS
+CHECK press-Skip-0 sent 0.17s before "Back" -> "Gone left off" expected "Gone left off" load 6.2 PASS
+CHECK press-Send-1 sent 0.16s before "Back" -> "Gone right off" expected "Gone right off" load 5.7 PASS
+CHECK press-Skip-1 sent 0.16s before "Back" -> "Gone left off" expected "Gone left off" load 5.3 PASS
+CHECK drag-from-text-0 sent 1.10s before "Back" -> "Gone right off" expected "Gone right off" load 5.0 PASS
+CHECK drag-from-text-0 words after: 7 OCR lines
+CHECK drag-from-text-1 sent 1.05s before "Back" -> "Gone right off" expected "Gone right off" load 4.7 PASS
+CHECK drag-from-text-1 words after: 7 OCR lines
+CHECK TOTAL slow20-1.5s: 2 pass / 0 fail
+CHECK TOTAL slow20-1.5s-held: 2 pass / 0 fail
+CHECK TOTAL slow40-1.5s: 2 pass / 0 fail
+CHECK TOTAL slow40-1.5s-held: 2 pass / 0 fail
+CHECK TOTAL flick25-50ms: 2 pass / 0 fail
+CHECK TOTAL slow40-3s: 1 pass / 0 fail
+CHECK TOTAL vscroll: 2 pass / 0 fail
+CHECK TOTAL press-Send: 2 pass / 0 fail
+CHECK TOTAL press-Skip: 2 pass / 0 fail
+CHECK TOTAL drag-from-text: 2 pass / 0 fail
+PY_RC 0
+REC_STOPPED 0
+checks_DONE
