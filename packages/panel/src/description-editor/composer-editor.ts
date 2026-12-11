@@ -82,6 +82,7 @@ import {
   sameTrigger,
 } from "./contract.js";
 import { copiedFileOf, dataAddress, fileOfCopy, sameFile } from "./copied-files.js";
+import { InlineCode } from "./inline-code.js";
 import {
   MENTION_NODE,
   type MentionToken,
@@ -745,6 +746,7 @@ function composerExtensions(
   const kit = StarterKit.configure({
     blockquote: false,
     bulletList: false,
+    code: false,
     codeBlock: false,
     dropcursor: false,
     heading: false,
@@ -759,6 +761,7 @@ function composerExtensions(
 
   return [
     withoutTipTapChords(kit),
+    withoutTipTapChords(InlineCode),
     writingKeys.configure({ actions: WRITING_ACTIONS }),
     ...formatReports(props.format),
     skillNode(props.drawChip, chips.known),
