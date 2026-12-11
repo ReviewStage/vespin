@@ -654,6 +654,10 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.provide(services),
   );
 
+  if (agent.kind === AGENT_KIND.MANAGER && line.sender.kind === MESSAGE_SENDER.MEMBER) {
+    yield* hostedStoreOrUnavailable(resumeAgentQueue(userId, agent.id));
+  }
+
   const written = yield* hostedStoreOrUnavailable(
     Effect.flatMap(writer, (write) =>
       write.writeAwaitingLine(target, { ...line, attachments, mentioned, chat }, dispatch),
@@ -679,14 +683,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   if (outcome.ended && running !== undefined) {
     yield* hostedStoreOrUnavailable(
       Effect.flatMap(writer, (write) => write.requeueLine(target, id)),
-    );
-  }
-
-  if (agent.kind === AGENT_KIND.MANAGER && line.sender.kind === MESSAGE_SENDER.MEMBER) {
-    yield* resumeAgentQueue(userId, agent.id).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("agent-queue: a member's send left a Manager's queue paused", cause),
-      ),
     );
   }
 
