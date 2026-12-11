@@ -40,6 +40,7 @@ import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   answerInboxAsk,
+  askOfAlias,
   INBOX_ASK_ANSWER,
   type InboxAnswerRefusal,
   type InboxAskAnswered,
@@ -210,6 +211,15 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   return answered.value;
 });
 
+const answeredAskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  item: InboxItem,
+  askAlias: string,
+) {
+  const askId = yield* hostedStoreOrUnavailable(askOfAlias(askAlias));
+
+  return item.thread?.find((message) => message.id === askId)?.ask;
+});
+
 export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -245,13 +255,14 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
+  const setup = (asked ?? (yield* answeredAskOf(item, answers.ask)))?.type === INBOX_ASK.SETUP;
 
   const mirrored =
     sent.inSlack !== true
       ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
       : Effect.void;
 
-  if (asked?.type !== INBOX_ASK.SETUP && !inboxAnswerHeard(item, reply, attachments)) {
+  if (!setup && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
     yield* mirrored;
@@ -271,7 +282,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     counted,
     asChat,
     heardFrom,
-    asked?.type === INBOX_ASK.SETUP ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
+    setup ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
   );
   yield* mirrored;
 
