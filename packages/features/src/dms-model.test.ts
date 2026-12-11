@@ -63,7 +63,7 @@ function dms(needsYou: ReadonlyMap<string, number>, chief: ListedAgent = CHIEF) 
     agents: AGENTS,
     managers: [RELEASE, DOCS],
     chief,
-    byManager: new Map([[RELEASE.id, [INVITES]]]),
+    taskManagers: new Map(),
     readerId: READER.userId,
     needsYou,
     taskById: new Map([

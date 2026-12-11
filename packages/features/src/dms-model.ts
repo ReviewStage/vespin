@@ -1,6 +1,8 @@
 import { agentWorksForPerson, type ListedAgent } from "./agent-wire.js";
+import { managerOfAgent } from "./manager-of-agent.js";
 import { agentRowUnread, type UnreadPlace, type UnreadTask } from "./sidebar-agents-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
+import type { TaskSummary } from "./task-wire.js";
 import { isChiefOfStaff, isManager } from "./workspace-managers-model.js";
 
 export interface DmRow {
@@ -38,13 +40,13 @@ export function dmsOf(input: {
   readonly agents: readonly ListedAgent[];
   readonly managers: readonly ListedAgent[];
   readonly chief: ListedAgent | undefined;
-  readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
+  readonly taskManagers: ReadonlyMap<string, Pick<TaskSummary, "manager">>;
   readonly readerId: string | undefined;
   readonly needsYou: ReadonlyMap<string, number>;
   readonly taskById: ReadonlyMap<string, UnreadTask>;
   readonly place: UnreadPlace;
 }): Dms {
-  const { byManager, readerId, needsYou, taskById, place } = input;
+  const { taskManagers, readerId, needsYou, taskById, place } = input;
 
   const rowOf = (agent: ListedAgent, nested: readonly DmRow[]): DmRow => {
     const waiting = needsYou.get(agent.id) ?? 0;
@@ -54,23 +56,26 @@ export function dmsOf(input: {
     return { agent, needsYou: waiting, unread, nested };
   };
 
-  const topOf = (agent: ListedAgent): DmRow =>
-    rowOf(
-      agent,
-      (byManager.get(agent.id) ?? []).map((nested) => rowOf(nested, NO_ROWS)),
-    );
-
   const byId = new Map([...input.agents, ...input.managers].map((agent) => [agent.id, agent]));
   const listed = [...byId.values()].filter((agent) => dmListed(agent, readerId));
   const heads = [...listed.filter(isManager), ...(input.chief === undefined ? [] : [input.chief])];
+  const headIds = new Set(heads.map((head) => head.id));
+  const nestedByHead = new Map<string, DmRow[]>();
+  const tops: ListedAgent[] = [];
 
-  const nestedIds = new Set(
-    heads.flatMap((head) => (byManager.get(head.id) ?? []).map((agent) => agent.id)),
-  );
+  for (const agent of listed) {
+    const headId = isManager(agent) ? undefined : managerOfAgent(agent, taskManagers, headIds);
+    const nested = headId === undefined ? undefined : nestedByHead.get(headId);
 
-  const rows = listed
-    .flatMap((agent) => (nestedIds.has(agent.id) ? [] : [topOf(agent)]))
-    .sort(newestSaidFirst);
+    if (headId === undefined || !headIds.has(headId)) tops.push(agent);
+    else if (nested === undefined) nestedByHead.set(headId, [rowOf(agent, NO_ROWS)]);
+    else nested.push(rowOf(agent, NO_ROWS));
+  }
+
+  const topOf = (agent: ListedAgent): DmRow =>
+    rowOf(agent, (nestedByHead.get(agent.id) ?? []).toSorted(newestSaidFirst));
+
+  const rows = tops.map(topOf).sort(newestSaidFirst);
 
   const chief = input.chief === undefined ? undefined : topOf(input.chief);
 

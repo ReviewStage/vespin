@@ -188,13 +188,13 @@ function useAgentListRead(shown: string | undefined): DmsShown {
         agents,
         managers,
         chief: chief.agent,
-        byManager: list.byManager,
+        taskManagers: groupedTasksOf(tasks),
         readerId,
         needsYou: byAgent,
         taskById: new Map(tasks.map((task) => [task.id, unreadTaskOf(task)])),
         place: { watched, staged: false },
       }),
-    [agents, managers, chief.agent, list.byManager, readerId, byAgent, tasks, watched],
+    [agents, managers, chief.agent, readerId, byAgent, tasks, watched],
   );
 
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
