@@ -125,7 +125,6 @@ import {
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
-  type SlackManagerAppParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -293,7 +292,6 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -994,13 +992,15 @@ export class HostedAgentClient {
   }
 
   slackManagerAppInstallUrl(
-    params: SlackManagerAppParams,
+    params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   list(
