@@ -12,7 +12,6 @@ import {
   type CommandRun,
   type DetachedCommandAsk,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_STATUS,
@@ -90,11 +89,6 @@ export interface MemorySandboxState {
   readonly sandboxes: Map<string, MemorySandboxRecord>;
   readonly commands: MemoryCommand[];
   readonly files: { readonly name: string; readonly running: string; readonly file: SandboxFile }[];
-  readonly policies: {
-    readonly name: string;
-    readonly running: string;
-    readonly policy: NetworkPolicy;
-  }[];
   readonly snapshots: MemorySnapshot[];
   readonly drives: Map<string, MemoryDrive>;
   readonly deletedDrives: string[];
@@ -151,7 +145,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     sandboxes: new Map(),
     commands: [],
     files: [],
-    policies: [],
     snapshots: [],
     drives: new Map(),
     deletedDrives: [],
@@ -581,14 +574,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         }),
       ),
     connectPty: () => Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.INTERACTIVE })),
-    updateNetworkPolicy: (target, policy) =>
-      scripted(
-        SANDBOX_CALL.NETWORK_POLICY,
-        nameOf(target),
-        Effect.map(up(SANDBOX_CALL.NETWORK_POLICY, target), (record) => {
-          state.policies.push({ name: record.name, running: record.running, policy });
-        }),
-      ),
     snapshot: (target, expiresAfter) =>
       scripted(
         SANDBOX_CALL.SNAPSHOT,

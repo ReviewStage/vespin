@@ -124,6 +124,16 @@ log a saved credential or include it in analytics, error reports, or screen
 recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
 
+When a saved API key or plan token pays for one of your agents in Vespin's
+cloud, we hand it to that agent's sandbox as an environment variable for as
+long as its runner runs. When the agent works in a GitHub repository, we write
+a GitHub token into its sandbox as it starts and with each message: a token
+of Vespin's GitHub App that expires within an hour, or your saved GitHub
+personal access token where the agent uses it. The agent's commands can read
+all of these, so what they print may reach the agent's model and its
+transcript, and a member of your workspace who can open that agent's Terminal
+can read them too.
+
 If you connect your Google AI plan for Gemini agents, we keep the sign-in
 Google's Antigravity CLI wrote as you signed in, sealed the same way, until
 you disconnect the plan or delete your account. When your plan pays for one
