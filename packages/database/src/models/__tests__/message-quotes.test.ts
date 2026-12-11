@@ -4,9 +4,11 @@ import { it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MESSAGE_PREVIEW_SOURCE } from "@repo/features/message-preview-wire";
 import { Effect, Option } from "effect";
+import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
+import { queueAgentMessage } from "../agent-queue-store.js";
 import { deleteOwnManagerChatThread, writeManagerChatMessage } from "../manager-chat-messages.js";
-import { keepMessageQuotes, readMessageQuote } from "../message-quotes.js";
+import { deleteQueuedSendQuotes, keepMessageQuotes, readMessageQuote } from "../message-quotes.js";
 
 const SENT = new Date("2026-12-10T12:00:00Z");
 
@@ -60,6 +62,30 @@ it.layer(getTestDB())("a message quote", (it) => {
         { ...before, afterDelete: yield* readMessageQuote(owner, quote) },
         { owner: Option.some(PREVIEW), stranger: Option.none(), afterDelete: Option.none() },
       );
+    }),
+  );
+
+  it.effect("of a queued send goes when the queued send is taken back", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const queuedId = randomUUID();
+      const holder = { agentId: manager.id, messageId: "c9d0e1f2" };
+      const quote = { holder, linked: { agentId: randomUUID(), messageId: "e5f6a7b8" } };
+
+      yield* queueAgentMessage(owner, manager.id, {
+        id: queuedId,
+        text: "See this",
+        line: {
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+          chat: { id: holder.messageId, threadRoot: null },
+        },
+      });
+      yield* keepMessageQuotes([{ ...quote, preview: PREVIEW }], SENT);
+      yield* deleteQueuedSendQuotes(manager.id, queuedId);
+      yield* chatLine(owner, manager.id, holder.messageId);
+
+      assert.deepEqual(yield* readMessageQuote(owner, quote), Option.none());
     }),
   );
 });

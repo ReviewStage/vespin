@@ -14,6 +14,11 @@ import { useOpenLink } from "./use-open-link.js";
 
 const PREVIEW_KEPT_MS = 60_000;
 
+const QUOTE_REREAD = {
+  EVERY_MS: 2_000,
+  TIMES: 3,
+} as const;
+
 const MESSAGE_SOURCE_WORDS = {
   CHAT: (manager: string) => `Chat with ${manager}`,
   THREAD: (thread: string) => `Thread: ${thread}`,
@@ -78,6 +83,13 @@ const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey 
       }),
     staleTime: PREVIEW_KEPT_MS,
     retry: false,
+    refetchInterval: (query) =>
+      holder !== undefined &&
+      query.state.data !== undefined &&
+      !("preview" in query.state.data) &&
+      query.state.dataUpdateCount <= QUOTE_REREAD.TIMES
+        ? QUOTE_REREAD.EVERY_MS
+        : false,
   });
 
 function useLinkedPreview(target: string): LinkedPreview {

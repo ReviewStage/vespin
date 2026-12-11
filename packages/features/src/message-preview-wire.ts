@@ -59,7 +59,7 @@ export function messageLinksIn(text: string): readonly LinkedMessageKey[] {
   return ordered;
 }
 
-export function isChatLineLink(linked: LinkedMessageKey, agentId: string): boolean {
+function isChatLineLink(linked: LinkedMessageKey, agentId: string): boolean {
   return linked.agentId === agentId && !isUuid(linked.messageId);
 }
 

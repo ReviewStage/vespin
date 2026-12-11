@@ -4,7 +4,6 @@ import { keepMessageQuotes, type MessageQuoteWrite } from "@repo/database/models
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
-  isChatLineLink,
   type LinkedMessageKey,
   MESSAGE_PREVIEW_BOUNDS,
   MESSAGE_PREVIEW_SOURCE,
@@ -52,11 +51,13 @@ function readByEveryReaderOfHolder(
   linked: LinkedMessage,
 ): boolean {
   return place.kind === QUOTE_PLACE.CHAT
-    ? isChatLineLink(key, place.agentId)
+    ? key.agentId === place.agentId && linked.chatId === key.messageId
     : linked.itemId === place.itemId;
 }
 
 const quoteOf = Effect.fnUntraced(function* (send: QuotedSend, key: LinkedMessageKey) {
+  if (!isUuid(key.agentId)) return Option.none<MessageQuoteWrite>();
+
   const linked = yield* readLinkedMessage(send.senderUserId, {
     agentId: key.agentId,
     messageId: key.messageId,

@@ -5255,7 +5255,10 @@ export function withdrawInboxThread(
   return Effect.flatMap(findItem({ userId, itemId }), (found) =>
     Option.isNone(found)
       ? Effect.void
-      : deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+      : Effect.andThen(
+          deleteThreadMessageQuotes({ itemId, clientKey }),
+          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+        ),
   );
 }
 

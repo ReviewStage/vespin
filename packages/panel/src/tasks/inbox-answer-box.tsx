@@ -185,20 +185,23 @@ function AnswerCard({
     messageIds: new Set((item.thread ?? []).map((each) => each.id)),
   });
 
-  const sendMessage = (showLinked?: true) => {
+  const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
-    control.onMessage(item, control.draftOf(item), undefined, showLinked);
+    control.onMessage(item, draft, undefined, showLinked);
   };
 
   const message = () => {
-    if (!linked.linkAsk.needed(typed.get())) {
-      sendMessage();
+    const asked = control.draftOf(item);
+
+    if (!linked.linkAsk.needed(asked.note)) {
+      sendMessage(asked);
 
       return;
     }
 
     void linked.linkAsk.ask().then((shown) => {
-      if (shown !== undefined) sendMessage(shown ? true : undefined);
+      if (shown === undefined || control.draftOf(item).note !== asked.note) return;
+      sendMessage(asked, shown ? true : undefined);
     });
   };
 

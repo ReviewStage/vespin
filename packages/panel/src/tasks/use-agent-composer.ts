@@ -224,6 +224,7 @@ export interface HeldComposer extends AgentComposerControl {
     text: string,
     attachments?: readonly MessageAttachment[],
     unheard?: (went: UnheardWords) => void,
+    showLinked?: true,
   ) => void;
   readonly editing: string | undefined;
   readonly edit: (messageId: string) => void;
@@ -702,7 +703,7 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text, attachments = NO_FILES, unheard = undefined) => {
+      sendWords: (text, attachments = NO_FILES, unheard = undefined, showLinked = undefined) => {
         if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
@@ -710,6 +711,7 @@ export function useAgentComposer(input: {
           attachments,
           steers: input.running === true,
           unheard,
+          ...(showLinked === undefined ? undefined : { showLinked }),
         });
       },
       sent,

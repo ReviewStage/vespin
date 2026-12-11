@@ -8,6 +8,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, queryBuilder, type StoreFailure } from "../core/query.js";
+import { queuedMessage } from "../schemas/agent-queue.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messageQuote } from "../schemas/message-quote.js";
@@ -83,17 +84,45 @@ const deleteChatThreadQuotes = SqlSchema.void({
     ),
 });
 
-export const deleteThreadMessageQuotes = SqlSchema.void({
+const deleteItemQuotes = SqlSchema.void({
   Request: Schema.Struct({ itemId: Schema.String, clientKey: Schema.String }),
   execute: ({ itemId, clientKey }) =>
     Database.use((db) =>
       db.delete(messageQuote).where(
-        inArray(
-          messageQuote.holderMessageId,
-          queryBuilder
-            .select({ id: sql<string>`${inboxMessage.id}::text` })
-            .from(inboxMessage)
-            .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.clientKey, clientKey))),
+        and(
+          eq(
+            messageQuote.holderAgentId,
+            queryBuilder
+              .select({ agentId: inboxItem.agentId })
+              .from(inboxItem)
+              .where(eq(inboxItem.id, itemId)),
+          ),
+          inArray(
+            messageQuote.holderMessageId,
+            queryBuilder
+              .select({ id: sql<string>`${inboxMessage.id}::text` })
+              .from(inboxMessage)
+              .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.clientKey, clientKey))),
+          ),
+        ),
+      ),
+    ),
+});
+
+const deleteHeldQuotes = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, queuedId: Schema.String }),
+  execute: ({ agentId, queuedId }) =>
+    Database.use((db) =>
+      db.delete(messageQuote).where(
+        and(
+          eq(messageQuote.holderAgentId, agentId),
+          eq(
+            messageQuote.holderMessageId,
+            queryBuilder
+              .select({ chatId: sql<string>`${queuedMessage.line} -> 'chat' ->> 'id'` })
+              .from(queuedMessage)
+              .where(and(eq(queuedMessage.agentId, agentId), eq(queuedMessage.id, queuedId))),
+          ),
         ),
       ),
     ),
@@ -169,4 +198,18 @@ export function deleteChatThreadsQuotes(
   if (roots.length === 0) return Effect.void;
 
   return deleteChatThreadQuotes({ agentId, roots });
+}
+
+export function deleteThreadMessageQuotes(target: {
+  readonly itemId: string;
+  readonly clientKey: string;
+}): Effect.Effect<void, StoreFailure, Database> {
+  return deleteItemQuotes({ itemId: target.itemId, clientKey: target.clientKey });
+}
+
+export function deleteQueuedSendQuotes(
+  agentId: string,
+  queuedId: string,
+): Effect.Effect<void, StoreFailure, Database> {
+  return deleteHeldQuotes({ agentId, queuedId });
 }
