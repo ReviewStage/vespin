@@ -40,7 +40,6 @@ import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   answerInboxAsk,
-  askOfAlias,
   INBOX_ASK_ANSWER,
   type InboxAnswerRefusal,
   type InboxAskAnswered,
@@ -211,15 +210,6 @@ export const answerRecorded = /* @__PURE__ */ Effect.fnUntraced(function* (
   return answered.value;
 });
 
-const answeredAskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  item: InboxItem,
-  askAlias: string,
-) {
-  const askId = yield* hostedStoreOrUnavailable(askOfAlias(askAlias));
-
-  return item.thread?.find((message) => message.id === askId)?.ask;
-});
-
 export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -255,7 +245,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
-  const setup = (asked ?? (yield* answeredAskOf(item, answers.ask)))?.type === INBOX_ASK.SETUP;
+  const setup = asked?.type === INBOX_ASK.SETUP;
 
   const mirrored =
     sent.inSlack !== true
