@@ -235,6 +235,19 @@ import { LaterList } from "./later-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
+const OPENED_FROM = { PARAM: "from", LIST: "list" } as const;
+
+type InboxThreadParams = {
+  readonly [OPENED_FROM.PARAM]: typeof OPENED_FROM.LIST;
+  readonly [STAYS_PAGE.PARAM]?: string;
+};
+
+function listOpenParams(stays: string | undefined): InboxThreadParams {
+  return stays === undefined
+    ? { [OPENED_FROM.PARAM]: OPENED_FROM.LIST }
+    : { [OPENED_FROM.PARAM]: OPENED_FROM.LIST, [STAYS_PAGE.PARAM]: stays };
+}
+
 const INBOX_TITLE = IOS_PLACE_WORDS.ACTIVITY;
 
 const AGENT_INBOX_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX];
@@ -761,11 +774,10 @@ function ThreadDetail({
   const navigation = useNavigation();
   const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
 
-  const threadRoute = (id: string) => {
-    const pathname = onOwnTab(`/inbox/${encodeURIComponent(id)}`);
-
-    return stays === undefined ? pathname : { pathname, params: { [STAYS_PAGE.PARAM]: stays } };
-  };
+  const threadRoute = (id: string) => ({
+    pathname: onOwnTab(`/inbox/${encodeURIComponent(id)}`),
+    params: listOpenParams(stays),
+  });
 
   const openStarted = (id: string) => {
     if (!shown.current || !navigation.isFocused()) return;
@@ -1339,9 +1351,7 @@ function useFeedPush(
 
     const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
 
-    router.push(
-      stays === undefined ? route : { pathname: route, params: { [STAYS_PAGE.PARAM]: stays } },
-    );
+    router.push({ pathname: route, params: listOpenParams(stays) });
   };
 }
 
@@ -1622,8 +1632,14 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
 }
 
 export function InboxThreadScreen() {
-  const params = useLocalSearchParams<{ id: string; [STAYS_PAGE.PARAM]?: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    [STAYS_PAGE.PARAM]?: string;
+    [OPENED_FROM.PARAM]?: string;
+  }>();
+
   const { id } = params;
+  const fromList = params[OPENED_FROM.PARAM] === OPENED_FROM.LIST;
   const { listed, readerId, feed, retry } = useInboxThread(id);
   const steps = useThreadSteps(id);
   const router = useRouter();
@@ -1648,11 +1664,15 @@ export function InboxThreadScreen() {
       return;
     steppedAside.current = true;
 
+    const root = chatRoot ?? chatMessage;
+
     router.replace({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
-      params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
+      params: fromList
+        ? { id: chatAgent, root, ask: chatMessage }
+        : { id: chatAgent, root, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused]);
+  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused, fromList]);
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone

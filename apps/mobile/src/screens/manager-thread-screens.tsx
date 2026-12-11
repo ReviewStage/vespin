@@ -219,11 +219,13 @@ export function ManagerThread({
   id,
   root: named,
   message,
+  ask: askNamed,
   subtitled = false,
 }: {
   readonly id: string;
   readonly root: string;
   readonly message?: string | undefined;
+  readonly ask?: string | undefined;
   readonly subtitled?: boolean | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -237,7 +239,8 @@ export function ManagerThread({
   const kept = heldValue(useManagerChat(id, true));
   const chatFaces = useChatFaces(shown, readerId);
   const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
-  const askId = message ?? named;
+  const askMessage = askNamed ?? message;
+  const askId = askMessage ?? named;
   const askRow = useManagerAskRows(id).get(askId);
   const threadHeld = useManagerChatThread(id, named);
   const threadRead = heldValue(threadHeld);
@@ -597,12 +600,12 @@ export function ManagerThread({
 
     return {
       threadMessages:
-        message !== undefined && ids.includes(message)
-          ? [message, ...ids.filter((each) => each !== message)]
+        askMessage !== undefined && ids.includes(askMessage)
+          ? [askMessage, ...ids.filter((each) => each !== askMessage)]
           : ids,
       drawnMessages: held,
     };
-  }, [chatPage?.messages, root, message, threadRead?.asks, threadRead?.root]);
+  }, [chatPage?.messages, root, askMessage, threadRead?.asks, threadRead?.root]);
 
   const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
   const askKnown = !askReading && threadMessages.includes(root);
@@ -733,10 +736,12 @@ export function ManagerThreadScreen() {
     id = "",
     root = "",
     message,
+    ask,
   } = useLocalSearchParams<{
     id: string;
     root: string;
     message?: string;
+    ask?: string;
   }>();
 
   const colors = useColors();
@@ -749,7 +754,7 @@ export function ManagerThreadScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <ManagerThread id={id} root={root} message={message} subtitled />
+      <ManagerThread id={id} root={root} message={message} ask={ask} subtitled />
     </>
   );
 }
