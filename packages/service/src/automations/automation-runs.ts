@@ -355,7 +355,11 @@ const steerClaimed = Effect.fnUntraced(function* (
     );
   }
 
-  const ownOrigin = (yield* runCause(run.id)).origins.map((each) => each.originId);
+  const cause = yield* Effect.result(runCause(run.id));
+
+  const ownOrigin = Result.isSuccess(cause)
+    ? cause.success.origins.map((each) => each.originId)
+    : [];
 
   const sent = yield* Effect.result(
     steerAgent(
