@@ -84,10 +84,14 @@ env:
           text: "Docs manager"
           below:
             text: "Pinned, 3"
+          above:
+            text: "Following(, 1)?"
       - assertVisible:
           text: "Alerts manager"
           below:
             text: "Weekly digest email"
+          above:
+            text: "Following(, 1)?"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
