@@ -96,6 +96,7 @@
           "apps/mobile/src/tab-prepare.ts",
           "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
+          "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/failure-notice.yaml",

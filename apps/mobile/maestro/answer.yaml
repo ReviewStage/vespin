@@ -241,6 +241,7 @@ env:
 - assertVisible:
     text: "Couldn't do it"
     enabled: false
+- assertNotVisible: "Undo"
 - assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"
