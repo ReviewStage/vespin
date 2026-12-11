@@ -2,6 +2,7 @@ import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
+import type { DeckCard } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -452,7 +453,7 @@ function threadWriteRefused(words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks): FeedActs {
+export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
@@ -793,7 +794,7 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
-interface CardDoors {
+export interface CardDoors {
   readonly tasks: TasksControl;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
@@ -2507,6 +2508,18 @@ function FeedEntryCard({
     default:
       return absurd(entry);
   }
+}
+
+export function InboxFocusCard({
+  card,
+  whole,
+  doors,
+}: {
+  card: DeckCard<InboxAnyHolder, InboxRow>;
+  whole: ReadonlyMap<string, InboxItem>;
+  doors: CardDoors;
+}): React.JSX.Element {
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
