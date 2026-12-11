@@ -434,6 +434,8 @@ export * from "./components/settings-row/settings-row-fold.js";
 
 export * from "./components/settings-section/settings-section.js";
 
+export * from "./components/setup-card/setup-card.js";
+
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";

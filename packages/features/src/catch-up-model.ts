@@ -80,5 +80,7 @@ export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft 
       return draft;
     case INBOX_ASK.ANSWER:
       return recommendedValues(ask, draft);
+    case INBOX_ASK.SETUP:
+      return draft;
   }
 }
