@@ -9,6 +9,7 @@ import {
   FEED_NEED,
   FEED_NOTHING_LAID,
   FEED_SETTLE,
+  type FeedAgent,
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
@@ -402,6 +403,33 @@ test("a card's ring marks a no-ask thread done, resolves an ask, and offers noth
       ["Done", undefined, undefined],
       ["Done", undefined, undefined],
     ],
+  );
+});
+
+test("lists as failed for the reader the agent a teammate's Manager started on their ask, and the starter's own where the service names no one", () => {
+  const failed = (id: string, rest: Partial<FeedAgent>): FeedAgent => ({
+    id,
+    taskId: null,
+    title: id,
+    status: AGENT_STATUS.FAILED,
+    startedBy: { userId: "user-teammate", name: "Teammate" },
+    settledAt: 10,
+    ...rest,
+  });
+
+  const agents = [
+    failed("asked", { worksFor: [READER] }),
+    failed("teammate's", { worksFor: ["user-teammate"] }),
+    failed("own", { startedBy: { userId: READER, name: "Reader" } }),
+  ];
+
+  const entries = inboxFeedEntries({ groups: [], threads: [], agents, readerId: READER, now: 100 });
+
+  assert.deepEqual(
+    entries
+      .flatMap((entry) => (entry.kind === FEED_ENTRY.AGENT_FAILED ? [entry.agent.id] : []))
+      .toSorted(),
+    ["asked", "own"],
   );
 });
 

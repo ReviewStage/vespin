@@ -222,6 +222,17 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
 
               return Result.succeed(undefined);
             }),
+            vmsRan: (command) =>
+              Effect.sync(() => {
+                asked.push(command);
+
+                return Result.succeed(undefined);
+              }),
+            serveUnregistered: Effect.sync(() => {
+              asked.push("unregister smolvm");
+
+              return Result.succeed(undefined);
+            }),
             loaded: Effect.sync(() => loaded),
             install: (script) =>
               Effect.sync(() => {
@@ -335,8 +346,29 @@ it.effect(
         yield* until(() => mac.asked.length > 0);
         yield* nudged(Duration.seconds(1));
 
-        assert.deepEqual(mac.asked, ["unregister"]);
+        assert.deepEqual(mac.asked, ["unregister", "stop-vms", "unregister smolvm"]);
         assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), STANDING);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect(
+  "turning the host off deletes its VMs before smolVM is unregistered and its state goes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* recorded(STANDING);
+
+        const mac = yield* thisMac(stateRoot, {
+          listed: [KEPT_ID],
+          status: THIS_MAC_AGENT_STATUS.ENABLED,
+        });
+
+        yield* until(() => mac.held() !== undefined);
+        yield* mac.turn(false);
+
+        assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm", "leave"]);
+        assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
       }).pipe(Effect.provide(FILES)),
     ),
 );

@@ -375,6 +375,7 @@ export type AgentClient = Pick<
   | "start"
   | "startFrom"
   | "createManager"
+  | "attachmentUpload"
   | "messagesNow"
   | "agentPart"
   | "messagesNewest"
@@ -2374,6 +2375,7 @@ function composed(
           queues.messageAsked,
         ),
     }),
+    AGENTS_ATTACHMENT_UPLOAD: (request) => asked(client.attachmentUpload(request)),
     AGENTS_CHAT_SEND: managerChats.sending((params) =>
       messageWritten.sends(params)
         ? messageWritten.sent(params)

@@ -16,7 +16,7 @@ type Grouped = {
 
 type Breaks = {
   readonly alone: string | undefined;
-  readonly leads: string | undefined;
+  readonly leads: readonly string[];
   readonly asking: string | undefined;
 };
 
@@ -48,7 +48,7 @@ function breaksAfter(last: Grouped, breaks: Breaks): boolean {
 function breaksBefore(next: Grouped, breaks: Breaks): boolean {
   return (
     next.id === breaks.alone ||
-    next.id === breaks.leads ||
+    breaks.leads.includes(next.id) ||
     next.id === breaks.asking ||
     next.settles !== undefined
   );
@@ -67,7 +67,7 @@ function joins(last: Grouped | undefined, next: Grouped, breaks: Breaks): boolea
 export function threadRuns<Message extends Grouped>(
   messages: readonly Message[],
   alone?: string | undefined,
-  leads?: string | undefined,
+  leads: readonly string[] = [],
   asking?: string | undefined,
 ): readonly (readonly Message[])[] {
   const breaks = { alone, leads, asking };
@@ -87,9 +87,10 @@ export function threadRuns<Message extends Grouped>(
   return runs;
 }
 
-export function newestRuns<Message>(
+export function newestRuns<Message extends { readonly id: string }>(
   runs: readonly (readonly Message[])[],
   least: number,
+  holding?: string | undefined,
 ): readonly (readonly Message[])[] {
   let held = 0;
   let from = runs.length;
@@ -99,5 +100,8 @@ export function newestRuns<Message>(
     held += runs[from]?.length ?? 0;
   }
 
-  return from === 0 ? runs : runs.slice(from);
+  const holds = runs.findIndex((run) => run.some((message) => message.id === holding));
+  const start = holds === -1 ? from : Math.min(from, holds);
+
+  return start === 0 ? runs : runs.slice(start);
 }

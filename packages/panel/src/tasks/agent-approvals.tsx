@@ -1,4 +1,7 @@
 import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  alwaysAllowOf,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
@@ -34,6 +37,7 @@ import {
   APPROVAL_OFFER,
   type ApprovalAction,
   ApprovalActions,
+  type ApprovalOffer,
   AskFirstIcon,
   AutoApproveIcon,
   BUTTON_VARIANT,
@@ -373,6 +377,8 @@ function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string)
 
 const NO_ASKS: readonly AgentPendingApproval[] = [];
 
+const NO_FOLDED: ReadonlySet<string> = new Set();
+
 function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
   const [words, setWords] = useState("");
 
@@ -417,6 +423,12 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
   );
 }
 
+const OFFER_OF_ALWAYS = {
+  [ALWAYS_ALLOW.NONE]: APPROVAL_OFFER.ONCE,
+  [ALWAYS_ALLOW.AGENT]: APPROVAL_OFFER.ONCE_OR_ALWAYS,
+  [ALWAYS_ALLOW.SENDERS]: APPROVAL_OFFER.ONCE_OR_SENDERS,
+} as const satisfies Record<AlwaysAllow, ApprovalOffer>;
+
 function heldCallOf(ask: ApprovalView): HeldCall {
   return {
     status: ask.settled ?? HELD_WORDS.WAITING,
@@ -434,11 +446,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
           }
-          offer={
-            ask.approval.connection === undefined
-              ? APPROVAL_OFFER.ONCE_OR_ALWAYS
-              : APPROVAL_OFFER.ONCE
-          }
+          offer={OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)]}
           onAnswer={ask.onAnswer}
         />
       ) : undefined,
@@ -495,6 +503,25 @@ export function looseApprovals(
 ): readonly ApprovalView[] {
   return asks.filter(
     (ask) => ask.approval.subagentId !== undefined || !callIds.has(ask.approval.toolUseId),
+  );
+}
+
+export function useTurnAsks(
+  asks: readonly ApprovalView[],
+  working: boolean,
+): readonly ApprovalView[] {
+  const [folded, setFolded] = useState<ReadonlySet<string>>(NO_FOLDED);
+
+  const ended = working
+    ? []
+    : asks.filter((ask) => ask.settled !== undefined && !folded.has(ask.approval.id));
+
+  if (ended.length > 0) setFolded(new Set([...folded, ...ended.map((ask) => ask.approval.id)]));
+
+  return useMemo(
+    () =>
+      asks.filter((ask) => ask.settled === undefined || (working && !folded.has(ask.approval.id))),
+    [asks, folded, working],
   );
 }
 

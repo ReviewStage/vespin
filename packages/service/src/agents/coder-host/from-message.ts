@@ -54,7 +54,11 @@ export const recordedOrigins = (
     Effect.catchTag("OriginSourceGone", () => Effect.succeed([])),
   );
 
-const lineOrigin = (manager: Agent, line: TurnLine, how: OriginLinkHow) =>
+type TurnHolder = Pick<Agent, "id" | "userId" | "conversationId">;
+
+export type ThreadPoster = TurnHolder & Pick<Agent, "kind">;
+
+const lineOrigin = (manager: Pick<Agent, "id">, line: TurnLine, how: OriginLinkHow) =>
   recordedOrigins(
     { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: line.chatId },
     line.requesterUserId,
@@ -77,7 +81,7 @@ const initiativeOf = (manager: Agent) =>
     ORIGIN_LINK_HOW.ONLY,
   );
 
-const turnCauseOf = (manager: Agent, named: string | undefined) =>
+const turnCauseOf = (manager: TurnHolder, named: string | undefined) =>
   Effect.flatMap(runningTurnOf(manager), (turnId) =>
     findTurnCause(
       { userId: manager.userId, agentId: manager.id, conversationId: manager.conversationId },
@@ -91,7 +95,7 @@ const ownOrInitiative = (manager: Agent): CauseEffect<WorkCause> =>
   );
 
 const saidOrigins = (
-  manager: Agent,
+  manager: Pick<Agent, "id">,
   cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.LINE | typeof TURN_CAUSE.CARRIED }>,
 ): CauseEffect<readonly CauseOrigin[]> =>
   cause.kind === TURN_CAUSE.LINE
@@ -107,7 +111,7 @@ const managerCause = (
     : Effect.map(saidOrigins(manager, cause), (origins) => ({ origins }));
 
 const severalOrigins = (
-  manager: Agent,
+  manager: Pick<Agent, "id">,
   cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
 ) =>
   Effect.map(
@@ -170,6 +174,26 @@ export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
     const origins = yield* relayedOrigins(sender, cause);
 
     return { origins };
+  });
+}
+
+export function causeOfThread(poster: ThreadPoster): CauseEffect<WorkCause> {
+  if (poster.kind !== AGENT_KIND.MANAGER) {
+    return Effect.map(inheritedOf(poster), (origins) => ({ origins }));
+  }
+
+  return Effect.gen(function* () {
+    const cause = yield* turnCauseOf(poster, undefined);
+
+    switch (cause.kind) {
+      case TURN_CAUSE.SEVERAL:
+        return { origins: yield* severalOrigins(poster, cause) };
+      case TURN_CAUSE.NONE:
+        return { origins: yield* inheritedOf(poster) };
+      case TURN_CAUSE.LINE:
+      case TURN_CAUSE.CARRIED:
+        return { origins: yield* saidOrigins(poster, cause) };
+    }
   });
 }
 

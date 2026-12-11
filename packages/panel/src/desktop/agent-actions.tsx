@@ -3,9 +3,9 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
-  type AgentAttachment,
   type AgentBrief,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -291,7 +291,7 @@ export function useAgentTerminalDoors(
 export interface AgentDraftDoors {
   readonly onFork: ((fork: AgentFork) => void) | undefined;
   readonly onContinue:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   readonly onSuggest: SuggestDoor | undefined;
 }
@@ -308,7 +308,7 @@ export function useAgentDraftDoors(
   const onContinue = useSteadyDoor(
     archived
       ? undefined
-      : (agentId: string, words: string, attachments: readonly AgentAttachment[]) =>
+      : (agentId: string, words: string, attachments: readonly MessageAttachment[]) =>
           onOpenDraft(agents.onContinueDraft(agentId, words, attachments)),
   );
 

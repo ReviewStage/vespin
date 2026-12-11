@@ -7,12 +7,16 @@ import {
   LIVE_ACTIVITY_TOKEN,
   type LiveActivityPhone,
   type LiveActivityRead,
-  listLiveActivityMembers,
   listLiveActivityPhones,
   listOverdueLiveActivityMembers,
+  listRunningAgentsOfTask,
+  listRunningAgentsUnderManager,
   listRunningAgentTurns,
+  pullLiveActivityRefreshDue,
+  type RunningAgent,
   type RunningAgentTurn,
   readAgentManagers,
+  readNextSnoozeEnd,
   recordAgentsWidgetPushed,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
@@ -31,9 +35,8 @@ import {
 } from "@repo/features/live-activity-wire";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
-import { causeKind } from "@repo/runtime/effect";
 import { cutText } from "@repo/wire";
-import { Cause, Clock, Context, Duration, Effect, Option, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   DUE_CHECK_ACTED,
@@ -41,8 +44,13 @@ import {
   type DueCheckHandler,
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
-import { inboxWaitingCount } from "../inbox/inbox-store.js";
-import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
+import { afterResponse } from "../http/after-response.js";
+import {
+  agentThreadMembers,
+  inboxItemWaitsOn,
+  inboxWaitingCount,
+  taskThreadMembers,
+} from "../inbox/inbox-store.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
@@ -69,10 +77,8 @@ const LIVE_ACTIVITY_PUSH = {
   ROTATE_AFTER: Duration.minutes(7 * 60 + 45),
   LONGEST_TURN: Duration.hours(8),
   START_HOLD: Duration.minutes(1),
-  SWEEP_BATCH: 200,
-  SWEEP_CONCURRENCY: 8,
-  SWEEP_BUDGET: Duration.seconds(60),
   RETRY_AFTER: Duration.minutes(1),
+  FOLLOW_UP: Duration.seconds(1),
 } as const;
 
 const AGENTS_WIDGET_PUSH = {
@@ -93,15 +99,16 @@ const NOTHING_SHOWN: LiveActivityContentState = { running: 0, waiting: 0, agents
 
 interface ShownState {
   readonly state: LiveActivityContentState;
-  readonly cutAt: number | null;
+  readonly changesAt: number | null;
 }
 
 interface LiveActivityNext {
   readonly dueAt: number | null;
   readonly failed: boolean;
+  readonly sent: boolean;
 }
 
-const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false };
+const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false, sent: false };
 
 const START_ALERT_BODY = "Started working.";
 
@@ -230,7 +237,9 @@ function shownStateOf(
       ...(yield* managerRowsOf(userId, running)),
     };
 
-    return { state, cutAt: cutOf(running) };
+    const snoozeEnds = yield* readNextSnoozeEnd(userId, new Date(now));
+
+    return { state, changesAt: earliestOf([cutOf(running), snoozeEnds?.getTime() ?? null]) };
   });
 }
 
@@ -308,15 +317,31 @@ function activityEnds(activity: ActivityRead & { readonly startedAt: Date }, now
   return started + Duration.toMillis(LIVE_ACTIVITY_PUSH.LIFETIME);
 }
 
-function standingDue(activity: ActivityRead, cutAt: number | null, now: number): LiveActivityNext {
+function standingDue(
+  activity: ActivityRead,
+  changesAt: number | null,
+  now: number,
+): LiveActivityNext {
   if (activity.startedAt === null) return NOTHING_DUE;
   const ends = activityEnds({ ...activity, startedAt: activity.startedAt }, now);
 
-  return { dueAt: cutAt === null ? ends : Math.min(ends, cutAt), failed: false };
+  return {
+    dueAt: changesAt === null ? ends : Math.min(ends, changesAt),
+    failed: false,
+    sent: false,
+  };
 }
 
 function failedAt(now: number): LiveActivityNext {
-  return { dueAt: now + Duration.toMillis(LIVE_ACTIVITY_PUSH.RETRY_AFTER), failed: true };
+  return {
+    dueAt: now + Duration.toMillis(LIVE_ACTIVITY_PUSH.RETRY_AFTER),
+    failed: true,
+    sent: false,
+  };
+}
+
+function dueBy(dueAt: number | null): LiveActivityNext {
+  return { dueAt, failed: false, sent: false };
 }
 
 function earliestOf(dueTimes: readonly (number | null)[]): number | null {
@@ -329,6 +354,7 @@ function earliest(nexts: readonly LiveActivityNext[]): LiveActivityNext {
   return {
     dueAt: earliestOf(nexts.map((next) => next.dueAt)),
     failed: nexts.some((next) => next.failed),
+    sent: nexts.some((next) => next.sent),
   };
 }
 
@@ -400,7 +426,7 @@ function startOn(
 
         const started = { startedAt: claimedAt, activityToken: null, sentAt: claimedAt };
 
-        return standingDue(started, shown.cutAt, now);
+        return { ...standingDue(started, shown.changesAt, now), sent: true };
       }
 
       if (delivery === APNS_DELIVERY.FAILED) return failedAt(now);
@@ -529,7 +555,7 @@ function refreshPhone(
 
     if (!wanted) return yield* endOn(userId, phone, read, state, now);
     const sentState = JSON.stringify(state);
-    const standing = standingDue(phone, shown.cutAt, now);
+    const standing = standingDue(phone, shown.changesAt, now);
 
     if (phone.startedAt === null || phone.activityToken === null || sentState === phone.sentState) {
       return standing;
@@ -540,7 +566,7 @@ function refreshPhone(
     if (!asked && phone.sentAt !== null) {
       const throttleEnds = phone.sentAt.getTime() + Duration.toMillis(LIVE_ACTIVITY_PUSH.THROTTLE);
 
-      if (now < throttleEnds) return earliest([standing, { dueAt: throttleEnds, failed: false }]);
+      if (now < throttleEnds) return earliest([standing, dueBy(throttleEnds)]);
     }
 
     const delivery = yield* sendTo(
@@ -573,7 +599,7 @@ function refreshPhone(
       activityToken: phone.activityToken,
     });
 
-    return standing;
+    return { ...standing, sent: true };
   });
 }
 
@@ -620,14 +646,14 @@ function refreshWidgetOn(
 ): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
     if (phone.notify === PUSH_NOTIFY.NEVER) return NOTHING_DUE;
-    const { state, cutAt } = shown;
+    const { state, changesAt } = shown;
     const sentState = JSON.stringify(state);
     const pushAt = widgetPushAt(phone, state, sentState, now);
-    const settled = { dueAt: cutAt, failed: false };
+    const settled = dueBy(changesAt);
 
     if (pushAt === null) return settled;
 
-    if (pushAt > now) return earliest([settled, { dueAt: pushAt, failed: false }]);
+    if (pushAt > now) return earliest([settled, dueBy(pushAt)]);
     const sender = yield* ApnsSender;
 
     const delivery = yield* sender.send({
@@ -639,14 +665,13 @@ function refreshWidgetOn(
 
     if (delivery === APNS_DELIVERY.FAILED) return failedAt(now);
 
-    if (delivery === APNS_DELIVERY.DELIVERED) {
-      yield* recordAgentsWidgetPushed(userId, phone.pushDeviceId, {
-        sentAt: new Date(now),
-        sentState,
-      });
-    }
+    if (delivery !== APNS_DELIVERY.DELIVERED) return settled;
+    yield* recordAgentsWidgetPushed(userId, phone.pushDeviceId, {
+      sentAt: new Date(now),
+      sentState,
+    });
 
-    return settled;
+    return { ...settled, sent: true };
   });
 }
 
@@ -658,13 +683,13 @@ interface RefreshedActivity {
 
 const NOTHING_REFRESHED: RefreshedActivity = { dueAt: null, moved: false, wasDue: null };
 
-function refreshedOn(
+function pushedOn(
   userId: string,
   phone: LiveActivityPhone,
   shown: ShownState,
   cause: LiveActivityCause,
   now: number,
-): Effect.Effect<Omit<RefreshedActivity, "wasDue">, StoreFailure, DatabaseServices | ApnsSender> {
+): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
     const refreshed = phone.notify !== PUSH_NOTIFY.NEVER || phone.startedAt !== null;
 
@@ -672,7 +697,42 @@ function refreshedOn(
       ? yield* refreshPhone(userId, phone, shown, cause, now)
       : NOTHING_DUE;
 
-    const next = earliest([activity, yield* refreshWidgetOn(userId, phone, shown, now)]);
+    return earliest([activity, yield* refreshWidgetOn(userId, phone, shown, now)]);
+  });
+}
+
+function followUpOf(
+  userId: string,
+  shown: ShownState,
+  nexts: readonly LiveActivityNext[],
+): Effect.Effect<number | null, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    if (!nexts.some((next) => next.sent)) return null;
+    const now = yield* Clock.currentTimeMillis;
+
+    const moved = yield* Effect.map(
+      shownStateOf(userId, now),
+      (again) => JSON.stringify(again.state) !== JSON.stringify(shown.state),
+    ).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a pushed live activity's state was not read again: ${failure._tag}`),
+          true,
+        ),
+      ),
+    );
+
+    return moved ? now + Duration.toMillis(LIVE_ACTIVITY_PUSH.FOLLOW_UP) : null;
+  });
+}
+
+function dueRecordedOn(
+  userId: string,
+  phone: LiveActivityPhone,
+  next: LiveActivityNext,
+  now: number,
+): Effect.Effect<Omit<RefreshedActivity, "wasDue">, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
     const stored = phone.refreshDueAt?.getTime() ?? null;
     const dueAt = retryKept(next, stored, now);
 
@@ -686,6 +746,16 @@ function refreshedOn(
     return { dueAt, moved };
   });
 }
+
+const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
+  Effect.flatMap(SqlClient.SqlClient, (client) =>
+    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
+      Context.omit(client.transactionService)(context),
+    ),
+  );
+
+const armedFor = (userId: string, dueAt: number) =>
+  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
 
 function refreshedLiveActivity(
   userId: string,
@@ -708,9 +778,23 @@ function refreshedLiveActivity(
     const now = yield* Clock.currentTimeMillis;
     const shown = yield* shownStateOf(userId, now);
 
-    const nexts = yield* Effect.forEach(phones, (phone) =>
-      refreshedOn(userId, phone, shown, cause, now),
+    const pushed = yield* Effect.forEach(phones, (phone) =>
+      Effect.map(pushedOn(userId, phone, shown, cause, now), (next) => ({ phone, next })),
     ).pipe(Effect.provideService(ApnsSender, sender.value));
+
+    const nexts = yield* Effect.forEach(pushed, ({ phone, next }) =>
+      dueRecordedOn(userId, phone, next, now),
+    );
+
+    const followUp = yield* followUpOf(
+      userId,
+      shown,
+      pushed.map(({ next }) => next),
+    );
+
+    if (followUp !== null && (yield* pullLiveActivityRefreshDue(userId, new Date(followUp)))) {
+      yield* armedFor(userId, followUp);
+    }
 
     return {
       dueAt: earliestOf(nexts.map((next) => next.dueAt)),
@@ -719,15 +803,6 @@ function refreshedLiveActivity(
     };
   });
 }
-
-const armedFor = (userId: string, dueAt: number) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }).pipe(
-      Effect.updateContext((context: Context.Context<DatabaseServices>) =>
-        Context.omit(client.transactionService)(context),
-      ),
-    ),
-  );
 
 function refreshedAndArmed(
   userId: string,
@@ -753,6 +828,16 @@ function refreshedOrLogged(userId: string): Effect.Effect<void, never, DatabaseS
   );
 }
 
+function refreshedMembers(
+  members: Effect.Effect<readonly (string | null)[], StoreFailure, DatabaseServices>,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.flatMap(members, (userIds) =>
+    Effect.forEach(new Set(userIds.filter((userId) => userId !== null)), refreshedOrLogged, {
+      discard: true,
+    }),
+  );
+}
+
 export function refreshLiveActivitiesOfTurn(turn: {
   readonly userId: string;
   readonly conversationId: string;
@@ -774,6 +859,102 @@ export function refreshLiveActivitiesOfTurn(turn: {
   });
 }
 
+export function refreshLiveActivitiesAfterResponse(
+  userIds: readonly (string | null)[],
+): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "a changed live activity's refresh",
+    outsideTransaction(refreshedMembers(Effect.succeed(userIds))),
+  );
+}
+
+export function refreshTaskThreadsAfterResponse(
+  taskId: string,
+  alsoWaitedOn: readonly (string | null)[],
+): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "a changed task's thread members' live activities",
+    outsideTransaction(
+      refreshedMembers(
+        Effect.map(taskThreadMembers(taskId), (members) => [...alsoWaitedOn, ...members]),
+      ),
+    ),
+  );
+}
+
+export function refreshItemWaitersAfterResponse(
+  itemId: string,
+  waitedOn: string | null,
+): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "an inbox item's waiters' live activities",
+    outsideTransaction(
+      refreshedMembers(
+        inboxItemWaitsOn(itemId).pipe(
+          Effect.map((waiter) => [waitedOn, Option.getOrNull(waiter)]),
+          Effect.orElseSucceed(() => [waitedOn]),
+        ),
+      ),
+    ),
+  );
+}
+
+export function refreshAgentThreadsAfterResponse(
+  agentIds: readonly string[],
+): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "an archived agent's thread members' live activities",
+    outsideTransaction(refreshedMembers(agentThreadMembers(agentIds))),
+  );
+}
+
+export function refreshAgentLiveActivitiesAfterResponse(agent: {
+  readonly userId: string;
+  readonly conversationId: string;
+}): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "a changed agent's live activities",
+    outsideTransaction(refreshLiveActivitiesOfTurn(agent)),
+  );
+}
+
+function refreshedRunningAgents(
+  label: string,
+  running: Effect.Effect<readonly RunningAgent[], StoreFailure, DatabaseServices>,
+): Effect.Effect<void, never, DatabaseServices> {
+  const members = Effect.flatMap(running, (agents) =>
+    Effect.map(
+      Effect.forEach(agents, (agent) =>
+        Effect.map(listAgentRequesters(agent.conversationId), (requesters) => [
+          agent.userId,
+          ...requesters,
+        ]),
+      ),
+      (each) => each.flat(),
+    ),
+  );
+
+  return afterResponse(label, outsideTransaction(refreshedMembers(members)));
+}
+
+export function refreshTaskAgentsLiveActivitiesAfterResponse(
+  taskId: string,
+): Effect.Effect<void, never, DatabaseServices> {
+  return refreshedRunningAgents(
+    "a task's running agents' live activities",
+    listRunningAgentsOfTask(taskId),
+  );
+}
+
+export function refreshManagedLiveActivitiesAfterResponse(
+  managerId: string,
+): Effect.Effect<void, never, DatabaseServices> {
+  return refreshedRunningAgents(
+    "a Manager's running agents' live activities",
+    listRunningAgentsUnderManager(managerId),
+  );
+}
+
 export const liveActivityDueCheck: DueCheckHandler = {
   handle: (userId, dueAt) =>
     Effect.gen(function* () {
@@ -788,33 +969,3 @@ export const liveActivityDueCheck: DueCheckHandler = {
       members.map((member) => ({ id: member.userId, dueAt: member.dueAt.getTime() })),
     ),
 };
-
-export function refreshLiveActivities(
-  late?: LateCatches,
-): Effect.Effect<number, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const members = yield* listLiveActivityMembers(LIVE_ACTIVITY_PUSH.SWEEP_BATCH);
-    const read = yield* Clock.currentTimeMillis;
-    const until = read + Duration.toMillis(LIVE_ACTIVITY_PUSH.SWEEP_BUDGET);
-
-    const refreshed = (userId: string) =>
-      Effect.gen(function* () {
-        if ((yield* Clock.currentTimeMillis) >= until) return;
-        const { wasDue } = yield* refreshedAndArmed(userId, LIVE_ACTIVITY_CAUSE.ROUTINE);
-        late?.add(lateAmong(wasDue === null ? [] : [wasDue], read));
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning(`a live activity was not refreshed: ${causeKind(cause)}`),
-        ),
-      );
-
-    yield* Effect.forEach(members, refreshed, {
-      concurrency: LIVE_ACTIVITY_PUSH.SWEEP_CONCURRENCY,
-      discard: true,
-    });
-
-    return members.length;
-  });
-}

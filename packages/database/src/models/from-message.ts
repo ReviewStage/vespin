@@ -1,15 +1,36 @@
+import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { UI_PART_TYPE } from "@repo/features/turn-run";
 import { MESSAGE_CHANNEL } from "@repo/wire";
-import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  asc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "../origin-vocabulary.js";
+import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import {
+  ORIGIN_KIND,
+  ORIGIN_LINK_HOW,
+  ORIGIN_SUBJECT,
+  type OriginLinkHow,
+} from "../origin-vocabulary.js";
+import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { origin } from "../schemas/origin.js";
+import { origin, originLink } from "../schemas/origin.js";
 import { messages } from "../schemas/storage.js";
+import { agentReachableBy } from "./workspace-store.js";
 
 export interface FromMessageCaller {
   readonly userId: string;
@@ -79,6 +100,12 @@ const CarriedRowSchema = Schema.Struct({
 });
 
 const carriedOrigin = sql`carried.origin_id`;
+
+const fromManager = alias(agentTable, "from_manager");
+
+const threadOpening = alias(inboxMessage, "thread_opening");
+
+const threadManager = alias(agentTable, "thread_manager");
 
 const carriedColumns = {
   originId: origin.id,
@@ -320,4 +347,73 @@ export function findTurnCause(
 
     return yield* turnCause(caller, ask.turnId);
   });
+}
+
+export function fromMessageReachedBy(
+  userId: string,
+  fromMessage: AnyColumn | SQL,
+): SQL<FromMessage | null> {
+  const reached = exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(fromManager)
+      .where(
+        and(
+          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
+          eq(fromManager.kind, AGENT_KIND.MANAGER),
+          agentReachableBy(userId, fromManager),
+        ),
+      ),
+  );
+
+  const rooted = queryBuilder
+    .select({ root: sql`jsonb_build_object('threadRoot', ${inboxMessage.threadRoot})` })
+    .from(inboxMessage)
+    .where(
+      and(
+        sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
+        sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
+        isNotNull(inboxMessage.threadRoot),
+      ),
+    );
+
+  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${rooted}), '{}'::jsonb) else null end`;
+}
+
+export function threadFromMessage(
+  userId: string,
+  itemId: AnyColumn | SQL,
+): SQL<FromMessage | null> {
+  const how = sql`case when ${originLink.how} = ${ORIGIN_LINK_HOW.INHERITED}::text then ${FROM_MESSAGE_HOW.INFERRED}::text else ${originLink.how} end`;
+
+  const said = queryBuilder
+    .select({
+      said: sql`jsonb_build_object('agentId', ${origin.agentId}, 'chatId', ${origin.chatId}, 'how', ${how})`,
+    })
+    .from(originLink)
+    .innerJoin(origin, eq(origin.id, originLink.originId))
+    .innerJoin(threadOpening, eq(threadOpening.id, originLink.inboxMessageId))
+    .where(
+      and(
+        sql`${threadOpening.itemId} = ${itemId}`,
+        eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
+        eq(origin.kind, ORIGIN_KIND.MEMBER_MESSAGE),
+        exists(
+          queryBuilder
+            .select({ one: sql`1` })
+            .from(threadManager)
+            .where(
+              and(
+                eq(threadManager.id, origin.agentId),
+                eq(threadManager.kind, AGENT_KIND.MANAGER),
+                agentReachableBy(userId, threadManager),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(threadOpening.createdAt), asc(originLink.position))
+    .limit(1);
+
+  return sql<FromMessage | null>`(${said})`;
 }

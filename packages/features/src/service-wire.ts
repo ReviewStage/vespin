@@ -60,6 +60,7 @@ export const HOSTED_API_ERROR = {
   PERMISSION_MODE_REFUSED: "permission-mode-refused",
   ALLOWED_COMMANDS_FULL: "allowed-commands-full",
   ID_TAKEN: "id-taken",
+  UPLOAD_NOT_KEPT: "upload-not-kept",
 } as const;
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];

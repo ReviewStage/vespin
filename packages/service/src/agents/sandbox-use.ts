@@ -27,7 +27,7 @@ const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
 } as const;
 
-const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_LEASE_TTL, 2);
+const RUNNING_TURN_LEASE_TTL = Duration.times(SANDBOX_LEASE_TTL, 2);
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -104,7 +104,7 @@ export const touchRunningTurnSandbox = (
     );
 
     const until = Option.map(deadline, (at) =>
-      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_KEEP_UP)),
+      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_LEASE_TTL)),
     );
 
     yield* touchAgentSandbox(sandboxName, Option.getOrUndefined(until));

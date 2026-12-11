@@ -11,7 +11,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -26,7 +26,6 @@ import {
   type ChatAskQuiet,
   type ChatAskResolve,
   type ChatThreadAsk,
-  chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
   chatLineSettled,
@@ -120,7 +119,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
-import { keepPictureRead } from "../picture-query.js";
+import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
@@ -130,6 +129,7 @@ import {
   heldCallPart,
   useAgentApprovals,
   useApprovingSend,
+  useTurnAsks,
 } from "./agent-approvals.js";
 import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
@@ -182,6 +182,7 @@ import {
   ManagerAsksProvider,
   useChatAsks,
   useMessageResolve,
+  withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
@@ -614,7 +615,9 @@ function filesOf(
 
   const files = message.attachments.map((file) => {
     const id = crypto.randomUUID();
-    keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
+    else keepPictureRead(client, agentId, id, fileUrl(file));
 
     return { name: file.name, mediaType: file.mediaType, id };
   });
@@ -1000,27 +1003,6 @@ interface ManagerChatTabDoors {
   readonly onOpenTarget?: DelegationDoors["onOpenTarget"];
   readonly cards?: DelegationDoors["cards"];
   readonly threads?: AgentThreads | undefined;
-}
-
-function withThreadAsks(
-  asks: ManagerAsks | undefined,
-  thread: readonly InboxItem[] | undefined,
-  managerId: string,
-): ManagerAsks | undefined {
-  if (asks === undefined || thread === undefined || thread.length === 0) return asks;
-  const byMessage = new Map(asks.byMessage);
-
-  let moved = false;
-
-  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    const held = byMessage.get(message);
-
-    if (held !== undefined && held.revision >= item.revision) continue;
-    byMessage.set(message, item);
-    moved = true;
-  }
-
-  return moved ? { ...asks, byMessage } : asks;
 }
 
 function useManagerChatBox({
@@ -1500,7 +1482,7 @@ function ManagerChatTabBody({
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
-  const asks = approvals.asks;
+  const asks = useTurnAsks(approvals.asks, standing.working);
 
   const asked = useMessageAsked(agent.id);
 

@@ -262,6 +262,7 @@ import {
   type ManagerAsks,
   ManagerAsksProvider,
   useMessageResolve,
+  withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
@@ -1861,7 +1862,13 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadPage, readerId],
   );
 
-  const { manager, asks } = useManagerAsks(read.agentId, tasks, agents);
+  const { manager, asks: boardAsks } = useManagerAsks(read.agentId, tasks, agents);
+  const threadAsks = threadPage?.asks;
+
+  const asks = useMemo(
+    () => withThreadAsks(boardAsks, threadAsks, read.agentId),
+    [boardAsks, threadAsks, read.agentId],
+  );
 
   const { line: newLine } = useNewLine(
     entry.key,

@@ -14,15 +14,11 @@ import { type LateCatches, lateCatches } from "./late-catch.js";
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
-  republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
-  resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
-  releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
-  refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
-  nudgeQuietTasks: (now: number) => SweepRead<number>;
+  nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
 }
 
 interface SweepMonitor {
@@ -36,11 +32,7 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 }
 
 interface MaintenanceSweepAnswer {
-  republished: Swept<number>;
   keptUp: Swept<number>;
-  resumed: Swept<number>;
-  heldPushes: Swept<number>;
-  liveActivities: Swept<number>;
   awayHosts: Swept<number>;
   commandsAway: Swept<number>;
   attachmentBlobs: Swept<number>;
@@ -102,20 +94,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    republished: yield* counted("republishTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.republishTurns(now, late),
-    ),
     keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
       sweeps.keepSandboxesUp(now, late),
-    ),
-    resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.resumeWaitedTurns(now, late),
-    ),
-    heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
-      sweeps.releaseHeldPushes(now, late),
-    ),
-    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.ROW, (late) =>
-      sweeps.refreshLiveActivities(now, late),
     ),
     awayHosts: yield* counted("markAwayHosts", DUE_BASIS.ROW, (late) =>
       sweeps.markAwayHosts(now, late),
@@ -126,8 +106,8 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
       sweeps.purgeAttachmentBlobs(now, late),
     ),
-    quietTasks: yield* counted("nudgeQuietTasks", DUE_BASIS.NONE, () =>
-      sweeps.nudgeQuietTasks(now),
+    quietTasks: yield* counted("nudgeQuietTasks", DUE_BASIS.ROW, (late) =>
+      sweeps.nudgeQuietTasks(now, late),
     ),
   };
 });

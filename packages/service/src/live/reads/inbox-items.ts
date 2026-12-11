@@ -3,12 +3,18 @@ import { queryBuilder } from "@repo/database/core/query";
 import { chiefOfStaffOfAnother } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { TOPIC } from "@repo/database/sync/notification";
-import { attachmentSync, inboxItemSync, inboxMessageSync } from "@repo/database/sync/tables";
+import {
+  attachmentSync,
+  inboxItemReadSync,
+  inboxItemSync,
+  inboxMessageSync,
+} from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
 import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
-import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS } from "@repo/features/live-wire";
+import { ACCOUNT_INBOX_ITEMS, INBOX_RECENT, INBOX_THREADS } from "@repo/features/live-wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
@@ -19,6 +25,7 @@ import {
   accountItemsLiveStatements,
   accountItemsPageStatements,
   accountItemsThreadLost,
+  UNREAD_CARRIED,
 } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -30,16 +37,32 @@ import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 25;
 
+const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItemRead.itemId }];
+
 export function itemsReaderOf(params: {
   readonly userId: string;
   readonly settledSince: string;
+  readonly recent: string;
   readonly wordless: string;
 }): AccountItemsReader {
   return {
     userId: params.userId,
     settledSince: instantParam(params.settledSince),
+    unreadCarried:
+      params.recent === INBOX_RECENT.SERVED
+        ? UNREAD_CARRIED.WAITING_ON_READER
+        : UNREAD_CARRIED.NONE,
     wordless: params.wordless === WORDLESS_NOTES.SHOWN,
   };
+}
+
+export function itemsWindowFor(request: Request, now: number) {
+  const client = presentedClient(request.headers);
+  const recent = client !== undefined && client.apiVersion >= INBOX_RECENT.API_VERSION;
+
+  const window = recent ? INBOX_RECENT.WINDOW_MILLIS : ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
+
+  return { settledSince: String(now - window), recent: recent ? INBOX_RECENT.SERVED : "" };
 }
 
 const THREADS_PAGED = "1";
@@ -76,7 +99,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
     accountItemsLiveStatements(itemsReaderOf(params), instantParam(params.since)),
   serve: (_params, query, request) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
-      settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
+      ...itemsWindowFor(request, now),
       threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
       wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
     })),
@@ -92,7 +115,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
     whole: ITEM_GATES,
     anyTopic: [inboxMessageSync, attachmentSync],
     reach: ({ userId }) => readerAndWorkspaceTopics(userId),
-    own: { stamps: inboxItemSync, items: inboxItemSync },
+    own: { stamps: ITEM_MOVES, items: ITEM_MOVES },
     withheld: ({ userId }, moved) => {
       const items = withheldItems(userId, moved);
 

@@ -112,7 +112,7 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const agents = useAgentWindow(
     !failures || readerId === undefined
       ? undefined
-      : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
+      : { kind: AGENT_WINDOW.WORKING_FOR_MEMBER, workspaceId, userId: readerId },
   );
 
   const workspaceThreads = useMemo(() => {

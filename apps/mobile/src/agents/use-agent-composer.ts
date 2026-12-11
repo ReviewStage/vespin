@@ -27,6 +27,7 @@ import {
   type AgentAttachment,
   type AgentQueueChange,
   type AgentStatus,
+  inlineAttachmentsOf,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
@@ -693,7 +694,7 @@ export function useAgentComposer(
     const sent: Sent = {
       id: clientKey,
       words: held?.words ?? line.text,
-      pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
+      pictures: held?.pictures ?? inlineAttachmentsOf(line.attachments ?? []).map(heldPictureOf),
     };
 
     unsent(acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }), sent, edits);

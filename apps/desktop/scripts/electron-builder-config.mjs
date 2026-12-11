@@ -100,11 +100,17 @@ export function createElectronBuilderConfig(env = process.env) {
         to: path.basename(packageAssets.noticePath),
       },
       { from: packageAssets.host.lib, to: BUNDLED_HOST.libPath },
+      { from: packageAssets.host.smolvm, to: BUNDLED_HOST.smolvm.path },
     ],
     extraFiles: [
       { from: packageAssets.host.launcher, to: BUNDLED_HOST.launcherPath },
       { from: packageAssets.host.node, to: BUNDLED_HOST.nodePath },
       { from: packageAssets.host.plist, to: BUNDLED_HOST.plistPath },
+      {
+        from: packageAssets.host.smolvmLauncher,
+        to: BUNDLED_HOST.smolvmService.launcherPath,
+      },
+      { from: packageAssets.host.smolvmPlist, to: BUNDLED_HOST.smolvmService.plistPath },
     ],
     afterPack: assertPackagedApp,
     afterSign: notarizeElectronBuilderApp,
@@ -127,9 +133,11 @@ export function createElectronBuilderConfig(env = process.env) {
         ...NODE_PTY.binaries.map((binary) =>
           path.join("Contents", "Resources", NODE_PTY.folder, NODE_PTY.prebuilds, binary),
         ),
-        ...[BUNDLED_HOST.launcherPath, BUNDLED_HOST.nodePath].map((binary) =>
-          path.join("Contents", binary),
-        ),
+        ...[
+          BUNDLED_HOST.launcherPath,
+          BUNDLED_HOST.smolvmService.launcherPath,
+          BUNDLED_HOST.nodePath,
+        ].map((binary) => path.join("Contents", binary)),
       ],
       sign: (configuration) =>
         signElectronBuilderApp(

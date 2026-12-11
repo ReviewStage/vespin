@@ -66,6 +66,7 @@ import {
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
   type AllowedCommandsWriteAnswerView,
+  type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
@@ -157,6 +158,7 @@ import {
   type AgentRenameRequest,
   type AgentServersRequest,
   type AgentStartRequest,
+  type AttachmentUploadRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
@@ -165,6 +167,7 @@ import {
   agentRenameRequestSchema,
   agentServersRequestSchema,
   agentStartRequestOnWire,
+  attachmentUploadRequestSchema,
   type LocalAgentRefusal,
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
@@ -1164,6 +1167,16 @@ export class HostedAgentClient {
       { params: { id: agentId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );
+  }
+
+  attachmentUpload(
+    request: AttachmentUploadRequest,
+  ): Effect.Effect<AttachmentUploadAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(attachmentUploadRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.messages.attachmentUpload, admitted);
   }
 
   chatSend(

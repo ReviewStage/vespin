@@ -8,6 +8,7 @@
     "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/vespin-host.mjs --define:process.env.NODE_ENV='\"production\"' --define:process.env.APP_HOST_VERSION='\"'$npm_package_version'\"' --define:process.env.APP_HOST_SENTRY_DSN='\"'${SENTRY_DSN:-}'\"' --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && node --check dist/vespin-host.mjs && ../../scripts/assert-production-bundles.sh dist/vespin-host.mjs",
     "package": "tsx scripts/package.ts",
     "smoke": "pnpm run build && node dist/vespin-host.mjs version",
+    "smolvm": "tsx scripts/smolvm.ts",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

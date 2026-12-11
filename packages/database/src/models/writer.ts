@@ -90,7 +90,7 @@ import {
   Result,
   Schema,
 } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import {
@@ -127,6 +127,7 @@ import {
   writeManagerChatMessage,
 } from "./manager-chat-messages.js";
 import { COALESCED_LINE_SEPARATOR, noReceiptOfLine } from "./message-reads.js";
+import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import {
   type AwaitedTurn,
   awaitedTurn,
@@ -466,6 +467,7 @@ export interface StoreWriter {
   holdQueuedTurns(
     target: ConversationTarget,
     until: Date,
+    pickupWithinMs: number,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
   pushQueuedPickup(
     target: ConversationTarget,
@@ -1264,6 +1266,7 @@ const turnEnded = /* @__PURE__ */ Effect.fnUntraced(function* (
       ranMs: Math.max(0, settledAt.getTime() - (startedAt ?? queuedAt).getTime()),
       switchPending: context.switchPending,
     });
+    yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, context.target.conversationId);
   }
 
   const open = yield* journalRow(context, event.turnId);
@@ -2270,43 +2273,41 @@ function recordedLine(
   },
   kept: boolean,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    recordedWithinExpiry(
-      client.withTransaction(
-        Effect.gen(function* () {
-          yield* releaseDispatchClaim(target.conversationId, claimed.claim);
+  return recordedWithinExpiry(
+    transactionArmingDueChecks(
+      Effect.gen(function* () {
+        yield* releaseDispatchClaim(target.conversationId, claimed.claim);
 
-          if (kept) return;
+        if (kept) return;
 
-          if (claimed.adopted !== undefined) {
-            yield* releaseCallerLines({
-              conversationId: target.conversationId,
-              ids: claimed.adopted,
-            });
-          } else {
-            const removed = yield* withdrawUntakenLine({
-              conversationId: target.conversationId,
-              id: claimed.id,
-              now: yield* DateTime.nowAsDate,
-            });
+        if (claimed.adopted !== undefined) {
+          yield* releaseCallerLines({
+            conversationId: target.conversationId,
+            ids: claimed.adopted,
+          });
+        } else {
+          const removed = yield* withdrawUntakenLine({
+            conversationId: target.conversationId,
+            id: claimed.id,
+            now: yield* DateTime.nowAsDate,
+          });
 
-            if (removed.length > 0)
-              yield* markLineWithdrawn({ conversationId: target.conversationId });
-          }
+          if (removed.length > 0)
+            yield* markLineWithdrawn({ conversationId: target.conversationId });
+        }
 
-          if (claimed.chat !== undefined) {
-            yield* deleteDroppedManagerChat(claimed.chat.userId, claimed.chat.agentId, {
-              turnIds: [],
-              lineIds: [claimed.id],
-              lineKeys: [],
-            });
-          }
+        if (claimed.chat !== undefined) {
+          yield* deleteDroppedManagerChat(claimed.chat.userId, claimed.chat.agentId, {
+            turnIds: [],
+            lineIds: [claimed.id],
+            lineKeys: [],
+          });
+        }
 
-          if (claimed.queuedTurnId !== undefined) {
-            yield* dropAwaitingNothing(target, [claimed.queuedTurnId]);
-          }
-        }),
-      ),
+        if (claimed.queuedTurnId !== undefined) {
+          yield* dropAwaitingNothing(target, [claimed.queuedTurnId]);
+        }
+      }),
     ),
   );
 }
@@ -2626,27 +2627,25 @@ function recordedResend(
   },
   taken: boolean,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    recordedWithinExpiry(
-      client.withTransaction(
-        Effect.gen(function* () {
-          yield* releaseDispatchClaim(target.conversationId, claimed.claim);
+  return recordedWithinExpiry(
+    transactionArmingDueChecks(
+      Effect.gen(function* () {
+        yield* releaseDispatchClaim(target.conversationId, claimed.claim);
 
-          if (taken) return;
-          yield* placeAwaitingLine({
-            conversationId: target.conversationId,
-            id,
-            place: claimed.was.place,
-          });
-          yield* awaitTurn(target.conversationId, [id], claimed.was.awaitsTurnId);
+        if (taken) return;
+        yield* placeAwaitingLine({
+          conversationId: target.conversationId,
+          id,
+          place: claimed.was.place,
+        });
+        yield* awaitTurn(target.conversationId, [id], claimed.was.awaitsTurnId);
 
-          if (claimed.queuedTurnId !== undefined) {
-            yield* dropAwaitingNothing(target, [claimed.queuedTurnId]);
-          }
+        if (claimed.queuedTurnId !== undefined) {
+          yield* dropAwaitingNothing(target, [claimed.queuedTurnId]);
+        }
 
-          yield* markLineWithdrawn({ conversationId: target.conversationId });
-        }),
-      ),
+        yield* markLineWithdrawn({ conversationId: target.conversationId });
+      }),
     ),
   );
 }
@@ -3017,9 +3016,9 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       underConversation(target, (context) =>
         Effect.map(holdTurn(context.target, hold), Result.succeed),
       ),
-    holdQueuedTurns: (target, until) =>
+    holdQueuedTurns: (target, until, pickupWithinMs) =>
       underConversation(target, (context) =>
-        Effect.map(holdQueuedTurns(context.target, until), Result.succeed),
+        Effect.map(holdQueuedTurns(context.target, until, pickupWithinMs), Result.succeed),
       ),
     pushQueuedPickup: (target, withinMs) =>
       underConversation(target, (context) =>

@@ -602,7 +602,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
         },
       ),
     ],
-    { unread: true },
+    { unread: true, fromMessage: fromManagerChat(MANAGER_ASKED.INVITES) },
   ),
   item(2, AGENT.INVITES, "preview-migration", "Run the memberships migration on preview?", [
     agentSaid(

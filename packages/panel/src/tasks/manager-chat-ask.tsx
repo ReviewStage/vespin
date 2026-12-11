@@ -10,6 +10,7 @@ import {
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
+  chatAsksByMessage,
   chatSetAsideAsk,
   chatThreadAsk,
   managerAskMessage,
@@ -81,6 +82,27 @@ export function useMessageResolve(messageId: string): MenuAction | undefined {
 
 export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
+}
+
+export function withThreadAsks(
+  asks: ManagerAsks | undefined,
+  thread: readonly InboxItem[] | undefined,
+  managerId: string,
+): ManagerAsks | undefined {
+  if (asks === undefined || thread === undefined || thread.length === 0) return asks;
+  const byMessage = new Map(asks.byMessage);
+
+  let moved = false;
+
+  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
+    const held = byMessage.get(message);
+
+    if (held !== undefined && held.revision >= item.revision) continue;
+    byMessage.set(message, item);
+    moved = true;
+  }
+
+  return moved ? { ...asks, byMessage } : asks;
 }
 
 const NO_IDS: readonly string[] = [];

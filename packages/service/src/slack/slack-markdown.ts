@@ -8,8 +8,14 @@ const CUT_MARK = "…";
 
 const WEB_LINK = /^https?:\/\//iu;
 
+const SLACK_CONTROL = /<([!@#][^<>]*)>/gu;
+
 export function slackClipped(words: string, bound: number): string {
   return words.length <= bound ? words : `${words.slice(0, bound - CUT_MARK.length)}${CUT_MARK}`;
+}
+
+export function slackControlsPlain(text: string): string {
+  return text.replaceAll(SLACK_CONTROL, "$1");
 }
 
 function withPlainMentions(markdown: string): string {
