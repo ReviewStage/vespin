@@ -2435,6 +2435,7 @@ function RowBody({
         </View>
       );
     }
+
     case TRANSCRIPT_ITEM.CALL_MARK:
       return (
         <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
