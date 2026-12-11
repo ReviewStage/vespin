@@ -1,5 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { FAILURE_KIND } from "@repo/features/shown-failure";
+import {
+  FAILURE_KIND,
+  refusedAnswer,
+  type WriteFailure,
+  writeFailureReport,
+} from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS, offlineRefusedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -8,7 +13,7 @@ import {
   type LiveMark,
   selectLiveMark,
 } from "@repo/host/app-state-reads";
-import { actRefusalSentence } from "@repo/host/contract";
+import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
 import {
   BUZZ,
   type Buzz,
@@ -29,7 +34,6 @@ import { reportShownFailure } from "./crash-reports.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { type InPlace, saidInPlace } from "./refusal-place.js";
-import { refusedAnswer, type WriteFailure, writeFailureReport } from "./write-failure.js";
 
 interface WriteSaying<Answer> {
   readonly refused?: ((answer: Answer) => string | undefined) | undefined;
@@ -218,7 +222,12 @@ export function useWrite(): Write {
             const retry = saying.retry !== undefined && saying.retry !== false;
 
             if (sentence !== undefined) {
-              return failed(sentence, { cause, kind: FAILURE_KIND.REFUSED }, retry);
+              const refusal = {
+                cause: actRefusalFacts(cause) ?? cause,
+                kind: FAILURE_KIND.REFUSED,
+              };
+
+              return failed(sentence, refusal, retry);
             }
 
             console.error("Failed to write.", cause);

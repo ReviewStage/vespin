@@ -1,15 +1,15 @@
-import { ACCOUNT_STATUS } from "@repo/credentials";
+import { expect, it } from "vitest";
 import {
   FAILURE_KIND,
+  refusedAnswer,
   type ShownFailureSentry,
   sendShownFailure,
-} from "@repo/features/shown-failure";
-import { expect, it } from "vitest";
-import { refusedAnswer, writeFailureReport } from "./write-failure.js";
+  writeFailureReport,
+} from "./shown-failure.js";
 
 const SIGNED_IN = {
   network: { online: true },
-  account: { status: ACCOUNT_STATUS.SIGNED_IN },
+  account: { status: "signed-in" },
 } as const;
 
 it("reports a write iOS showed as failed with the shared words: an unanswered one as an error line and an issue, a refused answer as a warning line naming only its failure", () => {
