@@ -12,13 +12,6 @@ const SET_TARGET_HOME = "-H";
 
 const SUDO_SET_NAMES: ReadonlySet<string> = new Set(["HOME", "USER", "LOGNAME"]);
 
-export const SUDO_IDENTITY = {
-  PRESERVED: "preserved",
-  FROM_TARGET: "from-target",
-} as const;
-
-export type SudoIdentity = (typeof SUDO_IDENTITY)[keyof typeof SUDO_IDENTITY];
-
 export type CommandEnv = Readonly<Record<string, string>>;
 
 export function shellWord(word: string): string {
@@ -39,30 +32,22 @@ function envKept(env: CommandEnv | undefined): readonly string[] {
   return names.length === 0 ? [] : [`${PRESERVE_ENV}${names.join(",")}`];
 }
 
-export function outerEnv(
-  ask: DetachedCommandAsk,
-  identity: SudoIdentity = SUDO_IDENTITY.PRESERVED,
-): CommandEnv | undefined {
-  if (ask.env === undefined || !("user" in ask) || identity === SUDO_IDENTITY.PRESERVED) {
-    return ask.env;
-  }
+export function outerEnv(ask: DetachedCommandAsk): CommandEnv | undefined {
+  if (ask.env === undefined || !("user" in ask)) return ask.env;
 
   return Object.fromEntries(Object.entries(ask.env).filter(([name]) => !SUDO_SET_NAMES.has(name)));
 }
 
-export function commandWords(
-  ask: DetachedCommandAsk,
-  identity: SudoIdentity = SUDO_IDENTITY.PRESERVED,
-): readonly string[] {
+export function commandWords(ask: DetachedCommandAsk): readonly string[] {
   const target = [ask.command, ...ask.args];
 
   if ("user" in ask) {
     return [
       SUDO,
-      ...(identity === SUDO_IDENTITY.FROM_TARGET ? [SET_TARGET_HOME] : []),
+      SET_TARGET_HOME,
       "-u",
       ask.user,
-      ...envKept(outerEnv(ask, identity)),
+      ...envKept(outerEnv(ask)),
       "--",
       ...inFolder(ask.cwd ?? `/home/${ask.user}`),
       ...target,
