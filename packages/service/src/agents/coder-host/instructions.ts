@@ -296,8 +296,8 @@ export function coderInstructions(
   wakesOff: readonly GitHubWake[] = [],
 ): string {
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
-  const publishes = repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
+  const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
@@ -309,7 +309,11 @@ export function coderInstructions(
     brief === AGENT_BRIEF.DESCRIPTION ? "" : ` (read it first with \`${AGENT_TOOL.READ_TASK}\`)`;
 
   const lines = [
-    `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
+    ...(chats
+      ? []
+      : [
+          `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
+        ]),
     repository === null
       ? `You work in no repository. Your folder is \`${machine.checkoutPath}\`; ${shell} starts there.`
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
@@ -340,7 +344,11 @@ export function coderInstructions(
           `Record a decision you made, or a question left open with the assumption you go on, in the task's description with \`${EDIT_DESCRIPTION_TOOL.name}\`${read}.`,
         ]
       : []),
-    `Save screenshots under \`${machine.sharedFiles}/\` and show them with \`${AGENT_TOOL.SHOW_MEDIA}\`${chats ? ", which draws them in your chat as a message of their own" : ""}.`,
+    ...(chats
+      ? []
+      : [
+          `Save screenshots under \`${machine.sharedFiles}/\` and show them with \`${AGENT_TOOL.SHOW_MEDIA}\`.`,
+        ]),
     ...(ownTask === undefined
       ? []
       : statusLines(publishes, {
@@ -395,7 +403,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 
   return [
     `You keep your member's Inbox in order: when asked to rank it, or when its open asks changed since your last ranking, read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`, most pressing first, each with a tier and a few words on why.`,
-    `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, ask them in a thread of your own (\`${AGENT_TOOL.POST_THREAD}\`), which lands back in their Inbox.`,
+    `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\`, which lands back in their Inbox.`,
   ];
 }
 
@@ -404,24 +412,21 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, leaving \`model\` and \`effort\` out so it runs on your own model, which already runs on the member's credentials, unless the member asked for a model or an effort, or their instructions or memory name one (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`,
     ...managerRepositoryLines(place),
-    `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
-    `When you create a task, start an agent, or make a Manager because of a member's message, pass that message's id as \`fromMessage\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
     ...(asks
       ? [
           `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,
-          `An ask you send carries everything its reader needs to answer: the pictures, the facts, and the choice, never a pointer to another task, agent, or description. To show an agent's pictures, ask it for the ids \`${AGENT_TOOL.SHOW_MEDIA}\` answered and draw each in the text as \`![alt](<id> "caption")\`, and a description's picture by the address \`${AGENT_TOOL.READ_TASK}\` writes it at.`,
+          `An ask you send carries everything its reader needs to answer: the pictures, the facts, and the choice, never a pointer to another task, agent, or description.`,
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
-    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. A plain acknowledgment with nothing to add stays a \`${AGENT_TOOL.REACT_CHAT}\` reaction.`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done.`,
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
-    `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
     ...chiefOfStaffLines(place),
     ...managerInstructionsBlock(place.instructions),
   ].join("\n");

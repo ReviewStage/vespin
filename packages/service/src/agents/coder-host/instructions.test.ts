@@ -16,6 +16,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
@@ -166,6 +167,104 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(yield* renderFor(customizedTemplate)).toContain(
           "<instructions>\nOwn billing APIs.\n</instructions>",
         );
+      }),
+  );
+
+  it.effect(
+    "Managers skip coder-only publish/intro/screenshot lines and duplicated tool-parameter prose while keeping behavioral rules",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        const task = yield* startTask(userId, { name: "Cleanup" });
+
+        const chiefId = Option.getOrThrow(
+          yield* ensureChiefOfStaff(
+            { userId, workspaceId },
+            {
+              model: "anthropic/claude-opus-5.5",
+              effort: "medium",
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+            },
+          ),
+        );
+
+        const chief = Option.getOrThrow(yield* readAgent(userId, chiefId));
+
+        const manager = Option.getOrThrow(
+          yield* createAgent(userId, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            title: "Product",
+            kind: AGENT_KIND.MANAGER,
+            model: "anthropic/claude-opus-5.5",
+            effort: "medium",
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            repository: "acme/app",
+            descriptionSnapshot: null,
+            prompt: null,
+          }),
+        ).agent;
+
+        const coder = Option.getOrThrow(
+          yield* createAgent(userId, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "medium",
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            repository: "acme/app",
+            descriptionSnapshot: "# Cleanup\n",
+            prompt: null,
+          }),
+        ).agent;
+
+        const render = (agent: typeof manager) =>
+          Effect.map(standingOfAgent(Option.some(agent)), (standing) =>
+            agentCoderInstructions(agent, {
+              authorship: undefined,
+              workspace: "acme",
+              developerName: "Dean",
+              standing,
+              harness: RUNNER_HARNESS.CLAUDE_CODE,
+            }),
+          );
+
+        const managerText = yield* render(manager);
+        const chiefText = yield* render(chief);
+        const coderText = yield* render(coder);
+
+        expect(managerText).not.toContain(
+          "where the developer works through a task with coding agents",
+        );
+        expect(managerText).not.toContain("Work on a branch named");
+        expect(managerText).not.toContain(AGENT_TOOL.OPEN_PULL_REQUEST);
+        expect(managerText).not.toContain("Save screenshots under");
+        expect(managerText).not.toContain("leaving `model` and `effort` out");
+        expect(managerText).not.toContain("A task you make is yours");
+        expect(managerText).not.toContain("`fromMessage`");
+        expect(managerText).not.toContain("To show an agent's pictures");
+        expect(managerText).not.toContain(AGENT_TOOL.REACT_CHAT);
+        expect(managerText).not.toContain('`scope: "manager"`');
+
+        expect(managerText).toContain("Only message me when it's worth my time.");
+        expect(managerText).toContain("When I message you, answer me first, before the work.");
+        expect(managerText).toContain("with Linear's hygiene");
+        expect(managerText).toContain("Open each brief with \"You're an agent started by");
+        expect(managerText).toContain(
+          "Only a message, an automation, or a wakeup starts your turn",
+        );
+
+        expect(chiefText).toContain(
+          `send them a \`${AGENT_TOOL.SEND_TO_USER}\` message with an \`ask\``,
+        );
+        expect(chiefText).not.toContain(AGENT_TOOL.POST_THREAD);
+
+        expect(coderText).toContain("where the developer works through a task with coding agents");
+        expect(coderText).toContain("Work on a branch named");
+        expect(coderText).toContain("Save screenshots under");
       }),
   );
 });
