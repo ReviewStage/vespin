@@ -34,6 +34,7 @@ import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { USER_ROLE } from "../../admin/admin-access.js";
@@ -494,7 +495,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Start on a Mac that runs VMs is placed on the host provider there with no experiment, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs, while a Mac that has not reported whether it runs VMs, or reports it cannot, starts a folder agent there",
+    "a Start on a Mac that runs VMs is placed on the host provider there with no experiment, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs, while a Mac that has not reported whether it runs VMs, or reports it cannot, starts a folder agent there whose conversation says why once",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -522,38 +523,85 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
         });
 
+        const conversationOf = (conversationId: string) =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+
+            const rows = yield* db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, conversationId));
+
+            return {
+              notices: rows.flatMap((row) =>
+                row.parts.flatMap((part) =>
+                  part.type === FOLDER_FALLBACK_PART && "data" in part ? [part.data] : [],
+                ),
+              ),
+              namesMac: /Studio|Laptop|Server/u.test(JSON.stringify(rows)),
+            };
+          });
+
         const placedOn = (deviceId: string, model?: string) =>
           Effect.gen(function* () {
             const ask = yield* promptAsk(owner, workspaceId);
 
-            const started = yield* startAgent(agentSessions, owner, {
+            const start = startAgent(agentSessions, owner, {
               ...ask,
               choice: model === undefined ? undefined : { model, effort: "high" },
               runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
             }).pipe(Effect.provide(services));
 
+            const started = yield* start;
+            yield* start;
             const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
             const routing = Option.getOrThrow(yield* readAgentRouting(owner, started.agent.id));
 
-            return [agent.deviceId, agent.sandboxProvider, routing.payer];
+            return {
+              placed: [agent.deviceId, agent.sandboxProvider, routing.payer],
+              ...(yield* conversationOf(agent.conversationId)),
+            };
           });
 
-        assert.deepEqual(yield* placedOn(runsVms), [
-          runsVms,
-          SANDBOX_PROVIDER.HOST,
-          AGENT_PAYER.API_KEY,
-        ]);
+        const inVm = yield* placedOn(runsVms);
+        const unreportedFolder = yield* placedOn(unreported);
+        const noKvmFolder = yield* placedOn(noKvm);
+
+        assert.deepEqual(inVm, {
+          placed: [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
+          notices: [],
+          namesMac: false,
+        });
         assert.deepEqual(
-          yield* placedOn(runsVms, API_KEY_ONLY_MODEL),
+          (yield* placedOn(runsVms, API_KEY_ONLY_MODEL)).placed,
           [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
           "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
         );
         assert.deepEqual(
-          [(yield* placedOn(unreported)).slice(0, 2), (yield* placedOn(noKvm)).slice(0, 2)],
+          [unreportedFolder, noKvmFolder].map(({ placed, notices, namesMac }) => [
+            placed.slice(0, 2),
+            notices,
+            namesMac,
+          ]),
           [
-            [unreported, null],
-            [noKvm, null],
+            [
+              [unreported, null],
+              [{ ownerId: owner, deviceId: unreported, vmsUnavailable: null }],
+              false,
+            ],
+            [
+              [noKvm, null],
+              [
+                {
+                  ownerId: owner,
+                  deviceId: noKvm,
+                  vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+                },
+              ],
+              false,
+            ],
           ],
+          "each folder agent's conversation holds the reason once, though its Start was sent twice, and names no Mac, so no reader of it, a teammate included, is handed the Mac's name",
         );
       }),
   );

@@ -4,6 +4,8 @@ export * from "./compacted.js";
 
 export * from "./connection-lost.js";
 
+export * from "./folder-fallback.js";
+
 export * from "./goal.js";
 
 export * from "./session-cleared.js";
