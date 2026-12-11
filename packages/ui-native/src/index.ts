@@ -193,6 +193,8 @@ export {
   MentionFoot,
 } from "./document-page.js";
 
+export { EditHistorySheet } from "./edit-history-sheet.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -737,6 +739,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type EditedMessage,
   GAP_STANDING,
   type GapReads,
   type GapStanding,

@@ -22,6 +22,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
@@ -272,12 +273,34 @@ const decodeRpc = Schema.decodeUnknownSync(
   ),
 );
 
+const GOOGLE_ASKS = new Map([
+  [
+    "send_message",
+    {
+      message: "Send an email to **sam@example.com**, outside your organization?",
+      title: "Allow Vespin to send this email?",
+      choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+    },
+  ],
+  [
+    "get_thread",
+    {
+      message: "This agent wants to read **Invoice** from an external user.",
+      title: "Allow Vespin to use get_thread?",
+      choices: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "DENY_ONCE"],
+    },
+  ],
+]);
+
 function googleAnswer(params: typeof GoogleParamsSchema.Type) {
   const meta = JSON.stringify(params._meta ?? {});
+  const asks = GOOGLE_ASKS.get(params.name ?? "");
 
   if (!meta.includes('"elicitation":{"form":{}}')) {
     return { error: { code: -32021, message: "MissingRequiredClientCapability" } };
   }
+
+  if (asks === undefined) return { error: { code: -32602, message: "Unknown tool" } };
 
   if (params.requestState === undefined) {
     return {
@@ -289,16 +312,11 @@ function googleAnswer(params: typeof GoogleParamsSchema.Type) {
             method: "elicitation/create",
             params: {
               mode: "form",
-              message: "Send an email to **sam@example.com**, outside your organization?",
+              message: asks.message,
               requestedSchema: {
                 type: "object",
                 properties: {
-                  approval_choice: {
-                    type: "string",
-                    title: "Allow Vespin to send this email?",
-                    enum: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
-                    enumNames: ["Allow once", "Always allow", "Deny"],
-                  },
+                  approval_choice: { type: "string", title: asks.title, enum: asks.choices },
                 },
               },
             },
@@ -310,10 +328,15 @@ function googleAnswer(params: typeof GoogleParamsSchema.Type) {
 
   const allowed =
     params.requestState === SEND_STATE &&
-    JSON.stringify(params.inputResponses) ===
-      JSON.stringify({
-        approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
-      });
+    asks.choices
+      .filter((choice) => choice !== "DENY_ONCE")
+      .some(
+        (choice) =>
+          JSON.stringify(params.inputResponses) ===
+          JSON.stringify({
+            approval_choice: { action: "accept", content: { approval_choice: choice } },
+          }),
+      );
 
   return {
     result: allowed
@@ -339,6 +362,7 @@ const TOOLS_PAGE = {
       inputSchema: { type: "object" },
       outputSchema: { type: "object", properties: { id: { type: "string" } } },
     },
+    { name: "get_thread", inputSchema: { type: "object" } },
   ],
 };
 
@@ -398,6 +422,20 @@ function askedOf(member: { readonly userId: string; readonly agentId: string }) 
 
     return assert.fail("Google's confirmation never reached the agent's approvals");
   });
+}
+
+const decodeReplay = Schema.decodeUnknownSync(
+  Schema.Struct({
+    inputResponses: Schema.Struct({
+      approval_choice: Schema.Struct({
+        content: Schema.Struct({ approval_choice: Schema.String }),
+      }),
+    }),
+  }),
+);
+
+function replayedChoice(calls: readonly unknown[]): string {
+  return decodeReplay(calls[1]).inputResponses.approval_choice.content.approval_choice;
 }
 
 const sendInput = { to: ["sam@example.com"], subject: "Invitations are live" };
@@ -601,7 +639,38 @@ it.layer(SUITE)("the integrations' door", (it) => {
         yield* TestClock.adjust(Duration.seconds(1));
 
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
-        assert.equal(calls.length, 2);
+        assert.equal(replayedChoice(calls), "ALLOW_ONCE");
+      }),
+  );
+
+  it.effect(
+    "a Gmail read Google holds offers Google's own per-sender Always allow and hands that choice back to Google",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: unknown[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "get_thread", { id: "t1" }).pipe(
+            Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        const [ask] = yield* askedOf(member);
+        assert.ok(ask !== undefined && alwaysAllowOf(ask.ask) === ALWAYS_ALLOW.SENDERS);
+
+        yield* answerApproval({
+          userId: member.userId,
+          agentId: member.agentId,
+          approvalId: ask.id,
+          status: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+          at: yield* DateTime.nowAsDate,
+        });
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
+        assert.equal(replayedChoice(calls), "ALLOW_OWNER_ALWAYS");
       }),
   );
 

@@ -2,6 +2,7 @@ import { LIVE_COUNT, liveKeysBound, liveKeysIn } from "@repo/database/core/live-
 import {
   Database,
   type DatabaseServices,
+  inTransaction,
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
@@ -19,10 +20,15 @@ import {
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
+  dropInboxMessageVersion,
+  keepInboxMessageVersions,
+} from "@repo/database/models/inbox-message-versions";
+import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -92,11 +98,13 @@ import {
   type InboxItem,
   type InboxItemHome,
   type InboxMessage,
+  type InboxSlackAuthor,
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
   inboxFileOfRow,
   inboxReadAskSchema,
+  inboxSlackAuthorSchema,
   knownAsk,
   standingAsk,
   statusesMovingTo,
@@ -257,6 +265,7 @@ const MESSAGE = {
   answers: qualified(inboxMessage, inboxMessage.answers),
   addresseeId: qualified(inboxMessage, inboxMessage.addresseeId),
   clientKey: qualified(inboxMessage, inboxMessage.clientKey),
+  slackAuthor: qualified(inboxMessage, inboxMessage.slackAuthor),
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
@@ -317,7 +326,7 @@ function ownClientKey(readerId: string): SQL<string | null> {
 }
 
 function messagesOf(source: SQL, readerId: string): SQL<unknown> {
-  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
+  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
@@ -467,6 +476,7 @@ const MessageRowSchema = Schema.Struct({
   addresseeId: Schema.NullOr(Schema.String),
   addresseeName: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(Schema.NullOr(inboxSlackAuthorSchema)),
   createdAt: Schema.Number,
 });
 
@@ -483,6 +493,9 @@ function storedMessage(
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
+    ...(row.slackAuthor === undefined || row.slackAuthor === null
+      ? undefined
+      : { slackAuthor: row.slackAuthor }),
     text: row.text,
     ...(row.files.length === 0
       ? undefined
@@ -627,6 +640,7 @@ const MessageWriteSchema = Schema.Struct({
   answers: Schema.NullOr(inboxAnswersSchema),
   addresseeId: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
+  slackAuthor: Schema.optionalKey(inboxSlackAuthorSchema),
   now: Schema.Date,
 });
 
@@ -887,6 +901,34 @@ const findOpenAsk = SqlSchema.findOneOption({
         ),
     ),
 });
+
+const findOpenSetupAsks = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, key: Schema.String }),
+  Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  execute: ({ userId, key }) =>
+    Database.use((db) =>
+      db
+        .select({ itemId: inboxItem.id, askId: inboxMessage.id })
+        .from(inboxItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, inboxItem.openAskMessageId))
+        .where(
+          and(
+            sql`${WAITS_ON} = ${userId}`,
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            ASK_KEPT_OPEN,
+            sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,
+            sql`${inboxMessage.ask} ->> 'key' = ${key}`,
+          ),
+        ),
+    ),
+});
+
+export function readOpenSetupAsks(
+  userId: string,
+  key: string,
+): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
+  return findOpenSetupAsks({ userId, key });
+}
 
 const findAnsweringMessage = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, clientKey: Schema.String }),
@@ -1766,6 +1808,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         addresseeId: sql<LiveMessageRow["addresseeId"]>`${MESSAGE.addresseeId}`,
         addresseeName: ADDRESSEE_NAME,
         clientKey: ownClientKey(readerId),
+        slackAuthor: sql<LiveMessageRow["slackAuthor"]>`${MESSAGE.slackAuthor}`,
       },
       instants: { createdAt: sql<Date>`${MESSAGE.createdAt}` },
     },
@@ -3224,6 +3267,13 @@ function keepWithdrawChat(
   });
 }
 
+function quietTaskArmedAfter(written: Option.Option<Pick<InboxItem, "agentId">>) {
+  return Option.match(written, {
+    onNone: () => Effect.void,
+    onSome: (item) => quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, item.agentId),
+  });
+}
+
 export function closeInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
@@ -3679,7 +3729,7 @@ export function closeInboxItemAsMember(
         files,
         id: note.id,
         kept: note.kept === true,
-      }),
+      }).pipe(Effect.tap((closed) => quietTaskArmedAfter(closed))),
     ),
   );
 }
@@ -3848,6 +3898,7 @@ interface AnswerWrite {
   readonly answers: InboxAnswers;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 interface MemberMessageWrite {
@@ -3859,6 +3910,7 @@ interface MemberMessageWrite {
   readonly answers: InboxAnswers | null;
   readonly now: Date;
   readonly id?: string | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
 }
 
 function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
@@ -3881,6 +3933,7 @@ function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean>
       answers: write.answers,
       addresseeId: null,
       clientKey: write.clientKey,
+      ...(write.slackAuthor === undefined ? undefined : { slackAuthor: write.slackAuthor }),
       now,
     });
 
@@ -3947,7 +4000,7 @@ export function acknowledgeInboxItem(
         }));
       }),
     ),
-  );
+  ).pipe(Effect.tap((nodded) => quietTaskArmedAfter(nodded)));
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -3960,6 +4013,8 @@ export const INBOX_ASK_ANSWER = {
 type InboxAskAnswer = (typeof INBOX_ASK_ANSWER)[keyof typeof INBOX_ASK_ANSWER];
 
 const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread.";
+
+export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
 
 interface InboxAskAnswered {
   readonly item: InboxItem;
@@ -3978,11 +4033,15 @@ export function answerInboxAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
+  refusalOf: InboxAnswerRefusal = inboxAnswersRefusal,
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files),
+      answerAsk(userId, itemId, sent, files, refusalOf).pipe(
+        Effect.tap((answered) => quietTaskArmedAfter(Option.map(answered, (each) => each.item))),
+      ),
     ),
   );
 }
@@ -4029,8 +4088,10 @@ function answerAsk(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly id?: string | undefined;
+    readonly slackAuthor?: InboxSlackAuthor | undefined;
   },
   files: readonly MessageFile[],
+  refusalOf: InboxAnswerRefusal,
 ): InboxStoreEffect<Option.Option<InboxAskAnswered>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -4080,7 +4141,7 @@ function answerAsk(
         const refusal =
           ask === undefined
             ? "The ask is one this version does not know."
-            : inboxAnswersRefusal(ask, sent.answers, sent.text, sent.files ?? []);
+            : refusalOf(ask, sent.answers, sent.text, sent.files ?? []);
 
         if (refusal !== undefined) return standing(INBOX_ASK_ANSWER.REFUSED, refusal);
         const now = yield* DateTime.nowAsDate;
@@ -4106,6 +4167,7 @@ function answerAsk(
           answers: sent.answers,
           now,
           id: sent.id,
+          slackAuthor: sent.slackAuthor,
         });
         const item = yield* itemAsWritten(userId, itemId, userId);
 
@@ -4285,6 +4347,7 @@ const findOwnMessage = SqlSchema.findOneOption({
             eq(inboxMessage.id, messageId),
             eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
             eq(inboxMessage.userId, userId),
+            isNull(inboxMessage.slackAuthor),
             eq(inboxItem.agentId, agentId),
             itemVisibleTo(userId),
           ),
@@ -4374,7 +4437,8 @@ const writeMessageEdit = SqlSchema.void({
     ),
 });
 
-const undoMessageEdit = SqlSchema.void({
+const undoMessageEdit = SqlSchema.findAll({
+  Result: Schema.Struct({ id: Schema.String }),
   Request: Schema.Struct({
     messageId: Schema.String,
     edit: MessageEditSchema,
@@ -4386,7 +4450,8 @@ const undoMessageEdit = SqlSchema.void({
       db
         .update(inboxMessage)
         .set({ ...edit, editedAt })
-        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone))),
+        .where(and(eq(inboxMessage.id, messageId), eq(inboxMessage.editedAt, undone)))
+        .returning({ id: inboxMessage.id }),
     ),
 });
 
@@ -4475,6 +4540,7 @@ export function editInboxMessage(
 
         const after = { text, answers: repicked ? answers : row.answers };
 
+        yield* keepInboxMessageVersions(eq(inboxMessage.id, messageId), after.text, now);
         yield* writeMessageEdit({ messageId, edit: after, editedAt: now });
 
         return Option.some({
@@ -4499,7 +4565,11 @@ export function undoInboxMessageEdit(edited: InboxMessageEdited): InboxStoreEffe
   const { messageId, before, editedAt: undone } = edited;
   const { editedAt, ...edit } = before;
 
-  return undoMessageEdit({ messageId, edit, editedAt, undone });
+  return inTransaction(
+    Effect.flatMap(undoMessageEdit({ messageId, edit, editedAt, undone }), (undid) =>
+      undid.length === 0 ? Effect.void : dropInboxMessageVersion({ messageId, replacedAt: undone }),
+    ),
+  );
 }
 
 function wroteMessage(
@@ -5101,6 +5171,28 @@ export function inboxItemWaitsOnOf(
   itemId: string,
 ): InboxStoreEffect<Option.Option<{ readonly waitsOn: string; readonly owner: string }>> {
   return findItemWaitsOnOf(itemId);
+}
+
+const findOpenTaskThreadOwners = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (taskId) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ userId: inboxItem.userId })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.taskId, taskId),
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            isNull(inboxItem.addresseeId),
+          ),
+        ),
+    ),
+});
+
+export function openTaskThreadOwners(taskId: string): InboxStoreEffect<readonly string[]> {
+  return Effect.map(findOpenTaskThreadOwners(taskId), (rows) => rows.map((row) => row.userId));
 }
 
 export function inboxItemWaitsOn(itemId: string): InboxStoreEffect<Option.Option<string>> {

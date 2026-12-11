@@ -237,6 +237,14 @@ const {
   ...PULL_REQUEST_WRITE_VIEW_RENAMES
 } = AGENT_NOT_FOUND_RENAMES;
 
+const {
+  [HOSTED_API_ERROR.LOCAL_AGENT_REFUSED]: _rewindMacAway,
+  [HOSTED_API_ERROR.DEVICE_REMOVED]: _rewindMacRemoved,
+  ...REWIND_RENAMES
+} = AGENT_NOT_FOUND_RENAMES;
+
+export const AGENT_REWIND_RENAMES = REWIND_RENAMES;
+
 const AGENT_PAGE_CALLS = {
   agents: {
     read: agentsContract.read,
@@ -711,6 +719,10 @@ const agentMessageAnswerViewSchema = answerView(messagesContract.send);
 
 export type AgentMessageAnswerView = typeof agentMessageAnswerViewSchema.Type;
 
+export const attachmentUploadAnswerViewSchema = answerView(messagesContract.attachmentUpload);
+
+export type AttachmentUploadAnswerView = typeof attachmentUploadAnswerViewSchema.Type;
+
 export const agentChatSendAnswerViewSchema = answerView(messagesContract.chatSend);
 
 export type AgentChatSendAnswerView = typeof agentChatSendAnswerViewSchema.Type;
@@ -772,6 +784,15 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
 
 export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+
+export const managerChatVersionsParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+
+export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 

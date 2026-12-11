@@ -146,12 +146,12 @@ export function managerChatUnread(
   );
 }
 
-export interface PinnedManager<Agent extends AgentSummary = ListedAgent> {
+export interface PinnedManager<Agent extends Pick<AgentSummary, "id"> = ListedAgent> {
   readonly agent: Agent;
   readonly place: PinPlace;
 }
 
-export function pinnedManagersOf<Agent extends AgentSummary>(
+export function pinnedManagersOf<Agent extends Pick<AgentSummary, "id">>(
   managers: readonly Agent[],
   pins: readonly TaskAgentPin[],
 ): readonly PinnedManager<Agent>[] {

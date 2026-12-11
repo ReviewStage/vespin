@@ -42,6 +42,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { refreshAgentLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
@@ -176,10 +177,19 @@ const writtenChanges = (
     ),
   );
 
+function shownOnLiveActivities(changes: AgentChanges, choice?: ModelChoice): boolean {
+  return choice !== undefined || changes.title !== undefined || changes.face !== undefined;
+}
+
 const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choice?: ModelChoice) =>
   writtenChanges(userId, agent, changes, choice).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
+    Effect.tap((written) =>
+      Option.isSome(written) && shownOnLiveActivities(changes, choice)
+        ? refreshAgentLiveActivitiesAfterResponse(agent)
+        : Effect.void,
+    ),
   );
 
 export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>

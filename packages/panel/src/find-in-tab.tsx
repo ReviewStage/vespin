@@ -40,6 +40,7 @@ import { useAppCommand } from "./app-commands.js";
 import {
   FIND_DETAIL_ATTRIBUTE,
   FIND_DETAILS_LEFT_OUT,
+  FIND_SCOPE_ATTRIBUTE,
   type FindPainting,
   findRanges,
   matchFrom,
@@ -524,6 +525,7 @@ export function FindScope({
     <Fill
       ref={setRoot}
       className={className === undefined ? FIND_SCOPE : `${className} ${FIND_SCOPE}`}
+      {...{ [FIND_SCOPE_ATTRIBUTE]: "" }}
       {...props}
     >
       {!drawn.mounted || (drawn.leaving && motionHeld()) ? null : (

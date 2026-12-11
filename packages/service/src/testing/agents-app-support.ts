@@ -118,6 +118,7 @@ import { hostedFetchAsClient } from "./hosted-client.js";
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
+export const AGENT_ATTACHMENT_UPLOADS = "/api/agents/attachment-uploads";
 
 export const AGENT_QUEUE = "/api/agents/queue";
 
@@ -572,6 +573,7 @@ export const standing = (
 
         if (
           pathname === WORKSPACE_AGENTS ||
+          pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||
@@ -599,7 +601,10 @@ export const standing = (
     const mcpFetch = (input: string | URL | Request, init?: RequestInit) =>
       memberMcp.handler(new Request(input, init));
 
-    return { ask, fetch, mcpFetch, blobs };
+    const run = <A, E>(work: Effect.Effect<A, E, WebServices>) =>
+      Effect.provideContext(work, webServices);
+
+    return { ask, fetch, mcpFetch, blobs, run };
   });
 
 const MEMBER_MCP_CLIENT_ID = "member-mcp-test";
@@ -761,7 +766,7 @@ export const openTask = (
     const github = githubReaching([installation], undefined, undefined, options.github);
     const agentSessions = options.agentSessions ?? fakeAgentSessions();
 
-    const { ask, fetch, mcpFetch, blobs } = yield* standing(
+    const { ask, fetch, mcpFetch, blobs, run } = yield* standing(
       bearers,
       github,
       agentSessions,
@@ -771,7 +776,19 @@ export const openTask = (
       options.afterResponse,
     );
 
-    return { owner, other, task, installation, agentSessions, github, ask, fetch, mcpFetch, blobs };
+    return {
+      owner,
+      other,
+      task,
+      installation,
+      agentSessions,
+      github,
+      ask,
+      fetch,
+      mcpFetch,
+      blobs,
+      run,
+    };
   });
 
 const otherAccount = (token: string | null | undefined) =>

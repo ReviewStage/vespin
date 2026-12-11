@@ -73,6 +73,7 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
+import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import {
@@ -551,6 +552,7 @@ export function ManagerThread({
   });
 
   const reminders = useChatReminders({ agentId: id, chatMessages });
+  const editHistory = useChatEditHistory(id);
 
   const sending = chatPage?.sending;
   const [openedAt] = useState(Date.now);
@@ -704,6 +706,7 @@ export function ManagerThread({
           messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
           onReact={onReact}
+          onOpenEditHistory={editHistory.open}
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={chatAsk}
@@ -712,6 +715,7 @@ export function ManagerThread({
         />
       </PicturesProvider>
       {reminders.sheet}
+      {editHistory.sheet}
       {subtitled ? (
         <StackSubtitle
           words={rootMessage?.slackMirrored === true ? CHAT_THREAD_WORDS.SLACK : ""}

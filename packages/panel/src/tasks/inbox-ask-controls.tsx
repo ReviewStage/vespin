@@ -694,6 +694,8 @@ function OpenControls({
   const { draft, disabled, onDraft } = doors;
 
   switch (ask.type) {
+    case INBOX_ASK.SETUP:
+      return null;
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
@@ -823,6 +825,8 @@ function LeftControls({
   draft: InboxDraft;
 }): React.JSX.Element | null {
   switch (ask.type) {
+    case INBOX_ASK.SETUP:
+      return null;
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES}>

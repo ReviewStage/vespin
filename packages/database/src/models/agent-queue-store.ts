@@ -10,6 +10,8 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentQueue, queuedMessage } from "../schemas/agent-queue.js";
+import type { HandedFile } from "./attached-file-parts.js";
+import { StoredAttachmentSchema } from "./attachment-body.js";
 import { agentReachableBy } from "./workspace-store.js";
 import type { AwaitingLineMetadata, LineSender } from "./writer.js";
 
@@ -20,6 +22,14 @@ const QueuedFileSchema = Schema.Struct({
   mediaType: Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
   data: Schema.String,
   id: Schema.String,
+  kept: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      width: Schema.optionalKey(Schema.Int),
+      height: Schema.optionalKey(Schema.Int),
+    }),
+  ),
+  stored: Schema.optionalKey(StoredAttachmentSchema),
 });
 
 const QueuedRowSchema = Schema.Struct({
@@ -44,9 +54,7 @@ const ROW_COLUMNS = {
   line: queuedMessage.line,
 };
 
-interface QueuedFile extends AgentAttachment {
-  readonly id: string;
-}
+type QueuedFile = typeof QueuedFileSchema.Type;
 
 export interface QueuedLine {
   readonly sender: LineSender;
@@ -552,7 +560,7 @@ export function queueAgentMessage(
   message: {
     readonly id: string;
     readonly text: string;
-    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly attachments?: readonly HandedFile[] | undefined;
     readonly line?: QueuedLine | undefined;
   },
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
@@ -588,7 +596,7 @@ export function queueLineInLock(
     readonly id: string;
     readonly sendKey: string | undefined;
     readonly text: string;
-    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly attachments?: readonly HandedFile[] | undefined;
     readonly line: QueuedLine | undefined;
   },
 ): AgentQueueEffect<{ readonly outcome: QueueOutcome; readonly inserted: boolean }> {
@@ -646,7 +654,7 @@ export function queueWhileBooting(
     readonly id: string;
     readonly sendKey: string;
     readonly text: string;
-    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly attachments?: readonly HandedFile[] | undefined;
     readonly line: QueuedLine;
   },
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
@@ -679,7 +687,7 @@ export function queueSentLine(
     readonly id: string;
     readonly sendKey: string;
     readonly text: string;
-    readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly attachments?: readonly HandedFile[] | undefined;
     readonly line: QueuedLine;
   },
 ): AgentQueueEffect<QueueOutcome> {
@@ -728,10 +736,33 @@ export function queueHandsOnInLock(agentId: string): AgentQueueEffect<boolean> {
   });
 }
 
-function filesColumn(attachments: readonly AgentAttachment[]): readonly QueuedFile[] | null {
+function storedPart(file: HandedFile): Pick<QueuedFile, "kept" | "stored"> | undefined {
+  if (file.stored === undefined || file.kept === undefined || !("id" in file.kept)) {
+    return undefined;
+  }
+
+  const { id, width, height } = file.kept;
+  const { phone, ...stored } = file.stored;
+
+  return {
+    kept: {
+      id,
+      ...(width === undefined || height === undefined ? undefined : { width, height }),
+    },
+    stored: phone === undefined ? stored : { ...stored, phone },
+  };
+}
+
+function filesColumn(attachments: readonly HandedFile[]): readonly QueuedFile[] | null {
   return attachments.length === 0
     ? null
-    : attachments.map(({ name, mediaType, data }) => ({ name, mediaType, data, id: randomUUID() }));
+    : attachments.map((file) => ({
+        name: file.name,
+        mediaType: file.mediaType,
+        data: file.data,
+        id: randomUUID(),
+        ...storedPart(file),
+      }));
 }
 
 export function editQueuedMessage(

@@ -47,6 +47,8 @@ export const FIND_DETAIL_ATTRIBUTE = "data-find-detail";
 
 export const FIND_DETAILS_LEFT_OUT = `[${FIND_DETAIL_ATTRIBUTE}]`;
 
+export const FIND_SCOPE_ATTRIBUTE = "data-find-scope";
+
 const WATCHED: MutationObserverInit = { childList: true, subtree: true, characterData: true };
 
 const BLOCK_BREAK = "\n";
@@ -83,6 +85,7 @@ function unread(element: Element, skipped: string | undefined): boolean {
     UNREAD_TAGS.has(element.tagName) ||
     hiddenFromFind(element) ||
     element.hasAttribute(FIND_SKIP_ATTRIBUTE) ||
+    element.hasAttribute(FIND_SCOPE_ATTRIBUTE) ||
     (skipped !== undefined && element.matches(skipped))
   );
 }

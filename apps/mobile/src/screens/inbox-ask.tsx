@@ -51,7 +51,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -383,7 +383,7 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
       resolve={undefined}
     >
       <AskControls
-        title={cardTitle(answering.title)}
+        title={storedTitle(answering.title)}
         ask={ask}
         draft={draft}
         onDraft={answering.onDraft}
@@ -464,7 +464,7 @@ export function rowMessageParts(
       : new Map([[askedId, answeredAsk]]),
   );
 
-  const card = { title: cardTitle(item.title), links };
+  const card = { title: storedTitle(item.title), links };
 
   return thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
@@ -511,7 +511,7 @@ export function heldChatAsk(
   const card = (
     <HeldAskCard
       ask={shown}
-      title={cardTitle(row.title)}
+      title={storedTitle(row.title)}
       links={links}
       doors={doors}
       look={CHOICE_LIST_LOOK.BUTTONS}
@@ -581,7 +581,7 @@ export function InPlaceAsk({
   return (
     <OpenAskCard
       glyph={ASK_GLYPH[ask.type]}
-      title={cardTitle(item.title)}
+      title={storedTitle(item.title)}
       onOpen={onOpenThread}
       note={answer.note}
       replies={undelivered.lines.map((line) => (

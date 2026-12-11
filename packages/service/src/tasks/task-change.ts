@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { listAgents } from "@repo/database/models/agent-store";
+import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
   checkTreeRepository,
   managerAdmitted,
@@ -12,7 +13,7 @@ import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { isTaskSettled, type TaskUpdateRequest } from "@repo/features/task-wire";
+import { isTaskSettled, TASK_STATUS, type TaskUpdateRequest } from "@repo/features/task-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -28,6 +29,8 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { openTaskThreadOwners } from "../inbox/inbox-store.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { archiveAskedStatus } from "./archive-settle.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
@@ -203,9 +206,26 @@ export const taskChangeWritten = (
 export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   userId: string,
-  { task, archived, statusMoved }: TaskChanged,
+  { task, archived, statusMoved, reassigned }: TaskChanged,
 ) {
   yield* archivedWithTaskLetGo(reach, archived);
+
+  if (reassigned !== undefined) {
+    const owners = yield* openTaskThreadOwners(task.id).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a reassigned task's thread owners were not read: ${failure._tag}`),
+          [],
+        ),
+      ),
+    );
+
+    yield* refreshLiveActivitiesAfterResponse([reassigned.from, reassigned.to, ...owners]);
+  }
+
+  if (statusMoved && task.status === TASK_STATUS.IN_PROGRESS) {
+    yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, task.id);
+  }
 
   if (statusMoved && isTaskSettled(task.status)) {
     yield* recordServerEvent(

@@ -28,12 +28,13 @@ const beatAt = (sandboxName: string, kind: AgentSandboxBeatKind, ms: number) =>
   recordAgentSandboxBeat(sandboxName, { kind, holder: "panel" }, after(ms));
 
 it.layer(getTestDB())("a sandbox's holds", (it) => {
-  it.effect("an open chat whose beat came early and then late still holds its sandbox", () =>
+  it.effect("an open chat's beat a little early is written and holds its sandbox two minutes", () =>
     Effect.gen(function* () {
       const sandboxName = yield* openSandbox;
 
       assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 0), true);
-      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 59_700), false);
+      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 30_000), false);
+      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 59_700), true);
 
       assert.equal(yield* agentSandboxHeld(sandboxName, after(120_500)), true);
       assert.equal(yield* agentSandboxHeld(sandboxName, after(180_500)), false);

@@ -18,6 +18,7 @@ import { generateText, isTextUIPart, type LanguageModel, type ToolSet } from "ai
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type StoredUIMessage } from "../../core.js";
+import { refreshAgentLiveActivitiesAfterResponse } from "../../push/live-activities.js";
 import { CODER } from "./bounds.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { CURSOR_START } from "./transcript.js";
@@ -297,12 +298,13 @@ function titledWithTask(
   userId: string,
   agent: Agent,
   title: string,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   const written = Effect.gen(function* () {
     const filled = yield* fillAgentTitle(userId, agent.id, title);
 
-    if (!filled || agent.taskId === null) return;
-    yield* nameUntitledTask(userId, agent.taskId, title);
+    if (filled && agent.taskId !== null) yield* nameUntitledTask(userId, agent.taskId, title);
+
+    return filled;
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(written));
@@ -327,6 +329,9 @@ export function titleAgent(
     const title = yield* titleOfConversation(model, target, CODER_TOOL_SET, agent.automationOrigin);
 
     if (Option.isNone(title)) return;
-    yield* titledWithTask(target.userId, agent, title.value);
+
+    if (yield* titledWithTask(target.userId, agent, title.value)) {
+      yield* refreshAgentLiveActivitiesAfterResponse(agent);
+    }
   });
 }

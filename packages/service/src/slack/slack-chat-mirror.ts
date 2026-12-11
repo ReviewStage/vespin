@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   recordSlackChatMessage,
   slackPostOfChatMessage,
@@ -10,14 +11,15 @@ import {
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
-import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
-import { agentLink } from "../agents/written-mentions.js";
+import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   type SlackAgentBot,
@@ -54,7 +56,11 @@ const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
 const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
 
 export type ChatReplyAuthor =
-  | { readonly member: string; readonly attachments?: readonly AgentAttachment[] }
+  | {
+      readonly member: string;
+      readonly messageId?: string | undefined;
+      readonly attachments?: readonly HandedFile[];
+    }
   | {
       readonly manager: true;
       readonly messageId: string;
@@ -113,17 +119,29 @@ function memberSender(name: string): SlackSender {
   return { name: `${name.slice(0, SLACK_NAME_CHARS - suffix.length).trimEnd()}${suffix}` };
 }
 
-function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
-  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
-
-  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
-
+function slackUploadOf(attachment: HandedFile): SlackUpload | undefined {
   const extension = ATTACHMENT_EXTENSION.get(attachment.mediaType);
 
   const name =
     extension === undefined || HAS_EXTENSION.test(attachment.name)
       ? attachment.name
       : `${attachment.name}.${extension}`;
+
+  if (attachment.data === "") {
+    const { stored } = attachment;
+
+    return stored === undefined
+      ? undefined
+      : {
+          name,
+          title: attachment.name,
+          stored: { blobKey: stored.blobKey, byteCount: stored.byteCount },
+        };
+  }
+
+  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
+
+  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
 
   return { name, title: attachment.name, bytes };
 }
@@ -181,9 +199,11 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function managerLink(manager: Agent) {
-  return agentLink(manager.userId, manager.organizationId, manager.id).pipe(
-    Effect.map((link): string | undefined => link),
+function chatMessageLink(manager: Agent, messageId: string) {
+  return workspaceStepOf(manager.userId, manager.organizationId).pipe(
+    Effect.map((step): string | undefined =>
+      linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId }, step),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -209,7 +229,12 @@ function chatReplyContent(
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : text.replaceAll(SLACK_CONTROL, "$1");
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
+
+    const link =
+      "manager" in author && !direct
+        ? yield* chatMessageLink(manager, author.messageId)
+        : undefined;
+
     const mirrored = mirroredAttachments(author);
     const mark = drawn.edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);
@@ -304,7 +329,7 @@ export function postChatReplyToSlack(
 
     const posted = yield* bot.reply(channelId, threadTs, content);
 
-    if (Option.isSome(posted) && "manager" in author) {
+    if (Option.isSome(posted) && author.messageId !== undefined) {
       yield* recordSlackChatMessage({
         agentId: manager.id,
         chatId: author.messageId,
@@ -315,7 +340,7 @@ export function postChatReplyToSlack(
         direct: false,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
 
-      if (yield* chatAskSettled(manager, author.messageId)) {
+      if ("manager" in author && (yield* chatAskSettled(manager, author.messageId))) {
         yield* updateChatReplyInSlack(manager, author.messageId, text, AS_POSTED);
       }
     }

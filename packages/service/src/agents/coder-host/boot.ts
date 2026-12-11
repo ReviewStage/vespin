@@ -6,9 +6,9 @@ import {
 } from "@repo/database/models/agent-boot-store";
 import type { QueuedLine } from "@repo/database/models/agent-queue-store";
 import type { Agent } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
-import type { AgentAttachment } from "@repo/features/agent-wire";
 import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -30,7 +30,7 @@ export interface FirstLine {
   readonly id: string;
   readonly sendKey: string;
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly HandedFile[];
   readonly line: QueuedLine;
 }
 

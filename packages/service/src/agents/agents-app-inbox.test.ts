@@ -44,6 +44,7 @@ import {
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
+  SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -56,6 +57,7 @@ import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -689,6 +691,70 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             "Make it bluer first.",
             { ask: askId, reply: INBOX_REPLY.ANSWERED },
           ],
+        );
+      }),
+  );
+
+  const CONNECT_GMAIL = {
+    key: "connect-gmail",
+    title: "Connect Gmail",
+    body: "Connect Gmail so I can watch your inbox.",
+    ask: { type: INBOX_ASK.SETUP, card: SETUP_CARD.CONNECT, key: "gmail", title: "Connect Gmail" },
+    needsReply: false,
+  } as const;
+
+  it.effect(
+    "a setup card's X declines it through the answer path and its agent hears it, though it takes no other answer from the member",
+    () =>
+      Effect.gen(function* () {
+        const { post, message, read, transcript } = yield* openInbox();
+        const asked = yield* post(CONNECT_GMAIL);
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+        const askId = openAskOf(asked.success);
+
+        const sent = (reply: string) =>
+          Effect.map(
+            message(id, { text: "", clientKey: randomUUID(), answers: { ask: askId, reply } }),
+            (answered) => answered.status,
+          );
+
+        assert.deepEqual(
+          [yield* sent(INBOX_REPLY.DONE), yield* sent(INBOX_REPLY.DECLINED)],
+          [HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_HTTP_STATUS.OK],
+        );
+        assert.equal(
+          (yield* read()).items.find((each) => each.id === id)?.status,
+          INBOX_STATUS.ANSWERED,
+        );
+        assert.ok(
+          (yield* transcript()).lines.some((line) => line?.includes(": declined: not now.")),
+        );
+      }),
+  );
+
+  it.effect(
+    "a connect settles the open setup card for that provider only as the member it waits on, and its agent hears it connected",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, post, read, transcript, run } = yield* openInbox();
+        const asked = yield* post(CONNECT_GMAIL);
+        assert.ok(Result.isSuccess(asked));
+        yield* joinWorkspace(task.workspaceId, other);
+        yield* updateTask(owner, task.id, { assigneeId: other });
+
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === asked.success.id)?.status,
+        );
+
+        yield* run(settleSetupAsks(owner, "gmail"));
+        const afterOwner = yield* status;
+        yield* run(settleSetupAsks(other, "gmail"));
+
+        assert.deepEqual([afterOwner, yield* status], [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED]);
+        assert.ok(
+          (yield* transcript()).lines.some((line) => line?.includes(": connected: gmail.")),
         );
       }),
   );

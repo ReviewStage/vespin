@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -74,7 +75,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -330,7 +331,7 @@ function InboxRowView({
   const waitsOn = inboxWaitsOn(item);
   const { name: agentName, harness } = useAgentLabel(item.agentId);
   const links = useRowLinkNames(item);
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const keeping = useKeeping();
@@ -373,20 +374,25 @@ function InboxRowView({
 
   const { by } = activity;
   const member = by.agent ? undefined : by.member;
+  const slackAuthor = by.agent ? undefined : by.slackAuthor;
+  const slackPicture = slackAvatarUrl(slackAuthor?.picture);
 
   const shown: ActivityShown = {
     id: item.id,
-    who: by.agent ? agentName : inboxMemberName(member, readerId),
+    who: by.agent ? agentName : (slackAuthor?.name ?? inboxMemberName(member, readerId)),
     did: activity.did,
     face: by.agent
       ? { agent: true, harness, manager: managerFace }
       : {
           agent: false,
-          person: {
-            name: member?.name ?? inboxMemberName(member, readerId),
-            id: member?.userId,
-            picture: member === undefined ? undefined : pictureOf(member.userId),
-          },
+          person:
+            slackAuthor === undefined
+              ? {
+                  name: member?.name ?? inboxMemberName(member, readerId),
+                  id: member?.userId,
+                  picture: member === undefined ? undefined : pictureOf(member.userId),
+                }
+              : { name: slackAuthor.name, id: undefined, picture: slackPicture },
         },
     kind: activity.kind,
     needsYou: activity.needsYou,
@@ -617,7 +623,7 @@ function ThreadDetail({
   );
 
   useClaimThreadBox(item.agentId, item.id);
-  const title = cardTitle(item.title, useTitleLinkNames(item.title));
+  const title = storedTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
   const openLink = useOpenLink(workspaceId);
   const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
@@ -874,10 +880,10 @@ function ThreadDetail({
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
+      ...answeredParts(message, answered, { title: storedTitle(item.title), links }),
       held:
         held !== undefined ? (
-          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} doors={askDoors} />
+          <HeldAskCard ask={held} title={storedTitle(item.title)} links={links} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
@@ -886,7 +892,9 @@ function ThreadDetail({
       writer: {
         ...message.writer,
         id: message.writer.agent ? undefined : message.writer.userId,
-        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+        picture: message.writer.agent
+          ? undefined
+          : (message.writer.slackPicture ?? pictureOf(message.writer.userId)),
         harness: message.writer.agent ? harness : undefined,
         manager: message.writer.agent ? writerManager : undefined,
         onOpen: writerOpen(item.agentId, message.writer),

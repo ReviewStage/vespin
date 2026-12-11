@@ -34,6 +34,8 @@ const MIDDLE = "ui-pane-bar-middle flex min-w-0 flex-auto items-center gap-contr
 
 const ACTIONS = "ui-pane-bar-actions ml-auto flex flex-none items-center gap-ui-2";
 
+const LOOSE_ACTIONS = "font-sans text-caption text-muted-foreground";
+
 const WRAPPED = "flex-wrap gap-y-0";
 
 const TITLE_ROW =
@@ -69,6 +71,26 @@ function BarMenu({
         />
       )}
     </>
+  );
+}
+
+export function PaneBarActions({
+  actions,
+  menu,
+}: {
+  actions?: ReactNode;
+  menu?: PaneBarMenu | undefined;
+}): React.JSX.Element {
+  const drop = useMenu(true);
+
+  return (
+    <div
+      className={cn(ACTIONS, LOOSE_ACTIONS)}
+      {...(menu === undefined ? undefined : drop.contextMenu())}
+    >
+      {actions}
+      {menu === undefined ? null : <BarMenu menu={menu} drop={drop} />}
+    </div>
   );
 }
 

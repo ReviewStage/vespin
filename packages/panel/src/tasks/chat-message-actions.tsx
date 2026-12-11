@@ -96,13 +96,6 @@ export interface MessageOffers {
   readonly deleteThread?: ThreadDeleteOffer | undefined;
 }
 
-export interface ChatMessageOffers
-  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin"> {
-  readonly message: ManagerChatLiveMessage;
-  readonly react?: ChatReact | undefined;
-  readonly pin?: ChatPin | undefined;
-}
-
 export interface ChatMessageActions {
   readonly bar: ReactNode;
   readonly contextMenu: ContextMenuProps | undefined;
@@ -335,15 +328,4 @@ export function useChatMarkOffers(
             picking,
           },
   };
-}
-
-export function useChatMessageActions({
-  message,
-  react,
-  pin,
-  ...offers
-}: ChatMessageOffers): ChatMessageActions {
-  const marks = useChatMarkOffers(message, react, pin);
-
-  return useMessageActions({ ...offers, words: message.text, ...marks });
 }

@@ -59,6 +59,8 @@ const CLONED_AT_BRANCH = [
   "fi",
 ];
 
+const UPSTREAM_NAMED = `git -C repository symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$${SANDBOX_VARIABLE.BRANCH}"`;
+
 const CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
@@ -69,6 +71,7 @@ const CHECKOUT_SCRIPT = [
   'rm -rf "$partial"',
   ...CLONED_AT_BRANCH,
   'if [ -d repository ]; then rm -rf "$partial"; else mv "$partial" repository; fi',
+  UPSTREAM_NAMED,
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
@@ -85,6 +88,7 @@ const WORKSPACE_CLAIM_SCRIPT = [
   `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}")`,
   "rm -rf repository",
   'mv "$folder" repository',
+  UPSTREAM_NAMED,
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,

@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   managerChatItems,
   managerThreadItems,
+  shownMediaIds,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
 } from "./transcript-model.js";
@@ -273,6 +274,24 @@ describe("a Manager's chat parted by day", () => {
   });
 });
 
+describe("the Slack chip on a Manager's chat message", () => {
+  it("links a message posted to Slack to its own Slack copy, and marks one written in Slack", () => {
+    const posted = "https://slack.com/archives/C0001/p1764000000000200";
+
+    const rows = rowsOf([
+      { ...said(3), slackWritten: true },
+      { ...said(2), slackMessageUrl: posted },
+      said(1),
+    ]);
+
+    expect(rows.map((row) => (row.kind === TRANSCRIPT_ITEM.SAID ? row.slack : null))).toEqual([
+      undefined,
+      { address: posted },
+      { address: undefined },
+    ]);
+  });
+});
+
 describe("a member's picture in a Manager's chat", () => {
   it("reserves its box from the size it was kept at", () => {
     const message: ManagerChatLiveMessage = {
@@ -387,5 +406,20 @@ describe("a Manager's thread on an ask a member resolved", () => {
           : [],
       ),
     ).toEqual([{ name: "Someone", sender: "Someone" }]);
+  });
+});
+
+describe("a Manager's message with words and pictures", () => {
+  it("reads every picture it places in its words", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "Before:\n\nAfter:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9, at: 7 },
+        { id: "p2", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+      ],
+    };
+
+    expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
   });
 });

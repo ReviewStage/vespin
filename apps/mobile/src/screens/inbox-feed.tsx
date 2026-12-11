@@ -21,11 +21,12 @@ import {
   holderName,
   INBOX_READ_MARK,
   type InboxAnyHolder,
+  type InboxKnownAsk,
   inboxThreadMessages,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
+import { openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
@@ -37,7 +38,7 @@ import {
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectManagerChat, selectManagerChatThread } from "@repo/host/app-state-reads";
@@ -71,7 +72,7 @@ import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useRowLinkNames } from "../inbox/preview-link-names.js";
+import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
@@ -105,7 +106,7 @@ function FeedAskSummary({
   ask,
   onOpenThread,
 }: {
-  readonly ask: InboxAsk;
+  readonly ask: InboxKnownAsk;
   readonly onOpenThread: () => void;
 }) {
   return (
@@ -192,7 +193,7 @@ function ManagerAskBox({
   return <ItemCardBox itemId={itemId} agentName={agentName} asked press={press} />;
 }
 
-function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefined {
+function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
   if (asking === undefined || !knownAsk(asking.ask) || !readersItem(item, readerId))
@@ -297,7 +298,12 @@ function itemLatest(
               ? undefined
               : { face: agent.face, working: false },
         }
-      : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
+      : {
+          name: writer.name,
+          agent: false,
+          id: writer.userId,
+          picture: writer.slackPicture ?? pictureOf(writer.userId),
+        },
     at: newest.at,
     words: newest.words.trim().length === 0 ? (newest.stamp?.words ?? "") : newest.words,
     files: newest.media.length + newest.drawn.length,
@@ -343,7 +349,7 @@ function TaskThreadCard({
 
   return (
     <FeedCard
-      title={cardTitle(item.title, links)}
+      title={storedTitle(item.title, links)}
       place={holderName(holder)}
       mark={holderMark(holder)}
       standing={feedStanding(entry, doors)}
@@ -440,6 +446,7 @@ function ManagerThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { asks } = entry;
+  const links = useTitleLinkNames(asks[0]?.item.title ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { readerId, pictureOf } = doors;
@@ -516,7 +523,7 @@ function ManagerThreadCard({
 
   return (
     <FeedCard
-      title={feedEntryTitle(entry) ?? name}
+      title={feedEntryTitle(entry, links) ?? name}
       place={name}
       mark={{ face: thread.managerFace ?? undefined }}
       standing={feedStanding(entry, doors)}

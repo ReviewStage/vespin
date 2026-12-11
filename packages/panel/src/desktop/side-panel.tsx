@@ -111,10 +111,12 @@ import { absurd, Predicate } from "effect";
 import {
   Activity,
   type ComponentProps,
+  createContext,
   Fragment,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -439,13 +441,19 @@ export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePa
   return HOLDER_KINDS[holder];
 }
 
+const SIDE_COLUMN = ".side-panel";
+
 export interface ColumnFocus {
   readonly onArea: (area: HTMLDivElement | null) => (() => void) | undefined;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
 
-export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
+export function useColumnFocus(
+  keys: ColumnKeysHeard,
+  take: (ask: number) => boolean,
+  side: string = SIDE_COLUMN,
+): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   const shown = useKeptShown();
   useLayoutEffect(
@@ -465,22 +473,25 @@ export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boo
     [keys, take, shown],
   );
 
-  const onArea = useCallback((area: HTMLDivElement | null) => {
-    if (area === null) return undefined;
+  const onArea = useCallback(
+    (area: HTMLDivElement | null) => {
+      if (area === null) return undefined;
 
-    const hear = (event: Event) => {
-      const side = event.target instanceof Element && event.target.closest(".side-panel") !== null;
-      setFocus(side ? COLUMN.SIDE : COLUMN.MAIN);
-    };
+      const hear = (event: Event) => {
+        const held = event.target instanceof Element && event.target.closest(side) !== null;
+        setFocus(held ? COLUMN.SIDE : COLUMN.MAIN);
+      };
 
-    area.addEventListener("pointerdown", hear);
-    area.addEventListener("focusin", hear);
+      area.addEventListener("pointerdown", hear);
+      area.addEventListener("focusin", hear);
 
-    return () => {
-      area.removeEventListener("pointerdown", hear);
-      area.removeEventListener("focusin", hear);
-    };
-  }, []);
+      return () => {
+        area.removeEventListener("pointerdown", hear);
+        area.removeEventListener("focusin", hear);
+      };
+    },
+    [side],
+  );
 
   return { onArea, focus, setFocus };
 }
@@ -1626,6 +1637,8 @@ export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
   return useCallback((room: HTMLElement | null) => panelToggleRoomStore.setState(() => room), []);
 }
 
+const PanelBarRoomContext = createContext<HTMLElement | null | undefined>(undefined);
+
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
 
 const setFullScreenRoom = (room: HTMLElement | null) => fullScreenRoomStore.setState(() => room);
@@ -1972,6 +1985,8 @@ function KeptPageTabs({
   onOpenTarget: (target: ToolTarget) => void;
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element {
+  const barRoom = useContext(PanelBarRoomContext);
+
   return (
     <>
       {pages.map(({ tab: pageTab, line: page, place }) => {
@@ -1984,6 +1999,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
+                bar={barRoom === undefined ? undefined : { room: barRoom, shown }}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
@@ -2315,18 +2331,6 @@ export const SidePanelToggle = memo(function SidePanelToggle({
     </>
   );
 });
-
-export function SidePanelChord({
-  panel,
-  disabled,
-}: {
-  panel: SidePanelControl;
-  disabled: boolean;
-}): null {
-  useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, disabled ? undefined : panel.onToggle);
-
-  return null;
-}
 
 function FullScreenToggle({
   fullScreen,
@@ -3007,6 +3011,7 @@ function PanelFrame({
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
   const beside = useKeptShownNow() ? room : null;
+  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3039,15 +3044,18 @@ function PanelFrame({
       >
         <div className="side-panel-bar">
           {tabs}
+          <div ref={setBarRoom} className="contents" />
           {beside === null ? fullScreenToggle : null}
         </div>
         {head}
         {panel.fullScreen ? banner : null}
-        {onLeavingHere === undefined ? (
-          children
-        ) : (
-          <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
-        )}
+        <PanelBarRoomContext value={barRoom}>
+          {onLeavingHere === undefined ? (
+            children
+          ) : (
+            <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
+          )}
+        </PanelBarRoomContext>
         {panel.fullScreen ? null : <ResizeEdge edge={edge} />}
       </aside>
       {beside === null || fullScreenToggle === null ? null : createPortal(fullScreenToggle, beside)}

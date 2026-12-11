@@ -23,6 +23,7 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   accountIntegrationConnect,
@@ -245,7 +246,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationsRouteSeams,
   request: Request,
   state: string | null,
-): Effect.fn.Return<Landing, HostedRefusal, DatabaseServices | IntegrationConnect> {
+): Effect.fn.Return<Landing, HostedRefusal, SetupSettleServices | IntegrationConnect> {
   const expired = { provider: undefined, status: INTEGRATION_LANDING_STATUS.EXPIRED } as const;
 
   if (state === null || !STATE_PATTERN.test(state)) return expired;
@@ -291,6 +292,7 @@ const callbackLanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (completed) {
+    yield* settleSetupAsks(row.userId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },
@@ -310,7 +312,7 @@ const connectedEndpoint = /* @__PURE__ */ Effect.fn("web/integrationConnectedEnd
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   never,
-  HttpServerRequest.HttpServerRequest | DatabaseServices | IntegrationConnect
+  HttpServerRequest.HttpServerRequest | SetupSettleServices | IntegrationConnect
 > {
   const request = yield* Effect.orDie(
     Effect.flatMap(HttpServerRequest.HttpServerRequest, HttpServerRequest.toWeb),
@@ -329,7 +331,7 @@ const connectedEndpoint = /* @__PURE__ */ Effect.fn("web/integrationConnectedEnd
 
 export function integrationsApp(
   seams: IntegrationsRouteSeams,
-): WebRoutes<DatabaseServices | IntegrationConnect> {
+): WebRoutes<SetupSettleServices | IntegrationConnect> {
   return Layer.mergeAll(
     HttpRouter.add(
       ANY_METHOD,

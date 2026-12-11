@@ -268,6 +268,8 @@ export * from "./components/message/channel-message.js";
 
 export * from "./components/message/chat-bubble.js";
 
+export type { EditHistory } from "./components/message/edit-history.js";
+
 export * from "./components/message/message.js";
 
 export * from "./components/message/message-failed-mark.js";

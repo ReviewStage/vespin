@@ -25,7 +25,7 @@ import {
   scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
@@ -296,7 +296,7 @@ export function Avatar({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const photographed = pinned !== undefined && pinned !== failed;
   const corner = kind === FACE_KIND.APP ? size * TILE_ROUNDING : size / 2;

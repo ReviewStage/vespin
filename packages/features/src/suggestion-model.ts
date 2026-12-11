@@ -2,7 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import type { AgentPermissionMode } from "./agent-approval-wire.js";
 import { messageFailureWords, type RefusedCall } from "./agent-refusal-words.js";
 import { isAgentCallFailure, type ReplyButtonPressAnswerView } from "./agent-view.js";
-import type { AgentAttachment, AgentRunsOnRequest } from "./agent-wire.js";
+import type { AgentRunsOnRequest, MessageAttachment } from "./agent-wire.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
 import type { ModelChoice } from "./models-wire.js";
 import {
@@ -77,7 +77,7 @@ export function suggestedWords(written: string, suggested: string): string {
 export function sentOf(
   suggestion: DraftSuggestion,
   words: string,
-  attachments: readonly AgentAttachment[],
+  attachments: readonly MessageAttachment[],
   choice?: ModelChoice,
   disabledServers?: readonly string[] | undefined,
   runsOn?: AgentRunsOnRequest,

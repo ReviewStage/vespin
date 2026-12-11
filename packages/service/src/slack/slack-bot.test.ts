@@ -31,6 +31,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { afterEach, vi } from "vitest";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
 import {
   SlackBot,
@@ -300,7 +301,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         }
       };
 
-      const transfer = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+      const transfer = slackFileTransferFake();
 
       return Effect.gen(function* () {
         const bot = yield* slackBotOver(slack, transfer).forWorkspace(randomUUID());
