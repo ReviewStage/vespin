@@ -2083,15 +2083,18 @@ function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefin
   );
 }
 
+function movesReader(reader: AccountItemsReader): AccountItemsReader {
+  return reader.unreadCarried === UNREAD_CARRIED.NONE
+    ? reader
+    : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+}
+
 export function accountItemsDeltaStatements(
   reader: AccountItemsReader,
   moved: SyncMoved,
   paged: boolean,
 ) {
-  const moves =
-    reader.unreadCarried === UNREAD_CARRIED.NONE
-      ? reader
-      : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+  const moves = movesReader(reader);
 
   if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
   const carried = and(accountItemsCarried(moves), movedItems(moved));
@@ -2120,7 +2123,7 @@ export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMo
   const carried = queryBuilder
     .select({ one: inboxItem.id })
     .from(inboxItem)
-    .where(and(accountItemsCarried(reader), reached));
+    .where(and(accountItemsCarried(movesReader(reader)), reached));
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
