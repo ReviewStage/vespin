@@ -19,6 +19,7 @@ import {
   markHostSandboxWanted,
   recordHostSandbox,
   recordHostSandboxArch,
+  refreshHostSandboxSession,
   reopenHostSandboxIdleClaim,
   retagHostSandbox,
 } from "@repo/database/models/host-sandboxes";
@@ -129,9 +130,14 @@ export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
+type StillWanted = Effect.Effect<boolean, StoreFailure, DatabaseServices>;
+
 const QUEUED = { WAITING: "waiting", OFFLINE: "offline", SUPERSEDED: "superseded" } as const;
 
-const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [SANDBOX_REQUEST_KIND.STOP];
+const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [
+  SANDBOX_REQUEST_KIND.PAUSE,
+  SANDBOX_REQUEST_KIND.STOP,
+];
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
@@ -203,7 +209,7 @@ function pinnedDigestOf(pinned: string): string | undefined {
 }
 
 function runningOf(row: HostSandboxRow): string {
-  return String(row.startedAt.getTime());
+  return row.session ?? String(row.startedAt.getTime());
 }
 
 function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
@@ -353,6 +359,18 @@ function configFileOf(path: string, text: string): SandboxFile {
   return { path, contents: new TextEncoder().encode(text), mode: GITHUB_CONFIG.FILE_MODE };
 }
 
+function notYet(call: SandboxCall) {
+  return Effect.fail(unavailable(call, SAID.NOT_YET));
+}
+
+function surely<A, E, R>(answer: Effect.Effect<Option.Option<A>, E, R>): Effect.Effect<A, E, R> {
+  return Effect.flatMap(answer, (each) =>
+    Option.isSome(each)
+      ? Effect.succeed(each.value)
+      : Effect.die("an unconditional host request was superseded"),
+  );
+}
+
 function hostChannel({ context, keys }: HostSandboxNeeds) {
   const stored =
     (call: SandboxCall) =>
@@ -406,13 +424,14 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       return machine.value;
     });
 
-  const askedWhen = <K extends SandboxRequestKind>(
+  const askedWhen = <K extends SandboxRequestKind, A = never>(
     call: SandboxCall,
     row: RequestRow,
     request: RequestOf<K>,
-    stillWanted: Effect.Effect<boolean, StoreFailure, DatabaseServices>,
+    stillWanted: StillWanted,
+    older: Effect.Effect<Option.Option<A>, SandboxUnavailable | SandboxGone>,
     wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
-  ): Effect.Effect<Option.Option<AnswerOf<K>>, SandboxUnavailable> => {
+  ): Effect.Effect<Option.Option<AnswerOf<K> | A>, SandboxUnavailable | SandboxGone> => {
     const kind: K = request.kind;
     const store = stored(call);
 
@@ -462,9 +481,9 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
       const read = outcome.value.value;
 
-      if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) {
-        return yield* Effect.fail(unavailable(call, SAID.NOT_YET));
-      }
+      if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) return yield* older;
+
+      if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
 
       if (read.outcome === SANDBOX_OUTCOME.FAILED) {
         return yield* Effect.fail(unavailable(call, SAID.FAILED));
@@ -481,12 +500,8 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     row: RequestRow,
     request: RequestOf<K>,
     wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
-  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable> =>
-    Effect.flatMap(askedWhen(call, row, request, Effect.succeed(true), wait), (answer) =>
-      Option.isSome(answer)
-        ? Effect.succeed(answer.value)
-        : Effect.die("an unconditional host request was superseded"),
-    );
+  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable | SandboxGone> =>
+    surely(askedWhen(call, row, request, Effect.succeed(true), notYet(call), wait));
 
   const found = (call: SandboxCall, name: string) =>
     Effect.map(stored(call)(hostSandboxNamed(name)), (row) =>
@@ -516,28 +531,95 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
 
+  const startedAs = (
+    call: SandboxCall,
+    row: HostSandboxRow,
+    at: Date,
+    session: string | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const now = session ?? null;
+      yield* stored(call)(markHostSandboxStarted(row.name, at, now));
+
+      return {
+        ...row,
+        desiredState: HOST_SANDBOX_STATE.RUNNING,
+        startedAt: at,
+        lastUsedAt: at,
+        session: now,
+      };
+    });
+
   const started = (call: SandboxCall, row: HostSandboxRow) =>
     Effect.gen(function* () {
       const at = new Date(yield* Clock.currentTimeMillis);
 
       const superseding = Effect.gen(function* () {
         yield* lockedHostSandboxRun(row.name);
-        yield* withdrawWaitingSandboxRequests(
+
+        const withdrawn = yield* withdrawWaitingSandboxRequests(
           row.userId,
           row.deviceId,
           row.name,
           SUPERSEDED_BY_WAKE,
         );
+
         yield* beginHostSandboxRun(row.name, at);
+
+        if (withdrawn.length > 0) {
+          yield* markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.RUNNING);
+        }
 
         return true;
       });
 
-      yield* askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.START, args: {} }, superseding);
-      yield* stored(call)(markHostSandboxStarted(row.name, at));
+      const woke = yield* surely(
+        askedWhen(
+          call,
+          row,
+          { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+          superseding,
+          askedWhen(
+            call,
+            row,
+            { kind: SANDBOX_REQUEST_KIND.START, args: {} },
+            superseding,
+            notYet(call),
+          ),
+        ),
+      );
 
-      return { ...row, desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at };
+      if ("restarted" in woke && woke.restarted === true) {
+        yield* Effect.logInfo("a paused VM lost its memory and was started afresh");
+      }
+
+      return yield* startedAs(call, row, at, woke.session);
     });
+
+  const refreshed = (call: SandboxCall, row: HostSandboxRow, session: string | undefined) =>
+    Effect.gen(function* () {
+      if (session === undefined || row.session === null || session === row.session) {
+        return Option.some(row);
+      }
+
+      if (yield* stored(call)(refreshHostSandboxSession(row.name, row.session, session))) {
+        return Option.some({ ...row, session });
+      }
+
+      return yield* found(call, row.name);
+    });
+
+  const halted = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
+    askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.STOP, args: {} }, when, notYet(call));
+
+  const paused = (call: SandboxCall, row: HostSandboxRow, when: StillWanted) =>
+    askedWhen(
+      call,
+      row,
+      { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
+      when,
+      halted(call, row, when),
+    );
 
   const stopped = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
@@ -555,17 +637,17 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ),
       );
 
-      const stopping = yield* askedWhen(
-        call,
-        read,
-        { kind: SANDBOX_REQUEST_KIND.STOP, args: {} },
-        sameRun,
+      const gone = yield* paused(call, read, sameRun).pipe(
+        Effect.map(Option.as(false)),
+        Effect.catchTag("SandboxGone", () => Effect.succeed(Option.some(true))),
       );
 
-      if (Option.isNone(stopping)) return;
+      if (Option.isNone(gone)) return;
 
-      if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
-        yield* stored(call)(markHostSandboxStoppedInRun(row.value.name, row.value.startedAt));
+      if (gone.value) {
+        yield* stored(call)(markHostSandboxWanted(read.name, HOST_SANDBOX_STATE.DELETED));
+      } else if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        yield* stored(call)(markHostSandboxStoppedInRun(read.name, read.startedAt));
       }
     });
 
@@ -577,10 +659,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       ),
     );
 
-  const settledCreate = (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable) =>
-    failure.detail === SAID.NO_ANSWER
-      ? Effect.void
-      : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
+  const settledCreate =
+    (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable | SandboxGone) =>
+      failure instanceof SandboxUnavailable && failure.detail === SAID.NO_ANSWER
+        ? Effect.void
+        : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
 
   const deleted = (call: SandboxCall, name: string) =>
     Effect.gen(function* () {
@@ -591,6 +674,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       yield* stored(call)(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED));
     });
 
+  const listedPutAway = (row: HostSandboxRow) =>
+    asked(SANDBOX_CALL.GET, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} }).pipe(
+      Effect.map((read) =>
+        read.state === SANDBOX_VM_STATE.MISSING
+          ? undefined
+          : listedOf(row, read.state === SANDBOX_VM_STATE.RUNNING),
+      ),
+      Effect.catchTag("SandboxUnavailable", () => Effect.succeed(listedOf(row, false))),
+    );
+
   const listed = (name: string) =>
     Effect.gen(function* () {
       const row = yield* found(SANDBOX_CALL.GET, name);
@@ -599,7 +692,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return undefined;
       }
 
-      if (row.value.desiredState === HOST_SANDBOX_STATE.STOPPED) return listedOf(row.value, false);
+      if (row.value.desiredState === HOST_SANDBOX_STATE.STOPPED) {
+        return yield* listedPutAway(row.value);
+      }
 
       const read = yield* asked(SANDBOX_CALL.GET, row.value, {
         kind: SANDBOX_REQUEST_KIND.GET,
@@ -608,15 +703,17 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (read.state === SANDBOX_VM_STATE.MISSING) return undefined;
 
-      return listedOf(row.value, read.state === SANDBOX_VM_STATE.RUNNING);
+      if (read.state !== SANDBOX_VM_STATE.RUNNING) return listedOf(row.value, false);
+
+      const now = yield* refreshed(SANDBOX_CALL.GET, row.value, read.session);
+
+      if (Option.isNone(now)) return undefined;
+
+      return listedOf(now.value, now.value.desiredState === HOST_SANDBOX_STATE.RUNNING);
     });
 
   const resumed = (call: SandboxCall, name: string) =>
-    Effect.gen(function* () {
-      const row = yield* rowOf(call, name);
-
-      return openedOf(yield* started(call, row));
-    });
+    Effect.flatMap(rowOf(call, name), (row) => Effect.map(started(call, row), openedOf));
 
   const created = (call: SandboxCall, ask: SandboxCreate) =>
     Effect.gen(function* () {
@@ -664,6 +761,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         desiredState: HOST_SANDBOX_STATE.CREATING,
         lastUsedAt: now,
         startedAt: now,
+        session: null,
       };
 
       if (!(yield* stored(call)(recordHostSandbox(row)))) {
@@ -693,12 +791,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
       yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
 
-      return {
+      const madeRow = {
         ...row,
         arch: made.arch,
         desiredState: HOST_SANDBOX_STATE.RUNNING,
         lastUsedAt: madeAt,
       };
+
+      return made.session === undefined
+        ? madeRow
+        : yield* startedAs(call, madeRow, madeAt, made.session);
     });
 
   const stillCreating = (row: HostSandboxRow) =>
@@ -709,6 +811,45 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         now - row.startedAt.getTime() < Duration.toMillis(HOST_SANDBOX.CREATE_WAIT),
     );
 
+  const wokenOrGone = (call: SandboxCall, row: HostSandboxRow) =>
+    started(call, row).pipe(
+      Effect.map((woken) => Option.some(openedOf(woken))),
+      Effect.catchTag("SandboxGone", () => Effect.succeed(Option.none<OpenedSandbox>())),
+    );
+
+  const deletedFirst = (call: SandboxCall, row: HostSandboxRow) =>
+    asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }).pipe(
+      Effect.catchTag("SandboxGone", () => Effect.void),
+      Effect.as(Option.none<OpenedSandbox>()),
+    );
+
+  const standingOpened = (call: SandboxCall, row: HostSandboxRow) =>
+    Effect.gen(function* () {
+      if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) return yield* wokenOrGone(call, row);
+
+      if (yield* stillCreating(row)) {
+        return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
+      }
+
+      const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+
+      if (read.state === SANDBOX_VM_STATE.MISSING) return Option.none<OpenedSandbox>();
+
+      if (row.desiredState === HOST_SANDBOX_STATE.CREATING) return yield* deletedFirst(call, row);
+
+      if (read.state !== SANDBOX_VM_STATE.RUNNING) return yield* wokenOrGone(call, row);
+
+      const now = yield* refreshed(call, row, read.session);
+
+      if (Option.isNone(now)) return yield* deletedFirst(call, row);
+
+      if (now.value.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        return Option.some(openedOf(now.value));
+      }
+
+      return yield* wokenOrGone(call, now.value);
+    });
+
   const openedOrCreated = (
     ask: SandboxCreate,
     onCreate: ((created: CreatedSandbox) => Promise<void>) | undefined,
@@ -718,30 +859,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       const standingRow = yield* found(call, ask.name);
 
       if (Option.isSome(standingRow)) {
-        const row = standingRow.value;
+        const standing = yield* standingOpened(call, standingRow.value);
 
-        if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) {
-          return openedOf(yield* started(call, row));
-        }
+        if (Option.isSome(standing)) return standing.value;
 
-        if (yield* stillCreating(row)) {
-          return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
-        }
-
-        const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
-        const unsettled = row.desiredState === HOST_SANDBOX_STATE.CREATING;
-
-        if (!unsettled && read.state === SANDBOX_VM_STATE.RUNNING) return openedOf(row);
-
-        if (!unsettled && read.state === SANDBOX_VM_STATE.STOPPED) {
-          return openedOf(yield* started(call, row));
-        }
-
-        if (read.state !== SANDBOX_VM_STATE.MISSING) {
-          yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} });
-        }
-
-        yield* stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED));
+        yield* stored(call)(markHostSandboxWanted(ask.name, HOST_SANDBOX_STATE.DELETED));
       }
 
       const row = yield* created(call, ask);

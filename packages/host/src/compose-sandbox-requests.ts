@@ -38,8 +38,12 @@ import type { Composer } from "./composer.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
+  SMOLVM_ACTED,
+  SMOLVM_EXEC_STATE,
   SMOLVM_MACHINE_STATE,
+  SMOLVM_RESUMED,
   SMOLVM_STREAM,
+  type SmolvmActed,
   type SmolvmCreate,
   type SmolvmExec,
   type SmolvmExecAsk,
@@ -54,10 +58,14 @@ import {
   smolvmExecSessionRead,
   smolvmExecSessionStart,
   smolvmExecSessionStdin,
+  smolvmExecSessions,
   smolvmFileWrite,
+  smolvmGaveUpPause,
   smolvmMachine,
   smolvmNameTaken,
+  smolvmPause,
   smolvmRefused,
+  smolvmResume,
   smolvmStart,
   smolvmStop,
 } from "./node/smolvm-client.js";
@@ -103,8 +111,8 @@ const MAKE_USER = [
 const REASON = {
   UNANSWERED: "smolvm did not answer",
   UNREAD: "the request's arguments did not read",
-  MISSING: "no VM by this name stands on this machine",
   CREATE_DEADLINE: "the VM was not made within 30 minutes",
+  VANISHED: "the VM was deleted before it booted",
   NO_COMMAND: "no command by this id runs in this VM",
   ENDED: "the command ended without an exit code",
   OWNER_UNREAD: "the owner's uid and gid did not read",
@@ -112,6 +120,13 @@ const REASON = {
   VM_LEFT: "the VM stopped or was deleted",
   UNDECODED: "the files did not decompress within the request's 64 MiB",
   STDIN_UNAPPLIED: "smolvm did not apply the write",
+  PAUSE_HELD: "smolvm kept the VM paused through every resume",
+  PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
+} as const;
+
+const RESUME_HELD = {
+  TRIES: 3,
+  EVERY: Duration.seconds(2),
 } as const;
 
 const decodeRequest = Schema.decodeUnknownOption(sandboxRequestSchema);
@@ -139,6 +154,8 @@ type VmRequest = RequestOf<
   | typeof SANDBOX_REQUEST_KIND.CREATE
   | typeof SANDBOX_REQUEST_KIND.START
   | typeof SANDBOX_REQUEST_KIND.STOP
+  | typeof SANDBOX_REQUEST_KIND.PAUSE
+  | typeof SANDBOX_REQUEST_KIND.RESUME
   | typeof SANDBOX_REQUEST_KIND.GET
   | typeof SANDBOX_REQUEST_KIND.DELETE
 >;
@@ -161,6 +178,8 @@ const VM_KIND_LIST: readonly VmRequest["kind"][] = [
   SANDBOX_REQUEST_KIND.CREATE,
   SANDBOX_REQUEST_KIND.START,
   SANDBOX_REQUEST_KIND.STOP,
+  SANDBOX_REQUEST_KIND.PAUSE,
+  SANDBOX_REQUEST_KIND.RESUME,
   SANDBOX_REQUEST_KIND.GET,
   SANDBOX_REQUEST_KIND.DELETE,
 ];
@@ -208,6 +227,7 @@ interface FollowedCommand {
 interface CommandFollowing {
   readonly followed: (name: string, commandId: string) => Effect.Effect<FollowedCommand>;
   readonly forgotten: (name: string) => Effect.Effect<void>;
+  readonly forgottenCommands: (name: string, commandIds: readonly string[]) => Effect.Effect<void>;
 }
 
 const failed = (reason: string): SandboxOutcome => ({
@@ -217,7 +237,30 @@ const failed = (reason: string): SandboxOutcome => ({
 
 const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 
+const MISSING: SandboxOutcome = { outcome: SANDBOX_OUTCOME.MISSING };
+
+const sessionOf = (machine: SmolvmMachine) =>
+  machine.runtime === undefined ? {} : { session: String(machine.runtime.startTime) };
+
+const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING;
+
+const isPaused = (machine: SmolvmMachine) =>
+  machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+
+const vmStateOf = (machine: SmolvmMachine) => {
+  if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
+
+  return isPaused(machine) ? SANDBOX_VM_STATE.PAUSED : SANDBOX_VM_STATE.STOPPED;
+};
+
+interface Woken {
+  readonly machine: SmolvmMachine;
+  readonly restarted: boolean;
+}
+
 class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
+
+class VmMissing extends Data.TaggedError("VmMissing") {}
 
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
@@ -339,24 +382,41 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
       return command;
     });
 
+  const left = (gone: readonly FollowedCommand[]) => {
+    const fibers = gone.flatMap((command) => (command.fiber === undefined ? [] : [command.fiber]));
+
+    return Effect.andThen(
+      Fiber.interruptAll(fibers),
+      Effect.forEach(gone, (command) => endedWith(command, { reason: REASON.VM_LEFT }), {
+        discard: true,
+      }),
+    );
+  };
+
   const forgotten = (name: string) =>
     Effect.suspend(() => {
       const inVm = [...(commands.get(name)?.values() ?? [])];
       commands.delete(name);
 
-      const fibers = inVm.flatMap((command) =>
-        command.fiber === undefined ? [] : [command.fiber],
-      );
-
-      return Effect.andThen(
-        Fiber.interruptAll(fibers),
-        Effect.forEach(inVm, (command) => endedWith(command, { reason: REASON.VM_LEFT }), {
-          discard: true,
-        }),
-      );
+      return left(inVm);
     });
 
-  return { followed, forgotten } satisfies CommandFollowing;
+  const forgottenCommands = (name: string, commandIds: readonly string[]) =>
+    Effect.suspend(() => {
+      const inVm = commands.get(name);
+
+      const gone = commandIds.flatMap((commandId) => {
+        const command = inVm?.get(commandId);
+
+        inVm?.delete(commandId);
+
+        return command === undefined ? [] : [command];
+      });
+
+      return left(gone);
+    });
+
+  return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
 const commandAnswers = (socket: string, following: CommandFollowing) => {
@@ -590,9 +650,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
   const standing = (name: string) =>
     Effect.flatMap(smolvmMachine(socket, name), (machine) =>
-      machine === undefined
-        ? Effect.fail(new VmStepFailed({ reason: REASON.MISSING }))
-        : Effect.succeed(machine),
+      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
   const deletedAfterFailure = (name: string) =>
@@ -603,6 +661,16 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
           Effect.sync(() => report("a VM whose create failed was not deleted")),
         ),
       ),
+    );
+
+  const stood = (acted: SmolvmActed) =>
+    acted === SMOLVM_ACTED.MISSING ? Effect.fail(new VmMissing()) : Effect.void;
+
+  const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
+
+  const startedNow = (name: string) =>
+    Effect.flatMap(smolvmStart(socket, name), (machine) =>
+      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
   const leftoverDeleted = (name: string) =>
@@ -639,15 +707,20 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       ),
       Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
-        smolvmStart(socket, name).pipe(
-          Effect.andThen(madeUser(name, args.user, args.homeFolders)),
+        startedNow(name).pipe(
+          Effect.catchTag("VmMissing", () =>
+            Effect.fail(new VmStepFailed({ reason: REASON.VANISHED })),
+          ),
+          Effect.tap(() => madeUser(name, args.user, args.homeFolders)),
           Effect.onError(() => deletedAfterFailure(name)),
         ),
       ),
-      Effect.as<SandboxOutcome>({
-        outcome: SANDBOX_OUTCOME.DONE,
-        answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch },
-      }),
+      Effect.map(
+        (machine): SandboxOutcome => ({
+          outcome: SANDBOX_OUTCOME.DONE,
+          answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch, ...sessionOf(machine) },
+        }),
+      ),
     );
 
   const standingSeen = (name: string) =>
@@ -697,22 +770,118 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     };
   });
 
+  const unendedExecsOf = (name: string) =>
+    Effect.map(smolvmExecSessions(socket, name), (execs) =>
+      execs.filter((exec) => exec.state !== SMOLVM_EXEC_STATE.EXITED).map((exec) => exec.execId),
+    );
+
+  const execsEnded = (name: string, execIds: readonly string[]) =>
+    Effect.forEach(execIds, (execId) => smolvmExecSessionKill(socket, name, execId), {
+      discard: true,
+    }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
+
+  const startedFromStopped = (name: string) =>
+    following.forgotten(name).pipe(
+      Effect.andThen(startedNow(name)),
+      Effect.map((started): Woken => ({ machine: started, restarted: true })),
+    );
+
+  const startedAfresh = (name: string, machine: SmolvmMachine) =>
+    (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
+      Effect.andThen(startedFromStopped(name)),
+    );
+
+  const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
+    execsEnded(name, leftAcrossPause).pipe(
+      Effect.as<Woken>({ machine, restarted: false }),
+      Effect.catch(() => startedAfresh(name, machine)),
+    );
+
+  const resumedNatively = (name: string) =>
+    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
+      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
+        Effect.flatMap(smolvmResume(socket, name), (resumed) => {
+          if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
+            return resumedClean(name, leftAcrossPause, resumed.machine);
+          }
+
+          if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+
+          return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
+            gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
+          );
+        });
+
+      const settledAfterConflict = (tries: number) =>
+        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+          if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
+
+          if (!isPaused(now)) return startedAfresh(name, now);
+
+          return tries > 1
+            ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
+            : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
+        });
+
+      return resumedWithin(RESUME_HELD.TRIES);
+    });
+
+  const woken = (name: string) =>
+    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+      if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
+
+      return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+    });
+
   const started = (name: string) =>
+    Effect.map(
+      woken(name),
+      ({ machine }): SandboxOutcome => ({
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.START, ...sessionOf(machine) },
+      }),
+    );
+
+  const resumed = (name: string) =>
+    Effect.map(
+      woken(name),
+      ({ machine, restarted }): SandboxOutcome => ({
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.RESUME, restarted, ...sessionOf(machine) },
+      }),
+    );
+
+  const putAwayAfterFailedPause = (name: string) =>
+    Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure | VmMissing> => {
+      if (isRunning(now)) return stoppedNow(name);
+
+      return now.state === SMOLVM_MACHINE_STATE.PAUSED || now.state === SMOLVM_MACHINE_STATE.STOPPED
+        ? Effect.void
+        : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
+    });
+
+  const paused = (name: string) =>
     standing(name).pipe(
       Effect.flatMap((machine) =>
-        machine.state === SMOLVM_MACHINE_STATE.RUNNING ? Effect.void : smolvmStart(socket, name),
+        isRunning(machine)
+          ? smolvmPause(socket, name).pipe(
+              Effect.matchEffect({
+                onFailure: () => putAwayAfterFailedPause(name),
+                onSuccess: stood,
+              }),
+            )
+          : Effect.void,
       ),
+      Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
         outcome: SANDBOX_OUTCOME.DONE,
-        answer: { kind: SANDBOX_REQUEST_KIND.START },
+        answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
       }),
     );
 
   const stopped = (name: string) =>
     standing(name).pipe(
-      Effect.flatMap((machine) =>
-        machine.state === SMOLVM_MACHINE_STATE.RUNNING ? smolvmStop(socket, name) : Effect.void,
-      ),
+      Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
       Effect.andThen(following.forgotten(name)),
       Effect.as<SandboxOutcome>({
         outcome: SANDBOX_OUTCOME.DONE,
@@ -727,11 +896,9 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         ? { kind: SANDBOX_REQUEST_KIND.GET, state: SANDBOX_VM_STATE.MISSING }
         : {
             kind: SANDBOX_REQUEST_KIND.GET,
-            state:
-              machine.state === SMOLVM_MACHINE_STATE.RUNNING
-                ? SANDBOX_VM_STATE.RUNNING
-                : SANDBOX_VM_STATE.STOPPED,
+            state: vmStateOf(machine),
             arch,
+            ...sessionOf(machine),
           },
   });
 
@@ -744,11 +911,13 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
   const answered = (
     name: string,
     request: VmRequest,
-  ): Effect.Effect<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> =>
+  ): Effect.Effect<Answered, AnswerFailure | VmMissing, Reporter | HttpClient.HttpClient> =>
     Match.value(request).pipe(
       Match.discriminatorsExhaustive("kind")({
         [SANDBOX_REQUEST_KIND.CREATE]: ({ args }) => created(name, args),
         [SANDBOX_REQUEST_KIND.START]: () => Effect.map(started(name), settledNow),
+        [SANDBOX_REQUEST_KIND.RESUME]: () => Effect.map(resumed(name), settledNow),
+        [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
         [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
           Effect.map(smolvmMachine(socket, name), (machine) => settledNow(stateOf(machine))),
@@ -766,7 +935,10 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
 
     return (
       isVmRequest(step) ? answered(name, step) : Effect.map(commandAnswered(name, step), settledNow)
-    ).pipe(Effect.catch((failure) => Effect.succeed(settledNow(failed(reasonOf(failure))))));
+    ).pipe(
+      Effect.catchTag("VmMissing", () => Effect.succeed(settledNow(MISSING))),
+      Effect.catch((failure) => Effect.succeed(settledNow(failed(reasonOf(failure))))),
+    );
   };
 
   return (

@@ -32,6 +32,7 @@ const HostSandboxSchema = Schema.Struct({
   desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
   lastUsedAt: Schema.Date,
   startedAt: Schema.Date,
+  session: Schema.NullOr(Schema.String),
 });
 
 export type HostSandbox = typeof HostSandboxSchema.Type;
@@ -48,6 +49,7 @@ const HOST_SANDBOX_COLUMNS = {
   desiredState: hostSandboxTable.desiredState,
   lastUsedAt: hostSandboxTable.lastUsedAt,
   startedAt: hostSandboxTable.startedAt,
+  session: hostSandboxTable.session,
 };
 
 const notDeleted = ne(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED);
@@ -88,13 +90,17 @@ const setWanted = SqlSchema.findAll({
 });
 
 const setStarted = SqlSchema.findAll({
-  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  Request: Schema.Struct({
+    name: Schema.String,
+    at: Schema.Date,
+    session: Schema.NullOr(Schema.String),
+  }),
   Result: NamedSchema,
-  execute: ({ name, at }) =>
+  execute: ({ name, at, session }) =>
     Database.use((db) =>
       db
         .update(hostSandboxTable)
-        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at })
+        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at, session })
         .where(and(eq(hostSandboxTable.name, name), notDeleted))
         .returning({ name: hostSandboxTable.name }),
     ),
@@ -109,6 +115,29 @@ const setRunning = SqlSchema.findAll({
         .update(hostSandboxTable)
         .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, lastUsedAt: at })
         .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const refreshSession = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+  }),
+  Result: NamedSchema,
+  execute: ({ name, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ session: to })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.session, from),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+          ),
+        )
         .returning({ name: hostSandboxTable.name }),
     ),
 });
@@ -366,12 +395,24 @@ export function markHostSandboxWanted(
   return Effect.map(setWanted({ name, state }), (rows) => rows.length > 0);
 }
 
-export function markHostSandboxStarted(name: string, at: Date): HostSandboxEffect<boolean> {
-  return Effect.map(setStarted({ name, at }), (rows) => rows.length > 0);
+export function markHostSandboxStarted(
+  name: string,
+  at: Date,
+  session: string | null,
+): HostSandboxEffect<boolean> {
+  return Effect.map(setStarted({ name, at, session }), (rows) => rows.length > 0);
 }
 
 export function markHostSandboxRunning(name: string, at: Date): HostSandboxEffect<boolean> {
   return Effect.map(setRunning({ name, at }), (rows) => rows.length > 0);
+}
+
+export function refreshHostSandboxSession(
+  name: string,
+  from: string,
+  to: string,
+): HostSandboxEffect<boolean> {
+  return Effect.map(refreshSession({ name, from, to }), (rows) => rows.length > 0);
 }
 
 export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandboxEffect<void> {

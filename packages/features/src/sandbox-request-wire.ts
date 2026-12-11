@@ -29,6 +29,8 @@ export const SANDBOX_REQUEST_KIND = {
   CREATE: "create",
   START: "start",
   STOP: "stop",
+  PAUSE: "pause",
+  RESUME: "resume",
   DELETE: "delete",
   GET: "get",
   RUN: "run",
@@ -52,6 +54,7 @@ const SANDBOX_REQUEST_UNKNOWN_KIND = "unknown";
 export const SANDBOX_VM_STATE = {
   RUNNING: "running",
   STOPPED: "stopped",
+  PAUSED: "paused",
   MISSING: "missing",
 } as const;
 
@@ -65,6 +68,7 @@ export const SANDBOX_OUTCOME = {
   DONE: "done",
   UNSUPPORTED: "unsupported",
   FAILED: "failed",
+  MISSING: "missing",
 } as const;
 
 export const sandboxNameSchema = EffectSchema.String.check(
@@ -100,6 +104,15 @@ const outputSchema = EffectSchema.String.check(
 const nothing = {};
 
 const commandIdField = { commandId: wireUuidSchema };
+
+const sessionField = {
+  session: EffectSchema.optionalKey(
+    EffectSchema.String.check(
+      EffectSchema.isMinLength(1),
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.NAME_CHARS),
+    ),
+  ),
+};
 
 function request<const Kind extends SandboxRequestKind, Fields extends EffectSchema.Struct.Fields>(
   kind: Kind,
@@ -149,7 +162,11 @@ const FILES_OVER_LIMIT = "files over the claim's size limit";
 
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
-  state: EffectSchema.Literals([SANDBOX_VM_STATE.RUNNING, SANDBOX_VM_STATE.STOPPED]),
+  state: EffectSchema.Literals([
+    SANDBOX_VM_STATE.RUNNING,
+    SANDBOX_VM_STATE.STOPPED,
+    SANDBOX_VM_STATE.PAUSED,
+  ]),
   branches: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
@@ -172,6 +189,8 @@ export const sandboxRequestSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.START, nothing),
   request(SANDBOX_REQUEST_KIND.STOP, nothing),
+  request(SANDBOX_REQUEST_KIND.PAUSE, nothing),
+  request(SANDBOX_REQUEST_KIND.RESUME, nothing),
   request(SANDBOX_REQUEST_KIND.DELETE, nothing),
   request(SANDBOX_REQUEST_KIND.GET, nothing),
   request(SANDBOX_REQUEST_KIND.RUN, {
@@ -223,13 +242,22 @@ export const sandboxRequestSchema = EffectSchema.Union([
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
 
 const sandboxAnswerSchema = EffectSchema.Union([
-  answer(SANDBOX_REQUEST_KIND.CREATE, { arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)) }),
-  answer(SANDBOX_REQUEST_KIND.START, nothing),
+  answer(SANDBOX_REQUEST_KIND.CREATE, {
+    arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+    ...sessionField,
+  }),
+  answer(SANDBOX_REQUEST_KIND.START, sessionField),
   answer(SANDBOX_REQUEST_KIND.STOP, nothing),
+  answer(SANDBOX_REQUEST_KIND.PAUSE, nothing),
+  answer(SANDBOX_REQUEST_KIND.RESUME, {
+    ...sessionField,
+    restarted: EffectSchema.optionalKey(EffectSchema.Boolean),
+  }),
   answer(SANDBOX_REQUEST_KIND.DELETE, nothing),
   answer(SANDBOX_REQUEST_KIND.GET, {
     state: EffectSchema.Literals(Object.values(SANDBOX_VM_STATE)),
     arch: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_ARCH))),
+    ...sessionField,
   }),
   answer(SANDBOX_REQUEST_KIND.RUN, {
     exitCode: EffectSchema.Int,
@@ -250,6 +278,10 @@ const unsupportedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED),
 });
 
+const missingSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.MISSING),
+});
+
 const failedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
   reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
@@ -264,6 +296,7 @@ export const sandboxOutcomeSchema = EffectSchema.Union([
   }),
   unsupportedSchema,
   failedSchema,
+  missingSchema,
 ]);
 
 export type SandboxOutcome = typeof sandboxOutcomeSchema.Type;

@@ -217,13 +217,14 @@ const deleteRequest = SqlSchema.void({
     ),
 });
 
-const deleteWaitingOf = SqlSchema.void({
+const deleteWaitingOf = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
     deviceId: Schema.String,
     sandboxName: Schema.String,
     kinds: Schema.Array(KindSchema),
   }),
+  Result: Schema.Struct({ kind: KindSchema }),
   execute: ({ userId, deviceId, sandboxName, kinds }) =>
     Database.use((db) =>
       db
@@ -234,7 +235,8 @@ const deleteWaitingOf = SqlSchema.void({
             eq(sandboxRequest.sandboxName, sandboxName),
             inArray(sandboxRequest.kind, kinds),
           ),
-        ),
+        )
+        .returning({ kind: sandboxRequest.kind }),
     ),
 });
 
@@ -382,8 +384,10 @@ export function withdrawWaitingSandboxRequests(
   deviceId: string,
   sandboxName: string,
   kinds: readonly SandboxRequestKind[],
-): SandboxRequestEffect<void> {
-  return deleteWaitingOf({ userId, deviceId, sandboxName, kinds });
+): SandboxRequestEffect<readonly SandboxRequestKind[]> {
+  return Effect.map(deleteWaitingOf({ userId, deviceId, sandboxName, kinds }), (rows) =>
+    rows.map((row) => row.kind),
+  );
 }
 
 export function withdrawExpiredSandboxRequests(

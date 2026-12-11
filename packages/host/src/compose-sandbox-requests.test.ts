@@ -16,12 +16,22 @@ import {
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Layer, Logger, Schema, Stream, SubscriptionRef } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
-import { SMOLVM_STREAM } from "./node/smolvm-client.js";
+import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm-client.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -56,12 +66,17 @@ interface FakeSession {
   readonly moved: (() => void)[];
 }
 
+type FakeMachineState = (typeof SMOLVM_MACHINE_STATE)[keyof typeof SMOLVM_MACHINE_STATE];
+
 interface FakeVm {
-  readonly machines: Map<string, string>;
+  readonly machines: Map<string, FakeMachineState>;
   readonly sessions: Map<string, FakeSession>;
+  readonly boots: Map<string, number>;
+  readonly pauseLost: Set<string>;
 }
 
 const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
+const RESUMED_COMMAND_ID = "8e2d4f1a-3c5b-4a7e-b9d0-6f1e2a3b4c5d";
 const UNKNOWN_OWNER = "ghost";
 
 const WRITE_ID = "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61";
@@ -76,7 +91,10 @@ const decodeNamed = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String
 interface FakeMachine {
   readonly name: string;
   readonly state: string | undefined;
+  readonly runtime?: { readonly pid: number; readonly startTime: number };
 }
+
+const FAKE_VMM_PID = 4242;
 
 type FakeSmolvmAnswer =
   | FakeMachine
@@ -91,7 +109,10 @@ type FakeSmolvmAnswer =
       readonly output: readonly FakeChunk[];
     }
   | { readonly stdinApplied: number }
-  | { readonly path: string; readonly size: number };
+  | { readonly path: string; readonly size: number }
+  | {
+      readonly execs: readonly { readonly execId: string; readonly state: string }[];
+    };
 
 const ExecAskSchema = Schema.Struct({
   command: Schema.Array(Schema.String),
@@ -129,6 +150,11 @@ interface FakeSmolvmOptions {
   readonly stdinReplyLostAt?: number;
   readonly stdinUntaken?: string;
   readonly readsFailed?: number;
+  readonly startedOnResume?: string;
+  readonly execDeletesFailed?: boolean;
+  readonly resumesHeld?: number;
+  readonly pausesFailed?: boolean;
+  readonly goneOn?: "start" | "resume" | "pause" | "stop";
 }
 
 const chunkOf = (
@@ -246,6 +272,56 @@ const sessionAnswer = (
   ];
 };
 
+const machineOf = (vm: FakeVm, name: string): FakeMachine => {
+  const state = vm.machines.get(name);
+
+  return state === SMOLVM_MACHINE_STATE.RUNNING
+    ? { name, state, runtime: { pid: FAKE_VMM_PID, startTime: vm.boots.get(name) ?? 0 } }
+    : { name, state };
+};
+
+const booted = (vm: FakeVm, name: string) => {
+  vm.machines.set(name, SMOLVM_MACHINE_STATE.RUNNING);
+  vm.boots.set(name, (vm.boots.get(name) ?? 0) + 1);
+};
+
+const CONFLICT = { error: "the machine is paused", code: "CONFLICT" } as const;
+
+const lifecycleRefusal = (
+  vm: FakeVm,
+  name: string,
+  action: string,
+): FakeSmolvmAnswer | undefined => {
+  const state = vm.machines.get(name);
+  const paused = state === SMOLVM_MACHINE_STATE.PAUSED;
+
+  if (action === "start" && paused) return CONFLICT;
+
+  if (action === "stop" && paused && !vm.pauseLost.has(name)) return CONFLICT;
+
+  if (action === "resume" && (vm.pauseLost.has(name) || state === SMOLVM_MACHINE_STATE.STOPPED))
+    return CONFLICT;
+
+  return undefined;
+};
+
+const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
+  const state = vm.machines.get(name);
+
+  if (action === "start") booted(vm, name);
+
+  if (action === "stop") {
+    vm.machines.set(name, SMOLVM_MACHINE_STATE.STOPPED);
+    vm.pauseLost.delete(name);
+  }
+
+  if (action === "pause" && state === SMOLVM_MACHINE_STATE.RUNNING) {
+    vm.machines.set(name, SMOLVM_MACHINE_STATE.PAUSED);
+  }
+
+  if (action === "resume" && state === SMOLVM_MACHINE_STATE.PAUSED) booted(vm, name);
+};
+
 const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {}) =>
   Effect.acquireRelease(
     Effect.callback<{ readonly calls: SmolvmCall[]; readonly server: Server }>((resume) => {
@@ -253,6 +329,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
       const reserved = new Set<string>();
       let stdinLostAt = options.stdinReplyLostAt;
       let readsFailing = options.readsFailed ?? 0;
+      let resumesHeld = options.resumesHeld ?? 0;
 
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? "/", "http://smolvm");
@@ -281,7 +358,9 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
 
         if (url.pathname === "/drain" && method === "POST") {
           for (const [machine, state] of machines) {
-            if (state === "running") machines.set(machine, "stopped");
+            if (state === SMOLVM_MACHINE_STATE.RUNNING) {
+              machines.set(machine, SMOLVM_MACHINE_STATE.STOPPED);
+            }
           }
 
           options.drained?.();
@@ -299,9 +378,11 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
 
           const registered = () => {
             reserved.delete(made);
-            machines.set(made, "created");
+            machines.set(made, SMOLVM_MACHINE_STATE.CREATED);
 
-            if (!response.destroyed) answer(200, { name: made, state: "created" });
+            if (!response.destroyed) {
+              answer(200, { name: made, state: SMOLVM_MACHINE_STATE.CREATED });
+            }
           };
 
           if (options.createHeld !== undefined) {
@@ -312,11 +393,11 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
             return options.createHeld(registered);
           }
 
-          machines.set(made, "created");
+          machines.set(made, SMOLVM_MACHINE_STATE.CREATED);
 
           if (options.createAnswerLost === true) return response.destroy();
 
-          return answer(200, { name: made, state: "created" });
+          return answer(200, { name: made, state: SMOLVM_MACHINE_STATE.CREATED });
         }
 
         if (name === undefined) return missing();
@@ -336,11 +417,46 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           return answer(200, { deleted: decoded });
         }
 
-        if (action === undefined) return answer(200, { name: decoded, state });
+        if (action === undefined) return answer(200, machineOf(vm, decoded));
 
-        if (action === "start") machines.set(decoded, "running");
+        if (action === "resume" && resumesHeld > 0) {
+          resumesHeld -= 1;
 
-        if (action === "stop") machines.set(decoded, "stopped");
+          return answer(409, { error: "machine is busy with another operation", code: "CONFLICT" });
+        }
+
+        if (action !== undefined && action === options.goneOn) {
+          machines.delete(decoded);
+
+          return missing();
+        }
+
+        if (action === "pause" && options.pausesFailed === true) {
+          return answer(500, { error: "pause capture failed", code: "INTERNAL" });
+        }
+
+        const refusal = lifecycleRefusal(vm, decoded, action);
+
+        if (refusal !== undefined) return answer(409, refusal);
+
+        lifecycleMoved(vm, decoded, action);
+
+        if (
+          action === "resume" &&
+          state === SMOLVM_MACHINE_STATE.PAUSED &&
+          options.startedOnResume !== undefined
+        ) {
+          vm.sessions.set(options.startedOnResume, startedSession(["node", "runner.js"]));
+        }
+
+        if (action === "execs" && method === "GET" && rest.length === 0) {
+          return answer(200, {
+            execs: [...vm.sessions].map(([execId, session]) => ({
+              execId,
+              state: session.exitCode === undefined ? "running" : "exited",
+            })),
+          });
+        }
 
         if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
 
@@ -363,6 +479,10 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
             held.moved.push(resolve);
             request.on("close", resolve);
           });
+        }
+
+        if (action === "execs" && method === "DELETE" && options.execDeletesFailed === true) {
+          return answer(500, { error: "busy", code: "INTERNAL" });
         }
 
         if (action === "execs") {
@@ -390,7 +510,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           return answer(200, { path: `/${rest.join("/")}`, size: Buffer.byteLength(String(body)) });
         }
 
-        return answer(200, { name: decoded, state: machines.get(decoded) });
+        return answer(200, machineOf(vm, decoded));
       });
 
       server.listen(socket, () => resume(Effect.succeed({ calls, server })));
@@ -414,7 +534,7 @@ interface AnsweringOptions extends FakeSmolvmOptions {
 const answeringAll = (
   vm: FakeVm,
   asked: readonly Asked[],
-  standing?: string,
+  standing?: FakeMachineState,
   options: AnsweringOptions = {},
 ) =>
   Effect.gen(function* () {
@@ -493,16 +613,18 @@ const answeringAll = (
     ),
   );
 
-const fakeVm = (machines = new Map<string, string>()): FakeVm => ({
+const fakeVm = (machines = new Map<string, FakeMachineState>()): FakeVm => ({
   machines,
   sessions: new Map(),
+  boots: new Map(),
+  pauseLost: new Set(),
 });
 
 const answering = (
-  machines: Map<string, string>,
+  machines: Map<string, FakeMachineState>,
   kind: SandboxRequestKind,
   args: ClaimedSandboxRequest["args"] = {},
-  standing?: string,
+  standing?: FakeMachineState,
 ) =>
   Effect.map(answeringAll(fakeVm(machines), [{ kind, args }], standing), ({ outcomes, calls }) => ({
     outcome: outcomes[0],
@@ -517,10 +639,10 @@ interface Queued {
 
 interface HostingOptions extends FakeSmolvmOptions {
   readonly unsavedAnswers?: number;
-  readonly standing?: string;
+  readonly standing?: FakeMachineState;
   readonly restarted?: boolean;
   readonly serve?: Stream.Stream<HostVmsServe>;
-  readonly machines?: ReadonlyArray<readonly [string, string]>;
+  readonly machines?: ReadonlyArray<readonly [string, FakeMachineState]>;
 }
 
 const CREATE_ARGS = {
@@ -537,7 +659,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
     const socket = path.join(folder, "s.sock");
-    const vm = fakeVm(new Map<string, string>(options.machines));
+    const vm = fakeVm(new Map<string, FakeMachineState>(options.machines));
 
     if (options.standing !== undefined) vm.machines.set(SANDBOX, options.standing);
     const smolvm = yield* fakeSmolvm(socket, vm, options);
@@ -665,7 +787,7 @@ const touched = (calls: readonly SmolvmCall[]) =>
 describe("composeSandboxRequests", () => {
   it.effect("makes a VM from the image's digest, boots it, and makes the user in it", () =>
     Effect.gen(function* () {
-      const machines = new Map<string, string>();
+      const machines = new Map<string, FakeMachineState>();
 
       const { outcome, calls } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
         image: DIGEST,
@@ -678,7 +800,9 @@ describe("composeSandboxRequests", () => {
         env: { NO_COLOR: "1" },
       });
 
-      expect(outcome).toEqual(done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 }));
+      expect(outcome).toEqual(
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
+      );
       expect(machines.get(SANDBOX)).toBe("running");
 
       expect(touched(calls)).toEqual([
@@ -711,8 +835,48 @@ describe("composeSandboxRequests", () => {
       kind: SANDBOX_REQUEST_KIND.START,
       before: "stopped",
       after: "running",
-      answer: { kind: SANDBOX_REQUEST_KIND.START },
+      answer: { kind: SANDBOX_REQUEST_KIND.START, session: "1" },
       sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/start`],
+    },
+    {
+      name: "resumes a paused VM it is asked to start, never starting it",
+      kind: SANDBOX_REQUEST_KIND.START,
+      before: "paused",
+      after: "running",
+      answer: { kind: SANDBOX_REQUEST_KIND.START, session: "1" },
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+      ],
+    },
+    {
+      name: "pauses a running VM, keeping its memory",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: "running",
+      after: "paused",
+      answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "leaves a paused VM paused when asked to stop it",
+      kind: SANDBOX_REQUEST_KIND.STOP,
+      before: "paused",
+      after: "paused",
+      answer: { kind: SANDBOX_REQUEST_KIND.STOP },
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "reads a paused VM",
+      kind: SANDBOX_REQUEST_KIND.GET,
+      before: "paused",
+      after: "paused",
+      answer: {
+        kind: SANDBOX_REQUEST_KIND.GET,
+        state: SANDBOX_VM_STATE.PAUSED,
+        arch: DEVICE_ARCH.ARM64,
+      },
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
     },
     {
       name: "stops a running VM, keeping it",
@@ -752,7 +916,7 @@ describe("composeSandboxRequests", () => {
     },
   ] as const)("$name", ({ kind, before, after, answer, sent }) =>
     Effect.gen(function* () {
-      const machines = new Map<string, string>();
+      const machines = new Map<string, FakeMachineState>();
       const { outcome, calls } = yield* answering(machines, kind, {}, before);
 
       expect(outcome).toEqual(done(answer));
@@ -763,7 +927,7 @@ describe("composeSandboxRequests", () => {
 
   it.effect("answers a create from a source VM as unsupported", () =>
     Effect.gen(function* () {
-      const machines = new Map<string, string>();
+      const machines = new Map<string, FakeMachineState>();
 
       const { outcome } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
         image: DIGEST,
@@ -918,7 +1082,7 @@ describe("composeSandboxRequests", () => {
       yield* Deferred.await(host.settled);
 
       expect(host.outcomes).toEqual([
-        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 }),
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
       ]);
       expect(host.machines.get(SANDBOX)).toBe("running");
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
@@ -1013,7 +1177,7 @@ describe("composeSandboxRequests", () => {
       yield* withClockMoving(Deferred.await(host.settled));
 
       expect(host.outcomes).toEqual([
-        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 }),
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
       ]);
       expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
       expect(host.machines.get(SANDBOX)).toBe("running");
@@ -1231,6 +1395,253 @@ describe("composeSandboxRequests", () => {
           user: "agent",
         }),
       ]);
+    }),
+  );
+
+  it.effect(
+    "ends the runner left across a pause, so the runner launched after resume is the only one",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        const launched = (commandId: string) => ({
+          kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+          args: { commandId, command: ["node", "runner.js"], user: "agent", env: {} },
+        });
+
+        const { outcomes, calls } = yield* answeringAll(
+          vm,
+          [
+            { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
+            launched(COMMAND_ID),
+            { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
+            { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+            launched(RESUMED_COMMAND_ID),
+          ],
+          "running",
+        );
+
+        expect(outcomes).toEqual([
+          done({
+            kind: SANDBOX_REQUEST_KIND.GET,
+            state: SANDBOX_VM_STATE.RUNNING,
+            arch: DEVICE_ARCH.ARM64,
+            session: "0",
+          }),
+          done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
+          done({ kind: SANDBOX_REQUEST_KIND.PAUSE }),
+          done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: false, session: "1" }),
+          done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
+        ]);
+        expect([...vm.sessions.keys()]).toEqual([RESUMED_COMMAND_ID]);
+        expect(touched(calls)).not.toContain(`POST ${MACHINES}/${SANDBOX}/start`);
+      }),
+  );
+
+  it.effect(
+    "keeps a command started after the resume when it ends the runners left across a pause",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        yield* answeringAll(
+          vm,
+          [
+            { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
+            {
+              kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+              args: {
+                commandId: COMMAND_ID,
+                command: ["node", "runner.js"],
+                user: "agent",
+                env: {},
+              },
+            },
+            { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
+            { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+          ],
+          SMOLVM_MACHINE_STATE.RUNNING,
+          { startedOnResume: RESUMED_COMMAND_ID },
+        );
+
+        expect([...vm.sessions.keys()]).toEqual([RESUMED_COMMAND_ID]);
+      }),
+  );
+
+  it.effect("starts a resumed VM afresh when the runners left across a pause can't be ended", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [
+          { kind: SANDBOX_REQUEST_KIND.GET, args: {} },
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env: {} },
+          },
+          { kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} },
+          { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+        ],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        { execDeletesFailed: true },
+      );
+
+      expect(outcomes.at(-1)).toEqual(
+        done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "2" }),
+      );
+      expect(touched(calls).slice(-3)).toEqual([
+        `DELETE ${MACHINES}/${SANDBOX}/execs/${COMMAND_ID}`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+        `POST ${MACHINES}/${SANDBOX}/start`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+    }),
+  );
+
+  it.effect("starts a paused VM afresh when its memory image is lost, saying it restarted", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+      vm.pauseLost.add(SANDBOX);
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }],
+        "paused",
+      );
+
+      expect(outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "1" }),
+      ]);
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+        `POST ${MACHINES}/${SANDBOX}/start`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe("running");
+    }),
+  );
+
+  it.effect(
+    "resumes a paused VM again after a conflict that kept its pause, never stopping it",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+        let finished = false;
+
+        const resuming = yield* Effect.forkChild(
+          answeringAll(vm, [{ kind: SANDBOX_REQUEST_KIND.RESUME, args: {} }], "paused", {
+            resumesHeld: 1,
+          }).pipe(Effect.tap(() => Effect.sync(() => (finished = true)))),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1)).pipe(
+          Effect.repeat({ while: () => !finished }),
+        );
+        const { outcomes, calls } = yield* Fiber.join(resuming);
+
+        expect(outcomes).toEqual([
+          done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: false, session: "1" }),
+        ]);
+        expect(touched(calls)).toEqual([
+          `GET ${MACHINES}/${SANDBOX}`,
+          `GET ${MACHINES}/${SANDBOX}/execs`,
+          `POST ${MACHINES}/${SANDBOX}/resume`,
+          `POST ${MACHINES}/${SANDBOX}/stop`,
+          `GET ${MACHINES}/${SANDBOX}`,
+          `POST ${MACHINES}/${SANDBOX}/resume`,
+        ]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "answers a wake of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.RESUME,
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a wake of a VM deleted as it resumed as missing",
+      kind: SANDBOX_REQUEST_KIND.RESUME,
+      before: SMOLVM_MACHINE_STATE.PAUSED,
+      options: { goneOn: "resume" },
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+      ],
+    },
+    {
+      name: "answers a start of a VM deleted as it started as missing",
+      kind: SANDBOX_REQUEST_KIND.START,
+      before: SMOLVM_MACHINE_STATE.STOPPED,
+      options: { goneOn: "start" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/start`],
+    },
+    {
+      name: "answers a pause of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a pause of a VM deleted as it paused as missing",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: SMOLVM_MACHINE_STATE.RUNNING,
+      options: { goneOn: "pause" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "answers a stop of a VM smolvm no longer holds as missing",
+      kind: SANDBOX_REQUEST_KIND.STOP,
+      before: undefined,
+      options: {},
+      sent: [`GET ${MACHINES}/${SANDBOX}`],
+    },
+    {
+      name: "answers a stop of a VM deleted as it stopped as missing",
+      kind: SANDBOX_REQUEST_KIND.STOP,
+      before: SMOLVM_MACHINE_STATE.RUNNING,
+      options: { goneOn: "stop" },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/stop`],
+    },
+  ] as const)("$name", ({ kind, before, options, sent }) =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], before, options);
+
+      expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
+      expect(touched(calls)).toEqual(sent);
+      expect(vm.machines.has(SANDBOX)).toBe(false);
+    }),
+  );
+
+  it.effect("stops a running VM whose pause failed, so it is put away all the same", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.PAUSE, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+        { pausesFailed: true },
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.PAUSE })]);
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/pause`,
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
     }),
   );
 
