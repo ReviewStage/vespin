@@ -415,7 +415,12 @@ const MANAGER_ASKED = {
 } as const;
 
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
-  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+  return {
+    agentId: AGENT.MANAGER,
+    chatId,
+    how: FROM_MESSAGE_HOW.NAMED,
+    requesterUserId: ADA.userId,
+  };
 }
 
 const MODEL = "anthropic/claude-opus-5.5";

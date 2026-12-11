@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown } from "@repo/wire";
+import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -315,7 +315,7 @@ const failedReaching = EffectSchema.Struct({
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
   provider: EffectSchema.optionalKey(modelProviderSchema),
-  localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+  localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
   ...billingRequiredDataSchema.fields,
 });

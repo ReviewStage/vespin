@@ -22,6 +22,7 @@ import {
   type AgentSwitchReach,
   type AgentTranscriptMessage,
   type AgentUsage,
+  type HostAsleep,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
@@ -87,6 +88,7 @@ export interface AgentTranscriptControl {
   messages: readonly AgentTranscriptMessage[];
   failure: AgentFailure | undefined;
   hostLost: { readonly host: string } | undefined;
+  hostAsleep: HostAsleep | undefined;
   usage: AgentUsage | undefined;
   payer: AgentPayer | undefined;
   payerSubscriptionId: string | undefined;
@@ -546,6 +548,7 @@ export function useAgentTranscript(input: {
     messages,
     failure: word?.failureReason,
     hostLost: word?.hostLost,
+    hostAsleep: word?.hostAsleep,
     usage: word?.usage,
     payer: word?.payer,
     payerSubscriptionId: word?.payerSubscriptionId,

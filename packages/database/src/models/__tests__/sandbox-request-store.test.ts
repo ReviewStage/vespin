@@ -25,6 +25,7 @@ import {
   takeSandboxRequestOutcome,
   withdrawExpiredSandboxRequests,
   withdrawSandboxRequest,
+  withdrawWaitingSandboxRequests,
 } from "../sandbox-request-store.js";
 
 const ring = Result.getOrThrow(
@@ -32,6 +33,7 @@ const ring = Result.getOrThrow(
 );
 
 const COMMAND_ID = "6f1c2b4e-8d3a-4f5b-9c7e-0a1b2c3d4e5f";
+const WRITE_ID = "2d7e9a41-3b6c-4f08-a5d2-7c1e9b0f4a63";
 
 const LATER = new Date("2026-12-08T00:00:00Z");
 
@@ -144,9 +146,9 @@ const CASES: readonly KindCase[] = [
   {
     request: {
       kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-      args: { commandId: COMMAND_ID, data: new TextEncoder().encode("hi") },
+      args: { commandId: COMMAND_ID, writeId: WRITE_ID, data: new TextEncoder().encode("hi") },
     },
-    wireArgs: { commandId: COMMAND_ID, data: "aGk=" },
+    wireArgs: { commandId: COMMAND_ID, writeId: WRITE_ID, data: "aGk=" },
     answer: { kind: SANDBOX_REQUEST_KIND.WRITE_STDIN },
   },
   {
@@ -424,5 +426,42 @@ it.layer(getTestDB())("the sandbox request store", (it) => {
         yield* withdrawExpiredSandboxRequests(owner, LATER);
         assert.deepEqual(yield* sandboxRequestsWaiting(owner, deviceId), [], "its own expiry");
       }),
+  );
+
+  it.effect("withdraws only a VM's unclaimed requests of the kinds named", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const deviceId = yield* openDevice(owner);
+      const stop = { kind: SANDBOX_REQUEST_KIND.STOP, args: {} } as const;
+      const start = { kind: SANDBOX_REQUEST_KIND.START, args: {} } as const;
+      const claimed = randomUUID();
+
+      const queue = (sandboxName: string, request: SandboxRequest, id = randomUUID()) =>
+        queueSandboxRequest(ring, owner, { id, deviceId, sandboxName, request });
+
+      yield* queue("agent-1", stop, claimed);
+      yield* claimSandboxRequest(ring, owner, deviceId, claimed);
+      yield* queue("agent-1", stop);
+      yield* queue("agent-1", start);
+      yield* queue("agent-2", stop);
+
+      const withdrawn = yield* withdrawWaitingSandboxRequests(owner, deviceId, "agent-1", [
+        SANDBOX_REQUEST_KIND.STOP,
+      ]);
+
+      const left = yield* Effect.flatMap(Database, (db) =>
+        db
+          .select({ name: sandboxRequest.sandboxName, kind: sandboxRequest.kind })
+          .from(sandboxRequest)
+          .where(eq(sandboxRequest.deviceId, deviceId)),
+      );
+
+      assert.deepEqual(left.map((row) => `${row.name}/${row.kind}`).sort(), [
+        "agent-1/start",
+        "agent-1/stop",
+        "agent-2/stop",
+      ]);
+      assert.deepEqual(withdrawn, [SANDBOX_REQUEST_KIND.STOP]);
+    }),
   );
 });

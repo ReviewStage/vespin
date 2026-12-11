@@ -16,11 +16,13 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
+import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -49,15 +51,19 @@ import {
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { SOUND_WHEN } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -85,10 +91,47 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { runSettings } from "./settings-tool.js";
+
+const readSetting = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setting: Schema.Struct({
+      value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+    }),
+  }),
+);
+
+const readListed = Schema.decodeUnknownSync(
+  Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String })) }),
+);
+
+const OFFERED_EVERY_ACCOUNT = integrationConnectOf(() => CONNECTOR_ASKED_NOTHING);
+
+const OFFERED_ELSEWHERE = integrationConnectOf(() => ({
+  ...CONNECTOR_ASKED_NOTHING,
+  allowedAccounts: { domains: [], emails: ["elsewhere@example.com"] },
+}));
+
+const readSetup = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setup: Schema.Struct({
+      kind: Schema.String,
+      key: Schema.String,
+      title: Schema.String,
+      change: Schema.optionalKey(
+        Schema.Struct({
+          from: Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+          to: Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+        }),
+      ),
+    }),
+  }),
+);
 
 const readThreadSchema = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -760,6 +803,50 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
+    "a workspace setting's write settles that workspace's open setup card and leaves another workspace's open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, run } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rename-workspace",
+          title: "Rename the workspace",
+          body: "Rename the workspace to Acme.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            title: "Rename the workspace",
+            change: { from: "Old", to: "Acme" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+
+        const statusNow = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === asked.success.id)?.status,
+          );
+
+        const elsewhere = yield* openWorkspace(owner);
+        yield* run(
+          settleWorkspaceSetupAsks(owner, elsewhere, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+        const afterElsewhere = yield* statusNow();
+        yield* run(
+          settleWorkspaceSetupAsks(owner, task.workspaceId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+
+        assert.deepEqual(
+          [afterElsewhere, yield* statusNow()],
+          [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED],
+        );
+      }),
+  );
+
+  it.effect(
     "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
     () =>
       Effect.gen(function* () {
@@ -1264,5 +1351,151 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         yield* joinWorkspace(task.workspaceId, other);
         assert.deepEqual(yield* closing(first.success, other), taken);
       }),
+  );
+
+  const managerOpened = Effect.gen(function* () {
+    const inbox = yield* openInbox();
+    const db = yield* Database;
+    yield* db
+      .update(agentTable)
+      .set({ kind: AGENT_KIND.MANAGER })
+      .where(eq(agentTable.id, inbox.agent.id));
+    const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
+
+    const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
+      inbox.run(
+        runSettings(managerCall(manager), unparsedWire(input), () =>
+          assert.fail("the sandbox was opened"),
+        ).pipe(Effect.provide(offered)),
+      );
+
+    const settingNow = (key: string) =>
+      Effect.map(
+        settings({ action: "get", key }),
+        (answered) => readSetting(answered).setting.value,
+      );
+
+    return { ...inbox, db, manager, settings, settingNow };
+  });
+
+  it.effect("a just-do setting the Manager sets is changed at once and answered done", () =>
+    Effect.gen(function* () {
+      const { settings, settingNow } = yield* managerOpened;
+      const set = yield* settings({ action: "set", key: "soundWhen", value: SOUND_WHEN.ALWAYS });
+
+      assert.deepEqual(readSetup(set).setup, {
+        kind: SETUP_RESULT.DONE,
+        key: "soundWhen",
+        title: "Play a sound",
+        change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
+      });
+      assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);
+    }),
+  );
+
+  it.effect.each([
+    {
+      outcome: "their Change applies it",
+      key: "agentPermissionMode",
+      to: AGENT_PERMISSION_MODE.AUTO,
+      taken: false,
+    },
+    {
+      outcome:
+        "a Change whose write fails reopens the card, and the Manager never hears it changed",
+      key: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
+      to: `taken-${randomUUID().slice(0, 8)}`,
+      taken: true,
+    },
+  ])("an ask-tier setting waits on the member's Change in the card it posts: $outcome", (row) =>
+    Effect.gen(function* () {
+      const { owner, manager, db, message, transcript, settings, settingNow } =
+        yield* managerOpened;
+
+      const before = yield* settingNow(row.key);
+      const set = yield* settings({ action: "set", key: row.key, value: row.to });
+      assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
+      assert.equal(yield* settingNow(row.key), before);
+
+      if (row.taken) {
+        const other = yield* openWorkspace(owner);
+        yield* db.update(organization).set({ slug: row.to }).where(eq(organization.id, other));
+      }
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+      const pressed = yield* message(itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+      });
+
+      const heard = (yield* transcript()).lines.some((line) => line?.includes(": changed: "));
+
+      assert.deepEqual(
+        {
+          pressed: pressed.status === HOSTED_HTTP_STATUS.OK,
+          value: yield* settingNow(row.key),
+          open: Option.isSome(yield* readOpenAsk(owner, itemId)),
+          heard,
+        },
+        row.taken
+          ? { pressed: false, value: before, open: true, heard: false }
+          : { pressed: true, value: row.to, open: false, heard: true },
+      );
+    }),
+  );
+
+  it.effect(
+    "an integration not offered to the member's account is left out of list, and its set posts no Connect card",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const listed = readListed(yield* settings({ action: "list" }, OFFERED_ELSEWHERE));
+        const set = yield* settings({ action: "set", key: "gmail" }, OFFERED_ELSEWHERE);
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          {
+            listed: listed.settings.some((setting) => setting.key === "gmail"),
+            set: readSetup(set).setup.kind,
+            cards: cards.length,
+          },
+          { listed: false, set: SETUP_RESULT.CANT, cards: 0 },
+        );
+      }),
+  );
+
+  it.effect("a never-tier setting, or one above the member's role, is answered can't-here", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+      const never = yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT });
+
+      yield* db
+        .update(member)
+        .set({ role: WORKSPACE_ROLE.MEMBER })
+        .where(and(eq(member.userId, owner), eq(member.organizationId, manager.organizationId)));
+
+      const above = yield* settings({
+        action: "set",
+        key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+        value: "Renamed",
+      });
+
+      assert.deepEqual(
+        [readSetup(never).setup.kind, readSetup(above).setup.kind],
+        [SETUP_RESULT.CANT, SETUP_RESULT.CANT],
+      );
+    }),
   );
 });

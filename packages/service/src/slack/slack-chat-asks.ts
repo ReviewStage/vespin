@@ -27,13 +27,13 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import type { HeardFrom } from "../inbox/inbox-procedures.js";
 import {
   agentInboxItemOfKey,
   inboxItemWaitsOn,
   inboxItemWaitsOnOf,
   readInboxItem,
 } from "../inbox/inbox-store.js";
+import type { HeardFrom } from "../inbox/member-answer.js";
 import type { SlackBlock, SlackTeammate } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 

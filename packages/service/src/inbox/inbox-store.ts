@@ -116,6 +116,7 @@ import {
   statusesMovingTo,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { INBOX_RECENT } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -917,9 +918,13 @@ const findOpenAsk = SqlSchema.findOneOption({
 });
 
 const findOpenSetupAsks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, key: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    key: Schema.String,
+    workspaceId: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
-  execute: ({ userId, key }) =>
+  execute: ({ userId, key, workspaceId }) =>
     Database.use((db) =>
       db
         .select({ itemId: inboxItem.id, askId: inboxMessage.id })
@@ -932,6 +937,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
             ASK_KEPT_OPEN,
             sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,
             sql`${inboxMessage.ask} ->> 'key' = ${key}`,
+            workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
           ),
         ),
     ),
@@ -940,8 +946,9 @@ const findOpenSetupAsks = SqlSchema.findAll({
 export function readOpenSetupAsks(
   userId: string,
   key: string,
+  workspaceId: string | null,
 ): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
-  return findOpenSetupAsks({ userId, key });
+  return findOpenSetupAsks({ userId, key, workspaceId });
 }
 
 const findAnsweringMessage = SqlSchema.findOneOption({
@@ -1891,14 +1898,52 @@ export function accountItemsCarried(reader: AccountItemsReader): SQL {
   return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
 }
 
-function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
+function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
+  if (unreadCarried === UNREAD_CARRIED.NONE) {
+    return sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`;
+  }
+
+  return (
+    or(
+      isNotNull(remindAtFor(userId)),
+      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}) >= ${settledSince}`,
+    ) ?? sql`true`
+  );
+}
+
+function withinWindow(reader: AccountItemsReader): SQL {
   return (
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
-      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
-      unreadCarriedFor(userId, unreadCarried),
+      settledWithin(reader),
+      unreadCarriedFor(reader.userId, reader.unreadCarried),
     ) ?? sql`true`
   );
+}
+
+export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
+  const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
+  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
+  const carried = unreadCarriedFor(userId, UNREAD_CARRIED.WAITING_ON_READER);
+
+  const read = Database.use((db) =>
+    db
+      .select({ key })
+      .from(inboxItem)
+      .where(
+        and(
+          itemVisibleTo(userId),
+          ne(inboxItem.status, INBOX_STATUS.OPEN),
+          isNull(remindAtFor(userId)),
+          carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
+        ),
+      )
+      .orderBy(desc(key))
+      .offset(INBOX_RECENT.SETTLED_COUNT - 1)
+      .limit(1),
+  );
+
+  return Effect.map(read, ([row]) => row?.key ?? 0);
 }
 
 export interface OlderItemsPast {
@@ -4089,7 +4134,7 @@ const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread."
 
 export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
 
-interface InboxAskAnswered {
+export interface InboxAskAnswered {
   readonly item: InboxItem;
   readonly outcome: InboxAskAnswer;
   readonly refusal?: string;

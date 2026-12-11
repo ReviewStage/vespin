@@ -6,6 +6,7 @@ import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
+  AGENT_FAILURE,
   AGENT_KIND,
   AGENT_STATUS,
   type AgentSummary,
@@ -121,6 +122,43 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
   const text = container.textContent ?? "";
   assert.ok(text.includes("Couldn't start the machine: it stopped answering."), text);
   assert.ok(!text.includes("never started"), text);
+});
+
+test("a Manager on a host VM whose Mac went to sleep ends its chat on the Mac's name", async () => {
+  installScrollIntoView();
+  handState({}, { [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [] } } } });
+  const asleep: AgentSummary = { ...FAILED_BOOT, turnId: "turn-1" };
+
+  pushedTranscripts(() => [
+    {
+      messages: [],
+      cursor: "0:0",
+      status: AGENT_STATUS.FAILED,
+      title: null,
+      failureReason: AGENT_FAILURE.SANDBOX,
+      hostAsleep: { host: "Studio Mac" },
+    },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: asleep,
+          control: agentsControl({ agents: [asleep] }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  const text = container.textContent ?? "";
+  assert.ok(text.includes("Studio Mac is asleep or offline"), text);
 });
 
 test("a Manager's chat whose device read failed says so with a retry rather than loading on", async () => {

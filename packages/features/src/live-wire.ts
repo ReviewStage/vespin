@@ -212,7 +212,8 @@ export const ACCOUNT_INBOX_ITEMS = {
 export const INBOX_RECENT = {
   API_VERSION: 23,
   SERVED: "1",
-  WINDOW_MILLIS: 3 * 24 * 60 * 60 * 1000,
+  SETTLED_COUNT: 25,
+  SETTLED_FROM: "settledFrom",
 } as const;
 
 export const INBOX_THREADS = {

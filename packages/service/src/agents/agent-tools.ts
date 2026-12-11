@@ -76,7 +76,10 @@ import {
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
-import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_VMS_UNAVAILABLE_WHY,
+  deviceAgentRegisterRequestSchema,
+} from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
@@ -107,7 +110,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type Sandbox } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -183,6 +186,7 @@ import {
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { sandboxLacks } from "./machine/in-sandbox.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -434,6 +438,8 @@ export const START_AGENT_REFUSAL = {
     "Not started: you can't continue an agent that started you, directly or through the agents " +
     "between you, since your reports would still go to the agent the continue stops; tell its " +
     "starter, or ask a member to continue it.",
+  SOURCE_IN_HOST_VM:
+    "Not started: continuing or forking an agent that runs in a VM on a Mac isn't available yet.",
   SOURCE_RUNNING:
     "Not started: that agent is still starting or working, and a continue would take over work " +
     "it is still doing. Wait until it ends, message it, or fork it at a messageId to try another " +
@@ -471,8 +477,13 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
   [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.VMS_UNREPORTED]: `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM]: `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
-  Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
+  Exclude<
+    LocalAgentRefusal,
+    typeof LOCAL_AGENT_REFUSAL.NOT_OWNER | typeof LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE
+  >,
   string
 >;
 
@@ -481,6 +492,17 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const who = device?.owner ?? "its owner";
 
   return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+}
+
+function vmsUnavailableWords(device: RefusedDevice | undefined): string {
+  const where = device === undefined ? "the device it would run on" : device.name;
+
+  const why =
+    device?.vmsUnavailable === undefined
+      ? ""
+      : `: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}`;
+
+  return `Not started: VMs unavailable on ${where}${why}. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or on another machine.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
@@ -1605,6 +1627,10 @@ export function startRefusalWords(refusal: HostedRefusal): string {
     return notOwnerWords(refusal.refusedDevice);
   }
 
+  if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE) {
+    return vmsUnavailableWords(refusal.refusedDevice);
+  }
+
   if (refusal.localAgentRefusal !== undefined) {
     return LOCAL_AGENT_REFUSAL_WORDS[refusal.localAgentRefusal];
   }
@@ -2146,6 +2172,10 @@ const sourceLanding = (
 
     if (named !== source.taskId) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
+    }
+
+    if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+      return Result.fail(START_AGENT_REFUSAL.SOURCE_IN_HOST_VM);
     }
 
     const place = placeOfAgent(source);

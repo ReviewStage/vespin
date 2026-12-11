@@ -40,7 +40,13 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS, LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
+import {
+  ACCOUNT_INBOX_ITEMS,
+  INBOX_RECENT,
+  INBOX_THREADS,
+  LIVE_READ,
+  LIVE_USER_QUERY,
+} from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
@@ -531,6 +537,7 @@ export const INBOX_ITEMS_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_ITEMS.SINCE]: LIVE_PARAM.OPTIONAL_TEXT,
     [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
+    [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
     recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
@@ -544,6 +551,7 @@ export const INBOX_ITEMS_READ = liveRead({
     stamps: liveRows({ row: inboxItemStampRowSchema, key: "id", order: latestOrder("id") }),
     ...SCOPE_INBOX_PARTS,
   },
+  beside: { settledSince: EffectSchema.optionalKey(countedNumber) },
   heldOn: ACCOUNT_INBOX_ITEMS.HELD_ON,
 });
 
@@ -557,6 +565,7 @@ export const INBOX_OLDER_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
     recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,

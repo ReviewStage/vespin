@@ -30,7 +30,7 @@ import {
 import { SETTINGS_SECTION, type SettingsLink } from "./settings-views.js";
 import { SOUND_WHEN } from "./sound-when.js";
 
-const SETTING_REACH = {
+export const SETTING_REACH = {
   PREFERENCE: "preference",
   DEVICE: "device",
   ROW: "row",
@@ -133,6 +133,10 @@ export const TIERED_SETTINGS: readonly TieredSetting[] = [
 const BY_KEY: ReadonlyMap<string, TieredSetting> = new Map(
   TIERED_SETTINGS.map((setting) => [setting.key, setting]),
 );
+
+export function tieredSettingOf(key: string): TieredSetting | undefined {
+  return BY_KEY.get(key);
+}
 
 export function settingPlaceOf(key: string): SettingPlace | undefined {
   return BY_KEY.get(key)?.place;

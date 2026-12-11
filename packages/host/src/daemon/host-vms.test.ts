@@ -16,6 +16,7 @@ import { reporterLayer } from "../effect/seams.js";
 import { smolvmHealth, smolvmMachineNames } from "../node/smolvm-client.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
+  HOST_VM_EGRESS_RULES,
   type HostVmsServe,
   hostVms,
   hostVmsDeleted,
@@ -41,21 +42,85 @@ interface Asked {
   readonly url: string;
 }
 
-const smolvmAnswering = (socket: string, asked: Asked[] = [], bootId = "boot-1") =>
+const BOOT_REFUSED = "agent did not become ready within 30 seconds";
+
+const DELETE_REFUSED = "machine is busy";
+
+const SMOLVM_REFUSES = {
+  START: "start",
+  LEFTOVER_DELETE: "leftover-delete",
+  FIRST_CLEANUP_DELETE: "first-cleanup-delete",
+  EGRESS_RULES: "egress-rules",
+} as const;
+
+type SmolvmRefuses = (typeof SMOLVM_REFUSES)[keyof typeof SMOLVM_REFUSES];
+
+const isCreate = (ask: Asked) => ask.method === "POST" && ask.url === MACHINES;
+
+const deleteRefused = (asked: readonly Asked[], refuses: SmolvmRefuses | undefined) => {
+  const firstCreate = asked.findIndex(isCreate);
+
+  if (refuses === SMOLVM_REFUSES.LEFTOVER_DELETE) return firstCreate === -1;
+
+  if (refuses !== SMOLVM_REFUSES.FIRST_CLEANUP_DELETE || firstCreate === -1) return false;
+
+  return asked.slice(firstCreate).filter((ask) => ask.method === "DELETE").length === 1;
+};
+
+const answerTo = (
+  method: string,
+  url: string,
+  bootId: string,
+  refuses: SmolvmRefuses | undefined,
+  asked: readonly Asked[],
+) => {
+  if (url === MACHINES && method === "GET") {
+    return { status: 200, body: { machines: [{ name: "agent-a" }, { name: "agent-b" }] } };
+  }
+
+  if (url === MACHINES && method === "POST") return { status: 200, body: {} };
+
+  if (method === "DELETE") {
+    return deleteRefused(asked, refuses)
+      ? { status: 500, body: { error: DELETE_REFUSED } }
+      : { status: 200, body: {} };
+  }
+
+  if (url.startsWith(`${MACHINES}/`) && method === "GET") {
+    const egressRules = refuses === SMOLVM_REFUSES.EGRESS_RULES ? [] : HOST_VM_EGRESS_RULES;
+
+    return { status: 200, body: { name: url.split("/").at(-1), state: "created", egressRules } };
+  }
+
+  if (url.endsWith("/start")) {
+    return refuses === SMOLVM_REFUSES.START
+      ? { status: 500, body: { error: BOOT_REFUSED } }
+      : { status: 200, body: { name: url.split("/").at(-2), state: "running" } };
+  }
+
+  if (url.endsWith("/exec")) return { status: 200, body: { exitCode: 0, stdout: "", stderr: "" } };
+
+  if (url === "/capacity") return { status: 200, body: { boot_id: bootId } };
+
+  return { status: 200, body: { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 } };
+};
+
+const smolvmAnswering = (
+  socket: string,
+  asked: Asked[] = [],
+  bootId = "boot-1",
+  refuses?: SmolvmRefuses,
+) =>
   Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
-        asked.push({ method: request.method ?? "", url: request.url ?? "" });
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify(
-            request.url === MACHINES && request.method === "GET"
-              ? { machines: [{ name: "agent-a" }, { name: "agent-b" }] }
-              : request.url === "/capacity"
-                ? { boot_id: bootId }
-                : { status: "ok", version: SMOLVM_VERSION, uptime_seconds: 60 },
-          ),
-        );
+        const method = request.method ?? "";
+        const url = request.url ?? "";
+        asked.push({ method, url });
+        const answer = answerTo(method, url, bootId, refuses, asked);
+        response.writeHead(answer.status, { "content-type": "application/json" });
+
+        response.end(JSON.stringify(answer.body));
       });
 
       server.listen(socket, () => resume(Effect.succeed(server)));
@@ -109,6 +174,7 @@ describe("hostVms", () => {
         unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
       });
       expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
+      expect(spawner.spawned[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -162,6 +228,173 @@ describe("hostVms", () => {
           NodeFileSystem.layer,
           spawner.layer,
           reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+        ),
+      ),
+    );
+  });
+
+  it.effect(
+    "runs no VMs on a host whose serve answers but whose test VM does not boot, leaving no test VM",
+    () => {
+      const reasons: string[] = [];
+      const spawner = scriptedSpawner(() => ({}));
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* readyState(stateRoot);
+        const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
+        const asked: Asked[] = [];
+
+        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
+
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.START);
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(socket));
+        }
+
+        expect(yield* Fiber.join(probe)).toMatchObject({
+          unavailable: DEVICE_VMS_UNAVAILABLE.BOOT_FAILED,
+        });
+        expect(asked.some(isCreate)).toBe(true);
+        const last = asked.filter((ask) => ask.url.startsWith(`${MACHINES}/`)).at(-1);
+        expect(last?.method).toBe("DELETE");
+        expect(reasons.join("\n")).toContain(BOOT_REFUSED);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "runs no VMs on a host whose smolvm does not keep the test VM's egress rules, even with a boot proven before the rules were checked",
+    () => {
+      const reasons: string[] = [];
+      const spawner = scriptedSpawner(() => ({}));
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* readyState(stateRoot);
+        const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
+        const asked: Asked[] = [];
+
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          path.join(stateRoot, "smolvm", "boot-proven.json"),
+          JSON.stringify({ smolvm: SMOLVM_VERSION, rootfs: SMOLVM_VERSION }),
+        );
+
+        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
+
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.EGRESS_RULES);
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(socket));
+        }
+
+        expect(yield* Fiber.join(probe)).toMatchObject({
+          unavailable: DEVICE_VMS_UNAVAILABLE.BOOT_FAILED,
+        });
+        expect(asked.some((ask) => ask.url.endsWith("/start"))).toBe(false);
+        const last = asked.filter((ask) => ask.url.startsWith(`${MACHINES}/`)).at(-1);
+        expect(last?.method).toBe("DELETE");
+        expect(reasons.join("\n")).toContain("egress rules");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "reports smolvm failing, not the boot, when it refuses to delete a leftover test VM",
+    () => {
+      const spawner = scriptedSpawner(() => ({}));
+
+      return Effect.gen(function* () {
+        const stateRoot = yield* temporaryDirectoryScoped();
+        yield* readyState(stateRoot);
+        const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
+        const asked: Asked[] = [];
+
+        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
+
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.LEFTOVER_DELETE);
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(socket));
+        }
+
+        expect(yield* Fiber.join(probe)).toMatchObject({
+          unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
+        });
+        expect(asked.some(isCreate)).toBe(false);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            spawner.layer,
+            reporterLayer(() => undefined),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect("proves the boot again on the next start when its test VM was not deleted", () => {
+    const spawner = scriptedSpawner(() => ({}));
+
+    return Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped();
+      yield* readyState(stateRoot);
+      const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
+      const asked: Asked[] = [];
+
+      const started = Effect.fnUntraced(function* () {
+        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
+
+        while (probe.pollUnsafe() === undefined) {
+          yield* TestClock.adjust(Duration.millis(250));
+          yield* Effect.ignore(smolvmHealth(socket));
+        }
+
+        return yield* Fiber.join(probe);
+      });
+
+      const first = yield* Effect.forkChild(started());
+
+      while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+      yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.FIRST_CLEANUP_DELETE);
+
+      expect(yield* Fiber.join(first)).toMatchObject({ socket });
+      expect(yield* started()).toMatchObject({ socket });
+      expect(asked.filter(isCreate)).toHaveLength(2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeFileSystem.layer,
+          spawner.layer,
+          reporterLayer(() => undefined),
         ),
       ),
     );

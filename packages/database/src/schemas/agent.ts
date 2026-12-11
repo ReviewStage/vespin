@@ -21,6 +21,7 @@ import {
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { SandboxProviderKey } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -155,6 +156,7 @@ export const agentTable = pgTable(
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
     targetDeviceId: uuid("target_device_id").references(() => device.id, { onDelete: "set null" }),
+    sandboxProvider: text("sandbox_provider").$type<SandboxProviderKey>(),
     permissionMode: text("permission_mode")
       .$type<AgentPermissionMode>()
       .notNull()

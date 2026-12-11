@@ -3,13 +3,16 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { organization, user } from "@repo/database/schemas/auth";
 import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { PageLinks } from "../../pages/page-links.js";
+import { AGENT_KEY_RING } from "../../testing/agent-credentials.js";
+import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 
 const NO_KEYS: HostedEnvironmentValues = {
@@ -56,6 +59,41 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), 
           `https://${slug}-${task.number}-${agentId.slice(0, 6)}.vespin.page`,
         );
       }),
+    );
+
+    it.effect(
+      "holds no gateway handoff marker, so a workspace variable can't pose as the service handing a key's gateway",
+      () =>
+        Effect.gen(function* () {
+          const userId = `user-${randomUUID()}`;
+          yield* Effect.flatMap(Database, (db) =>
+            db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+          );
+          const task = yield* startTask(userId, { name: "Teammate invitations" });
+          const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+          const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+
+          yield* saveWorkspaceVariables(Result.getOrThrow(parseKeyRing(AGENT_KEY_RING)), userId, {
+            workspaceId: task.workspaceId,
+            secret: false,
+            variables: [
+              { name: "APP_RUNNER_GATEWAY", value: "handed" },
+              { name: "OPENAI_BASE_URL", value: "https://elsewhere.example.test/v1" },
+            ],
+          });
+
+          const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
+            Effect.provideService(HostedEnvironment, {
+              ...NO_KEYS,
+              providerKeyEncryptionKeys: AGENT_KEY_RING,
+            }),
+          );
+
+          assert.deepEqual(
+            Object.keys(environment).filter((name) => name !== "VESPIN_PREVIEW_ORIGIN"),
+            ["OPENAI_BASE_URL"],
+          );
+        }),
     );
   },
 );

@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { AgentMachine, type AgentMachineService, type MachineLifecycle } from "./agent-machine.js";
 import { type DeviceMachineService, deviceMachine } from "./device-machine.js";
+import { runsInSandbox, type SandboxedAgent } from "./in-sandbox.js";
 import { type SandboxMachineOptions, sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): MachineLifecycle {
@@ -55,12 +56,15 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
   const of = (machine: AgentMachineKind | undefined): AgentMachineService =>
     machine === AGENT_MACHINE.DEVICE ? mac : cloud;
 
+  const ofAgent = (agent: SandboxedAgent): AgentMachineService =>
+    runsInSandbox(agent) ? cloud : mac;
+
   return {
     ...routedLifecycle(cloud, mac),
-    layout: (agent) => of(agent.machine).layout(agent),
+    layout: (agent) => ofAgent(agent).layout(agent),
     deliverCredentials: (agent, credentials) =>
-      of(agent.machine).deliverCredentials(agent, credentials),
-    open: (ask, use) => of(ask.agent.machine).open(ask, use),
+      ofAgent(agent).deliverCredentials(agent, credentials),
+    open: (ask, use) => ofAgent(ask.agent).open(ask, use),
     resume: (found, agent) => of(found.machine).resume(found, agent),
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       of(place.machine).checkOutMissing(place, target, agent, setup, setUpDue),

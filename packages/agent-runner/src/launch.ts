@@ -6,9 +6,12 @@ import type { EventSink } from "./events.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
+  type Harness,
   PROVIDER_CREDENTIALS,
   type ProviderCredential,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
+  RUNNER_HARNESS,
   RUNNER_PLACE,
   type RunnerEnd,
   type TurnFilesSummary,
@@ -29,10 +32,15 @@ const UserGatewaySchema = Schema.Struct({
 
 const decodeUserGateway = Schema.decodeUnknownOption(Schema.fromJsonString(UserGatewaySchema));
 
+export function handsGateway(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env[RUNNER_ENV.GATEWAY] === RUNNER_GATEWAY.HANDED;
+}
+
 function handedOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
   return (
     runsOnHost(env) &&
-    PROVIDER_CREDENTIALS.some((name) => env[name] !== undefined && env[name] !== "")
+    (handsGateway(env) ||
+      PROVIDER_CREDENTIALS.some((name) => env[name] !== undefined && env[name] !== ""))
   );
 }
 
@@ -40,14 +48,25 @@ export function runsOnHost(env: Readonly<Record<string, string | undefined>>): b
   return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
+const HANDED_GATEWAY: Record<Harness, readonly string[]> = {
+  [RUNNER_HARNESS.CLAUDE_CODE]: [GATEWAY_ENV.ANTHROPIC_BASE_URL, GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
+  [RUNNER_HARNESS.CODEX]: [GATEWAY_ENV.OPENAI_BASE_URL],
+  [RUNNER_HARNESS.CURSOR]: [],
+  [RUNNER_HARNESS.GEMINI]: [],
+};
+
 export function harnessEnvOf(
   env: Readonly<Record<string, string | undefined>>,
+  harness: Harness,
 ): Readonly<Record<string, string | undefined>> {
   if (!handedOnHost(env)) return env;
+  const handed = handsGateway(env) ? HANDED_GATEWAY[harness] : [];
 
-  const gateway: ReadonlySet<string> = new Set(Object.values(GATEWAY_ENV));
+  const shells: ReadonlySet<string> = new Set(
+    Object.values(GATEWAY_ENV).filter((name) => !handed.includes(name)),
+  );
 
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !gateway.has(name)));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !shells.has(name)));
 }
 
 export function withheldExcept(kept: readonly ProviderCredential[]): Record<string, undefined> {

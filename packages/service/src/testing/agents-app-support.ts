@@ -407,6 +407,7 @@ const ORPC_PUBLIC_PATH: ReadonlyMap<string, (id: string) => string> = new Map([
   ["/api/agents/agent", (id: string) => `/api/agents/${id}`],
   ["/api/agents/calls", (id: string) => `/api/agents/${id}/calls`],
   ["/api/agents/stop", (id: string) => `/api/agents/${id}/stop`],
+  ["/api/agents/terminals", (id: string) => `/api/agents/${id}/terminals`],
   ["/api/agents/rewind", (id: string) => `/api/agents/${id}/rewind`],
   ["/api/agents/queue", (id: string) => `/api/agents/${id}/queue`],
   ["/api/agents/voice-lines", (id: string) => `/api/agents/${id}/voice-lines`],
@@ -1130,3 +1131,4 @@ export const agentStartedOn = (
   });
 
 export const AGENT_STOP = "/api/agents/stop";
+export const AGENT_TERMINALS = "/api/agents/terminals";

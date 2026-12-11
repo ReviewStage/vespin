@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import { recordAgentSandboxTerminalOpened } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect } from "effect";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
@@ -92,6 +94,47 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         kept.map(({ name }) => sandboxes.state.sandboxes.get(name)?.expiresAt),
         [now + 4 * MINUTE, now + 5 * MINUTE],
       );
+    }),
+  );
+
+  it.effect("the sweep keeps a running turn's host VM up, as it keeps a cloud sandbox", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const { userId, agentId, conversationId } = yield* agentConversation;
+      const now = yield* Clock.currentTimeMillis;
+      const name = "sandbox-host-turn";
+      sandboxes.stand({ name, expiresAt: now + MINUTE });
+
+      yield* Effect.flatMap(Database, (db) =>
+        Effect.all([
+          db
+            .update(agentTable)
+            .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .where(eq(agentTable.id, agentId)),
+          writeAgentRunnerRecord(userId, "runner-session", {
+            agentId,
+            sandboxName: name,
+            firstSequence: 0,
+            fingerprint: null,
+            permissionMode: null,
+            sandboxSessionId: "sandbox-session",
+            commandId: null,
+          }),
+          db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.RUNNING,
+            queuedAt: new Date(now),
+            startedAt: new Date(now),
+            leaseUntil: new Date(now + 15 * MINUTE),
+          }),
+        ]),
+      );
+
+      yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));
+
+      assert.equal(sandboxes.state.sandboxes.get(name)?.expiresAt, now + 5 * MINUTE);
     }),
   );
 });
