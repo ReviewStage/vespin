@@ -14,7 +14,12 @@ import {
 import { presentedClient } from "@repo/features/client-identity";
 import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
-import { ACCOUNT_INBOX_ITEMS, INBOX_RECENT, INBOX_THREADS } from "@repo/features/live-wire";
+import {
+  ACCOUNT_INBOX_ITEMS,
+  INBOX_RECENT,
+  INBOX_THREADS,
+  LIVE_POLL,
+} from "@repo/features/live-wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -126,14 +131,22 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   statements: (params) =>
     accountItemsLiveStatements(itemsReaderOf(params), instantParam(params.since)),
   serve: (params, query, request) =>
-    Effect.map(
-      itemsWindowFor(request, params.userId, params[INBOX_RECENT.SETTLED_FROM]),
-      (window) => ({
+    Effect.gen(function* () {
+      const settledFrom = params[INBOX_RECENT.SETTLED_FROM];
+      const continued = (query[LIVE_POLL.SYNC] ?? "") !== "" || query[LIVE_POLL.PAGE] !== undefined;
+
+      if (continued && settledFrom === "" && recentClient(request)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const window = yield* itemsWindowFor(request, params.userId, settledFrom);
+
+      return {
         ...window,
         threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
         wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
-      }),
-    ),
+      };
+    }),
   admit: (params, query) => {
     const since = query[ACCOUNT_INBOX_ITEMS.SINCE];
 

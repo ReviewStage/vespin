@@ -95,7 +95,12 @@ const settleAt = (ids: readonly string[], at: Date) =>
       .where(inArray(inboxItem.id, [...ids]));
   });
 
-const askRead = (path: string, bearer: string, build: Readonly<Record<string, string>>) =>
+const askRead = (
+  path: string,
+  bearer: string,
+  build: Readonly<Record<string, string>>,
+  status: number = HOSTED_HTTP_STATUS.OK,
+) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -118,7 +123,7 @@ const askRead = (path: string, bearer: string, build: Readonly<Record<string, st
       new Request(url, { headers: { authorization: `Bearer ${bearer}`, ...build } }),
     );
 
-    assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
+    assert.equal(response.status, status);
 
     return JSON.parse(yield* Effect.promise(() => response.text()));
   });
@@ -294,6 +299,10 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           { live: held.live, older: held.older },
           { live: [...newest, unread, later].toSorted(), older: [read] },
           "an item settling later joins the window it holds and pushes none of it older",
+        );
+
+        yield* Effect.forEach([INBOX_ITEMS_READ.path, INBOX_OLDER_READ.path], (path) =>
+          askRead(`${path}?${LIVE_POLL.PAGE}=`, owner, recent, HOSTED_HTTP_STATUS.BAD_REQUEST),
         );
       }),
   );
