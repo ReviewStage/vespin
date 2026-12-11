@@ -5,6 +5,7 @@ import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
+import { OneLine } from "../one-line/one-line.js";
 import { RepositoryCard, RepositoryPicture } from "../repository/repository.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
@@ -67,7 +68,7 @@ export function SetupRepositoryChip({
 
 function RefusalLine({ refusal }: { refusal: SetupChangeRefusal }): React.JSX.Element {
   return (
-    <Tooltip label={refusal.reason}>
+    <Tooltip label={refusal.reason === refusal.line ? undefined : refusal.reason}>
       <Text
         as={TEXT_ELEMENT.SPAN}
         variant={TEXT_VARIANT.CAPTION}
@@ -75,7 +76,7 @@ function RefusalLine({ refusal }: { refusal: SetupChangeRefusal }): React.JSX.El
         className={REFUSAL_CLASS}
       >
         <GLYPH.FAILED aria-hidden="true" />
-        {refusal.line}
+        <OneLine>{refusal.line}</OneLine>
       </Text>
     </Tooltip>
   );

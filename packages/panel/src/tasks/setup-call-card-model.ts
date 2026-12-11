@@ -65,7 +65,9 @@ const MOST_DIFFED_LINES = 2000;
 
 const REJECTED = "rejected";
 
-const REFUSED_LINE = "Not saved";
+const REFUSED_LINE = "Not saved.";
+
+const SENTENCE_END = /(?<=\.)\s/u;
 
 const OPERATION_CHANGE: ReadonlyMap<string, RunActionChange> = new Map([
   ["add", RUN_ACTION_CHANGE.ADDED],
@@ -92,9 +94,9 @@ function recordAt(value: WireValue | undefined, key: string): WireRecord | undef
 function refusalOf(output: WireValue | undefined): SetupRefusal | undefined {
   if (stringAt(output, "status") !== REJECTED) return undefined;
   const reason = stringAt(output, "reason") ?? "";
-  const [head = ""] = reason.split(":", 1);
+  const [first = ""] = reason.split(SENTENCE_END, 1);
 
-  return { line: head === reason || head === "" ? REFUSED_LINE : head, reason };
+  return { line: first === "" ? REFUSED_LINE : first, reason };
 }
 
 function lineCount(text: string): number {

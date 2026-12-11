@@ -208,8 +208,8 @@ function CodeCards(): React.JSX.Element {
           body={<SetupChangeBody>pnpm storybook</SetupChangeBody>}
           copied="pnpm storybook"
           refusal={{
-            line: "Not saved",
-            reason: "Not saved: only an owner or an admin saves the cloud setup.",
+            line: "Not saved: this needs a workspace owner or admin.",
+            reason: "Not saved: this needs a workspace owner or admin. Ask one of them to save it.",
           }}
           onSettings={() => {}}
           copy={copyToClipboard}

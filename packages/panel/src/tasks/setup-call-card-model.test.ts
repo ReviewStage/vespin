@@ -31,7 +31,7 @@ describe("setupCallCard", () => {
     });
   });
 
-  it("names a removed run action from the one it replaced, and a refusal by its first words", () => {
+  it("names a removed run action from the one it replaced, and a refusal by its first sentence", () => {
     const removed = setupCallCard({
       tool: "edit_run_action",
       input: { edit: { operation: "remove", actionId: "one" } },
@@ -50,7 +50,10 @@ describe("setupCallCard", () => {
     const refused = setupCallCard({
       tool: "edit_run_action",
       input: { edit: { operation: "add", label: "Lint", command: "pnpm lint" } },
-      output: { status: "rejected", reason: "Not saved: only an owner or an admin." },
+      output: {
+        status: "rejected",
+        reason: "Not saved: only an owner or admin can change it. Ask one of them.",
+      },
     });
 
     expect([removed, refused]).toEqual([
@@ -72,7 +75,10 @@ describe("setupCallCard", () => {
         command: "pnpm lint",
         icon: undefined,
         diff: { name: "run-action.sh", before: "pnpm lint\n", after: "pnpm lint\n" },
-        refusal: { line: "Not saved", reason: "Not saved: only an owner or an admin." },
+        refusal: {
+          line: "Not saved: only an owner or admin can change it.",
+          reason: "Not saved: only an owner or admin can change it. Ask one of them.",
+        },
       },
     ]);
   });
