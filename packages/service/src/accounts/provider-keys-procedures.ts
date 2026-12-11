@@ -13,6 +13,7 @@ import {
   setProviderKeyForAgents,
   setSubscriptionLabel,
 } from "@repo/database/models/provider-key-store";
+import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
@@ -22,7 +23,9 @@ import {
   GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
   type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
+  gatewayTokenHint,
   type PlanUsage,
+  PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -35,8 +38,9 @@ import {
   planStanding,
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
+  takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
-import { Clock, DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -140,6 +144,7 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       position: row.position,
       ...(row.label === null ? undefined : { label: row.label }),
       ...(limitResetsAt === undefined ? undefined : { limitResetsAt }),
+      ...(row.baseUrl === null ? undefined : { baseUrl: row.baseUrl }),
     };
 
     return { summary, row, usage: usageOf(row, now) };
@@ -235,6 +240,40 @@ function subscriptionRefusalOf(
   }
 }
 
+interface GatewaySave {
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly subscriptionId?: string | undefined;
+  readonly baseUrl?: string | null | undefined;
+}
+
+const writtenBaseUrl = /* @__PURE__ */ Effect.fnUntraced(function* (save: GatewaySave) {
+  if (!Predicate.isString(save.baseUrl)) return save.baseUrl;
+
+  if (!takesGatewayBaseUrl(save.provider, save.kind)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  const normalized = gatewayBaseUrlOf(save.baseUrl);
+
+  if (Option.isNone(normalized)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return normalized.value;
+});
+
+const keptBaseUrl = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  save: GatewaySave,
+) {
+  if (save.subscriptionId === undefined) return null;
+
+  const rows = yield* hostedStoreOrUnavailable(listProviderKeyRows(userId, save.kind));
+
+  const kept = rows.find((row) => row.id === save.subscriptionId && row.provider === save.provider);
+
+  return kept?.baseUrl ?? null;
+});
+
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
   const pollBrake = createRateBrake(DEVICE_POLL_BRAKE);
@@ -255,6 +294,15 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const key = Redacted.make(input.key);
 
       if (provider === PROVIDER_KEY_PROVIDER.GOOGLE && !readsGemini(context.request)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const written = yield* writtenBaseUrl({ ...input, kind });
+
+      const baseUrl =
+        written === undefined ? yield* keptBaseUrl(userId, { ...input, kind }) : written;
+
+      if (baseUrl === null && input.key.length < PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
@@ -294,15 +342,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* keysAnswer(context);
       }
 
-      const [checked, fastAccess] = yield* Effect.all(
-        [
-          checkProviderKey(provider, key),
-          provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
-            ? checkFastAccess(key)
-            : Effect.succeed(undefined),
-        ],
-        { concurrency: "unbounded" },
-      );
+      const [checked, fastAccess] =
+        baseUrl === null
+          ? yield* Effect.all(
+              [
+                checkProviderKey(provider, key),
+                provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+                  ? checkFastAccess(key)
+                  : Effect.succeed(undefined),
+              ],
+              { concurrency: "unbounded" },
+            )
+          : [PROVIDER_KEY_CHECK.ACCEPTED, undefined];
 
       if (checked !== PROVIDER_KEY_CHECK.ACCEPTED) return yield* keysAnswer(context, checked);
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
@@ -313,11 +364,16 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
           provider,
           kind,
           sealed,
-          providerKeyHint(key),
+          baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
           fastAccess ?? null,
           now,
           null,
-          input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId },
+          {
+            ...(input.subscriptionId === undefined
+              ? undefined
+              : { subscriptionId: input.subscriptionId }),
+            baseUrl,
+          },
         ),
       );
       yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
