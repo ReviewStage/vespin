@@ -89,6 +89,7 @@ env:
       - tapOn:
           id: "place-row"
           text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+- waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
