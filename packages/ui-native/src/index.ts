@@ -213,6 +213,7 @@ export {
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
+  type FeedCatchUp,
   type FeedLatest,
   FeedList,
   type FeedListSection,

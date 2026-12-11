@@ -42,10 +42,10 @@ const TAP = { actionId: "expo.modules.notifications.actions.DEFAULT" };
 describe("inboxPushResponseOf", () => {
   it.each([
     {
-      name: "a tap on an ask opens its thread",
+      name: "a tap on an ask opens its card in Catch up",
       request: pushed(DECIDE),
       action: TAP,
-      response: { route: "/inbox/item-1" },
+      response: { route: "/inbox/catch-up?item=item-1" },
     },
     {
       name: "a decide's button sends the option at its place",
@@ -57,10 +57,10 @@ describe("inboxPushResponseOf", () => {
       },
     },
     {
-      name: "a button past the options only opens the thread",
+      name: "a button past the options only opens the card in Catch up",
       request: pushed(DECIDE),
       action: { actionId: "2" },
-      response: { route: "/inbox/item-1" },
+      response: { route: "/inbox/catch-up?item=item-1" },
     },
     {
       name: "a reply typed in place sends its words, trimmed",
