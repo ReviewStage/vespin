@@ -170,7 +170,21 @@ export interface HostSandboxNeeds {
   readonly image: Effect.Effect<string, unknown>;
 }
 
+type HostDriveOrigin = { readonly base: string } | { readonly ownedBy: string };
+
+type HostSandboxDrive =
+  | { readonly own: true; readonly at: string }
+  | { readonly fork: HostDriveOrigin; readonly at: string }
+  | { readonly fill: string; readonly at: string };
+
+interface HostSandboxCreate extends SandboxCreate {
+  readonly drive?: HostSandboxDrive;
+}
+
 export interface HostSandboxService extends SandboxService {
+  readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
+  readonly ownDriveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
+  readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
   readonly updateNetworkPolicy: (
     target: SandboxTarget,
     policy: NetworkPolicy,
@@ -701,7 +715,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const resumed = (call: SandboxCall, name: string) =>
     Effect.flatMap(rowOf(call, name), (row) => Effect.map(started(call, row), openedOf));
 
-  const created = (call: SandboxCall, ask: SandboxCreate) =>
+  const created = (call: SandboxCall, ask: HostSandboxCreate) =>
     Effect.gen(function* () {
       if ("snapshotId" in ask.from) {
         return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT));
