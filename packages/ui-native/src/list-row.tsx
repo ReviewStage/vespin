@@ -79,6 +79,7 @@ import {
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   AgentTile,
   Avatar,
@@ -1555,6 +1556,7 @@ export function TaskRow(props: TaskRowProps) {
               face={props.agent.face}
               size={lead}
               working={props.agent.working}
+              look={AGENT_TILE_LOOK.BARE}
             />
           )
         }
