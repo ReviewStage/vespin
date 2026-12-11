@@ -31,6 +31,7 @@ export const CHAT_THREAD_WORDS = {
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
   SLACK: "Slack",
+  DRAFT: "1 draft",
 } as const;
 
 export const CHAT_NEW_WORDS = "New";
@@ -214,6 +215,14 @@ function turnWork(
 
 export function repliesWords(count: number): string {
   return countWords(count, REPLY_NOUN);
+}
+
+export function threadButtonWords(count: number, drafted: boolean): string {
+  if (!drafted) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
+
+  return count === 0
+    ? CHAT_THREAD_WORDS.DRAFT
+    : `${repliesWords(count)} & ${CHAT_THREAD_WORDS.DRAFT}`;
 }
 
 export const MANAGER_CHAT_REACTION_FACES = {
