@@ -346,11 +346,14 @@ const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
     vm.pauseLost.delete(name);
   }
 
-  if (action === "pause" && state === SMOLVM_MACHINE_STATE.RUNNING) {
+  const pauseStands =
+    state === SMOLVM_MACHINE_STATE.PAUSED || state === SMOLVM_MACHINE_STATE.PAUSING;
+
+  if (action === "pause" && (state === SMOLVM_MACHINE_STATE.RUNNING || pauseStands)) {
     vm.machines.set(name, SMOLVM_MACHINE_STATE.PAUSED);
   }
 
-  if (action === "resume" && state === SMOLVM_MACHINE_STATE.PAUSED) booted(vm, name);
+  if (action === "resume" && pauseStands) booted(vm, name);
 };
 
 const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {}) =>
@@ -961,6 +964,26 @@ describe("composeSandboxRequests", () => {
       after: "paused",
       answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
       sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "waits out a pause still in flight, answering it only once smolvm has paused the VM",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: "pausing",
+      after: "paused",
+      answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "resumes a VM still pausing that it is asked to start, never starting it",
+      kind: SANDBOX_REQUEST_KIND.START,
+      before: "pausing",
+      after: "running",
+      answer: { kind: SANDBOX_REQUEST_KIND.START, session: "1" },
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+      ],
     },
     {
       name: "leaves a paused VM paused when asked to stop it",
