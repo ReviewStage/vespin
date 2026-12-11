@@ -1260,33 +1260,36 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "paused, is forked from a snapshot taken of it on demand, which then stands as its own saved work",
+    "paused, is forked from a snapshot taken of it on demand and is left paused, and so on each fork",
     () =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox({ pauses: true });
+        const sandboxes = memorySandbox({ pauses: true, snapshotKeepsSource: true });
         sandboxes.stand({ name });
         yield* putAway(sandboxes, sessionId, name);
-        const paused = sandboxes.state.sandboxes.get(name)?.status;
 
-        const saved = yield* putAwaySnapshotOf(sessionId).pipe(
-          Effect.provideService(SandboxRegistry, sandboxes.registry),
-        );
+        const forkedOf = Effect.gen(function* () {
+          const saved = yield* putAwaySnapshotOf(sessionId).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+          );
 
-        assert.ok(saved !== undefined);
-        assert.deepEqual(
-          {
-            paused,
+          return {
             forkedFrom: saved?.snapshotId,
-            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
-            standing: sandboxes.state.sandboxes.has(name),
-          },
-          {
-            paused: SANDBOX_STATUS.STOPPED,
-            forkedFrom: sandboxes.state.snapshots.at(-1)?.id,
-            savedAs: sandboxes.state.snapshots.at(-1)?.id,
-            standing: false,
-          },
+            latest: sandboxes.state.snapshots.at(-1)?.id,
+            source: sandboxes.state.sandboxes.get(name)?.status,
+          };
+        });
+
+        const first = yield* forkedOf;
+        const second = yield* forkedOf;
+
+        assert.ok(first.forkedFrom !== undefined && first.forkedFrom !== second.forkedFrom);
+        assert.deepEqual(
+          [first, second].map((fork) => [fork.forkedFrom === fork.latest, fork.source]),
+          [
+            [true, SANDBOX_STATUS.STOPPED],
+            [true, SANDBOX_STATUS.STOPPED],
+          ],
         );
       }),
   );

@@ -76,6 +76,7 @@ import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.j
 import {
   DRIVE_MOVE,
   DRIVE_TO_DISK_MODE,
+  type DriveMove,
   driveMovedToDisk,
   ownDriveReleased,
   ownDriveStanding,
@@ -394,16 +395,62 @@ function savedExpiryOf(
     : new Date(savedAt.getTime() + Duration.toMillis(retention));
 }
 
-const pausedSavedForFork = (api: SandboxService, sessionId: string, agentId: string) =>
-  Effect.gen(function* () {
-    if (!api.capabilities.snapshot) return;
-    const place = yield* pausedResumed(api, sessionId);
+const pausedSourceResumed = (api: SandboxService, sessionId: string) =>
+  withSessionClaim(
+    sessionId,
+    Effect.gen(function* () {
+      if (yield* snapshotTakingStands(api, sessionId)) return undefined;
+      const recorded = yield* recordedIn(homeOf(api), sessionId);
 
-    if (place === undefined) return;
-    yield* savedAndDeleted(api, { ...place, session: sessionId }, agentId);
+      if (recorded === undefined || recorded.deleted) return undefined;
+      const id = providerIdOf(api, recorded.name);
+
+      if (id === undefined) return undefined;
+      const listed = yield* api.get(id);
+
+      if (listed === undefined || !ENDED_STATUSES.has(listed.status)) return undefined;
+
+      return yield* api.resume(id);
+    }),
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+
+const forkSourcePausedAgain = (
+  api: SandboxService,
+  place: SandboxRunning & { readonly session: string },
+) =>
+  Effect.gen(function* () {
+    if (yield* snapshotTakingStands(api, place.session)) return;
+    const listed = yield* listedById(api, place.name);
+
+    if (listed === undefined || !UP_STATUSES.has(listed.status)) return;
+    yield* pausedForLater(api, place);
   }).pipe(
     Effect.catch((failure) =>
-      Effect.logWarning(`a paused source's snapshot for a fork was not taken: ${failure._tag}`),
+      Effect.logWarning(`a fork's paused source was not paused again: ${failure._tag}`),
+    ),
+  );
+
+const pausedSavedForFork = (api: SandboxService, sessionId: string, agentId: string) =>
+  Effect.gen(function* () {
+    if (!api.capabilities.snapshot || !(yield* isPausing(api))) return false;
+    const resumed = yield* pausedSourceResumed(api, sessionId);
+
+    if (resumed === undefined) return false;
+    const place = { ...resumed, session: sessionId };
+
+    yield* snapshotTakenFor(api, place, agentId, (taking, taken) =>
+      takenRecordedBeside(api, taking, taken).pipe(
+        Effect.ensuring(credentialsUnsealed(api, place)),
+      ),
+    ).pipe(Effect.ensuring(forkSourcePausedAgain(api, place)));
+
+    return true;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a paused source's snapshot for a fork was not taken: ${failure._tag}`),
+        false,
+      ),
     ),
   );
 
@@ -420,10 +467,7 @@ export const putAwaySnapshotOf = (
     if (provider === undefined) return undefined;
     const api = yield* registry.cloud(provider);
 
-    if (standingRecord.savedAs === undefined) {
-      yield* pausedSavedForFork(api, sessionId, standingRecord.agentId);
-    }
-
+    const takenNow = yield* pausedSavedForFork(api, sessionId, standingRecord.agentId);
     const recorded = yield* recordedSandbox(sessionId);
 
     if (recorded?.savedAs === undefined || recorded.savedAt === undefined) return undefined;
@@ -443,7 +487,8 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const standing = recorded.deleted ? undefined : yield* listedById(api, recorded.name);
+    const standing =
+      takenNow || recorded.deleted ? undefined : yield* listedById(api, recorded.name);
 
     if (standing !== undefined) return undefined;
 
@@ -1170,10 +1215,15 @@ const standingProgress = (api: SandboxService, taking: PutAwayTaking, standing: 
     return progressAbandonedAfter(read, taking.since, snapshotId, yield* Clock.currentTimeMillis);
   });
 
-const savedAndDeleted = (
+const snapshotTakenFor = <E, R>(
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
   agentId: string,
+  settled: (
+    taking: PutAwayTaking,
+    taken: SandboxSnapshot,
+    moved: DriveMove,
+  ) => Effect.Effect<void, E, R>,
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
@@ -1210,17 +1260,10 @@ const savedAndDeleted = (
           : first;
 
       yield* progressSettled(api, taking, progress, (taken) =>
-        takenSettled(
-          api,
+        settled(
           taking,
           taken === startedAs?.id ? startedAs : { id: taken, expiresAt: undefined },
-        ).pipe(
-          Effect.onError(() => credentialsUnsealed(api, place)),
-          Effect.flatMap((deleted) => {
-            if (!deleted) return credentialsUnsealed(api, place);
-
-            return moved === DRIVE_MOVE.MOVED ? ownDriveReleased(api, place.name) : Effect.void;
-          }),
+          moved,
         ),
       );
 
@@ -1238,6 +1281,22 @@ const savedAndDeleted = (
         return yield* new SandboxUnavailable({ retryable: true, detail: SNAPSHOT_FAILED });
       }
     }),
+  );
+
+const savedAndDeleted = (
+  api: SandboxService,
+  place: SandboxRunning & { readonly session: string },
+  agentId: string,
+) =>
+  snapshotTakenFor(api, place, agentId, (taking, taken, moved) =>
+    takenSettled(api, taking, taken).pipe(
+      Effect.onError(() => credentialsUnsealed(api, place)),
+      Effect.flatMap((deleted) => {
+        if (!deleted) return credentialsUnsealed(api, place);
+
+        return moved === DRIVE_MOVE.MOVED ? ownDriveReleased(api, place.name) : Effect.void;
+      }),
+    ),
   );
 
 const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
