@@ -28,6 +28,7 @@ import {
   WORKSPACE_TO_AGENT,
 } from "./machine/sandbox-checkout.js";
 import {
+  COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
