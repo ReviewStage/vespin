@@ -210,7 +210,7 @@ export const ACCOUNT_INBOX_ITEMS = {
 } as const;
 
 export const INBOX_RECENT = {
-  API_VERSION: 22,
+  API_VERSION: 23,
   SERVED: "1",
   WINDOW_MILLIS: 3 * 24 * 60 * 60 * 1000,
 } as const;
