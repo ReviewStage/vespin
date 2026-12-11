@@ -1224,6 +1224,7 @@ export function composeSandboxRequests(
   return Effect.gen(function* () {
     const { deviceId, client, socket, decider, seeds, arch, capacity, serve, switchedOn } =
       dependencies;
+
     const fileSystem = yield* FileSystem.FileSystem;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
