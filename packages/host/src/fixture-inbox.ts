@@ -1724,13 +1724,19 @@ const DIGEST_TASK: TaskSummary = {
 };
 
 const SWEEP_TASKS: readonly TaskSummary[] = SWEEP_TASK_NAMES.map((name, index) => {
-  const { pinnedAt: _pinned, agents: _agents, ...digest } = DIGEST_TASK;
+  const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
 
   return {
     ...digest,
     id: sweepId(100 + index),
     name,
-    number: 50 + index,
+    number: 60 + index,
+    agents: {
+      total: 1,
+      working: 1,
+      activityAt: LANDED - 30 * MINUTE,
+      pullRequestTotal: 1,
+    },
     createdAt: LANDED - 45 * MINUTE + index * MINUTE,
     fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
   };
@@ -2511,6 +2517,10 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     taskPullRequests: [
       ...(list.taskPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
       { taskId: TASK.INVITES, pullRequests: [{ ...INVITES_PULL_REQUEST, agentId: AGENT.INVITES }] },
+      ...SWEEP_PULL_REQUESTS.map(({ agentId, taskId, pullRequest }) => ({
+        taskId,
+        pullRequests: [{ ...pullRequest, agentId }],
+      })),
     ],
     agentPullRequests: [
       ...(list.agentPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
