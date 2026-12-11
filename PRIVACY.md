@@ -273,8 +273,9 @@ another machine you add. On an Apple silicon Mac, or a Linux machine with KVM,
 each agent runs in a VM of its own on that machine, which we hand what we hand
 a cloud agent's sandbox: your model credentials or their stand-in, your
 workspace's environment variables, and its GitHub access. That VM can reach the
-internet but not the machine's own services, its local network, or its files,
-and it is deleted when the agent is archived or the machine is removed.
+internet and any model gateway you set, but not the machine's other services,
+its local network, or its files, and it is deleted when the agent is archived
+or the machine is removed.
 
 A machine that can't run VMs runs its agents directly, with full access to
 everything that machine's account can reach. Their work stays on that
