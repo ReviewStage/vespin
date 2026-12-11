@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "feat/manager-chat-started-fold": true,
       "**": false
     }
   },
