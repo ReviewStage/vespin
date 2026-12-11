@@ -136,14 +136,6 @@ export const INBOX_STATUS = {
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
 
-export const INBOX_PRIORITY_TIER = {
-  NOW: "now",
-  NEXT: "next",
-  LATER: "later",
-} as const;
-
-export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
-
 export const INBOX_PRIORITY_BOUNDS = {
   MAX_REASON_CHARS: 48,
   MAX_WHY_CHARS: 200,
