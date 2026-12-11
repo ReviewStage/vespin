@@ -50,6 +50,7 @@ export type ServerStanding =
       readonly account: string;
       readonly connections: readonly HandedConnection[];
       readonly customServers: readonly HandedCustomServer[];
+      readonly unconnected: readonly IntegrationProvider[];
     }
   | { readonly on: false };
 
@@ -102,7 +103,6 @@ function accountNote(
 function providerConnections(
   provider: IntegrationProvider,
   rows: readonly IntegrationConnectionRow[],
-  caller: string,
 ): readonly HandedConnection[] {
   const placeOf = (row: IntegrationConnectionRow) =>
     integrationConnectionOf(row.connectionName)?.place ?? Number.POSITIVE_INFINITY;
@@ -110,8 +110,6 @@ function providerConnections(
   const held = rows
     .filter((row) => row.provider === provider && handedRow(row))
     .toSorted((a, b) => placeOf(a) - placeOf(b));
-
-  if (held.length === 0) return [{ provider, connectionName: provider, instanceKey: caller }];
 
   return held.map((row) => ({
     provider,
@@ -162,10 +160,20 @@ export function turnServers(
     );
 
     const rows = yield* readIntegrationConnections(caller);
-    const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
+    const handed = offered.flatMap((provider) => providerConnections(provider, rows));
+
+    const unconnected = offered.filter(
+      (provider) => !handed.some((each) => each.provider === provider),
+    );
 
     if (policy === CONNECTION_POLICY.ALWAYS_ON) {
-      return { on: true, account: userId, connections: handed, customServers: [] } as const;
+      return {
+        on: true,
+        account: userId,
+        connections: handed,
+        customServers: [],
+        unconnected,
+      } as const;
     }
 
     const agent = yield* readAgentOfConversation(userId, conversationId);
@@ -186,6 +194,7 @@ export function turnServers(
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
         .filter(switchedOn),
+      unconnected: unconnected.filter((provider) => switchedOn({ connectionName: provider })),
     } as const;
   }).pipe(
     Effect.catchCause((cause) =>

@@ -96,9 +96,10 @@ function turnMentionsOf(
 interface Handed {
   readonly connections: readonly HandedConnection[];
   readonly customServers: readonly HandedCustomServer[];
+  readonly unconnected: readonly IntegrationProvider[];
 }
 
-const NONE_HANDED: Handed = { connections: [], customServers: [] };
+const NONE_HANDED: Handed = { connections: [], customServers: [], unconnected: [] };
 
 function handedServers(
   admitted: AdmittedConversation,
@@ -297,6 +298,12 @@ export function nativeAgentConnections(
     ...connections.map((each) => each.connectionName),
     ...customServers.map((each) => each.connectionName),
   ]);
+}
+
+export function nativeAgentUnconnected(
+  admitted: AdmittedConversation,
+): Effect.Effect<readonly IntegrationProvider[], never, ConnectionDoorServices> {
+  return Effect.map(handedServers(admitted), ({ unconnected }) => unconnected);
 }
 
 function providerTools(

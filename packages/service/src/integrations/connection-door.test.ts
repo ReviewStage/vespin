@@ -59,7 +59,12 @@ import {
   linearTokenOf,
 } from "../testing/integration-mcp-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
-import { callConnectionTool, listConnectionTools } from "./connection-door.js";
+import {
+  callConnectionTool,
+  listConnectionTools,
+  nativeAgentConnections,
+  nativeAgentUnconnected,
+} from "./connection-door.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
 import { INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
 import { storeTools } from "./integration-tool-store.js";
@@ -445,6 +450,21 @@ function hearing(): Heard {
 }
 
 it.layer(SUITE)("the integrations' door", (it) => {
+  it.effect(
+    "an offered provider the member never connected is named as unconnected, not handed over as a server",
+    () =>
+      Effect.gen(function* () {
+        const { admitted } = yield* memberWithLinear;
+        const services = doorServices(linearTokenOf(admitted.caller), hearing(), []);
+
+        const handed = yield* nativeAgentConnections(admitted).pipe(Effect.provide(services));
+        const unconnected = yield* nativeAgentUnconnected(admitted).pipe(Effect.provide(services));
+
+        assert.deepEqual(handed, [LINEAR]);
+        assert.deepEqual(unconnected, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.NOTION]);
+      }),
+  );
+
   it.effect(
     "a Manager's call in a turn a teammate opened runs on its starter's own grant, the teammate connecting nothing",
     () =>
