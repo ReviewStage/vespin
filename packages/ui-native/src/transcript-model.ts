@@ -1867,7 +1867,7 @@ function noticeOf(
       return {
         kind: TRANSCRIPT_NOTICE.LINE,
         mark: NOTICE_MARK.FOLDER_FALLBACK,
-        words: folderFallbackWords(part.notice, reading.readerId),
+        words: folderFallbackWords(part.notice),
       };
     case AGENT_PART.CONNECTION_LOST:
       return {

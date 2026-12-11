@@ -2556,7 +2556,10 @@ export function runStartAgent(
         ...(folderFallback === undefined
           ? undefined
           : {
-              notice: folderFallbackWords({ ownerId: agent.userId, ...folderFallback }, userId),
+              notice: folderFallbackWords(
+                folderFallback,
+                userId === agent.userId ? folderFallback.name : undefined,
+              ),
             }),
       };
     }),

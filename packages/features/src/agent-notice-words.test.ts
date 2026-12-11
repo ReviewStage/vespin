@@ -3,20 +3,15 @@ import { folderFallbackWords } from "./agent-notice-words.js";
 import { DEVICE_VMS_UNAVAILABLE } from "./device-agent-wire.js";
 
 describe("folderFallbackWords", () => {
-  it("names the Mac to its owner alone, and the agent's machine to a teammate", () => {
-    const noKvm = {
-      ownerId: "owner",
-      name: "Studio",
-      vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
-    };
-
-    const unreported = { ownerId: "owner", name: "Studio", vmsUnavailable: null };
+  it("names the Mac only when handed its name, and the agent's machine otherwise", () => {
+    const noKvm = { vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM };
+    const unreported = { vmsUnavailable: null };
 
     expect([
-      folderFallbackWords(noKvm, "owner"),
-      folderFallbackWords(noKvm, "teammate"),
-      folderFallbackWords(unreported, "owner"),
-      folderFallbackWords(unreported, "teammate"),
+      folderFallbackWords(noKvm, "Studio"),
+      folderFallbackWords(noKvm),
+      folderFallbackWords(unreported, "Studio"),
+      folderFallbackWords(unreported),
     ]).toEqual([
       "VMs unavailable on Studio: it has no hypervisor. Running in a folder there.",
       "VMs unavailable on the agent's machine: it has no hypervisor. Running in a folder there.",

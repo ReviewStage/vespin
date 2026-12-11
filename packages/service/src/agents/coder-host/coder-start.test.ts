@@ -523,7 +523,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
         });
 
-        const noticesOf = (conversationId: string) =>
+        const conversationOf = (conversationId: string) =>
           Effect.gen(function* () {
             const db = yield* Database;
 
@@ -532,11 +532,14 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
               .from(messages)
               .where(eq(messages.conversationId, conversationId));
 
-            return rows.flatMap((row) =>
-              row.parts.flatMap((part) =>
-                part.type === FOLDER_FALLBACK_PART && "data" in part ? [part.data] : [],
+            return {
+              notices: rows.flatMap((row) =>
+                row.parts.flatMap((part) =>
+                  part.type === FOLDER_FALLBACK_PART && "data" in part ? [part.data] : [],
+                ),
               ),
-            );
+              namesMac: /Studio|Laptop|Server/u.test(JSON.stringify(rows)),
+            };
           });
 
         const placedOn = (deviceId: string, model?: string) =>
@@ -556,7 +559,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
             return {
               placed: [agent.deviceId, agent.sandboxProvider, routing.payer],
-              notices: yield* noticesOf(agent.conversationId),
+              ...(yield* conversationOf(agent.conversationId)),
             };
           });
 
@@ -567,6 +570,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.deepEqual(inVm, {
           placed: [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
           notices: [],
+          namesMac: false,
         });
         assert.deepEqual(
           (yield* placedOn(runsVms, API_KEY_ONLY_MODEL)).placed,
@@ -574,18 +578,30 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
         );
         assert.deepEqual(
-          [unreportedFolder, noKvmFolder].map(({ placed, notices }) => [
+          [unreportedFolder, noKvmFolder].map(({ placed, notices, namesMac }) => [
             placed.slice(0, 2),
             notices,
+            namesMac,
           ]),
           [
-            [[unreported, null], [{ ownerId: owner, name: "Laptop", vmsUnavailable: null }]],
+            [
+              [unreported, null],
+              [{ ownerId: owner, deviceId: unreported, vmsUnavailable: null }],
+              false,
+            ],
             [
               [noKvm, null],
-              [{ ownerId: owner, name: "Server", vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM }],
+              [
+                {
+                  ownerId: owner,
+                  deviceId: noKvm,
+                  vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+                },
+              ],
+              false,
             ],
           ],
-          "each folder agent's conversation holds the reason once, though its Start was sent twice",
+          "each folder agent's conversation holds the reason once, though its Start was sent twice, and names no Mac, so no reader of it, a teammate included, is handed the Mac's name",
         );
       }),
   );

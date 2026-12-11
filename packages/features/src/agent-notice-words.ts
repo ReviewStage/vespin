@@ -51,12 +51,9 @@ export function connectionLostCaption(
 }
 
 export function folderFallbackWords(
-  notice: FolderFallbackNotice,
-  readerId: string | undefined,
+  { vmsUnavailable }: Pick<FolderFallbackNotice, "vmsUnavailable">,
+  machine = AGENTS_MACHINE,
 ): string {
-  const machine = readerId === notice.ownerId ? notice.name : AGENTS_MACHINE;
-  const { vmsUnavailable } = notice;
-
   if (vmsUnavailable === null) {
     const named = `${machine.charAt(0).toUpperCase()}${machine.slice(1)}`;
 

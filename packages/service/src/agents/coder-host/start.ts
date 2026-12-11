@@ -699,6 +699,7 @@ function openingOf(
 }
 
 interface FolderFallback {
+  readonly deviceId: string;
   readonly name: string;
   readonly vmsUnavailable: DeviceVmsUnavailable | null;
 }
@@ -747,7 +748,7 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
   if ((yield* DeviceWithoutVms) === HOST_VM_FALLBACK.FOLDER) {
     return {
       sandboxProvider: null,
-      folderFallback: { name, vmsUnavailable: machine?.vmsUnavailable ?? null },
+      folderFallback: { deviceId, name, vmsUnavailable: machine?.vmsUnavailable ?? null },
     };
   }
 
@@ -770,7 +771,11 @@ const folderFallbackNoted = Effect.fnUntraced(function* (agent: Agent, fallback:
   const target = { userId: agent.userId, conversationId: agent.conversationId };
 
   yield* writer
-    .markFolderFallback(target, { ownerId: agent.userId, ...fallback })
+    .markFolderFallback(target, {
+      ownerId: agent.userId,
+      deviceId: fallback.deviceId,
+      vmsUnavailable: fallback.vmsUnavailable,
+    })
     .pipe(Effect.catch(logStoreFailure), Effect.annotateLogs(agentLogIds(agent)));
 });
 
