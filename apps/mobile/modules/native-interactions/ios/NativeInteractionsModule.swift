@@ -129,6 +129,10 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    Function("traceLine") { (line: String) in
+      NSLog("[Vespin] trace js %@", line)
+    }
+
     AsyncFunction("lowerKeyboard") { () -> Bool in
       let windows = UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
