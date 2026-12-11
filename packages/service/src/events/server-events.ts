@@ -8,16 +8,22 @@ import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import type { AgentKind, AgentMachineKind } from "@repo/features/agent-wire";
 import type { AutomationFiringKind, AutomationTriggerKind } from "@repo/features/automation-wire";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
+import type { GitHubTokenRejection } from "@repo/features/github-token-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { MEMORY_SAVED } from "@repo/features/memory-wire";
 import type {
+  CHATGPT_DEVICE_LOGIN,
+  GEMINI_PLAN_LOGIN,
   ProviderKeyKind,
   ProviderKeyProvider,
   ProviderKeyRejection,
 } from "@repo/features/provider-key-wire";
 import type { TaskSettledStatus } from "@repo/features/task-wire";
 import { TURN_FAILURE } from "@repo/features/turn-run";
-import type { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
+import type {
+  INVITATION_OFFER_REFUSAL,
+  INVITATION_ROLE,
+} from "@repo/features/workspace-invitation-wire";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -53,6 +59,7 @@ export const SERVER_EVENT = {
   ACCOUNT_SIGN_UP: "account:sign_up",
   WORKSPACE_INVITE_SEND: "workspace:invite_send",
   WORKSPACE_INVITE_ACCEPT: "workspace:invite_accept",
+  WORKSPACE_INVITE_REFUSE: "workspace:invite_refuse",
   THREAD_POST: "thread:post",
   DESCRIPTION_EDIT: "description:edit",
   DESCRIPTION_COMMENT: "description:comment",
@@ -63,6 +70,7 @@ export const SERVER_EVENT = {
   AGENT_START_FAIL: "agent:start_fail",
   GITHUB_ACCOUNT_LINK: "github:account_link",
   GITHUB_TOKEN_SAVE: "github:token_save",
+  GITHUB_TOKEN_REJECT: "github:token_reject",
   REPOSITORY_PIN: "repository:pin",
   PROVIDER_KEY_CREATE: "provider_key:create",
   PROVIDER_KEY_REJECT: "provider_key:reject",
@@ -81,6 +89,12 @@ export const SERVER_EVENT = {
   AGENT_HARNESS_SWITCH: "agent:harness_switch",
   HOST_FOLDER_FALLBACK: "host:folder_fallback",
 } as const;
+
+export type ProviderLoginRejection =
+  | typeof CHATGPT_DEVICE_LOGIN.REFUSED
+  | typeof CHATGPT_DEVICE_LOGIN.EXPIRED
+  | typeof GEMINI_PLAN_LOGIN.REFUSED
+  | typeof GEMINI_PLAN_LOGIN.EXPIRED;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 
@@ -343,6 +357,7 @@ export interface ServerEventProperties {
   [SERVER_EVENT.ACCOUNT_SIGN_UP]: { method: Values<typeof SERVER_SIGN_IN_METHOD> };
   [SERVER_EVENT.WORKSPACE_INVITE_SEND]: { role: Values<typeof INVITATION_ROLE> };
   [SERVER_EVENT.WORKSPACE_INVITE_ACCEPT]: Record<string, never>;
+  [SERVER_EVENT.WORKSPACE_INVITE_REFUSE]: { refusal: Values<typeof INVITATION_OFFER_REFUSAL> };
   [SERVER_EVENT.THREAD_POST]: { answered_ask: boolean; has_media: boolean };
   [SERVER_EVENT.DESCRIPTION_EDIT]: Record<string, never>;
   [SERVER_EVENT.DESCRIPTION_COMMENT]: { is_reply: boolean };
@@ -360,12 +375,13 @@ export interface ServerEventProperties {
   };
   [SERVER_EVENT.GITHUB_ACCOUNT_LINK]: Record<string, never>;
   [SERVER_EVENT.GITHUB_TOKEN_SAVE]: Record<string, never>;
+  [SERVER_EVENT.GITHUB_TOKEN_REJECT]: { rejection: GitHubTokenRejection };
   [SERVER_EVENT.REPOSITORY_PIN]: { pinned: boolean };
   [SERVER_EVENT.PROVIDER_KEY_CREATE]: { provider: ProviderKeyProvider };
   [SERVER_EVENT.PROVIDER_KEY_REJECT]: {
     provider: ProviderKeyProvider;
     kind: ProviderKeyKind;
-    rejection: ProviderKeyRejection;
+    rejection: ProviderKeyRejection | ProviderLoginRejection;
     upstream_status?: number;
   };
   [SERVER_EVENT.PULL_REQUEST_ACTION]: { action: Values<typeof SERVER_PULL_REQUEST_ACTION> };
@@ -408,6 +424,8 @@ type AccountEventName =
   | typeof SERVER_EVENT.INTEGRATION_CONNECTION_DELETE
   | typeof SERVER_EVENT.GITHUB_ACCOUNT_LINK
   | typeof SERVER_EVENT.GITHUB_TOKEN_SAVE
+  | typeof SERVER_EVENT.GITHUB_TOKEN_REJECT
+  | typeof SERVER_EVENT.WORKSPACE_INVITE_REFUSE
   | typeof SERVER_EVENT.PROVIDER_KEY_CREATE
   | typeof SERVER_EVENT.PROVIDER_KEY_REJECT
   | typeof SERVER_EVENT.REPOSITORY_PIN
