@@ -4,6 +4,7 @@ import { LATER_LIST_WORDS } from "./later-list-words.js";
 export const IOS_PLACE_WORDS = {
   AGENTS: "Agents",
   ACTIVITY: "Activity",
+  HOME: "Home",
   TASKS: "Tasks",
   AUTOMATIONS: "Automations",
   SEARCH: "Search",

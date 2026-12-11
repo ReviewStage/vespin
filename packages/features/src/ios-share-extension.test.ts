@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { sendShare } from "./ios-share-extension.js";
+import { sendShare, shareKeptNote } from "./ios-share-extension.js";
 import { type ShareSend, shareSendOf } from "./ios-share-send.js";
 import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
 
@@ -65,17 +65,23 @@ it.effect("a share the service took went, and one it refused did not", () =>
     const toChief = yield* Effect.provide(sendShare(sendTo(CHIEF), TOKEN, SERVICE), api.layer);
     const toAgent = yield* Effect.provide(sendShare(sendTo("a-fix"), TOKEN, SERVICE), api.layer);
 
-    expect({ toChief, toAgent }).toEqual({ toChief: true, toAgent: false });
+    expect({ toChief: toChief.went, toAgent: toAgent.went }).toEqual({
+      toChief: true,
+      toAgent: false,
+    });
   }),
 );
 
-it.effect("with no token a share sends nothing and does not go", () =>
+it.effect("with no token a share sends nothing, does not go, and asks to renew the sign-in", () =>
   Effect.gen(function* () {
     const api = fakeCloudApi({});
 
-    const went = yield* Effect.provide(sendShare(sendTo("a-fix"), undefined, SERVICE), api.layer);
+    const sent = yield* Effect.provide(sendShare(sendTo("a-fix"), undefined, SERVICE), api.layer);
 
-    expect(went).toBe(false);
+    expect(sent.went).toBe(false);
+    expect(shareKeptNote(sent)).toBe(
+      "Open Vespin to renew its sign-in, then send this from there.",
+    );
     expect(api.requests()).toEqual([]);
   }),
 );

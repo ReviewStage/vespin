@@ -444,6 +444,16 @@
       ],
       "flows": ["asks", "answer", "held-ask"]
     },
+    {
+      "paths": [
+        "apps/mobile/src/inbox/setup-cards.tsx",
+        "apps/mobile/src/inbox/use-setup-settings.ts",
+        "packages/ui-native/src/setup-card.tsx",
+        "packages/features/src/setup-card-model.ts",
+        "packages/host/src/fixture-setup-cards.ts"
+      ],
+      "flows": ["setup-cards"]
+    },
     { "paths": ["apps/mobile/src/inbox/undelivered.ts"], "flows": ["agent-not-delivered"] },
 
     {
@@ -452,7 +462,8 @@
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
-        "packages/ui-native/src/task-row"
+        "packages/ui-native/src/task-row",
+        "packages/ui-native/src/home-tiles.tsx"
       ],
       "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },

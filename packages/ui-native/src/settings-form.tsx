@@ -1312,40 +1312,51 @@ type ConnectionRowProps = {
   readonly goes?: PushRowGoes | undefined;
 };
 
-export function ConnectionRow({
-  name,
-  mark,
-  lines,
-  act,
-  menu = [],
-  onOpen,
-  goes = PUSH_ROW_GOES.PAGE,
-}: ConnectionRowProps) {
+export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }) {
   const colors = useColors();
   const markSize = useScaledSize(CONNECTION_MARK_SIZE);
-  const said = lines.map((line) => line.text).join(", ");
 
-  const drawn = (
+  return (
+    <Image
+      assetName={mark}
+      modifiers={[
+        resizable(),
+        aspectRatio({ contentMode: "fit" }),
+        frame({ width: markSize, height: markSize }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+export function ConnectionBody({
+  lead,
+  name,
+  lines,
+  end,
+  muted = false,
+}: {
+  readonly lead: ReactNode;
+  readonly name: string;
+  readonly lines: readonly ConnectionLine[];
+  readonly end: ReactNode;
+  readonly muted?: boolean | undefined;
+}) {
+  const colors = useColors();
+
+  return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      {mark === undefined ? null : (
-        <Image
-          assetName={mark}
-          modifiers={[
-            resizable(),
-            aspectRatio({ contentMode: "fit" }),
-            frame({ width: markSize, height: markSize }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
-      )}
+      {lead}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.S1}>
-            <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+            <Text modifiers={[foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT)]}>
+              {name}
+            </Text>
             {lines.map((line) =>
               line.problem === true ? (
                 <ProblemLine key={line.text} text={line.text} />
@@ -1363,25 +1374,47 @@ export function ConnectionRow({
             )}
           </VStack>
         }
-        end={
-          onOpen !== undefined ? (
-            <GoesMark goes={goes} />
-          ) : act === undefined ? (
-            menu.length > 0 ? (
-              <RowMoreMenu acts={menu} />
-            ) : null
-          ) : (
-            <Button
-              label={act.label}
-              look={BUTTON_LOOK.BORDERED}
-              size={BUTTON_SIZE.SMALL}
-              disabled={act.disabled}
-              onPress={act.onPress}
-            />
-          )
-        }
+        end={end}
       />
     </HStack>
+  );
+}
+
+export function ConnectionRow({
+  name,
+  mark,
+  lines,
+  act,
+  menu = [],
+  onOpen,
+  goes = PUSH_ROW_GOES.PAGE,
+}: ConnectionRowProps) {
+  const colors = useColors();
+  const said = lines.map((line) => line.text).join(", ");
+
+  const drawn = (
+    <ConnectionBody
+      lead={mark === undefined ? null : <ConnectionMark mark={mark} />}
+      name={name}
+      lines={lines}
+      end={
+        onOpen !== undefined ? (
+          <GoesMark goes={goes} />
+        ) : act === undefined ? (
+          menu.length > 0 ? (
+            <RowMoreMenu acts={menu} />
+          ) : null
+        ) : (
+          <Button
+            label={act.label}
+            look={BUTTON_LOOK.BORDERED}
+            size={BUTTON_SIZE.SMALL}
+            disabled={act.disabled}
+            onPress={act.onPress}
+          />
+        )
+      }
+    />
   );
 
   if (onOpen !== undefined) {

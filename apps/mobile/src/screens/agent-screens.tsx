@@ -223,8 +223,8 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
-
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -1695,6 +1695,7 @@ const AgentConversation = memo(function AgentConversation({
             onReact={chat ? reacting.react : undefined}
             onOpenEditHistory={chat ? editHistory.open : undefined}
             chatAsk={chat ? askDrawing.chatAsk : undefined}
+            setupResult={drawSetupResult}
             chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
             threadAsk={askDrawing.threadAsk}
             onOpenWorker={chat ? undefined : openWorker}

@@ -86,6 +86,7 @@ import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useStartsAsNew } from "../inbox/use-thread-answer.js";
@@ -710,6 +711,7 @@ export function ManagerThread({
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={chatAsk}
+          setupResult={drawSetupResult}
           asking={transcriptAsking}
           chatAskWaiting={askDrawing.chatAskWaiting}
         />

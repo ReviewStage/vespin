@@ -86,6 +86,11 @@ export interface ShareService {
   readonly client: ClientIdentity;
 }
 
+export interface ShareSent {
+  readonly went: boolean;
+  readonly noToken: boolean;
+}
+
 function sent(
   send: ShareSend,
   agents: HostedAgentClient,
@@ -115,8 +120,8 @@ export function sendShare(
   send: ShareSend,
   token: string | undefined,
   service: ShareService,
-): Effect.Effect<boolean, never, HttpClient.HttpClient> {
-  if (token === undefined) return Effect.succeed(false);
+): Effect.Effect<ShareSent, never, HttpClient.HttpClient> {
+  if (token === undefined) return Effect.succeed({ went: false, noToken: true });
 
   const target = { serviceBaseUrl: service.origin, credential: fixedBearer(token) };
   const agents = new HostedAgentClient(target);
@@ -124,7 +129,9 @@ export function sendShare(
   return Effect.gen(function* () {
     const http = clientNamedOnService(yield* HttpClient.HttpClient, service.client, service.origin);
 
-    return yield* sent(send, agents).pipe(Effect.provideService(HttpClient.HttpClient, http));
+    const went = yield* sent(send, agents).pipe(Effect.provideService(HttpClient.HttpClient, http));
+
+    return { went, noToken: false };
   });
 }
 
@@ -132,5 +139,10 @@ export const SHARE_EXTENSION_WORDS = {
   SIGNED_OUT: `Open ${PRODUCT_NAME} and sign in to share from here.`,
   LEFT_OUT: "Some pictures couldn't be attached.",
   NOT_KEPT: `It didn't go, and it couldn't be saved for ${PRODUCT_NAME}. Try again.`,
+  RENEW_SIGN_IN: `Open ${PRODUCT_NAME} to renew its sign-in, then send this from there.`,
   KEPT: `It didn't go. Open ${PRODUCT_NAME} to send it from there.`,
 } as const;
+
+export function shareKeptNote({ noToken }: ShareSent): string {
+  return noToken ? SHARE_EXTENSION_WORDS.RENEW_SIGN_IN : SHARE_EXTENSION_WORDS.KEPT;
+}

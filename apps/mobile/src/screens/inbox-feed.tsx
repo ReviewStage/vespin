@@ -1,7 +1,7 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import { ANSWER_IN_THREAD, askSummaryWords } from "@repo/features/inbox-ask-words";
-import type { InboxRow } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
   FEED_NEED,
@@ -26,7 +26,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
@@ -74,9 +74,11 @@ import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { SetupAskCard } from "../inbox/setup-cards.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
+import { useThreadAnswer } from "../inbox/use-thread-answer.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
@@ -102,6 +104,28 @@ const DONE_REFUSED = "The thread wasn't marked done.";
 const INBOX_FEED_ID = "inbox-feed";
 
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
+
+function FeedSetupFoot({
+  asking,
+  readerId,
+}: {
+  readonly asking: FeedAsking;
+  readonly readerId: string | undefined;
+}) {
+  const { item, holder } = asking;
+
+  const listed = useMemo(() => {
+    const { digest, ...fields } = item;
+
+    return {
+      holder,
+      item: { ...fields, thread: inboxDigestThread(digest) },
+      glance: true as const,
+    };
+  }, [item, holder]);
+
+  return <SetupAskCard item={listed.item} answer={useThreadAnswer(listed, readerId)} />;
+}
 
 function FeedAskSummary({
   ask,
@@ -139,6 +163,9 @@ function FeedFootSlot({
 }) {
   const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
   const asked = ask === undefined ? undefined : asking;
+
+  if (asked !== undefined && ask?.type === INBOX_ASK.SETUP)
+    return <FeedSetupFoot key={asked.item.id} asking={asked} readerId={readerId} />;
 
   const press =
     ask === undefined ? (

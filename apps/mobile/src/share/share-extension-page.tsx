@@ -7,6 +7,7 @@ import {
   type SharedPicture,
   sharedField,
   sharedPicturesIn,
+  shareKeptNote,
 } from "@repo/features/ios-share-extension";
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendOf } from "@repo/features/ios-share-send";
@@ -163,12 +164,12 @@ export function ShareExtensionPage() {
 
     const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
 
-    const went = await sendFromExtension(sending, token, {
+    const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => false);
+    }).catch(() => ({ went: false, noToken: false }));
 
-    if (went) {
+    if (answer.went) {
       await shareExtensionModule.finish();
 
       return;
@@ -192,7 +193,7 @@ export function ShareExtensionPage() {
       share.pictures.map(({ file }) => file),
     );
 
-    setNote(kept ? SHARE_EXTENSION_WORDS.KEPT : SHARE_EXTENSION_WORDS.NOT_KEPT);
+    setNote(kept ? shareKeptNote(answer) : SHARE_EXTENSION_WORDS.NOT_KEPT);
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
