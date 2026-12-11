@@ -61,6 +61,7 @@ appId: dev.vespin.ios
 - assertVisible: "Gone left off"
 - tapOn: "Undo"
 - assertVisible: "Back"
+- assertVisible: "Picked Wait for the fix"
 - swipe:
     from:
       text: "Cut it now"
@@ -68,6 +69,7 @@ appId: dev.vespin.ios
 - assertVisible: "Gone right off"
 - tapOn: "Undo"
 - assertVisible: "Back"
+- assertVisible: "Picked Wait for the fix"
 - tapOn: "Cut it now"
 - assertVisible: "Picked Cut it now"
 - takeScreenshot: swipe-card-picked

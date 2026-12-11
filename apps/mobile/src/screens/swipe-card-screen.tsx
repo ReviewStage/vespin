@@ -90,11 +90,6 @@ export function SwipeCardScreen() {
 
   const gone = (side: SwipeSide) => setStatus(told("Gone", side, "off"));
 
-  const pick = (labels: readonly string[]) => {
-    setPicked(labels);
-    setStatus(labels.length === 0 ? WORDS.UNPICKED : `${WORDS.PICKED} ${labels.join(", ")}`);
-  };
-
   const undo = async () =>
     setStatus((await card.current?.bringBack()) ? "Back" : "Nothing to undo");
 
@@ -111,6 +106,9 @@ export function SwipeCardScreen() {
     >
       <Text style={{ color: colors.TEXT_MUTED, textAlign: "center" }} testID="swipe-card-status">
         {status}
+      </Text>
+      <Text style={{ color: colors.TEXT_MUTED, textAlign: "center" }} testID="swipe-card-picked">
+        {picked.length === 0 ? WORDS.UNPICKED : `${WORDS.PICKED} ${picked.join(", ")}`}
       </Text>
       <SwipeCard
         ref={card}
@@ -136,7 +134,7 @@ export function SwipeCardScreen() {
               choices={OPTIONS}
               recommended={RECOMMENDED}
               picked={picked}
-              onChange={pick}
+              onChange={setPicked}
               repository={null}
               onOpenLink={openLink}
             />
