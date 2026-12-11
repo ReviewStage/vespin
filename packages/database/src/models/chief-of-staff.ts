@@ -138,15 +138,6 @@ export function workspacesWithoutChiefOfStaff(
   );
 }
 
-export function chiefOfStaffOf(
-  membership: WorkspaceMembership,
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
-  return Effect.map(
-    findChiefOfStaffId(membership),
-    Option.map(({ id }) => id),
-  );
-}
-
 export function hasChiefOfStaff(
   userId: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
