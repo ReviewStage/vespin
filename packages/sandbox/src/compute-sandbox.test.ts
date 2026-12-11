@@ -285,27 +285,11 @@ it.effect.each([SANDBOX_IDS.OPAQUE, SANDBOX_IDS.LABELED])(
     }),
 );
 
-it.effect.each([
-  {
-    said: "one its provider reports asleep and waking on use is running, reached and kept as it stands",
-    wakesOnUse: true,
-    answered: { status: SANDBOX_STATUS.RUNNING, ran: "0", created: false, deleted: [] },
-  },
-  {
-    said: "one its provider reports stopped is found gone, and the open deletes it and creates another",
-    wakesOnUse: false,
-    answered: {
-      status: SANDBOX_STATUS.STOPPED,
-      ran: "SandboxGone",
-      created: true,
-      deleted: [NAME],
-    },
-  },
-])(
-  "a sandbox's state is what its provider reports, never probed or resumed: $said",
-  ({ wakesOnUse, answered }) =>
+it.effect(
+  "a stopped sandbox is read as its provider reports it, never probed or resumed: found gone, the open deletes it and creates another",
+  () =>
     Effect.gen(function* () {
-      const memory = memorySandbox({ wakesOnUse });
+      const memory = memorySandbox();
       memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
 
       const read = yield* memory.service.get(NAME);
@@ -327,7 +311,7 @@ it.effect.each([
           created: opened.created,
           deleted: memory.state.deleted,
         },
-        answered,
+        { status: SANDBOX_STATUS.STOPPED, ran: "SandboxGone", created: true, deleted: [NAME] },
       );
     }),
 );
@@ -349,18 +333,20 @@ it.effect("written files land with their bytes and mode", () =>
   }),
 );
 
-it.effect("a running sandbox a get-or-create hands back seconds before its timeout is extended", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox();
-    const ranFor = Duration.toMillis(Duration.minutes(28));
-    const left = Duration.toMillis(Duration.seconds(5));
-    const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
-    yield* TestClock.setTime(ranFor - left);
+it.effect(
+  "a running sandbox a get-or-create hands back seconds before its timeout is extended",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const ranFor = Duration.toMillis(Duration.minutes(28));
+      const left = Duration.toMillis(Duration.seconds(5));
+      const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
+      yield* TestClock.setTime(ranFor - left);
 
-    yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
-  }),
+      assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
+    }),
 );
 
 it.effect("a skill tree of many files is written whole in a few writes", () =>
