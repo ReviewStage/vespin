@@ -5,7 +5,7 @@ import {
   type InboxAnswers,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
-import { sandboxVcpusOf } from "@repo/features/sandbox-size";
+import { SANDBOX_VCPU_SIZES, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   WORKSPACE_ROLE,
@@ -96,6 +96,16 @@ export function settingWritable(setting: TieredSetting): boolean {
   );
 }
 
+export function settingChoices(
+  setting: TieredSetting,
+): readonly { readonly value: SettingValue; readonly label: string }[] | undefined {
+  if (setting.key === SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX) {
+    return SANDBOX_VCPU_SIZES.map((vcpus) => ({ value: vcpus, label: sandboxSizeWords(vcpus) }));
+  }
+
+  return setting.options?.map(({ value, label }) => ({ value, label }));
+}
+
 export function settingAccepts(setting: TieredSetting, value: SettingValue): boolean {
   if (setting.options !== undefined) return setting.options.some((each) => each.value === value);
 
@@ -137,10 +147,24 @@ export function settingWrite(reach: SettingReach, setting: TieredSetting, value:
   }
 }
 
-export function roleAllows(setting: TieredSetting, workspace: Workspace): boolean {
+function roleAllows(setting: TieredSetting, workspace: Workspace): boolean {
   if (setting.role === WORKSPACE_ROLE.OWNER) return workspace.role === WORKSPACE_ROLE.OWNER;
 
   return setting.role === undefined || managesWorkspace(workspace);
+}
+
+export function roleRefusal(setting: TieredSetting): string {
+  const who = setting.role === WORKSPACE_ROLE.OWNER ? "the owner" : "an owner or an admin";
+
+  return `Only ${who} of the workspace can change ${setting.label}.`;
+}
+
+export function workspaceRefusal(setting: TieredSetting, workspace: Workspace): string | undefined {
+  if (setting.key === SETTINGS_SEARCH_ROW.WORKSPACE_RENAME && workspace.personal === true) {
+    return `A personal workspace keeps its ${setting.label}.`;
+  }
+
+  return roleAllows(setting, workspace) ? undefined : roleRefusal(setting);
 }
 
 function confirmedChange(ask: InboxAsk, answers: InboxAnswers) {
@@ -173,7 +197,7 @@ export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (change.setting.role !== undefined) {
     const workspace = yield* answeredWorkspace(userId, reach.workspaceId);
 
-    if (!roleAllows(change.setting, workspace)) {
+    if (workspaceRefusal(change.setting, workspace) !== undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }
   }

@@ -63,7 +63,7 @@ import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -786,6 +786,50 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual([afterOwner, yield* status], [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED]);
         assert.ok(
           (yield* transcript()).lines.some((line) => line?.includes(": connected: gmail.")),
+        );
+      }),
+  );
+
+  it.effect(
+    "a workspace setting's write settles that workspace's open setup card and leaves another workspace's open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, run } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rename-workspace",
+          title: "Rename the workspace",
+          body: "Rename the workspace to Acme.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            title: "Rename the workspace",
+            change: { from: "Old", to: "Acme" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+
+        const statusNow = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === asked.success.id)?.status,
+          );
+
+        const elsewhere = yield* openWorkspace(owner);
+        yield* run(
+          settleWorkspaceSetupAsks(owner, elsewhere, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+        const afterElsewhere = yield* statusNow();
+        yield* run(
+          settleWorkspaceSetupAsks(owner, task.workspaceId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+
+        assert.deepEqual(
+          [afterElsewhere, yield* statusNow()],
+          [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED],
         );
       }),
   );

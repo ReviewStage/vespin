@@ -13,7 +13,7 @@ import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-acces
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 
 const MOVE_CONCURRENCY = 4;
 
@@ -72,7 +72,7 @@ export const sandboxResized = Effect.fn("web/sandboxResized")(function* (
   const standing = yield* readSandboxSize(userId, workspaceId);
   const chosen = yield* chooseSandboxSize(userId, workspaceId, vcpus);
   yield* sandboxesMovedTo(workspaceId, standing.vcpus, chosen.vcpus);
-  yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX);
+  yield* settleWorkspaceSetupAsks(userId, workspaceId, SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX);
 
   return chosen;
 });

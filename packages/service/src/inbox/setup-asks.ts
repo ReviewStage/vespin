@@ -13,9 +13,13 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { readOpenSetupAsks } from "./inbox-store.js";
 import { answeredAsMember } from "./member-answer.js";
 
-const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, key: string) {
+const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  key: string,
+  workspaceId: string | null,
+) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
-  const open = yield* hostedStoreOrUnavailable(readOpenSetupAsks(userId, key));
+  const open = yield* hostedStoreOrUnavailable(readOpenSetupAsks(userId, key, workspaceId));
 
   yield* Effect.forEach(
     open,
@@ -41,7 +45,15 @@ export function settleSetupAsks(
   userId: string,
   key: string,
 ): Effect.Effect<void, never, SetupSettleServices> {
-  return afterResponse("a setup card's settling", settledAsks(userId, key));
+  return afterResponse("a setup card's settling", settledAsks(userId, key, null));
+}
+
+export function settleWorkspaceSetupAsks(
+  userId: string,
+  workspaceId: string,
+  key: string,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return afterResponse("a workspace setup card's settling", settledAsks(userId, key, workspaceId));
 }
 
 export function settleProviderKeyAsks(

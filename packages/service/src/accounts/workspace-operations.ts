@@ -14,7 +14,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { answeredWorkspace, managedWorkspace, ownedWorkspace } from "./workspace-access.js";
 import { memberChanged } from "./workspace-member-operations.js";
 import { listFormerMembers, listMembers } from "./workspace-members.js";
@@ -54,7 +54,7 @@ export const workspaceSlugSet = Effect.fn("web/workspaceSlugSet")(function* (
   );
 
   if (!set) return yield* Effect.fail(SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.TAKEN]);
-  yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_SLUG);
+  yield* settleWorkspaceSetupAsks(userId, workspace.id, SETTINGS_SEARCH_ROW.WORKSPACE_SLUG);
 
   return { workspace: yield* answeredWorkspace(userId, workspace.id) };
 });
@@ -70,7 +70,7 @@ export const workspaceRename = Effect.fn("web/workspaceRename")(function* (
   yield* hostedStoreOrUnavailable(renameWorkspace(workspace.id, name));
   yield* workspaceRenamed(userId, workspace.id);
   yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.RENAME);
-  yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME);
+  yield* settleWorkspaceSetupAsks(userId, workspace.id, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME);
 
   return { workspace: yield* answeredWorkspace(userId, workspace.id) };
 });
@@ -82,7 +82,11 @@ export const workspacePullRequestFooterSet = Effect.fn("web/workspacePullRequest
     yield* hostedStoreOrUnavailable(
       setWorkspacePullRequestFooter({ organizationId: workspace.id, on, changedBy: userId, now }),
     );
-    yield* settleSetupAsks(userId, SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS);
+    yield* settleWorkspaceSetupAsks(
+      userId,
+      workspace.id,
+      SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
+    );
 
     return { workspace: yield* answeredWorkspace(userId, workspace.id) };
   },

@@ -7,10 +7,15 @@ import {
   type SetupCard,
 } from "@repo/features/inbox-wire";
 import { INTEGRATION_ROW_STATUS } from "@repo/features/integration-row-wire";
+import {
+  INTEGRATION_GRANT,
+  INTEGRATION_GRANT_OF,
+  INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_STATUS,
+} from "@repo/features/integration-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { SETTING_TIER } from "@repo/settings";
 import {
   SETTING_REACH,
@@ -25,16 +30,19 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@rep
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import {
-  roleAllows,
+  roleRefusal,
   type SettingReach,
   settingAccepts,
+  settingChoices,
   settingRead,
   settingWritable,
   settingWrite,
+  workspaceRefusal,
 } from "../accounts/setting-writes.js";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { githubIntegrationStatus } from "../integrations/github-integration.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
@@ -132,14 +140,18 @@ function cantReason(setting: TieredSetting): string | undefined {
   return undefined;
 }
 
-function roleRefusal(setting: TieredSetting): string {
-  const who = setting.role === WORKSPACE_ROLE.OWNER ? "the owner" : "an owner or an admin";
-
-  return `Only ${who} of the workspace can change ${setting.label}.`;
-}
-
 function words(setting: TieredSetting, value: SettingValue): string {
   return settingValueLabel(setting.key, value);
+}
+
+const isTyped = Schema.is(Schema.String);
+
+function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["change"]>): string {
+  if (setting.options === undefined && isTyped(change.to)) {
+    return `Change ${setting.label} to what this card shows?`;
+  }
+
+  return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
 }
 
 function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
@@ -152,7 +164,7 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
         title: `Change ${setting.label}`,
         change,
       },
-      text: `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`,
+      text: changeWords(setting, change),
     };
   }
 
@@ -196,18 +208,31 @@ function cardPosted(
 
     const posted = yield* sentToUser(call, send, unparsedWire(send), sandbox);
 
-    return posted.status === ACTION_RESULT_STATUS.ACCEPTED
-      ? { ...posted, waiting: WAITING }
-      : posted;
+    return posted.ask === undefined ? posted : { ...posted, waiting: WAITING };
   });
 }
 
 function connected(reach: SettingReach, setting: TieredSetting) {
-  return Effect.map(hostedStoreOrUnavailable(readIntegrationConnections(reach.userId)), (rows) =>
-    rows.some(
-      (row) => row.provider === setting.key && row.status === INTEGRATION_ROW_STATUS.CONNECTED,
-    ),
-  );
+  const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === setting.key);
+
+  if (
+    provider !== undefined &&
+    INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
+  ) {
+    return Effect.map(
+      githubIntegrationStatus(reach.userId),
+      (status) => status === INTEGRATION_STATUS.CONNECTED,
+    );
+  }
+
+  return Effect.map(hostedStoreOrUnavailable(readIntegrationConnections(reach.userId)), (rows) => {
+    const accounts = rows.filter((row) => row.provider === setting.key);
+
+    return (
+      accounts.length > 0 &&
+      accounts.every((row) => row.status === INTEGRATION_ROW_STATUS.CONNECTED)
+    );
+  });
 }
 
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -224,7 +249,9 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (setting.role !== undefined) {
     const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
 
-    if (!roleAllows(setting, workspace)) return cantHere(setting, roleRefusal(setting));
+    const refusal = workspaceRefusal(setting, workspace);
+
+    if (refusal !== undefined) return cantHere(setting, refusal);
   }
 
   if (setting.tier === SETTING_TIER.CLICK_ELSEWHERE) {
@@ -267,15 +294,14 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
 ) {
   const value = yield* settingRead(reach, setting);
+  const choices = settingChoices(setting);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     setting: {
       ...settingRow(setting),
       ...(value === undefined ? undefined : { value }),
-      ...(setting.options === undefined
-        ? undefined
-        : { options: setting.options.map(({ value: each, label }) => ({ value: each, label })) }),
+      ...(choices === undefined ? undefined : { options: choices }),
     },
   };
 });
