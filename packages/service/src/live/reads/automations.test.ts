@@ -270,6 +270,35 @@ it.layer(getTestDB())("an automation run handed to a Manager", (it) => {
       assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
     }),
   );
+
+  it.effect("works while a child runs though the run's own turn was asked to stop", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      const own = yield* openRunningTurn(on, []);
+      yield* sentRunLine(on, runId, own);
+      yield* Database.use((db) =>
+        db
+          .update(turns)
+          .set({ cancelRequestedAt: new Date(0) })
+          .where(eq(turns.id, own)),
+      );
+      yield* openRunningTurn(yield* childOfRun(reader, workspace, runId), []);
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
+    }),
+  );
+
+  it.effect("rests for a reader who cannot see the running agent the run started", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      yield* sentRunLine(on, runId, yield* settledTurn(on));
+      const stranger = yield* openAccount;
+      const elsewhere = yield* openWorkspace(stranger);
+      yield* openRunningTurn(yield* childOfRun(stranger, elsewhere, runId), []);
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.REST);
+    }),
+  );
 });
 
 it.layer(getTestDB())("the automations' live reads", (it) => {
