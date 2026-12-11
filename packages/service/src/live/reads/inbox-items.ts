@@ -25,6 +25,7 @@ import {
   accountItemsLiveStatements,
   accountItemsPageStatements,
   accountItemsThreadLost,
+  UNREAD_CARRIED,
 } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -47,7 +48,10 @@ export function itemsReaderOf(params: {
   return {
     userId: params.userId,
     settledSince: instantParam(params.settledSince),
-    unreadCarried: params.recent === INBOX_RECENT.SERVED,
+    unreadCarried:
+      params.recent === INBOX_RECENT.SERVED
+        ? UNREAD_CARRIED.WAITING_ON_READER
+        : UNREAD_CARRIED.NONE,
     wordless: params.wordless === WORDLESS_NOTES.SHOWN,
   };
 }

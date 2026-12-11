@@ -1863,9 +1863,28 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
   return accountItemsOf(reader, sql`true`, gte(inboxItem.updatedAt, since));
 }
 
+export const UNREAD_CARRIED = {
+  NONE: "none",
+  WAITING_ON_READER: "waiting-on-reader",
+  ANY: "any",
+} as const;
+
+type UnreadCarried = (typeof UNREAD_CARRIED)[keyof typeof UNREAD_CARRIED];
+
 export interface AccountItemsReader extends InboxReader {
   readonly settledSince: Date;
-  readonly unreadCarried: boolean;
+  readonly unreadCarried: UnreadCarried;
+}
+
+function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefined {
+  switch (carried) {
+    case UNREAD_CARRIED.NONE:
+      return undefined;
+    case UNREAD_CARRIED.WAITING_ON_READER:
+      return sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})`;
+    case UNREAD_CARRIED.ANY:
+      return unreadFor(userId);
+  }
 }
 
 export function accountItemsCarried(reader: AccountItemsReader): SQL {
@@ -1877,7 +1896,7 @@ function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReade
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
       sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
-      unreadCarried ? sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})` : undefined,
+      unreadCarriedFor(userId, unreadCarried),
     ) ?? sql`true`
   );
 }
@@ -2069,8 +2088,13 @@ export function accountItemsDeltaStatements(
   moved: SyncMoved,
   paged: boolean,
 ) {
-  if (!paged) return accountItemsOf(reader, movedItems(moved), sql`true`);
-  const carried = and(accountItemsCarried(reader), movedItems(moved));
+  const moves =
+    reader.unreadCarried === UNREAD_CARRIED.NONE
+      ? reader
+      : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+
+  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
+  const carried = and(accountItemsCarried(moves), movedItems(moved));
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
