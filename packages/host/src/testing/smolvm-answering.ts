@@ -51,6 +51,12 @@ const deleteRefused = (asked: readonly SmolvmAsked[], refuses: SmolvmRefuses | u
   return asked.slice(firstCreate).filter((ask) => ask.method === "DELETE").length === 1;
 };
 
+interface SmolvmAnswer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly deletes?: string;
+}
+
 const deleteStatus = (answer: SmolvmDeleteAnswer | undefined, forced: boolean) => {
   if (answer === undefined || answer === SMOLVM_DELETE_ANSWER.DELETED) return 200;
 
@@ -72,7 +78,7 @@ const answerTo = (
   refuses: SmolvmRefuses | undefined,
   asked: readonly SmolvmAsked[],
   machines: ReadonlyMap<string, SmolvmDeleteAnswer>,
-): { readonly status: number; readonly body: unknown; readonly deletes?: string } => {
+): SmolvmAnswer => {
   if (url === SMOLVM_MACHINES && method === "GET") {
     return { status: 200, body: { machines: [...machines.keys()].map((name) => ({ name })) } };
   }
