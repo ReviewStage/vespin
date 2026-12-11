@@ -2,11 +2,13 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type CarriedOrigin,
+  findTurnCarriedOrigins,
   findTurnCause,
   TURN_CAUSE,
   type TurnCause,
   type TurnLine,
 } from "@repo/database/models/from-message";
+import { latestTurnsOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
   type NewOrigin,
@@ -73,6 +75,29 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
       said: saidOf(each.source),
     })),
   );
+
+const latestTurnOf = (agent: TurnHolder) =>
+  Effect.map(
+    latestTurnsOf(agent.userId, [agent.conversationId]),
+    (turns) => turns.get(agent.conversationId)?.id ?? null,
+  );
+
+const carriedOrInheritedOf = (agent: TurnHolder): CauseEffect<readonly CauseOrigin[]> =>
+  Effect.gen(function* () {
+    const turnId = yield* latestTurnOf(agent);
+
+    const carried =
+      turnId === null
+        ? []
+        : yield* findTurnCarriedOrigins(
+            { userId: agent.userId, agentId: agent.id, conversationId: agent.conversationId },
+            turnId,
+          );
+
+    return carried.length > 0
+      ? carried.map(carriedAs(ORIGIN_LINK_HOW.INHERITED))
+      : yield* inheritedOf(agent);
+  });
 
 const initiativeOf = (manager: Agent) =>
   recordedOrigins(
@@ -150,7 +175,7 @@ export function causeOfCall(
   if (caller === undefined) return Effect.succeed(Result.succeed(NO_CAUSE));
 
   if (caller.kind !== AGENT_KIND.MANAGER) {
-    return Effect.map(inheritedOf(caller), (origins) => Result.succeed({ origins }));
+    return Effect.map(carriedOrInheritedOf(caller), (origins) => Result.succeed({ origins }));
   }
 
   return Effect.gen(function* () {
@@ -166,7 +191,7 @@ export function causeOfCall(
 
 export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
   if (sender.kind !== AGENT_KIND.MANAGER) {
-    return Effect.map(inheritedOf(sender), (origins) => ({ origins }));
+    return Effect.map(carriedOrInheritedOf(sender), (origins) => ({ origins }));
   }
 
   return Effect.gen(function* () {
@@ -179,7 +204,7 @@ export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
 
 export function causeOfThread(poster: ThreadPoster): CauseEffect<WorkCause> {
   if (poster.kind !== AGENT_KIND.MANAGER) {
-    return Effect.map(inheritedOf(poster), (origins) => ({ origins }));
+    return Effect.map(carriedOrInheritedOf(poster), (origins) => ({ origins }));
   }
 
   return Effect.gen(function* () {

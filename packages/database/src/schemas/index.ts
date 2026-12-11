@@ -14,6 +14,8 @@ export * from "./agent-boot.js";
 
 export * from "./agent-browser-tab.js";
 
+export * from "./agent-desktop-driver.js";
+
 export * from "./agent-follower.js";
 
 export * from "./agent-message-reaction.js";
@@ -85,6 +87,8 @@ export * from "./held-push.js";
 export * from "./host-pairing.js";
 
 export * from "./host-sandbox.js";
+
+export * from "./host-workspace-seed.js";
 
 export * from "./inbox.js";
 

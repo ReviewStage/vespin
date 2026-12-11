@@ -178,11 +178,12 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   run: string,
   copies: readonly RepositoryCopy[],
   held: CopyHeld,
+  root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
   return yield* api.start(target, {
     command: "bash",
     args: ["-c", COPY_SCRIPT, "copy", runFolder(run)],
-    cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+    cwd: root,
     env: {
       ...COPY_ENVIRONMENT,
       [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,

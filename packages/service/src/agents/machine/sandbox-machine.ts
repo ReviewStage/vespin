@@ -91,6 +91,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -372,6 +373,16 @@ const FROM_IMAGE: CreateAttempt = {
   snapshot: undefined,
   drive: AGENT_OWN_DRIVE,
 };
+
+function seedBaseOf(attempt: CreateAttempt): string | undefined {
+  const drive = attempt.drive;
+
+  if (drive === undefined || drive.at !== REPOSITORY_SANDBOX_CONTRACT.PATH.SEED) return undefined;
+
+  if (!("fork" in drive) || !("base" in drive.fork)) return undefined;
+
+  return drive.fork.base;
+}
 
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
   return Predicate.isTagged(failure, "SnapshotGone") || Predicate.isTagged(failure, "SandboxGone");
@@ -793,13 +804,19 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     agent: WithRepository<Agent>,
     sandbox: RepositorySandbox,
     read: AgentRepositoryRead,
-    from: CreatedFrom,
+    attempt: CreateAttempt,
   ) =>
     Effect.gen(function* () {
+      const { from } = attempt;
+
       if (from === CREATED_FROM.IMAGE) return yield* cloneAgentRepository(agent, sandbox, read);
 
       if (from === CREATED_FROM.WORKSPACE) {
-        return yield* claimAgentCheckout(agent, sandbox, read, workspaceFolderOf(read.fullName));
+        const folder = workspaceFolderOf(read.fullName);
+        const root = attempt.drive?.at ?? WORKSPACE_DRIVE.MOUNT;
+        const heldAt = root === WORKSPACE_DRIVE.MOUNT ? folder : `${root}/${folder}`;
+
+        return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
       }
 
       const holds = yield* runInSandbox(
@@ -913,7 +930,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     context: Context.Context<DatabaseServices>,
     later: Option.Option<AfterResponse["Service"]>,
     checkout: AgentCheckoutReads,
-    from: CreatedFrom,
+    attempt: CreateAttempt,
     opened: SandboxRunning,
   ) =>
     Effect.gen(function* () {
@@ -928,7 +945,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
       );
-      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
+      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt);
       yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
     });
 
@@ -973,7 +990,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             parent,
             (checkout === undefined
               ? workspaceHanded(runningOf(opened))
-              : checkedOutIn(context, later, checkout, attempt.from, runningOf(opened))
+              : checkedOutIn(context, later, checkout, attempt, runningOf(opened))
             ).pipe(
               Effect.tapError((failure) =>
                 Effect.sync(() => {
@@ -1012,6 +1029,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           ));
 
         if (!gone) return opened;
+        const lostSeed = seedBaseOf(attempt);
+
+        if (lostSeed !== undefined) {
+          yield* launchSeedLost(agent, lostSeed).pipe(
+            Effect.catch((failure) =>
+              Effect.logWarning(`a Mac's lost workspace seed was not forgotten: ${failure._tag}`),
+            ),
+          );
+        }
+
         yield* Effect.logWarning(
           `An agent's sandbox was not created from its ${attempt.from}${attempt.drive === undefined ? "" : " with a forked drive"}, which was gone`,
         );
@@ -1061,6 +1088,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* launchDriveBuilt(workspaceId);
       }
 
+      const seed = yield* launchSeedOf(agent).pipe(
+        Effect.catch((failure) =>
+          Effect.as(
+            Effect.logWarning(`a Mac's workspace seed was not read: ${failure._tag}`),
+            undefined,
+          ),
+        ),
+      );
+
       const attempts: readonly CreateAttempt[] = [
         ...(source === undefined
           ? []
@@ -1078,6 +1114,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
                 from: CREATED_FROM.WORKSPACE,
                 snapshot: undefined,
                 drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
+              },
+            ]),
+        ...(seed === undefined
+          ? []
+          : [
+              {
+                from: CREATED_FROM.WORKSPACE,
+                snapshot: undefined,
+                drive: { fork: { base: seed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
               },
             ]),
         FROM_IMAGE,

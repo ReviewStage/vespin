@@ -10,11 +10,13 @@ const SMOLVM_PATH = {
   CAPACITY: "/capacity",
   DRAIN: "/drain",
   MACHINES: "/api/v1/machines",
+  CACHE_BASES: "/api/v1/cache-bases",
 } as const;
 
 const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
   DRAIN: Duration.minutes(5),
+  PUBLISH: Duration.minutes(10),
   EXEC_MARGIN: Duration.seconds(30),
   ADVISORY: Duration.seconds(5),
 } as const;
@@ -100,6 +102,12 @@ const SmolvmStdinAppliedSchema = Schema.Struct(
   Struct.pick(SmolvmApi.ExecStdinResponse.schema.fields, ["stdinApplied"]),
 );
 
+const SmolvmPublishedSchema = Schema.Struct(
+  Struct.pick(SmolvmApi.PublishCacheDiskResponse.schema.fields, ["sizeBytes"]),
+);
+
+type SmolvmPublished = typeof SmolvmPublishedSchema.Type;
+
 const SmolvmErrorSchema = Schema.Struct(
   Struct.pick(SmolvmApi.ApiErrorResponse.schema.fields, ["error"]),
 );
@@ -121,6 +129,8 @@ const decodeStdinApplied = Schema.decodeUnknownEffect(
 const decodeExecSession = Schema.decodeUnknownEffect(
   Schema.fromJsonString(SmolvmExecSessionSchema),
 );
+
+const decodePublished = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmPublishedSchema));
 
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(SmolvmErrorSchema));
 
@@ -149,6 +159,12 @@ export interface SmolvmEgressRule {
   readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
 }
 
+interface SmolvmCacheDisk {
+  readonly base: string;
+  readonly mountPath: string;
+  readonly slot: boolean;
+}
+
 export interface SmolvmCreate {
   readonly name: string;
   readonly image?: string;
@@ -161,6 +177,7 @@ export interface SmolvmCreate {
   readonly overlayGb: number;
   readonly diskVolumes: readonly string[];
   readonly guestSubnet: string;
+  readonly cacheDisk?: SmolvmCacheDisk | undefined;
 }
 
 interface SmolvmCommandAsk {
@@ -188,6 +205,7 @@ export interface SmolvmFileWrite {
 
 type SmolvmBody =
   | typeof SmolvmApi.CreateMachineRequest.Encoded
+  | typeof SmolvmApi.PublishCacheDiskRequest.Encoded
   | typeof SmolvmApi.ExecRequest.Encoded
   | typeof SmolvmApi.CreateExecSessionRequest.Encoded
   | typeof SmolvmApi.ExecStdinRequest.Encoded
@@ -321,6 +339,7 @@ const createBody = (create: SmolvmCreate): typeof SmolvmApi.CreateMachineRequest
   overlayGb: create.overlayGb,
   diskVolumes: create.diskVolumes,
   guestSubnet: create.guestSubnet,
+  ...(create.cacheDisk === undefined ? undefined : { cacheDisk: { ...create.cacheDisk } }),
 });
 
 export type SmolvmGeneratedApi = SmolvmApi.SmolvmApi;
@@ -628,3 +647,60 @@ export const smolvmFileWrite = (
   file: SmolvmFileWrite,
 ): Effect.Effect<void, SmolvmFailure> =>
   Effect.asVoid(okBody(socket, { request: fileRequest(name, file), body: file.contents }));
+
+export const SMOLVM_PUBLISHED = {
+  PUBLISHED: "published",
+  MISSING: "missing",
+} as const;
+
+export type SmolvmPublishedOutcome =
+  | { readonly kind: typeof SMOLVM_PUBLISHED.PUBLISHED; readonly published: SmolvmPublished }
+  | { readonly kind: typeof SMOLVM_PUBLISHED.MISSING };
+
+export const smolvmPublishCacheDisk = (
+  socket: string,
+  name: string,
+  base: string,
+): Effect.Effect<SmolvmPublishedOutcome, SmolvmFailure> =>
+  Effect.flatMap(
+    called(socket, {
+      request: HttpClientRequest.post(machinePath(name, "cache-disk/publish")),
+      body: { base },
+      deadline: SMOLVM_DEADLINE.PUBLISH,
+    }),
+    (answer): Effect.Effect<SmolvmPublishedOutcome, SmolvmFailure> => {
+      if (answer.status === HTTP.NOT_FOUND)
+        return Effect.succeed({ kind: SMOLVM_PUBLISHED.MISSING });
+
+      return answer.status === HTTP.OK
+        ? Effect.map(read(decodePublished)(answer.body), (published) => ({
+            kind: SMOLVM_PUBLISHED.PUBLISHED,
+            published,
+          }))
+        : Effect.fail(refusedBy(answer));
+    },
+  );
+
+export const SMOLVM_BASE_DELETED = {
+  DELETED: "deleted",
+  IN_USE: "in-use",
+} as const;
+
+export type SmolvmBaseDeleted = (typeof SMOLVM_BASE_DELETED)[keyof typeof SMOLVM_BASE_DELETED];
+
+export const smolvmDeleteCacheBase = (
+  socket: string,
+  base: string,
+): Effect.Effect<SmolvmBaseDeleted, SmolvmFailure> =>
+  Effect.flatMap(
+    called(socket, {
+      request: HttpClientRequest.delete(`${SMOLVM_PATH.CACHE_BASES}/${encodeURIComponent(base)}`),
+    }),
+    (answer): Effect.Effect<SmolvmBaseDeleted, SmolvmFailure> => {
+      if (answer.status === HTTP.CONFLICT) return Effect.succeed(SMOLVM_BASE_DELETED.IN_USE);
+
+      return answer.status === HTTP.OK || answer.status === HTTP.NO_CONTENT
+        ? Effect.succeed(SMOLVM_BASE_DELETED.DELETED)
+        : Effect.fail(refusedBy(answer));
+    },
+  );

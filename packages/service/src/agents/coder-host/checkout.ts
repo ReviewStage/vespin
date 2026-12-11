@@ -499,6 +499,7 @@ export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheck
   sandbox: RepositorySandbox,
   read: AgentRepositoryRead,
   folder: string,
+  heldAt: string = folder,
 ): Effect.fn.Return<void, CheckoutRefused> {
   const claimed = yield* claimWorkspaceCheckout(
     sandbox,
@@ -506,14 +507,15 @@ export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheck
       fullName: read.fullName,
       defaultBranch: agent.startBranch ?? read.defaultBranch,
       recordedAs: agent.repository,
-      folder,
+      folder: heldAt,
     },
     read.bearer.token,
     read.access,
   ).pipe(Effect.mapError(refusedWith));
 
-  if (claimed) return;
-  yield* cloneAgentRepository(agent, sandbox, read);
+  if (claimed && heldAt === folder) return;
+
+  if (!claimed) yield* cloneAgentRepository(agent, sandbox, read);
   yield* linkWorkspaceFolder(sandbox, folder).pipe(Effect.mapError(refusedWith));
 });
 

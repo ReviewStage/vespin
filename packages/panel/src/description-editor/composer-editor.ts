@@ -47,10 +47,18 @@ import {
   Fragment,
   type Mark,
   type Node as PmNode,
+  type ResolvedPos,
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
-import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
@@ -82,7 +90,7 @@ import {
   mentionTokens,
   pastedMention,
 } from "./mention-node.js";
-import { quoteNode } from "./quote-node.js";
+import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { withoutTipTapChords, writingKeys } from "./writing-keys.js";
 
@@ -480,7 +488,12 @@ function chipped(
   return tr.setMeta(CHIPPED_META, true);
 }
 
-const DOCUMENT_ENTER = chainCommands(createParagraphNear, liftEmptyBlock, splitBlock);
+const DOCUMENT_ENTER = chainCommands(
+  lineAboveQuote,
+  createParagraphNear,
+  liftEmptyBlock,
+  splitBlock,
+);
 
 function removedChip(view: EditorView, key: string): boolean {
   const { selection } = view.state;
@@ -1290,9 +1303,20 @@ function laidInQuote(
   return false;
 }
 
-function marked(editor: Editor, state: ComposerState, maxLength: number): ComposerMark {
+function inlineBefore($at: ResolvedPos): number {
+  if ($at.parent.inlineContent) return $at.pos;
+
+  return Selection.findFrom($at, -1, true)?.to ?? $at.pos;
+}
+
+function marked(
+  editor: Editor,
+  state: ComposerState,
+  maxLength: number,
+  $at: ResolvedPos,
+): ComposerMark {
   const mark = Symbol("mark");
-  state.marks.set(mark, editor.state.selection.to);
+  state.marks.set(mark, inlineBefore($at));
 
   return {
     insert: (words) => {
@@ -1475,7 +1499,14 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
     ...editorFormatting(editor),
     clear: () => laidIn(editor, state, ""),
     replace: (text) => laidIn(editor, state, text),
-    mark: () => marked(editor, state, props.maxLength),
+    mark: () => marked(editor, state, props.maxLength, editor.state.selection.$to),
+    markEnd: () =>
+      marked(
+        editor,
+        state,
+        props.maxLength,
+        editor.state.doc.resolve(editor.state.doc.content.size),
+      ),
     chooseSkill: (name) =>
       choseChip(editor, state.trigger, editor.schema.node(SKILL_NODE, { name })),
     chooseMention: (mention) =>

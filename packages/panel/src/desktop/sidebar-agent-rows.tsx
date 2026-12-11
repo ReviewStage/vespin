@@ -57,7 +57,7 @@ const NO_ROWS: SidebarAgentRows = {
 
 const NO_GROUPS: SidebarAgentGroups = {
   byManager: new Map(),
-  folded: () => false,
+  folded: () => true,
   onToggle: () => undefined,
   shown: undefined,
   rows: NO_ROWS,

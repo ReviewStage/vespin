@@ -5,19 +5,24 @@ import {
   Button,
   FILL_ELEMENT,
   Fill,
+  IconButton,
   PaneBar,
-  RemoteView,
+  RemoteSurface,
   SPINNER_SIZE,
   Spinner,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  Tooltip,
 } from "@repo/ui";
+import { HandIcon, MousePointerClickIcon } from "@repo/ui/icons";
 import { useRef } from "react";
+import { useTabActions } from "../desktop/strip-tabs.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { usePageVisible } from "../use-page-visible.js";
 import { desktopOf } from "./browser-name.js";
 import { CLOUD_BROWSER_PHASE, type CloudBrowserView } from "./cloud-browser-live.js";
-import { CLOUD_LIVE_CLASS, useCloudLiveSurface } from "./cloud-live-surface.js";
+import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 
 export const DESKTOP_WORDS = { TITLE: "Desktop" } as const;
@@ -43,30 +48,74 @@ function noticeOf(view: CloudBrowserView): Notice | undefined {
   return view.painted ? undefined : { waiting: true, label: "Starting the desktop" };
 }
 
+function standingOf(
+  view: CloudBrowserView,
+  memberName: (userId: string) => string | undefined,
+): string {
+  const driver = view.driver?.driver ?? null;
+
+  if (view.driver?.yours === true) return "You're driving";
+
+  if (driver !== null) return `${memberName(driver.userId) ?? "A teammate"} is driving`;
+
+  return view.phase === CLOUD_BROWSER_PHASE.LIVE ? "Take over to use the desktop" : "";
+}
+
 export function CloudDesktopPane({
   agentId,
   agentName,
   shown,
+  memberName,
 }: {
   agentId: string;
   agentName: string;
   shown: boolean;
+  memberName: (userId: string) => string | undefined;
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const visible = usePageVisible();
   const sandboxWaited = useSandboxOpen(agentId) === false;
   const watched = shown && visible && !sandboxWaited;
 
-  const { body, size, view, watchAgain } = useCloudLiveSurface({
+  const { body, size, live, view, watchAgain } = useCloudLiveSurface({
     canvas,
     target: { agentId, tabId: BROWSER_LIVE.DESKTOP_TAB },
     watched,
   });
 
+  const remote = remoteInputOf(live);
+  const yours = view.driver?.yours === true;
+  const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
   const notice = noticeOf(view);
+  const phone = usePhoneRoom();
 
   const resumable =
     view.phase === CLOUD_BROWSER_PHASE.ENDED && view.ended === BROWSER_LIVE_CLOSE_REASON.IDLE;
+
+  const steer = yours
+    ? { label: "Hand back", icon: <HandIcon aria-hidden="true" />, onPress: live.handBack }
+    : {
+        label: "Take over",
+        icon: <MousePointerClickIcon aria-hidden="true" />,
+        onPress: live.takeOver,
+      };
+
+  const steerOff = !yours && !isLive;
+
+  useTabActions(
+    phone
+      ? [
+          [
+            {
+              label: steer.label,
+              icon: steer.icon,
+              disabled: steerOff,
+              onSelect: steer.onPress,
+            },
+          ],
+        ]
+      : undefined,
+  );
 
   return (
     <Fill
@@ -80,10 +129,37 @@ export function CloudDesktopPane({
             {desktopOf(agentName)}
           </Text>
         }
+        actions={
+          phone ? null : (
+            <Tooltip label={steer.label}>
+              <IconButton
+                icon={steer.icon}
+                label={steer.label}
+                disabled={steerOff}
+                onClick={steer.onPress}
+              />
+            </Tooltip>
+          )
+        }
       />
+      <div className={CLOUD_LIVE_CLASS.STANDING}>
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
+          {standingOf(view, memberName)}
+        </Text>
+      </div>
       <Fill clip ref={body} className={CLOUD_LIVE_CLASS.BODY}>
         <div className="relative flex-none" style={{ width: size.width, height: size.height }}>
-          <RemoteView ref={canvas} label="The desktop" width={size.width} height={size.height} />
+          <RemoteSurface
+            ref={canvas}
+            label="The desktop"
+            width={size.width}
+            height={size.height}
+            driving={yours}
+            onPointer={remote.pointer}
+            onWheel={remote.wheel}
+            onKey={remote.key}
+            onPaste={remote.paste}
+          />
         </div>
         {notice === undefined ? null : notice.waiting ? (
           <div className={CLOUD_LIVE_CLASS.NOTICE}>

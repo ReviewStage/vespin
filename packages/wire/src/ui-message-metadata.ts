@@ -303,6 +303,7 @@ export type CarryOnLineMetadata = EffectSchema.Schema.Type<typeof CARRY_ON_LINE_
 const AUTOMATION_LINE_METADATA = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.AUTOMATION),
   outside_words: EffectSchema.optional(EffectSchema.Boolean),
+  origins: EffectSchema.optionalKey(EffectSchema.Array(identifier)),
 });
 
 export type AutomationLineMetadata = EffectSchema.Schema.Type<typeof AUTOMATION_LINE_METADATA>;

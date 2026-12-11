@@ -51,6 +51,7 @@ export const QUERY_ROOT = {
   TASK_REVISION: TASK_REVISION_KEY_ROOT,
   PICTURE: "picture",
   SLACK_EMOJI: "slack-emoji",
+  SENT: "sent",
 } as const;
 
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
@@ -74,6 +75,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
   QUERY_ROOT.INBOX_KEPT_WORDS,
+  QUERY_ROOT.SENT,
 ]);
 
 export function forgetAccountReads(client: QueryClient): Promise<void> {

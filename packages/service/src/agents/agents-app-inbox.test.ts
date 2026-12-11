@@ -54,8 +54,8 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { SOUND_WHEN } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { EXPERIMENT, SOUND_WHEN } from "@repo/settings";
+import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
@@ -1501,6 +1501,24 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       taken: false,
     },
     {
+      outcome: "their Change turns their own experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.TURN_CHANGES],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns the workspace's experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.REPLY_BUTTONS],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change sets the default effort new agents start on",
+      key: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
+      to: "low",
+      taken: false,
+    },
+    {
       outcome:
         "a Change whose write fails reopens the card, and the Manager never hears it changed",
       key: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
@@ -1519,7 +1537,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       if (row.taken) {
         const other = yield* openWorkspace(owner);
-        yield* db.update(organization).set({ slug: row.to }).where(eq(organization.id, other));
+        yield* db
+          .update(organization)
+          .set({ slug: String(row.to) })
+          .where(eq(organization.id, other));
       }
 
       const items = yield* db
@@ -1549,6 +1570,28 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ? { pressed: false, value: before, open: true, heard: false }
           : { pressed: true, value: row.to, open: false, heard: true },
       );
+    }),
+  );
+
+  it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+
+      yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES });
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+
+      assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
+        page: "environment",
+        anchor: "environment-variables",
+        workspaceId: manager.organizationId,
+      });
     }),
   );
 
