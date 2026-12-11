@@ -1982,13 +1982,6 @@ body,
   padding-inline: var(--column-inset);
 }
 
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-panel-toggle="true"]
-  .side-panel[data-holder="inbox"][data-full-screen="false"]
-  > .side-panel-bar {
-  padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
-}
-
 .side-panel[data-full-screen="true"] > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
