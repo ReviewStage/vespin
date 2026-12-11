@@ -121,6 +121,7 @@ env:
       - takeScreenshot: managers-menu-pin
       - tapOn:
           text: "Pin"
+          below: "Open"
           above: "Copy link"
       - runFlow:
           when:
