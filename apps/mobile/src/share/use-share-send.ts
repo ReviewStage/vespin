@@ -1,9 +1,9 @@
-import { SHARE_SEND_KIND, type ShareSend, type ShareSendTo } from "@repo/features/ios-share-send";
+import { SHARE_SEND_KIND, type ShareSend } from "@repo/features/ios-share-send";
 import { ACT_KIND } from "@repo/host/acts";
 import { useCallback } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
-export function useShareSend(): (sends: readonly ShareSendTo[]) => Promise<readonly string[]> {
+export function useShareSend(): (send: ShareSend) => Promise<boolean> {
   const acts = useHostActs();
 
   const sent = useCallback(
@@ -21,30 +21,18 @@ export function useShareSend(): (sends: readonly ShareSendTo[]) => Promise<reado
           return acts[ACT_KIND.AGENTS_INBOX_MESSAGE](send.params).then(
             (answer) => !("failure" in answer),
           );
-        case SHARE_SEND_KIND.TASK_AGENT:
-          return acts[ACT_KIND.AGENTS_START](send.params).then((answer) => !("failure" in answer));
       }
     },
     [acts],
   );
 
   return useCallback(
-    async (sends) => {
-      const answers = await Promise.all(
-        sends.map(({ to, send }) =>
-          sent(send).then(
-            (gone) => (gone ? undefined : to),
-            (cause: unknown) => {
-              console.error("Failed to write the share.", cause);
+    (send) =>
+      sent(send).catch((cause: unknown) => {
+        console.error("Failed to write the share.", cause);
 
-              return to;
-            },
-          ),
-        ),
-      );
-
-      return answers.filter((to) => to !== undefined);
-    },
+        return false;
+      }),
     [sent],
   );
 }

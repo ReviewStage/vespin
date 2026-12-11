@@ -77,6 +77,15 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual(keys(afresh.handled), ["ask"]);
 });
 
+test("Needs you counts only the cards that still need the reader, not an answered one it still holds", () => {
+  const first = [card("ask", { need: ASKED }), card("other", { need: ASKED })];
+  const answered = [card("ask", {}), card("other", { need: ASKED })];
+  const held = layTwice(first, answered);
+
+  assert.deepEqual(keys(held.needsYou), ["ask", "other"]);
+  assert.equal(held.needing, 1);
+});
+
 test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {
   const read = [card("open", {}), card("done", {})];
   const { laid } = feedLay(read, FEED_NOTHING_LAID, undefined, (each) => each.key === "done");

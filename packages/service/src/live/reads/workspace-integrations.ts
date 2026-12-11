@@ -95,12 +95,14 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
     };
   },
   admit: admitWorkspaceMember,
-  beside: () =>
+  beside: ({ params }) =>
     Effect.gen(function* () {
       const sentry = yield* SentryApp;
 
       return {
-        sentryConfigured: Result.isSuccess(yield* Effect.result(sentry.settings)),
+        sentryConfigured: Result.isSuccess(
+          yield* Effect.result(sentry.workspaceSettings(params.workspaceId)),
+        ),
         slackConfigured: yield* slackBotConfigured,
       };
     }),

@@ -17,13 +17,24 @@ appId: dev.vespin.ios
     id: "share-to"
 - takeScreenshot: share-page-one
 - tapOn: "Release captain"
-- assertVisible: "2 places"
-- takeScreenshot: share-page-two
-- tapOn: "iOS engineer"
-- assertNotVisible: "2 places"
-- tapOn: "iOS engineer"
-- assertVisible: "2 places"
-- tapOn: "Managers, tasks, agents, threads"
+- assertVisible:
+    id: "share-to"
+    text: ".*Release captain.*"
+- assertNotVisible:
+    id: "share-to"
+    text: ".*iOS engineer.*"
+- takeScreenshot: share-page-replaced
+- tapOn: "Refresh fix"
+- assertVisible:
+    id: "share-to"
+    text: ".*Refresh fix.*"
+- takeScreenshot: share-page-agent
+- tapOn: "Pick a share sheet design"
+- assertVisible:
+    id: "share-to"
+    text: ".*Pick a share sheet design.*"
+- takeScreenshot: share-page-thread
+- tapOn: "Managers, agents, threads"
 - inputText: "refresh"
 - assertVisible: "Refresh fix"
 - assertNotVisible: "Growth"
