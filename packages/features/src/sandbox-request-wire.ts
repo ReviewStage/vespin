@@ -17,6 +17,8 @@ export const SANDBOX_REQUEST_BOUNDS = {
   STDIN_FRAME_BYTES: 512 * 1024,
 } as const;
 
+const LONE_SURROGATE = /\p{Cs}/u;
+
 export const SANDBOX_FILE_ENCODING = {
   ZSTD: "zstd",
 } as const;
@@ -74,6 +76,7 @@ const vmPath = EffectSchema.String.check(
   EffectSchema.isMinLength(1),
   EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.PATH_CHARS),
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
+  EffectSchema.makeFilter((path: string) => !LONE_SURROGATE.test(path) || "well-formed UTF-16"),
 );
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));

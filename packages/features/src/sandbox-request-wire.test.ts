@@ -105,3 +105,8 @@ test("a stdin write over smolvm's 512 KiB frame is refused, and one at it is tak
   assert.equal(decodeRequest(stdinWrite(512 * 1024 + 1))._tag, "Failure");
   assert.equal(decodeRequest(stdinWrite(512 * 1024))._tag, "Success");
 });
+
+test("a file path with a lone surrogate, which no URL can carry, is refused", () => {
+  assert.equal(decodeRequest(writeFiles([fileAt("/opt/\uD800.txt", 1)]))._tag, "Failure");
+  assert.equal(decodeRequest(writeFiles([fileAt("/opt/😀.txt", 1)]))._tag, "Success");
+});
