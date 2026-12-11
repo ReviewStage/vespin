@@ -366,6 +366,7 @@ function DmsRows() {
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands
       onSelect={(id) => {
         if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));

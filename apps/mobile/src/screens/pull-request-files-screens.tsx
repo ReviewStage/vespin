@@ -210,7 +210,7 @@ export function PullRequestFilesScreen() {
       <Screen>
         <RowList
           look={LIST_LOOK.PLAIN}
-          searchStands
+          barStands
           searched={search}
           empty={empty}
           onRefresh={async () => {
