@@ -18,6 +18,14 @@ const AGENT_SANDBOX_HOLD = {
   FRESH: Duration.times(BEAT_EVERY, 2),
 } as const;
 
+export const AGENT_SANDBOX_HOLD_KIND = {
+  TERMINAL: "terminal",
+  ...AGENT_SANDBOX_BEAT_KIND,
+} as const;
+
+export type AgentSandboxHoldKind =
+  (typeof AGENT_SANDBOX_HOLD_KIND)[keyof typeof AGENT_SANDBOX_HOLD_KIND];
+
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 export interface AgentSandboxBeat {
@@ -174,6 +182,41 @@ const findHeld = SqlSchema.findAll({
     ),
 });
 
+const findTerminalHeld = SqlSchema.findAll({
+  Request: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ sandboxName }) =>
+    Database.use((db) =>
+      db
+        .select({ sandboxName: agentSandboxTerminalTable.sandboxName })
+        .from(agentSandboxTerminalTable)
+        .where(eq(agentSandboxTerminalTable.sandboxName, sandboxName))
+        .limit(1),
+    ),
+});
+
+const findFreshBeatKinds = SqlSchema.findAll({
+  Request: Schema.Struct({
+    sandboxName: Schema.String,
+    at: Schema.Date,
+    beats: Schema.Array(BeatSchema.fields.kind),
+  }),
+  Result: Schema.Struct({ kind: BeatSchema.fields.kind }),
+  execute: ({ sandboxName, at, beats }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ kind: agentSandboxBeatTable.kind })
+        .from(agentSandboxBeatTable)
+        .where(
+          and(
+            eq(agentSandboxBeatTable.sandboxName, sandboxName),
+            inArray(agentSandboxBeatTable.kind, [...beats]),
+            sql`${agentSandboxBeatTable.beatAt} > ${before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString()}::timestamptz`,
+          ),
+        ),
+    ),
+});
+
 const findHeldLive = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
@@ -244,6 +287,24 @@ export function agentSandboxHeld(
   beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
 ): HoldEffect<boolean> {
   return Effect.map(findHeld({ sandboxName, at: now, beats }), (rows) => rows.length > 0);
+}
+
+export function agentSandboxHolds(
+  sandboxName: string,
+  now: Date,
+  beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
+): HoldEffect<readonly AgentSandboxHoldKind[]> {
+  return Effect.gen(function* () {
+    const terminal = yield* findTerminalHeld({ sandboxName });
+
+    const fresh =
+      beats.length === 0 ? [] : yield* findFreshBeatKinds({ sandboxName, at: now, beats });
+
+    return [
+      ...(terminal.length === 0 ? [] : [AGENT_SANDBOX_HOLD_KIND.TERMINAL]),
+      ...beats.filter((kind) => fresh.some((row) => row.kind === kind)),
+    ];
+  });
 }
 
 export function heldAgentSandboxes(now: Date, limit: number): HoldEffect<readonly string[]> {

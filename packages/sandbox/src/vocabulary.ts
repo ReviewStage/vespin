@@ -174,6 +174,7 @@ export interface ListedSandbox {
   readonly vcpus?: number | undefined;
   readonly expiresAt?: number | undefined;
   readonly routes?: readonly SandboxRoute[] | undefined;
+  readonly provider?: SandboxProviderKey | undefined;
 }
 
 export const SESSION_END = {

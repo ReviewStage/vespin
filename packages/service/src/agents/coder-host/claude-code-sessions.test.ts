@@ -49,6 +49,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
+import { RUN_STATUS } from "@repo/features/turn-run";
 import { Sandbox, type SandboxCreate } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
@@ -75,6 +76,7 @@ import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
+import { endedAt } from "../../testing/agent-turns.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -123,7 +125,7 @@ import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { type RunnerSessionsOptions, runnerIdled } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -170,6 +172,7 @@ const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
 const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
 const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
 const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
+const RELAY_ON_AN_IDLE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 12 };
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -506,7 +509,7 @@ const repositoryAgent = (
     const onHost = <A, E, R>(opening: Effect.Effect<A, E, R>) =>
       answeredUntilDone(placedInTest(opening), answering);
 
-    return { userId, agent, sessions, created, mac, onHost };
+    return { userId, agent, sessions, created, mac, onHost, github: github.layer };
   });
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
@@ -1657,6 +1660,35 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           }
         }
       }),
+  );
+
+  it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+      const host = yield* repositoryAgent(runnerSandboxApi(), RELAY_ON_AN_IDLE_HOST, true);
+
+      const opened = yield* host.onHost(
+        deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")),
+      );
+
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(host.agent.id);
+      yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+      const target = { userId: host.userId, conversationId: host.agent.conversationId };
+
+      const idled = yield* host.onHost(
+        runnerIdled({ target, sessionId: opened.sessionId, sequence: 1 }).pipe(
+          Effect.provide(host.github),
+        ),
+      );
+
+      const paused = host.mac.seen
+        .map(requestOf)
+        .filter((request) => request.kind === SANDBOX_REQUEST_KIND.PAUSE);
+
+      assert.equal(idled, true);
+      assert.equal(paused.length, 1);
+    }),
   );
 
   it.effect(
