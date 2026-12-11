@@ -496,14 +496,21 @@ it.effect(
         turnQueuedAt: run.summary.firedAt,
       });
 
-      const [newest, behind, ...rest] = firedDown(62, 13);
+      const fired = firedDown(62, 13);
+      const [newest, behind] = fired;
+      const bottom = fired.at(-1);
 
-      if (newest === undefined || behind === undefined) return assert.fail("no runs fired");
+      if (newest === undefined || behind === undefined || bottom === undefined) {
+        return assert.fail("no runs fired");
+      }
+
+      const between = fired.slice(2, -1).map((run) => run.row);
       paging.live.runsLive?.set({
         runs: [
           working(newest, "turn-newest"),
           working(behind, "turn-older"),
-          ...rest.map((run) => run.row),
+          ...between,
+          working(bottom, "turn-bottom"),
         ],
       });
       yield* polledAgain;
@@ -513,6 +520,21 @@ it.effect(
           .map((run) => run.agent?.status),
         [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING],
         "two runs the live read finds each at work on one agent are both drawn working",
+      );
+
+      paging.live.runsLive?.set({
+        runs: [
+          runAt(63).row,
+          working(newest, "turn-newest"),
+          working(behind, "turn-older"),
+          ...between,
+        ],
+      });
+      yield* polledAgain;
+      assert.equal(
+        held(paging)?.find((run) => run.id === bottom.id)?.agent?.status,
+        AGENT_STATUS.RUNNING,
+        "a run the live read found at work keeps that standing once a newer run pushes it off the live page",
       );
     }),
 );
