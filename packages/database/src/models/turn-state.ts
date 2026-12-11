@@ -38,6 +38,7 @@ import { messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -1127,6 +1128,12 @@ export function dropAwaitingNothing(
           yield* deleteQueued({ turnId, conversationId: target.conversationId });
       }),
     { discard: true },
+  ).pipe(
+    Effect.andThen(
+      turnIds.length === 0
+        ? Effect.void
+        : quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, target.conversationId),
+    ),
   );
 }
 

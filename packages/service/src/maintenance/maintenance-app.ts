@@ -74,8 +74,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
-    nudgeQuietTasks: (now) =>
-      Effect.provideService(nudgeQuietTasks(now), HttpClient.HttpClient, http),
+    nudgeQuietTasks: (now, late) =>
+      Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
   });
 });
 
