@@ -1,0 +1,99 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      catchUp: "true"
+- extendedWaitUntil:
+    visible: "[1-9][0-9]* left"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "catch-up-card"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "Undo"
+- takeScreenshot: catch-up-resting
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
+- assertVisible: "Close"
+- takeScreenshot: catch-up-skipped
+- tapOn: "Undo"
+- extendedWaitUntil:
+    notVisible: "Undo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-undone
+- swipe:
+    start: 85%, 45%
+    end: 5%, 45%
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
+- tapOn: "Undo"
+- extendedWaitUntil:
+    notVisible: "Undo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
+- repeat:
+    while:
+      visible: "Undo"
+    times: 40
+    commands:
+      - tapOn:
+          text: "Send"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - runFlow:
+          when:
+            visible: "Undo"
+          commands:
+            - tapOn: "Skip"
+            - extendedWaitUntil:
+                visible: "Undo"
+                timeout: 10000
+- assertVisible: "Close"
+- assertNotVisible: "Undo"
+- takeScreenshot: catch-up-sent
+- repeat:
+    while:
+      visible: "Skip"
+    times: 80
+    commands:
+      - tapOn: "Skip"
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 10000
+- assertVisible: "All caught up"
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
+- takeScreenshot: catch-up-end
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-end-undone
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 10000
+- tapOn: "Done"
+- extendedWaitUntil:
+    notVisible: "All caught up"
+    timeout: 10000

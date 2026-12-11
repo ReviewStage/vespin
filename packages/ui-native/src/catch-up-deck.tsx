@@ -1,0 +1,104 @@
+import { Host, HStack } from "@expo/ui/swift-ui";
+import { tint } from "@expo/ui/swift-ui/modifiers";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { EmptyState } from "./empty-state.js";
+import type { Glyph } from "./glyph.js";
+import { useColors } from "./tokens/colors.js";
+import { SPACE } from "./tokens/space.js";
+
+export interface CatchUpFootAct {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly primary?: boolean | undefined;
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, paddingHorizontal: SPACE.S3, paddingBottom: SPACE.S3, gap: SPACE.S3 },
+  deck: { flex: 1 },
+  foot: { alignSelf: "stretch" },
+});
+
+export function CatchUpSlot({ children }: { readonly children?: ReactNode }) {
+  return (
+    <View style={StyleSheet.absoluteFill} collapsable={false} pointerEvents="box-none">
+      {children}
+    </View>
+  );
+}
+
+export function CatchUpFace({ children }: { readonly children: ReactNode }) {
+  const colors = useColors();
+
+  return (
+    <Host
+      style={{ flex: 1, backgroundColor: colors.CARD }}
+      ignoreSafeArea="all"
+      modifiers={[tint(colors.TEXT)]}
+    >
+      {children}
+    </Host>
+  );
+}
+
+export function CatchUpEnd({
+  title,
+  description,
+  symbol,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly symbol: Glyph;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+        <EmptyState title={title} description={description} symbol={symbol} />
+      </Host>
+    </View>
+  );
+}
+
+function CatchUpFoot({ acts }: { readonly acts: readonly CatchUpFootAct[] }) {
+  return (
+    <Host matchContents={{ vertical: true }} style={styles.foot}>
+      <HStack spacing={SPACE.S3}>
+        {acts.map((act) => (
+          <Button
+            key={act.label}
+            label={act.label}
+            look={act.primary === true ? BUTTON_LOOK.PROMINENT : BUTTON_LOOK.BORDERED}
+            size={BUTTON_SIZE.LARGE}
+            wide
+            onPress={act.onPress}
+          />
+        ))}
+      </HStack>
+    </Host>
+  );
+}
+
+export function CatchUpDeck({
+  end,
+  acts,
+  children,
+}: {
+  readonly end: ReactNode;
+  readonly acts: readonly CatchUpFootAct[];
+  readonly children: ReactNode;
+}) {
+  const colors = useColors();
+
+  return (
+    <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
+      <View style={styles.deck}>
+        {end}
+        {children}
+      </View>
+      <CatchUpFoot acts={acts} />
+    </View>
+  );
+}

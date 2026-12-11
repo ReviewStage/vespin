@@ -177,6 +177,7 @@ import { useItemReactions } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
+  type ThreadAnswer,
   useThreadAnswer,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
@@ -574,7 +575,7 @@ export function threadRouteBar(rail: boolean) {
   );
 }
 
-function olderLine(
+export function olderLine(
   older: ThreadOlder,
   carried: readonly InboxMessage[],
 ): ComponentProps<typeof ThreadPage>["older"] {
@@ -597,17 +598,11 @@ function olderLine(
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
-function ThreadDetail({
-  listed,
-  readerId,
-  place,
-}: {
-  readonly listed: InboxThreadHeld;
-  readonly readerId: string | undefined;
-  readonly place: ThreadPlace;
-}) {
-  const colors = useColors();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+export function useThreadDrawn(
+  listed: InboxThreadHeld,
+  readerId: string | undefined,
+  answer: ThreadAnswer,
+) {
   const { holder, item: carriedItem } = listed;
   const workspaceId = holderWorkspaceId(holder);
   const carried = carriedItem.thread ?? NO_MESSAGES;
@@ -720,112 +715,9 @@ function ThreadDetail({
 
   const threadFiles = useThreadMedia(item.id, media, pending);
   const { pictureSizes, sourceOf, retry } = threadFiles;
-  useReplyDrawnCount(item.thread);
-  useReadOnOpen(listed);
-  useScreenActivity((all) => threadActivity(listed, all));
-  useNoteOpened({
-    kind: SEARCH_FOUND_KIND.INBOX,
-    id: item.id,
-    workspaceId,
-  });
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
   const writerOpen = useWriterOpen();
-
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-
-  const navigation = useNavigation();
-  const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
-
-  const threadRoute = (id: string) => {
-    const pathname = onOwnTab(`/inbox/${encodeURIComponent(id)}`);
-
-    return stays === undefined ? pathname : { pathname, params: { [STAYS_PAGE.PARAM]: stays } };
-  };
-
-  const openStarted = (id: string) => {
-    if (!shown.current || !navigation.isFocused()) return;
-
-    if (place.inStack) router.replace(threadRoute(id));
-    else place.onOpen(id);
-  };
-
-  const stepTo = (id: string | undefined) => {
-    if (id === undefined || !place.inStack) return;
-    handedOrders.set(id, place.steps.order);
-    router.replace(threadRoute(id));
-  };
-
-  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
-
-  const focused = useIsFocused();
-  const rail = useSideRail();
-  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
-
-  const answer = useThreadAnswer(listed, readerId, openStarted);
   const later = useLater();
   const reacting = useItemReactions(item.id, item.agentId);
-  const inboxActs = useInboxActs();
-  const keeping = useKeeping();
-  const inStack = place.inStack;
-
-  const doors = {
-    onMark: (unread: boolean) => inboxActs.mark(inboxRowOf(item), unread),
-    later: later.threadMenu(item),
-    onCopyLink: () =>
-      keeping.copyWords(
-        linkOf(
-          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-          workspaceStep,
-        ),
-      ),
-  };
-
-  const menu = threadMenu(item, answer, doors);
-  const acts = threadActs(item, answer, doors);
-
-  const openAgent = {
-    label: PATH_OPENS.AGENT,
-    ...agentLead(harness, agentFace),
-    onPress: () => router.push(onOwnTab(iosAgentRoute(item.agentId))),
-  };
-
-  const pathActions: BarMenu["actions"] =
-    task === undefined
-      ? [openAgent]
-      : [
-          {
-            label: PATH_OPENS.TASK,
-            ...taskLead(task.status),
-            onPress: () =>
-              router.push(
-                onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })),
-              ),
-          },
-          openAgent,
-        ];
-
-  const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
-
-  const compactMenu: BarMenu = {
-    label: menu.label,
-    symbol: menu.symbol,
-    choices: [],
-    actions: [],
-    groups: [
-      { title: path.join(PATH_PART), items: pathActions },
-      { choices: menu.choices, items: [...menu.actions, ...(menu.submenus ?? [])] },
-    ],
-  };
-
-  const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
 
   const root = carried[0];
   const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
@@ -937,6 +829,8 @@ function ThreadDetail({
     };
   };
 
+  const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
+
   const linkStanding = useLinkStandings(
     messageWords,
     holderRepository(holder),
@@ -961,6 +855,155 @@ function ThreadDetail({
     </PicturesProvider>
   );
 
+  return {
+    item,
+    holder,
+    workspaceId,
+    task,
+    title,
+    agentName,
+    harness,
+    agentFace,
+    carried,
+    older,
+    workspaceStep,
+    openOnWeb,
+    later,
+    reacting,
+    replies,
+    opening: eventsOf(-1),
+    messages: drawn,
+    drawing: {
+      repository: holderRepository(holder),
+      onOpenLink: openLink,
+      pictureSource,
+      pictureSize,
+      onRetryPicture: retryPicture,
+      videoAt,
+      linkStanding,
+    },
+    asking,
+    askDoors,
+    withPictures,
+  };
+}
+
+function ThreadDetail({
+  listed,
+  readerId,
+  place,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly place: ThreadPlace;
+}) {
+  const colors = useColors();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  useReplyDrawnCount(listed.item.thread);
+  useReadOnOpen(listed);
+  useScreenActivity((all) => threadActivity(listed, all));
+  useNoteOpened({
+    kind: SEARCH_FOUND_KIND.INBOX,
+    id: listed.item.id,
+    workspaceId: holderWorkspaceId(listed.holder),
+  });
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  const navigation = useNavigation();
+  const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
+
+  const threadRoute = (id: string) => {
+    const pathname = onOwnTab(`/inbox/${encodeURIComponent(id)}`);
+
+    return stays === undefined ? pathname : { pathname, params: { [STAYS_PAGE.PARAM]: stays } };
+  };
+
+  const openStarted = (id: string) => {
+    if (!shown.current || !navigation.isFocused()) return;
+
+    if (place.inStack) router.replace(threadRoute(id));
+    else place.onOpen(id);
+  };
+
+  const stepTo = (id: string | undefined) => {
+    if (id === undefined || !place.inStack) return;
+    handedOrders.set(id, place.steps.order);
+    router.replace(threadRoute(id));
+  };
+
+  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
+
+  const focused = useIsFocused();
+  const rail = useSideRail();
+  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
+
+  const answer = useThreadAnswer(listed, readerId, openStarted);
+  const thread = useThreadDrawn(listed, readerId, answer);
+  const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
+  const { reacting, asking, askDoors, withPictures } = thread;
+  const inboxActs = useInboxActs();
+  const keeping = useKeeping();
+  const inStack = place.inStack;
+
+  const doors = {
+    onMark: (unread: boolean) => inboxActs.mark(inboxRowOf(item), unread),
+    later: later.threadMenu(item),
+    onCopyLink: () =>
+      keeping.copyWords(
+        linkOf(
+          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+          thread.workspaceStep,
+        ),
+      ),
+  };
+
+  const menu = threadMenu(item, answer, doors);
+  const acts = threadActs(item, answer, doors);
+
+  const openAgent = {
+    label: PATH_OPENS.AGENT,
+    ...agentLead(harness, agentFace),
+    onPress: () => router.push(onOwnTab(iosAgentRoute(item.agentId))),
+  };
+
+  const pathActions: BarMenu["actions"] =
+    task === undefined
+      ? [openAgent]
+      : [
+          {
+            label: PATH_OPENS.TASK,
+            ...taskLead(task.status),
+            onPress: () =>
+              router.push(
+                onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })),
+              ),
+          },
+          openAgent,
+        ];
+
+  const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
+
+  const compactMenu: BarMenu = {
+    label: menu.label,
+    symbol: menu.symbol,
+    choices: [],
+    actions: [],
+    groups: [
+      { title: path.join(PATH_PART), items: pathActions },
+      { choices: menu.choices, items: [...menu.actions, ...(menu.submenus ?? [])] },
+    ],
+  };
+
   const page = (
     <ThreadPage
       path={path}
@@ -968,17 +1011,11 @@ function ThreadDetail({
       manager={"agent" in holder ? holder.agent.face : undefined}
       pathActions={pathActions}
       title={title}
-      messages={drawn}
-      replies={replies}
-      older={olderLine(older, carried)}
-      opening={eventsOf(-1)}
-      repository={holderRepository(holder)}
-      onOpenLink={openLink}
-      pictureSource={pictureSource}
-      pictureSize={pictureSize}
-      onRetryPicture={retryPicture}
-      videoAt={videoAt}
-      linkStanding={linkStanding}
+      messages={thread.messages}
+      replies={thread.replies}
+      older={olderLine(thread.older, thread.carried)}
+      opening={thread.opening}
+      {...thread.drawing}
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }

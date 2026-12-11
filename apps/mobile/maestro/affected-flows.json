@@ -241,7 +241,8 @@
         "portrait-detail",
         "sidebar",
         "manager-chat-dock",
-        "swipe-card"
+        "swipe-card",
+        "catch-up"
       ]
     },
     {
@@ -717,7 +718,16 @@
         "apps/mobile/src/app/(app)/swipe-card.tsx",
         "packages/ui-native/src/swipe-card"
       ],
-      "flows": ["swipe-card"]
+      "flows": ["swipe-card", "catch-up"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/screens/catch-up-screens.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/catch-up.tsx",
+        "packages/ui-native/src/catch-up-deck.tsx",
+        "packages/features/src/catch-up-model.ts"
+      ],
+      "flows": ["catch-up"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],
