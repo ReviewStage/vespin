@@ -98,6 +98,7 @@ describe("openPullRequestsHere on Inbox", () => {
 
   test("opens GitHub file links beside Inbox when openFile is provided", () => {
     const inbox = makeOpener(INBOX_HERE, true);
+
     const file = addressOf(
       "https://github.com/ReviewStage/vespin/blob/HEAD/packages/panel/src/desktop/desktop-inbox.tsx",
       undefined,
