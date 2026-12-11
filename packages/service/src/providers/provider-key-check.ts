@@ -68,7 +68,7 @@ export const PROVIDER_KEY_CHECK = {
   NEEDS_VERIFICATION: PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
 } as const;
 
-export type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
+type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
 
 export interface ProviderKeyChecked {
   readonly check: ProviderKeyCheck;
