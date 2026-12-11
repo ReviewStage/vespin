@@ -154,7 +154,7 @@ const threadsAsked = (reader: string, claims: string) =>
       messages: yield* runLive(statements.messages),
     });
 
-    return managerThreadsPageOf(rows);
+    return { ...managerThreadsPageOf(rows), answered: rows.threads.length };
   });
 
 const threadsOf = (reader: string) =>
@@ -377,6 +377,28 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
+    "answers a current client a first page of 25 threads and a released one the 50 it counts on to page",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const manager = yield* openManager(owner, workspace);
+
+        for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
+          const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.LOADED);
+        const released = yield* threadsAsked(owner, "");
+
+        assert.equal(current.threads.length, 25);
+        assert.equal(current.before, current.threads.at(-1)?.latestSeq);
+        assert.equal(released.answered, 51);
+      }),
+  );
+
+  it.effect(
     "loads a thread that mentions a member past the first page to a current client, and leaves it to a released one's scrolling",
     () =>
       Effect.gen(function* () {
@@ -397,10 +419,10 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
         const released = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.UNSERVED);
 
-        assert.equal(current.threads.length, 51);
+        assert.equal(current.threads.length, 26);
         assert.equal(current.threads.at(-1)?.root.id, mentioned);
         assert.equal(current.before, current.threads.at(-2)?.latestSeq);
-        assert.equal(released.threads.length, 50);
+        assert.equal(released.answered, 51);
         assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
 
         const markedElsewhere: SyncMoved = {

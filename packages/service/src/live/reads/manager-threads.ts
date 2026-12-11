@@ -70,6 +70,8 @@ import { lostReach, lostReachWhere, TASK_ADMISSION_TABLES } from "./task-reach.j
 
 const SEQ = /^\d{1,15}$/u;
 
+const RELEASED_THREADS_PAGE = 50;
+
 const LATER_REPLY_TABLE = alias(inboxMessage, "later_reply");
 
 const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
@@ -98,14 +100,18 @@ function claimsReader(userId: string): SQL {
   );
 }
 
-function newestOf(userId: string, before: string) {
+function threadsShown(claims: string): number {
+  return claims === MANAGER_THREADS_CLAIMS.LOADED ? MANAGER_THREADS_PAGE : RELEASED_THREADS_PAGE;
+}
+
+function newestOf(userId: string, before: string, claims: string) {
   return threadsMemberIsIn(
     userId,
     { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
     { before: beforeOf(before) },
   )
     .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
-    .limit(MANAGER_THREADS_PAGE + 1);
+    .limit(threadsShown(claims) + 1);
 }
 
 function claimsLoaded(before: string, claims: string): boolean {
@@ -113,7 +119,7 @@ function claimsLoaded(before: string, claims: string): boolean {
 }
 
 function pageOf(userId: string, before: string, claims: string): SQL {
-  const newest = sql`${newestOf(userId, before)}`;
+  const newest = sql`${newestOf(userId, before, claims)}`;
 
   if (!claimsLoaded(before, claims)) return newest;
 
@@ -171,7 +177,7 @@ function threadsStatement(userId: string, before: string, claims: string) {
         before: claimed ?? beforeOf(before),
       }).orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id);
 
-      return ownOrder(claimed === undefined ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
+      return ownOrder(claimed === undefined ? threads.limit(threadsShown(claims) + 1) : threads);
     },
   );
 }
@@ -360,7 +366,7 @@ function shownIdsOf(shown: SQL | undefined) {
   return sql<readonly string[]>`array(${replies})`;
 }
 
-function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited: boolean) {
+function threadRowsStatement(userId: string, narrowed: SQL | undefined, shown: number | undefined) {
   const { columns, instants } = threadColumns(userId);
 
   return liveRowsStatement(
@@ -381,7 +387,7 @@ function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited:
         THREAD_ROOT.id,
       );
 
-      return ownOrder(limited ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
+      return ownOrder(shown === undefined ? threads : threads.limit(shown + 1));
     },
   );
 }
@@ -447,7 +453,11 @@ function threadRowsParts(userId: string, before: string, claims: string) {
   const shown = shownIn(pageOf(userId, before, claims));
 
   return {
-    threads: threadRowsStatement(userId, claimed ?? beforeOf(before), claimed === undefined),
+    threads: threadRowsStatement(
+      userId,
+      claimed ?? beforeOf(before),
+      claimed === undefined ? threadsShown(claims) : undefined,
+    ),
     messages: threadMessagesStatement(userId, shown),
     files: threadFilesStatement(shown),
   };
@@ -464,7 +474,7 @@ function threadRowsDelta(userId: string, before: string, claims: string, moved: 
   const shown = shownIn(sql`${memberThreadsOf(userId, drawn)}`);
 
   return {
-    threads: threadRowsStatement(userId, touched, false),
+    threads: threadRowsStatement(userId, touched, undefined),
     messages: threadMessagesStatement(userId, shown),
     files: threadFilesStatement(shown),
   };

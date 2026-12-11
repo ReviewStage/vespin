@@ -132,7 +132,7 @@ function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
 function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
   return keptHeld(store, {
     read: "managerThreadsRun",
-    version: 1,
+    version: 2,
     entries: 1,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (userId: string) => userId,
