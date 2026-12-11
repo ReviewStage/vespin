@@ -1586,7 +1586,8 @@ it.layer(SUITE)("our Slack route", (it) => {
         const longStep =
           "Check that the settled post keeps the to-do's layout, with nothing after Waiting on.";
 
-        const overlongStep = `${longStep} ${longStep}`;
+        const overlongStep =
+          "Open the task in Vespin and check that the to-do shows as done there too: both steps ticked, the Send reply recorded under your name, no second copy of the ask left open in the thread, and the Slack post and the Vespin thread showing the same answer after you reload both.";
 
         const postedDo = calls.length;
         yield* ask("call-do", "Turn on the Enterprise flag.", {
@@ -1607,10 +1608,7 @@ it.layer(SUITE)("our Slack route", (it) => {
                     Schema.Struct({
                       options: Schema.optionalKey(
                         Schema.Array(
-                          Schema.Struct({
-                            text: Schema.Struct({ text: Schema.String }),
-                            description: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
-                          }),
+                          Schema.Struct({ text: Schema.Struct({ text: Schema.String }) }),
                         ),
                       ),
                     }),
@@ -1623,16 +1621,16 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const ticked = ticksOf(mirroredDo).flatMap((block) =>
           (block.elements ?? []).flatMap((element) =>
-            (element.options ?? []).map(({ text, description }) =>
-              [text.text, ...(description === undefined ? [] : [description.text])].join(" "),
-            ),
+            (element.options ?? []).map(({ text }) => text.text),
           ),
         );
 
-        assert.deepEqual(ticked.slice(0, 2), ["Flip the flag", longStep]);
+        assert.deepEqual(ticked, ["Step 1", "Step 2", "Step 3"]);
         assert.deepEqual(
-          ["Flip the flag", overlongStep].map((step) => mirroredDo.split(step).length - 1),
-          [1, 1],
+          ["Flip the flag", longStep, overlongStep].map(
+            (step) => mirroredDo.split(step).length - 1,
+          ),
+          [1, 1, 1],
         );
         yield* answer(
           bot,

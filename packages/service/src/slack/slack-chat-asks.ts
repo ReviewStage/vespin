@@ -126,42 +126,12 @@ function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   }));
 }
 
-function stepHead(step: string): string {
-  const bound = SLACK_TEXT_BOUND.OPTION;
-
-  if (step.length <= bound) return step;
-  const cut = step.lastIndexOf(" ", bound);
-
-  return step.slice(0, cut > 0 ? cut : bound);
+function stepTick(at: number): TickOption {
+  return { text: { type: "plain_text", text: `Step ${at + 1}` }, value: String(at) };
 }
 
-function stepTick(step: string, at: number): TickOption {
-  const head = stepHead(step);
-  const rest = step.slice(head.length).trim();
-
-  return {
-    text: { type: "plain_text", text: head },
-    value: String(at),
-    ...(rest === ""
-      ? undefined
-      : {
-          description: { type: "plain_text", text: slackClipped(rest, SLACK_TEXT_BOUND.OPTION) },
-        }),
-  };
-}
-
-function fitsATick(step: string): boolean {
-  const rest = step.slice(stepHead(step).length).trim();
-
-  return rest.length <= SLACK_TEXT_BOUND.OPTION;
-}
-
-function overlongSteps(steps: readonly string[]): readonly SlackBlock[] {
-  const lines = steps.flatMap((step, at) =>
-    fitsATick(step) ? [] : [`*${at + 1}.* ${slackMrkdwnLiteral(step)}`],
-  );
-
-  return lines.length === 0 ? [] : boundedSections(lines);
+function stepList(steps: readonly string[]): readonly SlackBlock[] {
+  return boundedSections(steps.map((step, at) => `${at + 1}. ${slackMrkdwnLiteral(step)}`));
 }
 
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
@@ -174,7 +144,7 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
   });
 
   return {
-    blocks: [...tickBlocks(steps.map(stepTick)), ...overlongSteps(steps)],
+    blocks: [...stepList(steps), ...tickBlocks(steps.map((_, at) => stepTick(at)))],
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
