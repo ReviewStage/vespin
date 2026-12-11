@@ -391,13 +391,13 @@
   border-radius: 0 0 var(--sheet-radius, 0) var(--sheet-radius, 0);
 }
 
-.cloud-browser-standing {
+.cloud-browser-view-only {
   min-width: 0;
   margin-inline: var(--ui-space-6);
 }
 
 @container side-panel (width < 560px) {
-  .cloud-browser-standing {
+  .cloud-browser-view-only {
     display: none;
   }
 
