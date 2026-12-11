@@ -12,7 +12,7 @@ interface SetupConfirmReach {
   readonly workspaceId: string;
 }
 
-export type SetupConfirmServices =
+type SetupConfirmServices =
   | DatabaseServices
   | GitHubApp
   | HttpClient.HttpClient
