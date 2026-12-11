@@ -57,13 +57,17 @@ import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import { Cause, Clock, DateTime, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
+import { authApp } from "../auth/auth-app.js";
+import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import type { WebServices } from "../runtime.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -774,6 +778,49 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           (yield* transcript()).lines.some((line) => line?.includes(": declined: not now.")),
         );
       }),
+  );
+
+  it.effect("linking GitHub to the account settles its open GitHub setup card", () =>
+    Effect.gen(function* () {
+      const { owner, post, read, run } = yield* openInbox();
+
+      const asked = yield* post({
+        ...CONNECT_GMAIL,
+        key: "connect-github",
+        ask: { ...CONNECT_GMAIL.ask, key: "github", title: "Connect GitHub" },
+      });
+
+      assert.ok(Result.isSuccess(asked));
+
+      const linkGitHub = async () => {
+        await authDatabaseHooks.account.create.after({ userId: owner, providerId: "github" });
+
+        return new Response(null);
+      };
+
+      const noWorkspaces = {
+        createOrganization: () => Effect.fail(new Cause.UnknownError("no workspace is made here")),
+      };
+
+      const services = yield* run(Effect.context<WebServices>());
+
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        authApp(linkGitHub, noWorkspaces).pipe(
+          HttpRouter.provideRequest(Layer.succeedContext(services)),
+        ),
+        { disableLogger: true },
+      );
+
+      yield* Effect.promise(() =>
+        handler(new Request("https://app.test/api/auth/link-social", { method: "POST" })),
+      );
+      yield* Effect.promise(() => dispose());
+
+      assert.equal(
+        (yield* read()).items.find((each) => each.id === asked.success.id)?.status,
+        INBOX_STATUS.ANSWERED,
+      );
+    }),
   );
 
   it.effect(
