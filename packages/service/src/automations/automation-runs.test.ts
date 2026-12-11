@@ -17,8 +17,9 @@ import {
   readAutomationToRun,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
+import { findTurnCause, TURN_CAUSE } from "@repo/database/models/from-message";
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
-import { readAgentOriginsUngated } from "@repo/database/models/origins";
+import { readAgentOriginsUngated, recordOrigin } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -27,9 +28,15 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { automationRun, automation as automationTable } from "@repo/database/schemas/automation";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openRunningTurn,
+  startTask,
+} from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -51,7 +58,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -232,6 +239,33 @@ const lineSenderUnder = (target: ConversationTarget, clientKey: string) =>
     return id === undefined ? undefined : (yield* lineSendersOf(target, [id])).get(id);
   });
 
+const runCauseOfTurnTaking = (
+  agent: { readonly id: string; readonly userId: string; readonly conversationId: string },
+  runId: string,
+) =>
+  Effect.gen(function* () {
+    const target = { userId: agent.userId, conversationId: agent.conversationId };
+    const turnId = yield* openRunningTurn(target, []);
+    yield* Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId })
+        .where(
+          and(
+            eq(messages.conversationId, agent.conversationId),
+            eq(messages.clientId, sentLineId(runId)),
+          ),
+        ),
+    );
+
+    const cause = yield* findTurnCause(
+      { userId: agent.userId, agentId: agent.id, conversationId: agent.conversationId },
+      { turnId, named: undefined },
+    );
+
+    return cause.kind === TURN_CAUSE.CARRIED ? cause.origins.map((each) => each.originId) : [];
+  });
+
 const toSameAgent = (automation: Automation, agentId: string) =>
   Effect.gen(function* () {
     yield* Database.use((db) =>
@@ -335,6 +369,16 @@ it.layer(SUITE)("an automation's runs", (it) => {
         assert.deepEqual(
           yield* lineSenderUnder({ userId: owner, conversationId: agent.conversationId }, run.id),
           { kind: MESSAGE_SENDER.AUTOMATION, name: automation.name, automationId: automation.id },
+        );
+        assert.deepEqual(
+          yield* runCauseOfTurnTaking(agent, run.id),
+          [
+            yield* recordOrigin({
+              source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id },
+              requesterUserId: null,
+            }),
+          ],
+          "the turn that takes the run's line comes from the run",
         );
 
         yield* archiveAgent(owner, first, true);
