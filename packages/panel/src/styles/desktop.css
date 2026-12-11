@@ -1160,11 +1160,9 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-panel-toggle="true"]:has(
-    > .title-bar-controls[data-edge="end"] > .contents > *
-  )
+  .places-shell[data-panel-toggle="true"]
   > .desktop-main
-  .side-panel[data-holder="inbox"]
+  .side-panel[data-holder="inbox"][data-expand-beside]
   > .side-panel-bar {
   padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
 }

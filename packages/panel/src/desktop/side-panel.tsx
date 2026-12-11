@@ -3118,6 +3118,7 @@ function PanelFrame({
         data-full-screen={String(panel.fullScreen)}
         data-holder={holder}
         data-pane-switch={switched ? "" : undefined}
+        data-expand-beside={beside === null || fullScreenToggle === null ? undefined : ""}
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}
       >
