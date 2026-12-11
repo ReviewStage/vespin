@@ -1260,6 +1260,38 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
+    "paused, is forked from a snapshot taken of it on demand, which then stands as its own saved work",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const paused = sandboxes.state.sandboxes.get(name)?.status;
+
+        const saved = yield* putAwaySnapshotOf(sessionId).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        );
+
+        assert.ok(saved !== undefined);
+        assert.deepEqual(
+          {
+            paused,
+            forkedFrom: saved?.snapshotId,
+            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
+            standing: sandboxes.state.sandboxes.has(name),
+          },
+          {
+            paused: SANDBOX_STATUS.STOPPED,
+            forkedFrom: sandboxes.state.snapshots.at(-1)?.id,
+            savedAs: sandboxes.state.snapshots.at(-1)?.id,
+            standing: false,
+          },
+        );
+      }),
+  );
+
+  it.effect(
     "one its provider reads as gone while it still stands is deleted when the open replaces it",
     () =>
       Effect.gen(function* () {

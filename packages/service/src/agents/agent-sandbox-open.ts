@@ -394,18 +394,39 @@ function savedExpiryOf(
     : new Date(savedAt.getTime() + Duration.toMillis(retention));
 }
 
+const pausedSavedForFork = (api: SandboxService, sessionId: string, agentId: string) =>
+  Effect.gen(function* () {
+    if (!api.capabilities.snapshot) return;
+    const place = yield* pausedResumed(api, sessionId);
+
+    if (place === undefined) return;
+    yield* savedAndDeleted(api, { ...place, session: sessionId }, agentId);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a paused source's snapshot for a fork was not taken: ${failure._tag}`),
+    ),
+  );
+
 export const putAwaySnapshotOf = (
   sessionId: string,
 ): Effect.Effect<PutAwaySnapshot | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
   Effect.gen(function* () {
-    const recorded = yield* recordedSandbox(sessionId);
+    const standingRecord = yield* recordedSandbox(sessionId);
 
-    if (recorded?.savedAs === undefined || recorded.savedAt === undefined) return undefined;
+    if (standingRecord === undefined) return undefined;
     const registry = yield* SandboxRegistry;
-    const provider = registry.cloudProviders.find((key) => key === recorded.provider);
+    const provider = registry.cloudProviders.find((key) => key === standingRecord.provider);
 
     if (provider === undefined) return undefined;
     const api = yield* registry.cloud(provider);
+
+    if (standingRecord.savedAs === undefined) {
+      yield* pausedSavedForFork(api, sessionId, standingRecord.agentId);
+    }
+
+    const recorded = yield* recordedSandbox(sessionId);
+
+    if (recorded?.savedAs === undefined || recorded.savedAt === undefined) return undefined;
 
     const expiresAt = savedExpiryOf(
       recorded.savedAt,
