@@ -1865,17 +1865,19 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
 
 export interface AccountItemsReader extends InboxReader {
   readonly settledSince: Date;
+  readonly unreadCarried: boolean;
 }
 
-export function accountItemsCarried({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), withinWindow(userId, settledSince)) ?? sql`true`;
+export function accountItemsCarried(reader: AccountItemsReader): SQL {
+  return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
 }
 
-function withinWindow(userId: string, settledSince: Date): SQL {
+function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
   return (
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
       sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
+      unreadCarried ? unreadFor(userId) : undefined,
     ) ?? sql`true`
   );
 }
@@ -1885,8 +1887,8 @@ export interface OlderItemsPast {
   readonly id: string;
 }
 
-function accountOlderItems({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), not(withinWindow(userId, settledSince))) ?? sql`false`;
+function accountOlderItems(reader: AccountItemsReader): SQL {
+  return and(itemVisibleTo(reader.userId), not(withinWindow(reader))) ?? sql`false`;
 }
 
 function olderItemsPast(reader: AccountItemsReader, past: OlderItemsPast | undefined): SQL {

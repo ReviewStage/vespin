@@ -1,6 +1,5 @@
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_OLDER_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
-import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { isUuid } from "@repo/wire";
 import { Clock, Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -13,7 +12,7 @@ import {
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { wordlessShownTo } from "../manager-chat-rows.js";
-import { itemsReaderOf } from "./inbox-items.js";
+import { itemsReaderOf, itemsWindowFor } from "./inbox-items.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
 
@@ -64,15 +63,14 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       const wordless = wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "";
 
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const now = yield* Clock.currentTimeMillis;
-      const settledSince = String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS);
+      const window = itemsWindowFor(request, yield* Clock.currentTimeMillis);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(itemsReaderOf({ userId, settledSince, wordless }), past.value),
+        accountOlderItemsPage(itemsReaderOf({ userId, ...window, wordless }), past.value),
       );
 
       return {
-        settledSince,
+        ...window,
         pageKeys: encodeKeys(page.keys),
         pageNext: page.end === undefined ? "" : encodePast(page.end),
         wordless,

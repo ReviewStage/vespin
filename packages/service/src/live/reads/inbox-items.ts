@@ -8,7 +8,7 @@ import { attachmentSync, inboxItemSync, inboxMessageSync } from "@repo/database/
 import { presentedClient } from "@repo/features/client-identity";
 import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
-import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS } from "@repo/features/live-wire";
+import { ACCOUNT_INBOX_ITEMS, INBOX_RECENT, INBOX_THREADS } from "@repo/features/live-wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
@@ -33,13 +33,24 @@ const ITEMS_A_PAGE = 25;
 export function itemsReaderOf(params: {
   readonly userId: string;
   readonly settledSince: string;
+  readonly recent: string;
   readonly wordless: string;
 }): AccountItemsReader {
   return {
     userId: params.userId,
     settledSince: instantParam(params.settledSince),
+    unreadCarried: params.recent === INBOX_RECENT.SERVED,
     wordless: params.wordless === WORDLESS_NOTES.SHOWN,
   };
+}
+
+export function itemsWindowFor(request: Request, now: number) {
+  const client = presentedClient(request.headers);
+  const recent = client !== undefined && client.apiVersion >= INBOX_RECENT.API_VERSION;
+
+  const window = recent ? INBOX_RECENT.WINDOW_MILLIS : ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
+
+  return { settledSince: String(now - window), recent: recent ? INBOX_RECENT.SERVED : "" };
 }
 
 const THREADS_PAGED = "1";
@@ -76,7 +87,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
     accountItemsLiveStatements(itemsReaderOf(params), instantParam(params.since)),
   serve: (_params, query, request) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
-      settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
+      ...itemsWindowFor(request, now),
       threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
       wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
     })),
