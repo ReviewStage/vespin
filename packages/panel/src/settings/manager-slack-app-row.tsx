@@ -40,7 +40,7 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
 const WORDS = {
   LABEL: "Slack app",
   INSTALLED: "Installed",
-  CREATE: "Create and install",
+  CREATE: "Add to Slack",
   INSTALL: "Install",
   REINSTALL: "Reinstall",
   OPENING: "Opening Slack",
