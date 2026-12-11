@@ -99,6 +99,16 @@
       ],
       "project": ["src/**"]
     },
+    "packages/host": {
+      "entry": [
+        "src/ui-messages/index.ts",
+        "src/testing/index.ts",
+        "src/effect/index.ts",
+        "src/analytics/index.ts"
+      ],
+      "project": ["src/**", "scripts/**"],
+      "ignore": ["src/node/smolvm/smolvm-api.ts"]
+    },
     "packages/agent-runner": {
       "project": ["src/**", "scripts/**"],
       "ignore": ["src/codex-protocol/**"]

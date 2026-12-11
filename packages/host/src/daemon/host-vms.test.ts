@@ -12,7 +12,7 @@ import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "e
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
-import { smolvmHealth, smolvmMachineNames } from "../node/smolvm-client.js";
+import { smolvmHealth, smolvmMachineNames } from "../node/smolvm/smolvm-client.js";
 import { type ScriptedSpawner, scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
   isSmolvmCreate,

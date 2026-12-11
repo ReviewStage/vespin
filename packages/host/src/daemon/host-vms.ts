@@ -40,7 +40,7 @@ import {
   smolvmMachine,
   smolvmMachineNames,
   smolvmStart,
-} from "../node/smolvm-client.js";
+} from "../node/smolvm/smolvm-client.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,

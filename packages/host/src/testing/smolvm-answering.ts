@@ -3,9 +3,7 @@ import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { Effect } from "effect";
 import { HOST_VM_EGRESS_RULES } from "../daemon/host-vms.js";
 
-const SMOLVM_API = "/api";
-
-export const SMOLVM_MACHINES = `${SMOLVM_API}/v1/machines`;
+export const SMOLVM_MACHINES = "/api/v1/machines";
 
 export interface SmolvmAsked {
   readonly method: string;
