@@ -77,6 +77,7 @@ import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { endedAt } from "../../testing/agent-turns.js";
+import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -133,8 +134,6 @@ import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js"
 import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-const IMAGE = "agent-image:fixture";
 
 const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
 
@@ -200,10 +199,7 @@ function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
   return api.runs.findLast((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
 }
 
-const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
-  reference: Effect.succeed(IMAGE),
-  runner: Effect.succeed(RUNNER_FILES),
-});
+const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
 function services(
   api: ReturnType<typeof runnerSandboxApi>,
@@ -570,7 +566,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const [sandbox] = api.sandboxes;
         assert.ok(sandbox !== undefined);
-        assert.equal(sandbox.image, IMAGE);
+        assert.equal(sandbox.sourceSnapshotId, FIXTURE_BASE_SNAPSHOT);
         assert.equal(sandbox.tags.sessionId, opened.sessionId);
         assert.equal(
           yield* recordedRuntimeSession({ userId, conversationId: agent.conversationId }),
@@ -580,8 +576,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.runs.some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
         );
 
-        assert.ok(api.runs.some((run) => run.args.join(" ") === "-m -s /bin/bash agent"));
-        assert.ok(api.runs.some((run) => run.args.slice(-2).join(" ") === "700 /home/agent"));
         assert.ok(
           api.runs.some(
             (run) =>

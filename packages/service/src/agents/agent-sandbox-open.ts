@@ -3,18 +3,19 @@ import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import {
   type CreatedSandbox,
   type ListedSandbox,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxDrive,
   SandboxEnding,
   type SandboxError,
   type SandboxService,
-  SandboxUnavailable,
+  sandboxProviderCan,
 } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
 import { Duration, Effect, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
@@ -36,9 +37,9 @@ export const AGENT_OWN_DRIVE = {
   at: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 } as const satisfies SandboxDrive;
 
-export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } as const;
+const OWN_IMAGE = { blank: true } as const;
 
-const IMAGE_MISSING = "the agents' image could not be read";
+export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } as const;
 
 const AGENT_HOME_FOLDERS = [CODEX_PIN.HOME];
 
@@ -118,11 +119,6 @@ export function reopenedOf(
   });
 }
 
-export interface AgentSnapshotSource {
-  readonly snapshotId: string;
-  readonly holdsUser: boolean;
-}
-
 export interface AgentSandboxOf {
   readonly sessionId: string;
   readonly tags: Readonly<Record<string, string>>;
@@ -132,19 +128,12 @@ export interface AgentSandboxOf {
   readonly provider?: SandboxProviderKey;
 }
 
-const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) =>
+const createdFrom = (
+  of: AgentSandboxOf,
+  from: AgentSnapshotSource | typeof OWN_IMAGE,
+  onCreate?: (created: CreatedSandbox) => Promise<void>,
+) =>
   Effect.gen(function* () {
-    const from =
-      of.snapshot === undefined
-        ? {
-            image: yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.reference).pipe(
-              Effect.catchTag("AgentImageMissing", () =>
-                Effect.fail(new SandboxUnavailable({ detail: IMAGE_MISSING })),
-              ),
-            ),
-          }
-        : { snapshotId: of.snapshot.snapshotId };
-
     let created = false;
     let driveKept = false;
 
@@ -152,12 +141,12 @@ const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => 
       {
         name: agentSandboxName(of.sessionId),
         ...(of.provider === undefined ? undefined : { provider: of.provider }),
-        from,
+        from: "snapshotId" in from ? { snapshotId: from.snapshotId } : OWN_IMAGE,
         ...(of.drive === undefined ? undefined : { drive: of.drive }),
         tags: of.tags,
         ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
         env: SANDBOX_ENV,
-        ...(of.snapshot?.holdsUser === true
+        ...("holdsUser" in from && from.holdsUser
           ? undefined
           : { user: { name: AGENT_USER, homeFolders: AGENT_HOME_FOLDERS } }),
       },
@@ -170,6 +159,19 @@ const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => 
 
     return { sandbox, created, driveKept };
   });
+
+const keepsNoSnapshots = (of: AgentSandboxOf) =>
+  of.provider !== undefined && !sandboxProviderCan(of.provider, SANDBOX_CAPABILITY.SNAPSHOT);
+
+const openedOnce = (of: AgentSandboxOf, onCreate?: (created: CreatedSandbox) => Promise<void>) => {
+  if (of.snapshot !== undefined) return createdFrom(of, of.snapshot, onCreate);
+
+  if (keepsNoSnapshots(of)) return createdFrom(of, OWN_IMAGE, onCreate);
+
+  return Effect.flatMap(AgentImage, (image) =>
+    image.fromBase(of.vcpus)((base) => createdFrom(of, base, onCreate)),
+  );
+};
 
 export const openAgentSandbox = (
   of: AgentSandboxOf,

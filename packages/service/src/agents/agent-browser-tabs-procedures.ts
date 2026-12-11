@@ -1,3 +1,4 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
@@ -14,7 +15,11 @@ import type { AgentBrowser } from "./browser/agent-browser.js";
 
 export interface AgentBrowserTabsProcedureSeams {
   resolveUserId: UserIdResolver;
-  readonly agentBrowser: Layer.Layer<AgentBrowser, never, HttpClient.HttpClient | Sandbox>;
+  readonly agentBrowser: Layer.Layer<
+    AgentBrowser,
+    never,
+    DatabaseServices | HttpClient.HttpClient | Sandbox
+  >;
 }
 
 const tabPath = /* @__PURE__ */ Effect.fnUntraced(function* (
