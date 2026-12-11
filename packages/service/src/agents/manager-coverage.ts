@@ -398,6 +398,7 @@ export const MANAGER_EXCLUSIONS = {
     accountPreferences: SCREEN_ONLY,
     viewChoices: SCREEN_ONLY,
     later: SCREEN_ONLY,
+    composerDrafts: SCREEN_ONLY,
   },
   liveActivities: { startToken: INTERNAL, activityToken: INTERNAL, ended: INTERNAL },
   deviceAgents: {
@@ -493,6 +494,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   later: { list: MEMBER_ONLY, put: MEMBER_ONLY, change: MEMBER_ONLY, remove: MEMBER_ONLY },
+  composerDrafts: { list: SCREEN_ONLY, put: SCREEN_ONLY, remove: SCREEN_ONLY },
   sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: {

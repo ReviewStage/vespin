@@ -80,6 +80,7 @@ import {
   automationWorkspaceRunsRead,
 } from "./reads/automations.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "./reads/browser-tabs.js";
+import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { hostsRead } from "./reads/hosts.js";
 import { inboxItemsRead } from "./reads/inbox-items.js";
 import { inboxOlderRead } from "./reads/inbox-older.js";
@@ -1053,6 +1054,7 @@ export function liveProcedures(
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
     later: signedIn.later.effect(answerBoundRead(laterRead)),
+    composerDrafts: signedIn.composerDrafts.effect(answerBoundRead(composerDraftsRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),
     installedSkills: signedIn.installedSkills.effect(answerBoundRead(installedSkillsRead)),
 

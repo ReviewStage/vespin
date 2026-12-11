@@ -88,6 +88,8 @@
     "./list-read-model": "./src/list-read-model.js",
     "./live-read": "./src/live-read.js",
     "./client-identity": "./src/client-identity.js",
+    "./composer-draft-live": "./src/composer-draft-live.js",
+    "./composer-draft-wire": "./src/composer-draft-wire.js",
     "./live-wire": "./src/live-wire.js",
     "./tasks-model": "./src/tasks-model.js",
     "./tasks-page-model": "./src/tasks-page-model.js",

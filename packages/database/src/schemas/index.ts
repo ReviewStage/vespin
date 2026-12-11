@@ -48,6 +48,8 @@ export * from "./automation.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./composer-draft.js";
+
 export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
