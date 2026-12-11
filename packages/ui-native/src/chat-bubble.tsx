@@ -62,10 +62,6 @@ export function chatRunOf(joinsAbove: boolean, joinsBelow: boolean): ChatRun {
   return joinsBelow ? CHAT_RUN.MIDDLE : CHAT_RUN.LAST;
 }
 
-export function chatSideOf(received: boolean): ChatSide {
-  return received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT;
-}
-
 export function ChatBubble({
   side,
   run,
