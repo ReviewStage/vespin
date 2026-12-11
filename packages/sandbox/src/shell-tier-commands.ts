@@ -28,6 +28,10 @@ const SHELL_TIER_MISSING = /not found \(expired or never started\)/u;
 
 const PROCESS_EXITED = "exited";
 
+const BOUNDED_RETENTION = Duration.minutes(1);
+
+const JOBS_ROOT_FOUND = 'r=$TMPDIR; [ -n "$r" ] || r=/tmp';
+
 function goneIfMissing(cause: unknown): never {
   if (cause instanceof Error && SHELL_TIER_MISSING.test(cause.message)) {
     throw new CommandGone({ detail: cause.message });
@@ -36,9 +40,30 @@ function goneIfMissing(cause: unknown): never {
   throw cause;
 }
 
-function runnerOn(instance: ProviderInstance, env: CommandEnv | undefined): CommandRunner {
-  return (command, options) =>
-    instance.runCommand(command, env === undefined ? options : { ...options, env: { ...env } });
+function runnerOn(instance: ProviderInstance): CommandRunner {
+  return (command, options) => instance.runCommand(command, options);
+}
+
+function launchedWith(instance: ProviderInstance, env: CommandEnv | undefined): CommandRunner {
+  const launch = { pending: true };
+
+  return (command, options) => {
+    const first = launch.pending;
+    launch.pending = false;
+
+    return instance.runCommand(
+      command,
+      first && env !== undefined ? { ...options, env: { ...env } } : options,
+    );
+  };
+}
+
+async function jobRemoved(instance: ProviderInstance, jobId: string): Promise<void> {
+  if (!SHELL_TIER_JOB_ID.test(jobId)) return;
+
+  await instance
+    .runCommand(`${JOBS_ROOT_FOUND}; rm -rf -- "$r/.computesdk/jobs/${jobId}"`)
+    .catch(() => undefined);
 }
 
 function exitRead(handle: ProcessHandle): Promise<Option.Option<number | undefined>> {
@@ -63,12 +88,25 @@ function exitAwaited(
   );
 }
 
-function processOf(handle: ProcessHandle): NativeProcess {
+async function outputRead(
+  handle: ProcessHandle,
+  afterRead: () => Promise<void>,
+): Promise<{ readonly stdout: string; readonly stderr: string }> {
+  const { stdout, stderr } = await handle.status().catch(goneIfMissing);
+  await afterRead();
+
+  return { stdout, stderr };
+}
+
+function processOf(
+  handle: ProcessHandle,
+  afterRead: () => Promise<void> = () => Promise.resolve(),
+): NativeProcess {
   return {
     id: handle.jobId,
     ended: (within, signal) =>
       Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal),
-    output: () => handle.status().then(({ stdout, stderr }) => ({ stdout, stderr }), goneIfMissing),
+    output: () => outputRead(handle, afterRead),
     signaled: (sent) => handle.kill(sent).catch(goneIfMissing),
     stdin: {
       written: (bytes) => handle.write(bytes).catch(goneIfMissing),
@@ -78,18 +116,31 @@ function processOf(handle: ProcessHandle): NativeProcess {
   };
 }
 
-function started(
-  instance: ProviderInstance,
-  ask: DetachedCommandAsk,
-  within: Duration.Duration | undefined,
-): Promise<NativeProcess> {
-  return startShellProcess(runnerOn(instance, outerEnv(ask)), commandLine(commandWords(ask)), {
+function jobOptions(ask: DetachedCommandAsk) {
+  return {
     ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
     stdin: ask.stdin === true,
-    ...(within === undefined
-      ? undefined
-      : { timeoutMs: Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP)) }),
-  }).then(processOf);
+  };
+}
+
+function started(instance: ProviderInstance, ask: DetachedCommandAsk): Promise<NativeProcess> {
+  return startShellProcess(
+    launchedWith(instance, outerEnv(ask)),
+    commandLine(commandWords(ask)),
+    jobOptions(ask),
+  ).then((handle) => processOf(handle));
+}
+
+function ranBounded(
+  instance: ProviderInstance,
+  ask: DetachedCommandAsk,
+  within: Duration.Duration,
+): Promise<NativeProcess> {
+  return startShellProcess(launchedWith(instance, outerEnv(ask)), commandLine(commandWords(ask)), {
+    ...jobOptions(ask),
+    timeoutMs: Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP)),
+    retentionMs: Duration.toMillis(BOUNDED_RETENTION),
+  }).then((handle) => processOf(handle, () => jobRemoved(instance, handle.jobId)));
 }
 
 async function attached(instance: ProviderInstance, id: string): Promise<NativeProcess> {
@@ -97,12 +148,12 @@ async function attached(instance: ProviderInstance, id: string): Promise<NativeP
     throw new CommandGone({ detail: "the command id names no shell-tier job" });
   }
 
-  return processOf(attachShellProcess(runnerOn(instance, undefined), id, { stdin: true }));
+  return processOf(attachShellProcess(runnerOn(instance), id, { stdin: true }));
 }
 
 export const SHELL_TIER_COMMANDS: NativeCommands = {
   stdin: true,
-  run: (instance, { ask, within }) => started(instance, { ...ask, sudo: false }, within),
-  start: (instance, ask) => started(instance, ask, undefined),
+  run: (instance, { ask, within }) => ranBounded(instance, { ...ask, sudo: false }, within),
+  start: (instance, ask) => started(instance, ask),
   attach: (instance, id) => attached(instance, id),
 };

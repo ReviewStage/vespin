@@ -19,6 +19,11 @@ it.each([
     cause: new SailboxTerminatedError("sailbox terminated"),
     code: REFUSAL.GONE,
   },
-])("the Sail SDK's typed errors carry the status the mapping reads: $said", ({ cause, code }) => {
+  {
+    said: "a status beside a code that is no string still decides",
+    cause: Object.assign(new Error("no such sandbox"), { status: 404, code: 5 }),
+    code: REFUSAL.GONE,
+  },
+])("an SDK's error carries the status the mapping reads: $said", ({ cause, code }) => {
   assert.equal(sandboxRefusal(cause).code, code);
 });

@@ -1,8 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assert, it } from "@effect/vitest";
+import { temporaryDirectory } from "@repo/wire/testing";
 import type { CommandResult, RunCommandOptions } from "computesdk";
 import { Duration, Effect } from "effect";
 import type { TestContext } from "vitest";
@@ -40,20 +40,22 @@ function filesUnder(folder: string): readonly string[] {
   });
 }
 
-function boxRoot(context: TestContext): string {
-  const root = mkdtempSync(join(tmpdir(), "shell-tier-"));
+const boxRoot = (context: TestContext) =>
+  Effect.promise(async () => {
+    const root = await temporaryDirectory(context, "shell-tier");
 
-  context.onTestFinished(() => {
-    execFileSync("sh", ["-c", CLEANUP, "sh", join(root, JOBS)]);
-    rmSync(root, { recursive: true, force: true });
+    context.onTestFinished(() => {
+      execFileSync("sh", ["-c", CLEANUP, "sh", join(root, JOBS)]);
+    });
+
+    return root;
   });
 
-  return root;
-}
-
-function inLocalShell(root: string) {
+function inLocalShell(root: string, envs: RunCommandOptions["env"][] = []) {
   return (command: string, options: RunCommandOptions | undefined) =>
     new Promise<CommandResult>((resolve) => {
+      envs.push(options?.env);
+
       const ran = spawn("sh", ["-c", command], {
         cwd: root,
         env: { PATH: process.env.PATH, TMPDIR: root, ...options?.env },
@@ -67,15 +69,15 @@ function inLocalShell(root: string) {
     });
 }
 
-function shellTierSandbox(root: string) {
-  return memorySandbox({ execs: inLocalShell(root) }, { commands: SHELL_TIER_COMMANDS });
+function shellTierSandbox(root: string, envs: RunCommandOptions["env"][] = []) {
+  return memorySandbox({ execs: inLocalShell(root, envs) }, { commands: SHELL_TIER_COMMANDS });
 }
 
 it.effect(
   "a detached command takes its env through the exec, never a file in the box, and answers its exit and stderr",
   (context) =>
     Effect.gen(function* () {
-      const root = boxRoot(context);
+      const root = yield* boxRoot(context);
       const { service } = shellTierSandbox(root);
       const opened = yield* service.create(CREATE_ASK);
 
@@ -101,7 +103,7 @@ it.effect(
   "a detached command another service instance started takes stdin and answers its exit",
   (context) =>
     Effect.gen(function* () {
-      const root = boxRoot(context);
+      const root = yield* boxRoot(context);
       const memory = shellTierSandbox(root);
       const opened = yield* memory.service.create(CREATE_ASK);
 
@@ -135,7 +137,7 @@ it.effect(
 
 it.effect("a stopped detached command answers the signal that ended it", (context) =>
   Effect.gen(function* () {
-    const { service } = shellTierSandbox(boxRoot(context));
+    const { service } = shellTierSandbox(yield* boxRoot(context));
     const opened = yield* service.create(CREATE_ASK);
     const id = yield* service.start(opened, { command: "sleep", args: ["60"], sudo: false });
 
@@ -145,24 +147,38 @@ it.effect("a stopped detached command answers the signal that ended it", (contex
   }),
 );
 
-it.effect("a bounded run answers its exit and output", (context) =>
-  Effect.gen(function* () {
-    const { service } = shellTierSandbox(boxRoot(context));
-    const opened = yield* service.create(CREATE_ASK);
+it.effect(
+  "a bounded run hands its env to its launch alone, answers its exit and output, and leaves no output in the box",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      const envs: RunCommandOptions["env"][] = [];
+      const { service } = shellTierSandbox(root, envs);
+      const opened = yield* service.create(CREATE_ASK);
 
-    const ran = yield* service.run(opened, {
-      command: "sh",
-      args: ["-c", "echo ran; exit 2"],
-      within: EXIT_READ,
-    });
+      const ran = yield* service.run(opened, {
+        command: "sh",
+        args: ["-c", "sleep 1; echo ran; exit 2"],
+        env: { TOKEN: SECRET },
+        within: EXIT_READ,
+      });
 
-    assert.deepEqual(ran, { exitCode: 2, stdout: "ran\n", stderr: "" });
-  }),
+      const jobs = join(root, JOBS);
+
+      assert.deepEqual(
+        {
+          ran,
+          jobsLeft: existsSync(jobs) ? readdirSync(jobs) : [],
+          execsHandedSecret: envs.filter((env) => env?.TOKEN === SECRET).length,
+        },
+        { ran: { exitCode: 2, stdout: "ran\n", stderr: "" }, jobsLeft: [], execsHandedSecret: 1 },
+      );
+    }),
 );
 
 it.effect("a command id that names no shell-tier job reads as gone", (context) =>
   Effect.gen(function* () {
-    const { service } = shellTierSandbox(boxRoot(context));
+    const { service } = shellTierSandbox(yield* boxRoot(context));
     const opened = yield* service.create(CREATE_ASK);
 
     assert.equal(yield* service.commandExit(opened, "cmd_before_the_deploy"), COMMAND_GONE);

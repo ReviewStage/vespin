@@ -60,21 +60,33 @@ const EnvelopeSchema = Schema.Struct({
   }),
 });
 
-const AnsweredSchema = Schema.Struct({
-  status: Schema.optional(Schema.Number),
-  statusCode: Schema.optional(Schema.Number),
-  response: Schema.optional(Schema.Struct({ status: Schema.optional(Schema.Number) })),
-  retryable: Schema.optional(Schema.Boolean),
-  code: Schema.optional(Schema.String),
-  body: Schema.optional(Schema.Unknown),
-  json: Schema.optional(Schema.Unknown),
-});
+const statusFieldOf = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.Number }));
 
-const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
+const statusCodeOf = Schema.decodeUnknownOption(Schema.Struct({ statusCode: Schema.Number }));
+
+const responseOf = Schema.decodeUnknownOption(
+  Schema.Struct({ response: Schema.Struct({ status: Schema.Number }) }),
+);
+
+const codeOf = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
+
+const retryableOf = Schema.decodeUnknownOption(Schema.Struct({ retryable: Schema.Boolean }));
+
+const bodyOf = Schema.decodeUnknownOption(Schema.Struct({ body: Schema.Unknown }));
+
+const jsonOf = Schema.decodeUnknownOption(Schema.Struct({ json: Schema.Unknown }));
 
 const envelopeOf = Schema.decodeUnknownOption(EnvelopeSchema);
 
-type Answered = typeof AnsweredSchema.Type;
+function carriedStatusOf(cause: unknown): number | undefined {
+  const carried = [
+    Option.map(statusFieldOf(cause), (each) => each.status),
+    Option.map(statusCodeOf(cause), (each) => each.statusCode),
+    Option.map(responseOf(cause), (each) => each.response.status),
+  ].flatMap(Option.toArray);
+
+  return carried.find((each) => each > 0);
+}
 
 export function refused(code: AnsweredCode, retryable = false): ProviderRefusal {
   return { code, retryable };
@@ -84,19 +96,25 @@ export function errorWords(cause: unknown): string {
   return cause instanceof Error ? cause.message : "";
 }
 
-function statusOf(answered: Answered | undefined, words: string): number | undefined {
-  const carried = answered?.status ?? answered?.statusCode ?? answered?.response?.status;
+function statusOf(cause: unknown, words: string): number | undefined {
+  const carried = carriedStatusOf(cause);
 
-  if (carried !== undefined && carried > 0) return carried;
+  if (carried !== undefined) return carried;
   const written = STATUS_SAID.exec(words)?.[1];
 
   return written === undefined ? undefined : Number(written);
 }
 
-function codesOf(answered: Answered | undefined): readonly string[] {
-  const envelope = Option.getOrUndefined(envelopeOf(answered?.body ?? answered?.json))?.error;
+function codesOf(cause: unknown): readonly string[] {
+  const sent = Option.orElse(
+    Option.map(bodyOf(cause), (each) => each.body),
+    () => Option.map(jsonOf(cause), (each) => each.json),
+  );
 
-  return [envelope?.code, envelope?.type, answered?.code].filter(
+  const envelope = Option.getOrUndefined(Option.flatMap(sent, envelopeOf))?.error;
+  const code = Option.getOrUndefined(codeOf(cause))?.code;
+
+  return [envelope?.code, envelope?.type, code].filter(
     (each): each is string => each !== undefined && each !== null && each !== "",
   );
 }
@@ -134,11 +152,10 @@ function statusRefusal(status: number, said: string, retryable: boolean): Provid
 }
 
 export function sandboxRefusal(cause: unknown): ProviderRefusal {
-  const answered = Option.getOrUndefined(answeredOf(cause));
-  const codes = codesOf(answered);
+  const codes = codesOf(cause);
   const words = errorWords(cause);
-  const status = statusOf(answered, words);
-  const retryable = answered?.retryable ?? false;
+  const status = statusOf(cause, words);
+  const retryable = Option.getOrUndefined(retryableOf(cause))?.retryable ?? false;
   const limited = planLimitOf(status, codes);
 
   if (limited !== undefined) return limited;
