@@ -37,7 +37,7 @@ const SETTINGS_TOOL = "settings";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
-const FIXTURE_SETUP_ACCOUNT = "ada@example.com";
+const FIXTURE_SETUP_ACCOUNT = "dean@acme.dev";
 
 type SetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
@@ -53,7 +53,7 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e201",
     n: 1,
-    said: "I need Google Calendar to put the release review on everyone's calendar.",
+    said: "On it. I need Google Calendar to add the review to the team's calendars.",
     ask: {
       card: SETUP_CARD.CONNECT,
       key: INTEGRATION_PROVIDER.GOOGLE_CALENDAR,
@@ -143,6 +143,8 @@ const SETUP_CASES: readonly SetupCase[] = [
     reply: INBOX_REPLY.APPROVED,
   },
 ];
+
+const SHOT_CASES: readonly SetupCase[] = SETUP_CASES.filter((each) => each.n === 1);
 
 const RESULTS: readonly SetupResult[] = [
   {
@@ -252,13 +254,13 @@ export function fixtureSetupItems(
   reader: InboxPerson,
   started: number,
 ): readonly InboxItem[] {
-  return SETUP_CASES.map((each) => setupItem(agentId, reader, started, each));
+  return SHOT_CASES.map((each) => setupItem(agentId, reader, started, each));
 }
 
 const OPENER_ID = "c0a1e200";
 
 const OPENER_ASK =
-  "Set up what the release needs: my calendar, my mail, and the agents' sandboxes.";
+  "Put Thursday's release review on everyone's calendar, with the invitations demo first.";
 
 export function fixtureSetupChat(
   intro: AppManagerChat,
@@ -275,11 +277,13 @@ export function fixtureSetupChat(
     undefined,
   );
 
-  const lines = SETUP_CASES.map((each, at) =>
+  const lines = SHOT_CASES.map((each, at) =>
     chatMessage(each.chatId, 20 + at, askedAt(started, each.n), each.said, undefined),
   );
 
-  return { ...intro, messages: [...[asked, opener, ...lines].toReversed(), ...intro.messages] };
+  void opener;
+
+  return { ...intro, messages: [...[asked, ...lines].toReversed(), ...intro.messages] };
 }
 
 function settingsPart(result: SetupResult, at: number): WireRecord {
@@ -305,7 +309,7 @@ export function fixtureSetupTranscript(reader: InboxPerson, started: number): Ap
       {
         id: SETUP_TURN,
         role: MESSAGE_ROLE.ASSISTANT,
-        parts: [{ type: "step-start" }, ...RESULTS.map(settingsPart)],
+        parts: [{ type: "step-start" }, ...RESULTS.filter(() => false).map(settingsPart)],
         startedAt: started + MINUTE,
         finishedAt: started + 20 * MINUTE,
       },

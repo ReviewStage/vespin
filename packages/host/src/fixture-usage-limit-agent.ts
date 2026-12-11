@@ -36,7 +36,7 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
     id: PLAN_ID,
     position: 0,
     label: PLAN_NAME,
-    email: "ada@example.com",
+    email: "dean@acme.dev",
     hint: "chatgpt…7f2c",
     addedAt: now - 30 * DAY,
     status: PROVIDER_KEY_STATUS.VERIFIED,

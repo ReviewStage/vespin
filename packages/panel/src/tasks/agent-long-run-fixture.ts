@@ -20,7 +20,7 @@ const MINUTE = 60_000;
 
 const RUN_STARTED_AT = Date.parse("2026-10-22T09:00:00Z");
 
-const PEOPLE = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Katherine Johnson"] as const;
+const PEOPLE = ["Dean Stratakos", "Dana Moreno", "Sam Okafor", "Katherine Johnson"] as const;
 
 const JOBS = [
   "fix(panel): menus keep their place on a small window",
@@ -51,7 +51,7 @@ function agentMention(turn: number): string {
 function pullRequestMention(turn: number): string {
   const number = 5_000 + turn;
 
-  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ada/relay/pull/${number})`;
+  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/acme/relay/pull/${number})`;
 }
 
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
@@ -76,7 +76,7 @@ function turnWords(turn: number): string {
     "| --- | --- | --- |",
     ...rows,
     "",
-    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ada/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
+    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/acme/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
   ].join("\n");
 }
 

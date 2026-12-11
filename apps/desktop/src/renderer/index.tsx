@@ -4,6 +4,7 @@ import { queryClient } from "@repo/panel/query-client";
 import { createMemoryHistory, type HistoryLocation } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import { mountWindow } from "./window-root";
+import "./shot-steps";
 
 const ROUTE_KEY = "app.route";
 

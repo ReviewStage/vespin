@@ -11,6 +11,6 @@ export function trustedSenderOf(trustedUrls: readonly string[]): (event: SenderE
 
     const url = event.senderFrame?.url ?? event.sender.getURL();
 
-    return trustedUrls.includes(url);
+    return trustedUrls.includes(url.split("?")[0] ?? url);
   };
 }

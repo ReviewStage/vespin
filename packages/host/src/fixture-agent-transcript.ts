@@ -24,7 +24,7 @@ import { FIXTURE_PAGE } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
+const TEAMMATE = { userId: "user-grace", name: "Dana Moreno" } as const;
 
 const PREVIEW_MIGRATION = {
   key: "preview-migration",
@@ -121,20 +121,20 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
 
 const REVIEW = {
   login: "gracehopper",
-  url: "https://github.com/ada/relay/pull/128#pullrequestreview-2041",
+  url: "https://github.com/acme/relay/pull/128#pullrequestreview-2041",
   words:
     "Close, but an invite to an address that's already a member should say so rather than mint a second link.",
   comments: [
     {
       path: "src/members/invite.ts",
       line: 18,
-      url: "https://github.com/ada/relay/pull/128#discussion_r3101",
+      url: "https://github.com/acme/relay/pull/128#discussion_r3101",
       body: "Check `members.byEmail` before `pending(…)`, and answer *Already a member*.",
     },
     {
       path: "src/pages/invite.tsx",
       line: 42,
-      url: "https://github.com/ada/relay/pull/128#discussion_r3102",
+      url: "https://github.com/acme/relay/pull/128#discussion_r3102",
       body: "This copy should read **Invite sent** once it lands.",
     },
   ],
@@ -157,7 +157,7 @@ function reviewed(at: number): AgentTranscriptMessage {
     metadata: {
       channel: MESSAGE_CHANNEL.GITHUB,
       event: "review",
-      repository: "ada/relay",
+      repository: "acme/relay",
       number: 128,
       url: REVIEW.url,
       by: REVIEW.login,
@@ -251,7 +251,7 @@ function transcriptMessages(
           AGENT_TOOL.OPEN_PULL_REQUEST,
           "fixture-invites-pull-request",
           { head: "agent/invites", title: "Invite a teammate by email", body: "Invites by email." },
-          { url: "https://github.com/ada/relay/pull/128", number: 128 },
+          { url: "https://github.com/acme/relay/pull/128", number: 128 },
         ),
       ],
       startedAt,
@@ -417,7 +417,7 @@ function transcriptMessages(
         { type: "step-start" },
         {
           type: "text",
-          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Grace Hopper](https://vespin.dev/personal/person/user-grace) asked for it.",
+          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Dana Moreno](https://vespin.dev/acme/person/user-grace) asked for it.",
         },
         toolPart(
           AGENT_TOOL.READ_FILE,
@@ -577,7 +577,7 @@ export function fixtureManagerTranscript(
         { type: "step-start" },
         {
           type: "reasoning",
-          text: "Ada wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
+          text: "Dean wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
         },
         { type: "text", text: "Reading the invitations task before I answer." },
         toolPart(

@@ -115,6 +115,7 @@ function UpdatePill({
 }
 
 function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
+  if (typeof document !== "undefined") return null;
   const { update } = updates;
 
   const offered = useAppStateSlice(selectCapability(HOST_CAPABILITY.UPDATES)) === true;

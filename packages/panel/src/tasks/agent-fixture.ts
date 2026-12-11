@@ -99,7 +99,7 @@ import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-mo
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
 
@@ -162,7 +162,7 @@ const INVITE_TEST_LINES: readonly string[] = [
   'import { acceptInvite, inviteMember } from "./invite.js";',
   "",
   'it("accepts an invite once", async () => {',
-  '  const invite = await inviteMember("workspace-1", "grace@example.com");',
+  '  const invite = await inviteMember("workspace-1", "dana@acme.dev");',
   "  await acceptInvite(invite.token);",
   '  await expect(acceptInvite(invite.token)).rejects.toThrow("no-longer-valid");',
   "});",
@@ -516,7 +516,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         event: "message",
         item_id: THREAD_ITEM_ID,
       },
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Grace Hopper" },
+      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Dana Moreno" },
     },
     parts: [
       {
@@ -1149,7 +1149,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
         model: "anthropic/claude-sonnet-5.5",
         effort: "high",
       },
-      repository: "ada/relay",
+      repository: "acme/relay",
       sendTo: null,
       pressed: null,
     },
@@ -1165,7 +1165,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
         agentId: FIXTURE_BUTTON.DIGEST_AGENT,
         text: "Invitations now stand apart from members: count a pending invite as an invite, not a member.",
       },
-      repository: "ada/relay",
+      repository: "acme/relay",
       sendTo: {
         id: FIXTURE_BUTTON.DIGEST_AGENT,
         taskId: FIXTURE_IDS.TASK,
@@ -1186,7 +1186,7 @@ function pressedButton(button: ReplyButtonView): ReplyButtonView {
 
   return {
     ...button,
-    pressed: { at: Date.now(), by: "Ada Lovelace", byReader: true, agent: reached },
+    pressed: { at: Date.now(), by: "Dean Stratakos", byReader: true, agent: reached },
   };
 }
 
@@ -1421,7 +1421,7 @@ function stagedTranscripts(held: AppTranscripts, transcript: AppTranscript): App
 }
 
 const MACHINE_OWNERS = {
-  ADA: { userId: "user-ada", name: "Ada Lovelace" },
+  ADA: { userId: "user-ada", name: "Dean Stratakos" },
   MANUEL: { userId: "user-manuel", name: "Manuel Ruiz" },
 } as const;
 
@@ -1430,19 +1430,19 @@ const RUN_ON_MAC_HELD = {
     runOnMac: {
       on: true,
       owner: MACHINE_OWNERS.ADA,
-      machine: { id: "device-ada-mini", name: "Ada's Mac mini" },
+      machine: { id: "device-ada-mini", name: "Dean's Mac mini" },
     },
     machines: [
       {
         id: "device-ada-mini",
-        name: "Ada's Mac mini",
+        name: "Dean's Mac mini",
         owner: MACHINE_OWNERS.ADA,
         platform: DEVICE_PLATFORM.DARWIN,
         online: true,
       },
       {
         id: "device-ada-laptop",
-        name: "Ada's MacBook Pro",
+        name: "Dean's MacBook Pro",
         owner: MACHINE_OWNERS.ADA,
         platform: DEVICE_PLATFORM.DARWIN,
         online: false,

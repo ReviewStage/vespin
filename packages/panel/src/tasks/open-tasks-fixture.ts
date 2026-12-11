@@ -62,11 +62,11 @@ const LARGE_MOVE = {
 
 type LargeMove = (typeof LARGE_MOVE)[keyof typeof LARGE_MOVE];
 
-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
+const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-const REPOSITORY = "ada/relay";
+const REPOSITORY = "acme/relay";
 
 const SUBJECTS = [
   "Invite links",
@@ -137,8 +137,8 @@ function descriptionSection(index: number, section: number): string {
       "",
       "| Step | Owner | State |",
       "| --- | --- | --- |",
-      "| Schema | Ada | Done |",
-      "| Reads | Grace | In review |",
+      "| Schema | Dean | Done |",
+      "| Reads | Dana | In review |",
       "| Window | Alan | To do |",
     );
   }

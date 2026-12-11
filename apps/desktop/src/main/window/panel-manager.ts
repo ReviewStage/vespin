@@ -388,7 +388,9 @@ export class PanelManager {
 
   #load(window: BrowserWindow): void {
     if (window.isDestroyed()) return;
-    window.loadFile(this.#rendererHtmlPath).catch(() => undefined);
+    window
+      .loadFile(this.#rendererHtmlPath, { search: `shot=${process.env.APP_SHOT_STEP ?? ""}` })
+      .catch(() => undefined);
   }
 
   #followDeaths(window: BrowserWindow): RendererRevival {
