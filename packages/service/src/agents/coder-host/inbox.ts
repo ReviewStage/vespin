@@ -136,6 +136,8 @@ export function askWords(words: string): string {
     "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
     "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean, each by its label and required where it must be filled, " +
     "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
+    "a boolean only a question answered yes or no, never one naming its own alternatives, such as owner, president, or CEO, " +
+    "which is a select whose options are those alternatives, and a select's options say what each answer does, such as Count it and Set it aside, rather than Yes and No, " +
     `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
     "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
     "A reply under an ask from the member it waits on answers and closes it, a pick or not, and words without a pick reach you as " +
