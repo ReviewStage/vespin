@@ -156,6 +156,7 @@ function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[]
         : [
             {
               id: item.id,
+              title: item.title,
               workspaceId,
               createdAt: item.postedAt,
               fromMessage: item.fromMessage,

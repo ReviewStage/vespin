@@ -45,13 +45,16 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
       return number === undefined ? undefined : { href: thing.url, words: `#${number}` };
     }
 
-    case MADE_KIND.THREAD:
-      return placeLink(
+    case MADE_KIND.THREAD: {
+      const link = placeLink(
         thing.taskId === null
           ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId: thing.agentId, itemId: thing.itemId }
           : { kind: LINK_DESTINATION.INBOX_ITEM, taskId: thing.taskId, itemId: thing.itemId },
         stepOf(thing.workspaceId),
       );
+
+      return link === undefined ? undefined : { ...link, words: thing.title };
+    }
   }
 }
 

@@ -48,16 +48,20 @@ function FromOwnMessage({
   const workspace = workspaceId === undefined ? undefined : stepOf(workspaceId);
   const doors = useMentionDoors();
 
-  if (message === undefined || workspace === undefined || !isWrittenBy(message, readerId)) {
-    return null;
-  }
+  const own =
+    from.requesterUserId !== undefined || (message !== undefined && isWrittenBy(message, readerId));
+
+  if (!own || workspace === undefined) return null;
 
   const href = linkOf(
     { kind: LINK_DESTINATION.MESSAGE, agentId: from.agentId, messageId: from.chatId },
     workspace,
   );
 
-  const chip = linkChip(href, clippedWords(plainWords(message.text), SNIPPET_CHARS), doors);
+  const words =
+    message === undefined ? href : clippedWords(plainWords(message.text), SNIPPET_CHARS);
+
+  const chip = linkChip(href, words, doors);
 
   if (chip === undefined) return null;
 
@@ -79,5 +83,9 @@ export function ThreadFromMessage({
   from: FromMessage | undefined;
   readerId: string | undefined;
 }): ReactNode {
-  return from === undefined ? null : <FromOwnMessage from={from} readerId={readerId} />;
+  if (from === undefined) return null;
+
+  if (from.requesterUserId !== undefined && from.requesterUserId !== readerId) return null;
+
+  return <FromOwnMessage from={from} readerId={readerId} />;
 }

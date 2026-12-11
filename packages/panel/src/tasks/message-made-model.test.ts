@@ -297,6 +297,7 @@ test("what a thread's reply started rolls up to its root once rolled, and stays 
 test("a thread joins the message it came from, under what posted it or on its own", () => {
   const thread = (id: string, agentId: string, taskId: string | null, chatId: string) => ({
     id,
+    title: `Title of ${id}`,
     workspaceId: HOME,
     createdAt: 5,
     agentId,
@@ -343,6 +344,7 @@ test("a thread joins the message it came from, under what posted it or on its ow
               {
                 kind: MADE_KIND.THREAD,
                 itemId: "thread-asked",
+                title: "Title of thread-asked",
                 agentId: "agent-ship",
                 taskId: "task-ship",
                 workspaceId: HOME,
@@ -357,6 +359,7 @@ test("a thread joins the message it came from, under what posted it or on its ow
           {
             kind: MADE_KIND.THREAD,
             itemId: "thread-own",
+            title: "Title of thread-own",
             agentId: MANAGER,
             taskId: null,
             workspaceId: HOME,

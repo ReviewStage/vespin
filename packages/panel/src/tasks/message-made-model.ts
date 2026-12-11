@@ -31,6 +31,7 @@ export type MadeThing =
   | {
       readonly kind: typeof MADE_KIND.THREAD;
       readonly itemId: string;
+      readonly title: string;
       readonly agentId: string;
       readonly taskId: string | null;
       readonly workspaceId: string;
@@ -63,6 +64,7 @@ export interface MadeAgentRow extends MadeRow {
 }
 
 export interface MadeThreadRow extends MadeRow {
+  readonly title: string;
   readonly agentId: string;
   readonly taskId: string | null;
 }
@@ -379,6 +381,7 @@ function threadLeaf(thread: MadeThreadRow): PlacedLeaf {
     chip: {
       kind: MADE_KIND.THREAD,
       itemId: thread.id,
+      title: thread.title,
       agentId: thread.agentId,
       taskId: thread.taskId,
       workspaceId: thread.workspaceId,
