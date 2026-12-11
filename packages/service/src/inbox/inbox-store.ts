@@ -19,6 +19,7 @@ import {
 } from "@repo/database/models/attachment-body";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
+import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
 import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
@@ -27,7 +28,11 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import {
+  linkOrigins,
+  type OriginSubject,
+  readAgentOriginsUngated,
+} from "@repo/database/models/origins";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -61,7 +66,7 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import { type AgentAttachment, fromMessageSchema } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
@@ -412,6 +417,7 @@ const SETTLED_AT = sql<
 function inboxColumns(readerId: string) {
   return {
     ...INBOX_ITEM_COLUMNS,
+    fromMessage: fromMessageReachedBy(readerId, threadFromMessage(ITEM_ID)),
     thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
@@ -527,6 +533,7 @@ const InboxRowSchema = Schema.Struct({
   closedReason: Schema.NullOr(Schema.String),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
+  fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
   postedAt: InstantColumnSchema,
@@ -570,6 +577,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.closedBy === null || row.closedByName === null
         ? undefined
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
+      ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
       ...(row.settledAt === null ? undefined : { settledAt: row.settledAt }),
@@ -1053,7 +1061,7 @@ function dropWordlessClose(agentId: string, key: string): InboxStoreEffect<void>
 
 const upsertItem = SqlSchema.findOne({
   Request: PostWriteSchema,
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, revision: Schema.Number }),
   execute: (write) => {
     const posted = {
       version: INBOX_WIRE_VERSION,
@@ -1088,7 +1096,7 @@ const upsertItem = SqlSchema.findOne({
           set: { ...posted, revision: sql`${inboxItem.revision} + 1`, touched: TOUCHED },
           setWhere: itemMovesTo(write.status),
         })
-        .returning({ id: inboxItem.id }),
+        .returning({ id: inboxItem.id, revision: inboxItem.revision }),
     );
   },
 });
@@ -1772,6 +1780,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         closedBy: inboxItem.closedBy,
         closedByName: INBOX_ITEM_COLUMNS.closedByName,
         openAskMessageId: inboxItem.openAskMessageId,
+        fromMessage: fromMessageReachedBy(readerId, threadFromMessage(ITEM_ID)),
         touched: inboxItem.touched,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
@@ -2957,10 +2966,10 @@ function askedOnChatRow(
   );
 }
 
-function linkAskToAgent(agent: InboxAgent, messageId: string): InboxStoreEffect<void> {
+function linkToAgentOrigins(agent: InboxAgent, subject: OriginSubject): InboxStoreEffect<void> {
   return Effect.flatMap(readAgentOriginsUngated(agent.agentId), (origins) =>
     linkOrigins(
-      { kind: ORIGIN_SUBJECT.ASK, messageId },
+      subject,
       origins.map((each) => ({ originId: each.id, how: ORIGIN_LINK_HOW.INHERITED })),
     ),
   );
@@ -2977,7 +2986,7 @@ function keepPost(
   return Effect.gen(function* () {
     yield* dropWordlessClose(agent.agentId, post.key);
 
-    const { id: itemId } = yield* upsertItem({
+    const { id: itemId, revision } = yield* upsertItem({
       ...agent,
       organizationId,
       key: post.key,
@@ -3012,9 +3021,13 @@ function keepPost(
       withdrawnAt: null,
     });
 
+    if (revision === 1) {
+      yield* linkToAgentOrigins(agent, { kind: ORIGIN_SUBJECT.MESSAGE, messageId: message.id });
+    }
+
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
-      yield* linkAskToAgent(agent, message.id);
+      yield* linkToAgentOrigins(agent, { kind: ORIGIN_SUBJECT.ASK, messageId: message.id });
     }
 
     const replaced = ask === null ? [] : yield* replaceThreadAsksIn(agent, post.key, now);

@@ -1,4 +1,4 @@
-import { readingUnknownAs } from "@repo/wire";
+import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
@@ -12,6 +12,7 @@ import {
   accountInboxTaskSchema,
   accountTasklessEntrySchema,
 } from "./account-inbox-wire.js";
+import { fromMessageSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import {
   addressedToOf,
@@ -259,11 +260,13 @@ const inboxLiveFileSchema = EffectSchema.Struct({
 const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
+  fromMessage: _fromMessage,
   ...liveItemFields
 } = inboxItemSchema.fields;
 
 const inboxLiveRowSchema = EffectSchema.Struct({
   ...liveItemFields,
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   startedBy: EffectSchema.String,
   startedByName: EffectSchema.NullOr(EffectSchema.String),
   waitsOn: EffectSchema.optionalKey(EffectSchema.String),
@@ -421,6 +424,7 @@ function inboxItemOfLiveRow(
     remindMessageId,
     setAside,
     snoozedUntil: _snoozedUntil,
+    fromMessage,
     ...item
   } = row;
 
@@ -448,6 +452,7 @@ function inboxItemOfLiveRow(
     ...(closedBy === null || closedByName === null
       ? undefined
       : { closedBy: { userId: closedBy, name: closedByName } }),
+    ...(fromMessage == null ? undefined : { fromMessage }),
     ...(thread.length === 0 ? undefined : { thread: thread.map(message) }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),
