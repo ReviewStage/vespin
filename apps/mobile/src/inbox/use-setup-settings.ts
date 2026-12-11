@@ -33,12 +33,17 @@ const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
   SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
   SETTINGS_SEARCH_ROW.MACHINE_APPS,
+  SETTINGS_SEARCH_ROW.HOSTS,
 ]);
 
-function drawnOnPhone(page: SettingsView, key: string): boolean {
-  if (WEB_ONLY_ROWS.has(key)) return false;
+function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
+  if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
 
-  return page !== SETTINGS_VIEW.PREFERENCES || PHONE_PREFERENCES.has(key);
+  return (
+    page !== SETTINGS_VIEW.PREFERENCES ||
+    PHONE_PREFERENCES.has(key) ||
+    (anchor !== undefined && PHONE_PREFERENCES.has(anchor))
+  );
 }
 
 interface SetupDestined {
@@ -65,8 +70,10 @@ export function useSetupSettings(
         (workspace) => workspace.id === link.workspaceId,
       );
 
+      if (link.workspaceId !== undefined && destined === undefined) return undefined;
+
       const workspace = destined ?? chosen;
-      const provider = integrationProviderFromWire(key);
+      const provider = link.sub ?? integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
         const connection = connectionOf(provider);
@@ -76,7 +83,7 @@ export function useSetupSettings(
           : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
       }
 
-      const page = drawnOnPhone(link.page, key) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(link.page, key, place.anchor) ? phonePage(link.page) : undefined;
 
       if (page !== undefined) {
         return () => {
