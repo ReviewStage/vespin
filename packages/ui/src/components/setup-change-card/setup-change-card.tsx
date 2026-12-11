@@ -56,7 +56,7 @@ export function SetupChangeCard({
   chip,
   code,
   rows,
-  copied = code,
+  copied,
   refusal,
   onSettings,
   copy,
@@ -66,7 +66,7 @@ export function SetupChangeCard({
   chip?: ReactNode;
   code: string;
   rows: readonly CodeRow[];
-  copied?: string | undefined;
+  copied: string | undefined;
   refusal?: string | undefined;
   onSettings: () => void;
   copy: (text: string) => Promise<void>;
@@ -85,6 +85,7 @@ export function SetupChangeCard({
       code={code}
       rows={rows}
       copied={copied}
+      copyable={copied !== undefined}
       data={{
         "data-setup-change":
           refusal === undefined ? SETUP_CHANGE_STATE.SAVED : SETUP_CHANGE_STATE.REFUSED,

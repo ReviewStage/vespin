@@ -186,6 +186,7 @@ function CodeCards(): React.JSX.Element {
           chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
           code={SUGGESTION.join("\n")}
           rows={[CODE_ROW.REMOVED, CODE_ROW.ADDED, CODE_ROW.ADDED]}
+          copied={SUGGESTION.slice(1).join("\n")}
           onSettings={() => {}}
           copy={copyToClipboard}
         />
@@ -195,6 +196,7 @@ function CodeCards(): React.JSX.Element {
           chip={<SetupChangeChip glyph={<PlayIcon />}>Storybook</SetupChangeChip>}
           code="pnpm storybook"
           rows={[CODE_ROW.CONTEXT]}
+          copied="pnpm storybook"
           refusal="Not saved: only an owner or an admin saves the cloud setup."
           onSettings={() => {}}
           copy={copyToClipboard}

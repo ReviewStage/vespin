@@ -92,6 +92,7 @@ function RunActionCard({
         </SetupChangeChip>
       }
       code={card.command ?? ""}
+      copied={card.command}
       rows={(card.command ?? "")
         .split("\n")
         .map(() => (card.refusal === undefined ? RUN_ACTION_ROW[card.change] : CODE_ROW.CONTEXT))}

@@ -149,6 +149,7 @@ export function CodeCard({
   lines,
   rows,
   copied = code,
+  copyable = true,
   actions,
   foot,
   label,
@@ -161,6 +162,7 @@ export function CodeCard({
   lines?: CodeLines | undefined;
   rows?: readonly CodeRow[] | undefined;
   copied?: string | undefined;
+  copyable?: boolean;
   actions?: ReactNode;
   foot?: ReactNode;
   label?: string | undefined;
@@ -199,7 +201,7 @@ export function CodeCard({
         glyph={glyph}
         title={title}
         titleIs={titleIs}
-        copied={copied}
+        copied={copyable ? copied : undefined}
         actions={actions}
         copy={copy}
       />

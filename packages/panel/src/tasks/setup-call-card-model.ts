@@ -54,6 +54,8 @@ const SETUP_SCRIPT_SKIPPED = "…";
 
 const KEPT_CONTEXT = 2;
 
+const MOST_DIFFED_LINES = 2000;
+
 const REJECTED = "rejected";
 
 const OPERATION_CHANGE: ReadonlyMap<string, RunActionChange> = new Map([
@@ -131,6 +133,16 @@ function compacted(lines: readonly SetupScriptLine[]): SetupScriptLine[] {
   });
 }
 
+function lineCount(text: string): number {
+  return text.split("\n").length;
+}
+
+function diffedRows(before: string, after: string): SetupScriptLine[] {
+  if (lineCount(before) + lineCount(after) > MOST_DIFFED_LINES) return plainRows(after);
+
+  return compacted(diffRows(before, after));
+}
+
 function scriptCard(input: WireValue | undefined, output: WireValue | undefined): SetupScriptCard {
   const refusal = refusalOf(output);
   const script = stringAt(input, "script") ?? "";
@@ -146,7 +158,7 @@ function scriptCard(input: WireValue | undefined, output: WireValue | undefined)
     lines:
       refusal !== undefined || replaced === undefined
         ? plainRows(script)
-        : compacted(diffRows(isWireString(replaced) ? replaced : "", script)),
+        : diffedRows(isWireString(replaced) ? replaced : "", script),
     script,
     refusal,
   };
