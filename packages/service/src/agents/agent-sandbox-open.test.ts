@@ -179,6 +179,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
           agentId,
           tags: {},
           vcpus: undefined,
+          provider: undefined,
         }).pipe(
           Effect.provideService(Sandbox, sandboxes.service),
           Effect.provideService(AgentImage, fixtureAgentImage()),
@@ -227,30 +228,6 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
-      }),
-  );
-
-  it.effect(
-    "one the provider put to sleep is read as running, so it is saved and deleted rather than left asleep",
-    () =>
-      Effect.gen(function* () {
-        const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox({ wakesOnUse: true });
-        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
-
-        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
-
-        assert.equal(standing?.status, SANDBOX_STATUS.RUNNING);
-        assert.ok(standing.running !== undefined);
-
-        yield* putAwaySandbox(sandboxes.service, {
-          name,
-          running: standing.running,
-          session: sessionId,
-        });
-
-        assert.equal(sandboxes.state.sandboxes.has(name), false);
-        assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
       }),
   );
 
@@ -322,6 +299,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           agentId,
           tags: {},
           vcpus: undefined,
+          provider: undefined,
         }).pipe(
           Effect.provideService(Sandbox, sandboxes.service),
           Effect.provideService(AgentImage, fixtureAgentImage()),

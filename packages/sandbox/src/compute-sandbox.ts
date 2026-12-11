@@ -245,6 +245,10 @@ function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
     ?.sizeClass;
 }
 
+function statusOf(info: InstanceInfo): SandboxStatus {
+  return STATUS_OF_INSTANCE[info.status];
+}
+
 function nameOf(target: SandboxTarget): string {
   return Predicate.isString(target) ? target : target.name;
 }
@@ -301,15 +305,9 @@ function uploadBatches(files: readonly SandboxFile[]): readonly (readonly Sandbo
   return batches;
 }
 
-export type SandboxStateReader = (
-  instance: ProviderInstance,
-  info: InstanceInfo,
-) => SandboxStatus | undefined;
-
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly classify: RefusalClassifier;
-  readonly stateOf?: SandboxStateReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -350,26 +348,23 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
-    config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status];
-
   const standing = (call: SandboxCall, name: string) =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
         called(call, () => instance.getInfo()),
-        (info) => ({ instance, info, status: statusOf(instance, info) }),
+        (info) => ({ instance, info, status: statusOf(info) }),
       ),
     );
 
   const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
     name: instance.instanceId,
-    status: statusOf(instance, info),
+    status: statusOf(info),
     createdAt: info.createdAt.getTime(),
     vcpus: instance.sizing?.resolved.vcpus,
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
-    statusOf(instance, info) === SANDBOX_STATUS.RUNNING
+    statusOf(info) === SANDBOX_STATUS.RUNNING
       ? { ...describedOf(instance, info), running: runningOf(info) }
       : describedOf(instance, info);
 
@@ -602,7 +597,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const extend = instance.extendLifetime;
 
-      if (lifetime?.extendable !== true || statusOf(instance, info) !== SANDBOX_STATUS.RUNNING || extend === undefined) {
+      if (
+        lifetime?.extendable !== true ||
+        statusOf(info) !== SANDBOX_STATUS.RUNNING ||
+        extend === undefined
+      ) {
         return false;
       }
 
