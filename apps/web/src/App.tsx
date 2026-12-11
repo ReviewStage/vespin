@@ -8,6 +8,9 @@ import {
   HarnessMark,
   MARK_PROVIDER,
   ProviderMark,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
   TextLink,
 } from "@repo/ui";
 import { useState } from "react";
@@ -32,7 +35,7 @@ const RELEASE = [
     action: "Plan",
     title: "Plan with your Chief of Staff.",
     detail:
-      "Describe the change in Vespin, in a Slack thread, or from the CLI. Your Chief of Staff breaks it into tasks and brings in the Managers who own each area.",
+      "Describe the change in the app, in a Slack thread, or from the CLI. Your Chief of Staff breaks it into tasks and brings in the Managers who own each area.",
     entries: [
       ["You", "Let customers export their invoices as a CSV."],
       [
@@ -68,6 +71,7 @@ const RELEASE = [
 
 function ReleaseExample(): React.JSX.Element {
   const [stage, setStage] = useState<(typeof RELEASE)[number]>(RELEASE[0]);
+
   return (
     <section className="flight-width flight-example" aria-label="Example workflow">
       <div>
@@ -83,11 +87,15 @@ function ReleaseExample(): React.JSX.Element {
             </Button>
           ))}
         </div>
-        <h2>{stage.title}</h2>
+        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+          {stage.title}
+        </Text>
         <p>{stage.detail}</p>
       </div>
-      <div className="flight-log" aria-live="polite">
-        <h3 className="flight-label">Example task / Invoice export</h3>
+      <div className="flight-log">
+        <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.INHERIT}>
+          Example task / Invoice export
+        </Text>
         {stage.entries.map(([author, message]) => (
           <div key={author}>
             <strong>{author}</strong>
@@ -124,11 +132,11 @@ export function App(): React.JSX.Element {
                 </span>
               </TextLink>
             </div>
-            <h1>
+            <Text as={TEXT_ELEMENT.H1} variant={TEXT_VARIANT.INHERIT}>
               Ship with a team
               <br />
               of <em>coding agents.</em>
-            </h1>
+            </Text>
             <p>
               Plan tasks with your Chief of Staff, run agents in parallel, and review their pull
               requests in one Inbox.
@@ -146,7 +154,9 @@ export function App(): React.JSX.Element {
           </div>
         </section>
         <section className="flight-width flight-agents" aria-label="Supported coding agents">
-          <h2 className="flight-label">Works with</h2>
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+            Works with
+          </Text>
           {AGENTS.map(({ name, provider }) => (
             <span key={provider}>
               <HarnessMark provider={provider} />
@@ -156,7 +166,9 @@ export function App(): React.JSX.Element {
         </section>
         <ReleaseExample />
         <section className="flight-close">
-          <h2>Start your first task.</h2>
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+            Start your first task.
+          </Text>
           <div className="flight-actions">
             <SiteDownload variant={BUTTON_VARIANT.INK} />
             <ButtonLink

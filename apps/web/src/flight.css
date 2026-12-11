@@ -83,7 +83,8 @@
   text-wrap: pretty;
 }
 
-.flight-label,
+.flight-agents h2,
+.flight-log h3,
 .flight-source {
   font-family: var(--ui-font-mono);
   font-size: var(--ui-flight-label);
