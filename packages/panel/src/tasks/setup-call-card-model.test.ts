@@ -13,6 +13,7 @@ describe("setupCallCard", () => {
       kind: "script",
       target: "setup",
       repository: "acme/relay",
+      script: "a\nb\nc\nd\ne\nf\nG\nh",
       refusal: undefined,
       lines: [
         { text: "…", row: "context" },
@@ -23,6 +24,16 @@ describe("setupCallCard", () => {
         { text: "h", row: "context" },
       ],
     });
+  });
+
+  it("draws the script without a diff when the answer names nothing it replaced", () => {
+    const card = setupCallCard({
+      tool: "edit_sandbox_setup",
+      input: { target: "install", script: "apt-get install jq" },
+      output: { status: "accepted" },
+    });
+
+    expect(card).toMatchObject({ lines: [{ text: "apt-get install jq", row: "context" }] });
   });
 
   it("names a removed run action from the action it replaced, and a refusal from its reason", () => {

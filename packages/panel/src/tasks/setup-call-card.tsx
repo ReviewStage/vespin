@@ -67,6 +67,7 @@ function ScriptCard({
       }
       code={card.lines.map((line) => line.text).join("\n")}
       rows={card.lines.map((line) => line.row)}
+      copied={card.script === "" ? undefined : card.script}
       refusal={card.refusal}
       onSettings={onSettings}
       copy={copyThroughShell}
@@ -91,7 +92,9 @@ function RunActionCard({
         </SetupChangeChip>
       }
       code={card.command ?? ""}
-      rows={[card.refusal === undefined ? RUN_ACTION_ROW[card.change] : CODE_ROW.CONTEXT]}
+      rows={(card.command ?? "")
+        .split("\n")
+        .map(() => (card.refusal === undefined ? RUN_ACTION_ROW[card.change] : CODE_ROW.CONTEXT))}
       refusal={card.refusal}
       onSettings={onSettings}
       copy={copyThroughShell}

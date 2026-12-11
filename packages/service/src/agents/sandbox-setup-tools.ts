@@ -136,24 +136,35 @@ function sameRepository(first: string, second: string): boolean {
   return first.toLowerCase() === second.toLowerCase();
 }
 
-function replacedScript(
-  standing: WorkspaceSandboxSetupAnswer,
-  target: SetupScriptTarget,
-  repository: string,
-): string | null {
-  if (target === SETUP_SCRIPT_TARGET.INSTALL) return standing.install?.script ?? null;
-
-  return (
-    standing.setups.find((setup) => sameRepository(setup.repository, repository))?.script ?? null
+function standingSetup(
+  reach: SetupReach,
+): Effect.Effect<WorkspaceSandboxSetupAnswer | undefined, never, DatabaseServices> {
+  return readSandboxSetup(reach.userId, reach.workspaceId).pipe(
+    Effect.orElseSucceed(() => undefined),
   );
 }
 
+function replacedScript(
+  standing: WorkspaceSandboxSetupAnswer | undefined,
+  target: SetupScriptTarget,
+  repository: string,
+): WireRecord {
+  if (standing === undefined) return {};
+
+  const script =
+    target === SETUP_SCRIPT_TARGET.INSTALL
+      ? standing.install?.script
+      : standing.setups.find((setup) => sameRepository(setup.repository, repository))?.script;
+
+  return { replaced: script ?? null };
+}
+
 function replacedAction(
-  standing: WorkspaceSandboxSetupAnswer,
+  standing: WorkspaceSandboxSetupAnswer | undefined,
   repository: string,
   actionId: string | undefined,
 ): WireRecord {
-  if (actionId === undefined) return {};
+  if (actionId === undefined || standing === undefined) return {};
 
   const action = standing.runActions
     ?.find((list) => sameRepository(list.repository, repository))
@@ -182,7 +193,7 @@ export function runEditSandboxSetup(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+      const standing = yield* standingSetup(reach);
 
       const saved =
         target === SETUP_SCRIPT_TARGET.INSTALL
@@ -192,7 +203,7 @@ export function runEditSandboxSetup(
       return {
         ...saved,
         ...(target === SETUP_SCRIPT_TARGET.SETUP ? { repository: reach.repository } : undefined),
-        replaced: replacedScript(standing, target, reach.repository),
+        ...replacedScript(standing, target, reach.repository),
       };
     }),
     true,
@@ -218,7 +229,7 @@ export function runEditRunAction(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+      const standing = yield* standingSetup(reach);
 
       const edited = yield* editRunAction(reach.userId, reach.workspaceId, {
         ...edit,

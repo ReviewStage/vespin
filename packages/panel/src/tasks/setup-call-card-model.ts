@@ -34,6 +34,7 @@ export interface SetupScriptCard {
   readonly target: SetupScriptTarget;
   readonly repository: string | undefined;
   readonly lines: readonly SetupScriptLine[];
+  readonly script: string;
   readonly refusal: string | undefined;
 }
 
@@ -96,11 +97,32 @@ function diffRows(before: string, after: string): SetupScriptLine[] {
   );
 }
 
-function compacted(lines: readonly SetupScriptLine[]): SetupScriptLine[] {
-  const changed = lines.flatMap((line, at) => (line.row === CODE_ROW.CONTEXT ? [] : [at]));
+function plainRows(text: string): SetupScriptLine[] {
+  return splitLines(text).map((line) => ({ text: line, row: CODE_ROW.CONTEXT }));
+}
 
-  if (changed.length === 0) return [...lines];
-  const near = (at: number) => changed.some((change) => Math.abs(change - at) <= KEPT_CONTEXT);
+function nearChanges(lines: readonly SetupScriptLine[]): boolean[] {
+  const distance = lines.map(() => Number.POSITIVE_INFINITY);
+  let last = Number.NEGATIVE_INFINITY;
+
+  lines.forEach((line, at) => {
+    if (line.row !== CODE_ROW.CONTEXT) last = at;
+    distance[at] = at - last;
+  });
+  last = Number.POSITIVE_INFINITY;
+
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    if (lines[at]?.row !== CODE_ROW.CONTEXT) last = at;
+    distance[at] = Math.min(distance[at] ?? Number.POSITIVE_INFINITY, last - at);
+  }
+
+  return distance.map((each) => each <= KEPT_CONTEXT);
+}
+
+function compacted(lines: readonly SetupScriptLine[]): SetupScriptLine[] {
+  if (lines.every((line) => line.row === CODE_ROW.CONTEXT)) return [...lines];
+  const kept = nearChanges(lines);
+  const near = (at: number) => kept[at] === true;
 
   return lines.flatMap((line, at) => {
     if (near(at)) return [line];
@@ -112,7 +134,7 @@ function compacted(lines: readonly SetupScriptLine[]): SetupScriptLine[] {
 function scriptCard(input: WireValue | undefined, output: WireValue | undefined): SetupScriptCard {
   const refusal = refusalOf(output);
   const script = stringAt(input, "script") ?? "";
-  const replaced = isRecord(output) && isWireString(output.replaced) ? output.replaced : "";
+  const replaced = isRecord(output) ? output.replaced : undefined;
 
   return {
     kind: SETUP_CARD_KIND.SCRIPT,
@@ -122,9 +144,10 @@ function scriptCard(input: WireValue | undefined, output: WireValue | undefined)
         : SETUP_SCRIPT_TARGET.SETUP,
     repository: stringAt(output, "repository"),
     lines:
-      refusal === undefined
-        ? compacted(diffRows(replaced, script))
-        : splitLines(script).map((text) => ({ text, row: CODE_ROW.CONTEXT })),
+      refusal !== undefined || replaced === undefined
+        ? plainRows(script)
+        : compacted(diffRows(isWireString(replaced) ? replaced : "", script)),
+    script,
     refusal,
   };
 }

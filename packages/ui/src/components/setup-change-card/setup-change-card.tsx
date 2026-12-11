@@ -12,6 +12,11 @@ export const SETUP_CHANGE_CARD_WORDS = {
   SETTINGS: "Open in Settings › Cloud environment",
 } as const;
 
+const SETUP_CHANGE_STATE = {
+  SAVED: "saved",
+  REFUSED: "refused",
+} as const;
+
 const TITLE_CLASS = "ui-setup-change-card-title flex min-w-0 items-center gap-icon-gap";
 
 const REFUSAL_CLASS = "ui-setup-change-card-refusal flex min-w-0 items-center gap-icon-gap";
@@ -51,6 +56,7 @@ export function SetupChangeCard({
   chip,
   code,
   rows,
+  copied = code,
   refusal,
   onSettings,
   copy,
@@ -60,6 +66,7 @@ export function SetupChangeCard({
   chip?: ReactNode;
   code: string;
   rows: readonly CodeRow[];
+  copied?: string | undefined;
   refusal?: string | undefined;
   onSettings: () => void;
   copy: (text: string) => Promise<void>;
@@ -77,7 +84,11 @@ export function SetupChangeCard({
       label={title}
       code={code}
       rows={rows}
-      data={{ "data-setup-change": refusal === undefined ? "saved" : "refused" }}
+      copied={copied}
+      data={{
+        "data-setup-change":
+          refusal === undefined ? SETUP_CHANGE_STATE.SAVED : SETUP_CHANGE_STATE.REFUSED,
+      }}
       foot={
         <>
           {refusal === undefined ? (
