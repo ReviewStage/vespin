@@ -12,6 +12,7 @@ import {
   listRunningAgentsOfTask,
   listRunningAgentsUnderManager,
   listRunningAgentTurns,
+  pullLiveActivityRefreshDue,
   type RunningAgent,
   type RunningAgentTurn,
   readAgentManagers,
@@ -44,7 +45,12 @@ import {
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
 import { afterResponse } from "../http/after-response.js";
-import { agentThreadMembers, inboxWaitingCount, taskThreadMembers } from "../inbox/inbox-store.js";
+import {
+  agentThreadMembers,
+  inboxItemWaitsOn,
+  inboxWaitingCount,
+  taskThreadMembers,
+} from "../inbox/inbox-store.js";
 import {
   APNS_DELIVERY,
   APNS_LIVE_ACTIVITY_EVENT,
@@ -699,15 +705,24 @@ function followUpOf(
   userId: string,
   shown: ShownState,
   nexts: readonly LiveActivityNext[],
-): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices> {
+): Effect.Effect<number | null, never, DatabaseServices> {
   return Effect.gen(function* () {
-    if (!nexts.some((next) => next.sent)) return NOTHING_DUE;
+    if (!nexts.some((next) => next.sent)) return null;
     const now = yield* Clock.currentTimeMillis;
-    const again = yield* shownStateOf(userId, now);
 
-    if (JSON.stringify(again.state) === JSON.stringify(shown.state)) return NOTHING_DUE;
+    const moved = yield* Effect.map(
+      shownStateOf(userId, now),
+      (again) => JSON.stringify(again.state) !== JSON.stringify(shown.state),
+    ).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a pushed live activity's state was not read again: ${failure._tag}`),
+          true,
+        ),
+      ),
+    );
 
-    return dueBy(now + Duration.toMillis(LIVE_ACTIVITY_PUSH.FOLLOW_UP));
+    return moved ? now + Duration.toMillis(LIVE_ACTIVITY_PUSH.FOLLOW_UP) : null;
   });
 }
 
@@ -731,6 +746,16 @@ function dueRecordedOn(
     return { dueAt, moved };
   });
 }
+
+const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
+  Effect.flatMap(SqlClient.SqlClient, (client) =>
+    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
+      Context.omit(client.transactionService)(context),
+    ),
+  );
+
+const armedFor = (userId: string, dueAt: number) =>
+  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
 
 function refreshedLiveActivity(
   userId: string,
@@ -757,15 +782,19 @@ function refreshedLiveActivity(
       Effect.map(pushedOn(userId, phone, shown, cause, now), (next) => ({ phone, next })),
     ).pipe(Effect.provideService(ApnsSender, sender.value));
 
+    const nexts = yield* Effect.forEach(pushed, ({ phone, next }) =>
+      dueRecordedOn(userId, phone, next, now),
+    );
+
     const followUp = yield* followUpOf(
       userId,
       shown,
       pushed.map(({ next }) => next),
     );
 
-    const nexts = yield* Effect.forEach(pushed, ({ phone, next }) =>
-      dueRecordedOn(userId, phone, earliest([next, followUp]), now),
-    );
+    if (followUp !== null && (yield* pullLiveActivityRefreshDue(userId, new Date(followUp)))) {
+      yield* armedFor(userId, followUp);
+    }
 
     return {
       dueAt: earliestOf(nexts.map((next) => next.dueAt)),
@@ -774,16 +803,6 @@ function refreshedLiveActivity(
     };
   });
 }
-
-const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
-
-const armedFor = (userId: string, dueAt: number) =>
-  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
 
 function refreshedAndArmed(
   userId: string,
@@ -858,6 +877,23 @@ export function refreshTaskThreadsAfterResponse(
     outsideTransaction(
       refreshedMembers(
         Effect.map(taskThreadMembers(taskId), (members) => [...alsoWaitedOn, ...members]),
+      ),
+    ),
+  );
+}
+
+export function refreshItemWaitersAfterResponse(
+  itemId: string,
+  waitedOn: string | null,
+): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "an inbox item's waiters' live activities",
+    outsideTransaction(
+      refreshedMembers(
+        inboxItemWaitsOn(itemId).pipe(
+          Effect.map((waiter) => [waitedOn, Option.getOrNull(waiter)]),
+          Effect.orElseSucceed(() => [waitedOn]),
+        ),
       ),
     ),
   );

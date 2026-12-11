@@ -214,14 +214,14 @@ export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   changed: TaskChanged,
 ) {
-  const { task, archived, statusMoved, managerMoved, reassigned } = changed;
+  const { task, archived, statusMoved, managerMoved, workspaceMoved, reassigned } = changed;
   yield* archivedWithTaskLetGo(reach, archived);
 
   if (threadsMoved(changed)) {
     yield* refreshTaskThreadsAfterResponse(task.id, [reassigned?.from ?? null]);
   }
 
-  if (managerMoved) yield* refreshTaskAgentsLiveActivitiesAfterResponse(task.id);
+  if (managerMoved || workspaceMoved) yield* refreshTaskAgentsLiveActivitiesAfterResponse(task.id);
 
   if (statusMoved && task.status === TASK_STATUS.IN_PROGRESS) {
     yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.TASK, task.id);

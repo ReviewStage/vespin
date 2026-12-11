@@ -333,6 +333,24 @@ const findOwnActivities = SqlSchema.findAll({
     ),
 });
 
+const pullOwnRefreshDue = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, dueAt: Schema.Date }),
+  Result: ClaimedRowSchema,
+  execute: ({ userId, dueAt }) =>
+    Database.use((db) =>
+      db
+        .update(liveActivity)
+        .set({ refreshDueAt: dueAt })
+        .where(
+          and(
+            inArray(liveActivity.pushDeviceId, ownPhones(userId)),
+            or(isNull(liveActivity.refreshDueAt), gt(liveActivity.refreshDueAt, dueAt)),
+          ),
+        )
+        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
+    ),
+});
+
 const updateOwnRefreshDue = SqlSchema.findAll({
   Request: Schema.Struct({
     ...OwnRowSchema.fields,
@@ -696,6 +714,13 @@ export function recordLiveActivityRefreshDue(
     updateOwnRefreshDue({ userId, pushDeviceId, ...due }),
     (rows) => rows.length > 0,
   );
+}
+
+export function pullLiveActivityRefreshDue(
+  userId: string,
+  dueAt: Date,
+): LiveActivityEffect<boolean> {
+  return Effect.map(pullOwnRefreshDue({ userId, dueAt }), (rows) => rows.length > 0);
 }
 
 export function listOverdueLiveActivityMembers(
