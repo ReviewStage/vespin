@@ -480,6 +480,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   later: { list: MEMBER_ONLY, put: MEMBER_ONLY, change: MEMBER_ONLY, remove: MEMBER_ONLY },
+  sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: {
     list: NOT_YET_BUILT,

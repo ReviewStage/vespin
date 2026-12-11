@@ -24,13 +24,13 @@ import {
   Time,
   useConfirmDialog,
 } from "@repo/ui";
+import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import {
   DRAFT_PLACE,
   holdsPicks,
@@ -40,9 +40,15 @@ import {
 } from "../composer-drafts.js";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { useMessageActions } from "../tasks/chat-message-actions.js";
 import { EarlierFold } from "../tasks/earlier-fold.js";
-import { ChatThreadMessage, FEED_WRITER, type FeedWriter } from "../tasks/feed-message.js";
+import {
+  ChatThreadMessage,
+  FEED_WRITER,
+  type FeedWriter,
+  usePersonParts,
+} from "../tasks/feed-message.js";
 import { useReader } from "../tasks/inbox-message.js";
 import { useManagerChatReads } from "../tasks/manager-chat-reads.js";
 import { PlaceMark } from "../tasks/place-mark.js";
@@ -165,12 +171,12 @@ function useAgentPlace(agentId: string, title: string | null) {
 
 function useMe() {
   const { readerId } = useMemberDirectory();
-  const me = useReader(readerId);
+  const accountId = useSignedInAccountId();
+  const userId = readerId ?? accountId;
+  const me = useReader(userId);
+  const name = me.kind === ACTOR_KIND.PERSON ? me.name : "";
 
-  return {
-    avatar: <ActorRef actor={me} size={ACTOR_SIZE.CARD} faceOnly />,
-    name: <ActorRef actor={me} nameOnly byName />,
-  };
+  return usePersonParts(userId === undefined ? undefined : { userId, name }, undefined);
 }
 
 function PlaceGlyph({ agentId, name }: { agentId: string; name: string }): ReactNode {
