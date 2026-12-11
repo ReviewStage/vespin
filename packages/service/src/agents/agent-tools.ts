@@ -42,6 +42,7 @@ import {
   type AgentPermissionMode,
   agentPermissionModeSchema,
 } from "@repo/features/agent-approval-wire";
+import { folderFallbackWords } from "@repo/features/agent-notice-words";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
@@ -2546,10 +2547,17 @@ export function runStartAgent(
         return agentToolRejected(startFromRefusalWords(refusal, from));
       }
 
+      const { agent, folderFallback } = started.success;
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(started.success.agent, yield* offeredModels, ownTask),
-        ...earlierContinuations(landing?.success.continuedBy, started.success.agent.id),
+        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        ...earlierContinuations(landing?.success.continuedBy, agent.id),
+        ...(folderFallback === undefined
+          ? undefined
+          : {
+              notice: folderFallbackWords({ ownerId: agent.userId, ...folderFallback }, userId),
+            }),
       };
     }),
   );

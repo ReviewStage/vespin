@@ -10,7 +10,7 @@ import {
   goalRuns,
   readGoal,
 } from "@repo/features/agent-goal-model";
-import { movedTo } from "@repo/features/agent-notice-words";
+import { folderFallbackWords, movedTo } from "@repo/features/agent-notice-words";
 import {
   AGENT_PART,
   type AgentPart,
@@ -166,6 +166,7 @@ import {
   ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
+  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
@@ -209,7 +210,7 @@ import {
   type SuggestedBy,
   type WireValue,
 } from "@repo/wire";
-import type { AgentMovedMark } from "@repo/wire/ui-messages";
+import type { AgentMovedMark, FolderFallbackNotice } from "@repo/wire/ui-messages";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { WebhookIcon, ZapIcon } from "lucide-react";
 import {
@@ -416,6 +417,7 @@ import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
+import { useReaderId } from "./workspace-machines.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
@@ -1113,6 +1115,12 @@ function AgentMovedLine({ mark }: { mark: AgentMovedMark }): React.JSX.Element {
   return <MovedLine to={movedTo(mark, thisMac)} />;
 }
 
+function AgentFolderFallbackLine({ notice }: { notice: FolderFallbackNotice }): React.JSX.Element {
+  const readerId = useReaderId();
+
+  return <FolderFallbackLine words={folderFallbackWords(notice, readerId)} />;
+}
+
 function AgentPartView({
   part,
   delegation,
@@ -1137,6 +1145,8 @@ function AgentPartView({
       return <AgentMovedLine mark={part.mark} />;
     case AGENT_PART.GOAL:
       return <GoalNoticeView notice={part.notice} />;
+    case AGENT_PART.FOLDER_FALLBACK:
+      return <AgentFolderFallbackLine notice={part.notice} />;
     case AGENT_PART.TEXT:
       return (
         <div {...{ [REPLY_SCOPE]: "" }}>

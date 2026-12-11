@@ -55,6 +55,8 @@ import {
   COMPACTED_PART,
   CONNECTION_LOST_PART,
   type ConnectionLostNotice,
+  FOLDER_FALLBACK_PART,
+  type FolderFallbackNotice,
   GOAL_PART,
   isSettledToolPartState,
   isStoredToolPart,
@@ -475,6 +477,10 @@ export interface StoreWriter {
   ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
   markSessionCleared(
     target: ConversationTarget,
+  ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
+  markFolderFallback(
+    target: ConversationTarget,
+    notice: FolderFallbackNotice,
   ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
 }
 
@@ -1646,6 +1652,24 @@ const sessionCleared = /* @__PURE__ */ Effect.fnUntraced(function* (
       role: MESSAGE_ROLE.ASSISTANT,
       metadata: MODEL_AUTHORED,
       parts: [{ type: SESSION_CLEARED_PART, data: { at: context.now.getTime() } }],
+    },
+    finishedAt: context.now,
+  });
+});
+
+const folderFallback = /* @__PURE__ */ Effect.fnUntraced(function* (
+  context: WriterContext,
+  notice: FolderFallbackNotice,
+): Effect.fn.Return<void, StoreFailure, DatabaseServices> {
+  const id = randomUUID();
+  yield* insertMessage(context, {
+    clientId: id,
+    turnId: undefined,
+    message: {
+      id,
+      role: MESSAGE_ROLE.ASSISTANT,
+      metadata: MODEL_AUTHORED,
+      parts: [{ type: FOLDER_FALLBACK_PART, data: notice }],
     },
     finishedAt: context.now,
   });
@@ -3029,6 +3053,10 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       ),
     markSessionCleared: (target) =>
       underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
+    markFolderFallback: (target, notice) =>
+      underConversation(target, (context) =>
+        Effect.map(folderFallback(context, notice), Result.succeed),
+      ),
   };
 
   return Effect.flatMap(toolsRefusingUnknownOutcome(tools), (refusing) =>

@@ -97,7 +97,7 @@ function useMachine(machineId: string | undefined, slug: string): MachineRead {
   };
 }
 
-function useReaderId(): string | undefined {
+export function useReaderId(): string | undefined {
   const directory = useMemberDirectory();
   const account = useAppStateSlice(selectAccount);
 
