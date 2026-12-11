@@ -12,6 +12,7 @@ import {
 import {
   claimSlackThreadChatRoot,
   recordSlackAgentThread,
+  recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -85,6 +86,8 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
+const SLACK_REPLY_LINK = "https://acme.slack.com/archives/C0001/p1764000000000300";
+
 const slackLineOf = (userId: string, agentId: string, seq: number) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -99,7 +102,11 @@ const slackLineOf = (userId: string, agentId: string, seq: number) =>
         clientId: randomUUID(),
         role: MESSAGE_ROLE.USER,
         parts: [],
-        metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "Seen it, thanks" },
+        metadata: {
+          channel: MESSAGE_CHANNEL.SLACK,
+          words: "Seen it, thanks",
+          url: SLACK_REPLY_LINK,
+        },
         placedAt: SENT_AT,
       })
       .returning({ id: messages.id });
@@ -457,7 +464,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message, a top-level line from Slack included",
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message, a top-level line from Slack included, and links each reply in Slack to that very message",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -465,6 +472,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const agentId = yield* openManager(owner, workspace);
         const mirrored = yield* say(owner, agentId, "Posted in Slack");
         const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
+        const unposted = yield* say(owner, agentId, "Not posted", mirrored.id);
         const slackLine = yield* slackLineOf(owner, agentId, 1);
         const fromSlack = yield* say(owner, agentId, "Seen it", mirrored.id, FUNNEL, slackLine);
         const reactedLine = yield* slackLineOf(owner, agentId, 2);
@@ -493,6 +501,16 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         });
 
         yield* claimSlackThreadChatRoot({ ...thread, root: mirrored.id });
+
+        yield* recordSlackChatMessage({
+          agentId,
+          chatId: reply.id,
+          organizationId: workspace,
+          channelId: "C0001",
+          ts: "1764000000.000200",
+          managerApp: false,
+          direct: false,
+        });
 
         const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
@@ -524,17 +542,35 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         assert.deepEqual(
           [
             opened.root?.slackMirrored,
-            opened.messages.map(({ id, slackMirrored, slackWritten }) => ({
+            opened.messages.map(({ id, slackMirrored, slackWritten, slackMessageUrl }) => ({
               id,
               slackMirrored,
               slackWritten,
+              slackMessageUrl,
             })),
           ],
           [
             true,
             [
-              { id: fromSlack.id, slackMirrored: undefined, slackWritten: true },
-              { id: reply.id, slackMirrored: undefined, slackWritten: undefined },
+              {
+                id: fromSlack.id,
+                slackMirrored: undefined,
+                slackWritten: true,
+                slackMessageUrl: SLACK_REPLY_LINK,
+              },
+              {
+                id: unposted.id,
+                slackMirrored: undefined,
+                slackWritten: undefined,
+                slackMessageUrl: undefined,
+              },
+              {
+                id: reply.id,
+                slackMirrored: undefined,
+                slackWritten: undefined,
+                slackMessageUrl:
+                  "https://slack.com/archives/C0001/p1764000000000200?thread_ts=1764000000.000100&cid=C0001",
+              },
             ],
           ],
         );

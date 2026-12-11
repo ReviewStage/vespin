@@ -86,14 +86,18 @@ import {
   type SelfUpload,
 } from "./agent-machine.js";
 import type { SandboxUpload } from "./sandbox-upload.js";
+import { fetchesMissed, fileFetches } from "./stored-file-fetch.js";
 
 const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  RESTORE_WAIT: Duration.minutes(2),
+  RESTORE_WAIT: Duration.millis(
+    DEVICE_AGENT_BOUNDS.RESTORE_MS + DEVICE_AGENT_BOUNDS.RESTORE_CLAIM_MS,
+  ),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
+  FETCH_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS + 10_000),
 } as const;
 
 export interface DeviceMachineService extends AgentMachineService {
@@ -248,6 +252,7 @@ function deviceMachineOver(
         linesRead: false,
         diskSessions: true,
         permissionModes: device.value.capabilities.includes(DEVICE_CAPABILITY.PERMISSION_MODES),
+        fetchesFiles: device.value.capabilities.includes(DEVICE_CAPABILITY.FETCH_FILE),
       };
 
       return layout;
@@ -490,6 +495,21 @@ function deviceMachineOver(
                 }),
               }),
             { discard: true },
+          ),
+        ),
+      ),
+
+    fetchFiles: (place, files) =>
+      Effect.flatMap(fileFetches(files), (fetches) =>
+        fetchesMissed(fetches, (fetch) =>
+          Effect.map(
+            asked(
+              place.session,
+              DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+              { path: fetch.path, url: fetch.url, mode: fetch.mode, byteCount: fetch.byteCount },
+              MAC_MACHINE.FETCH_WAIT,
+            ),
+            (answer) => answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE && answer.fetched,
           ),
         ),
       ),

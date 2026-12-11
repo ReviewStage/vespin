@@ -448,14 +448,9 @@ const AwaitingRunnerSchema = Schema.Struct({
   turnId: Schema.String,
 });
 
-const QueuedAwaitingSchema = Schema.Struct({
-  ...AwaitingRunnerSchema.fields,
-  leaseUntil: Schema.Date,
-});
-
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
-  Result: QueuedAwaitingSchema,
+  Result: AwaitingRunnerSchema,
   execute: ({ before, at, limit }) =>
     Database.use((db) =>
       db
@@ -463,7 +458,6 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
-          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -589,7 +583,11 @@ const holdRunning = SqlSchema.findAll({
 });
 
 const holdQueued = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    until: Schema.Date,
+    pickupWithinMs: Schema.Number,
+  }),
   Result: IdSchema,
   execute: (row) =>
     Database.use((db) =>
@@ -597,7 +595,7 @@ const holdQueued = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
-          leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PICKUP_MS),
+          leaseUntil: new Date(row.until.getTime() + row.pickupWithinMs),
         })
         .where(
           and(
@@ -613,11 +611,6 @@ const holdQueued = SqlSchema.findAll({
 const WaitedTurnSchema = Schema.Struct({
   ...AwaitingRunnerSchema.fields,
   status: TurnStatusSchema,
-});
-
-const ReleasedTurnSchema = Schema.Struct({
-  ...WaitedTurnSchema.fields,
-  waitedUntil: Schema.Date,
 });
 
 const WAITING_STATUSES = [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED];
@@ -703,47 +696,6 @@ const pushQueued = SqlSchema.void({
           ),
         ),
     ),
-});
-
-const releaseWaited = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: ReleasedTurnSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) => {
-      const waited = db.$with("waited").as(
-        db
-          .select({
-            id: turns.id,
-            waitedUntil: sql<Date>`${turns.waitsUntil}`
-              .mapWith(turns.waitsUntil)
-              .as("waited_until"),
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-              isNull(turns.cancelRequestedAt),
-              lte(turns.waitsUntil, at),
-            ),
-          )
-          .orderBy(asc(turns.waitsUntil), asc(turns.id))
-          .limit(limit),
-      );
-
-      return db
-        .with(waited)
-        .update(turns)
-        .set({ waitsUntil: null })
-        .from(waited)
-        .where(eq(turns.id, waited.id))
-        .returning({
-          userId: turns.userId,
-          conversationId: turns.conversationId,
-          turnId: turns.id,
-          status: turns.status,
-          waitedUntil: waited.waitedUntil,
-        });
-    }),
 });
 
 const releasePlanWaits = SqlSchema.findAll({
@@ -841,34 +793,6 @@ const LapsedAgentSchema = Schema.Struct({
   conversationId: Schema.String,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
-});
-
-const findLapsedAgents = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: LapsedAgentSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: agentTable.id,
-          userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
-          machine: agentTable.machine,
-          deviceId: agentTable.deviceId,
-        })
-        .from(turns)
-        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
-        .where(lapsedAt(at))
-        .groupBy(
-          agentTable.id,
-          agentTable.userId,
-          agentTable.conversationId,
-          agentTable.machine,
-          agentTable.deviceId,
-        )
-        .orderBy(sql`random()`)
-        .limit(limit),
-    ),
 });
 
 const AGENT_OF_TURN_COLUMNS = {
@@ -1281,7 +1205,7 @@ export function turnStatusOf(
   );
 }
 
-export type AwaitingRunner = typeof QueuedAwaitingSchema.Type;
+export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
 
 export function turnsAwaitingRunner(
   before: Date,
@@ -1334,9 +1258,11 @@ export function holdTurn(
 export function holdQueuedTurns(
   target: TurnTarget,
   until: Date,
+  pickupWithinMs: number,
 ): TurnStateEffect<readonly string[]> {
-  return Effect.flatMap(holdQueued({ conversationId: target.conversationId, until }), (held) =>
-    waitsArmed(held, until),
+  return Effect.flatMap(
+    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs }),
+    (held) => waitsArmed(held, until),
   );
 }
 
@@ -1345,13 +1271,6 @@ export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffe
 }
 
 export type WaitedTurn = typeof WaitedTurnSchema.Type;
-
-export function releaseWaitedTurns(
-  at: Date,
-  limit: number,
-): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
-  return releaseWaited({ at, limit });
-}
 
 export function waitedTurnOf(
   turnId: string,
@@ -1453,8 +1372,4 @@ export function overdueTurnDeadlines(
   );
 }
 
-export type LapsedAgent = typeof LapsedAgentSchema.Type;
-
-export function lapsedAgents(at: Date, limit: number): TurnStateEffect<readonly LapsedAgent[]> {
-  return findLapsedAgents({ at, limit });
-}
+type LapsedAgent = typeof LapsedAgentSchema.Type;

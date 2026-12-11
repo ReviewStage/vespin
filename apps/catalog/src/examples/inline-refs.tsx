@@ -13,6 +13,7 @@ import {
   INLINE_REF_TONE,
   InlineRef,
   InlineRefFitScope,
+  InlineRefStillScope,
   SubjectLine,
   TEXT_VARIANT,
   Text,
@@ -224,6 +225,19 @@ function InlineRefs(): React.JSX.Element {
             </Text>
           </div>
         </InlineRefFitScope>
+      </CatalogSection>
+      <CatalogSection id="inline-ref-still" title="Inside another press">
+        <InlineRefStillScope>
+          <Text>
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<UserIcon />}
+              label="Grace Hopper"
+              onPress={press}
+            />{" "}
+            what should the expired invite page say?
+          </Text>
+        </InlineRefStillScope>
       </CatalogSection>
       <CatalogSection id="inline-ref-subject" title="The subject of a line">
         <div className="catalog-column">

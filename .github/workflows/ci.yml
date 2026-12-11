@@ -14,7 +14,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  select-jobs:
+    name: Turnstile Select plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TURNSTILE_SELECT_URL: https://select.withturnstile.com
+      APPLY_PLAN: "false"
+    outputs:
+      apply: ${{ steps.plan.outputs.apply }}
+      portable: ${{ steps.plan.outputs.portable }}
+      tests: ${{ steps.plan.outputs.tests }}
+      postgres: ${{ steps.plan.outputs.postgres }}
+      agent_image: ${{ steps.plan.outputs.agent_image }}
+      agent_image_host: ${{ steps.plan.outputs.agent_image_host }}
+      slices: ${{ steps.plan.outputs.slices }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter vespin
+      - id: plan
+        name: Ask Turnstile Select which jobs and test slices this change can affect
+        run: |
+          plan=$(pnpm exec tu-select-js jobs) || plan=
+          printf '%s\n' "$plan"
+          slices='{}'
+          while IFS=$'\t' read -r slice task; do
+            run=$(pnpm exec tu-select-js slice --turbo-filter "$task" | sed -n 's/^run_tests=//p') || run=
+            slices=$(jq -c --arg slice "$slice" --argjson run "$(test "$run" = false && echo false || echo true)" '.[$slice] = $run' <<< "$slices")
+          done < <(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { parse } from "yaml"; for (const { slice, task } of parse(readFileSync(".github/workflows/ci.yml", "utf8")).jobs.tests.strategy.matrix.include) console.log(`${slice}\t${task}`);')
+          echo "Test slices: $slices"
+          if [ "$APPLY_PLAN" != true ]; then
+            echo "Report-only: every job and test slice runs"
+            plan=
+            slices='{}'
+          fi
+          echo "apply=$APPLY_PLAN" >> "$GITHUB_OUTPUT"
+          for job in portable tests postgres agent-image agent-image-host; do
+            value=$(sed -n "s/^run_$job=//p" <<< "$plan")
+            echo "${job//-/_}=$(test "$value" = false && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          done
+          echo "slices=$slices" >> "$GITHUB_OUTPUT"
+
   portable:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.portable != 'false' }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -39,6 +91,8 @@ jobs:
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   tests:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.tests != 'false' }}
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -47,6 +101,7 @@ jobs:
       id-token: write
     env:
       TURNSTILE_SELECT_URL: https://select.withturnstile.com
+      TURNSTILE_SELECT_SHARD: ${{ strategy.job-index }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,14 +129,28 @@ jobs:
           - slice: the rest
             task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
     steps:
+      - id: slice
+        name: Read this slice's plan
+        run: echo "run=$(jq -r --arg slice "$SLICE" '(type == "object" and .[$slice] == false) | not' <<< "${SLICES:-null}" || echo true)" >> "$GITHUB_OUTPUT"
+        env:
+          SLICE: ${{ matrix.slice }}
+          SLICES: ${{ needs.select-jobs.outputs.slices }}
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.slice.outputs.run != 'false'
       - uses: ./.github/actions/setup
-      - run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
+        if: steps.slice.outputs.run != 'false'
+      - name: Keep test runs that skip tests out of the Turborepo cache
+        if: needs.select-jobs.outputs.apply == 'true' && steps.slice.outputs.run != 'false'
+        run: pnpm exec tu-select-js turbo-prep
+      - if: steps.slice.outputs.run != 'false'
+        run: node scripts/turbo.mjs run --concurrency=1 ${{ matrix.task }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   postgres:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.postgres != 'false' }}
     name: Postgres migrations and store
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -134,7 +203,8 @@ jobs:
 
   agent-image:
     name: Agent image
-    if: ${{ github.event_name != 'pull_request' }}
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.agent_image != 'false' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -211,6 +281,8 @@ jobs:
           DIGEST: ${{ steps.optimized.outputs.digest }}
 
   agent-image-host:
+    needs: [select-jobs]
+    if: ${{ !cancelled() && needs.select-jobs.outputs.agent_image_host != 'false' }}
     name: Agent image (host, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45

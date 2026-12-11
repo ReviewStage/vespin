@@ -15,7 +15,12 @@ import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { INLINE_REF_FIT, type InlineRefFit, useInlineRefFit } from "./inline-ref-fit.js";
+import {
+  INLINE_REF_FIT,
+  type InlineRefFit,
+  useInlineRefFit,
+  useInlineRefStill,
+} from "./inline-ref-fit.js";
 
 export const INLINE_REF_LOOK = {
   LINK: "link",
@@ -279,7 +284,7 @@ function InlineRefRoot({
   state,
   heard,
   gone = false,
-  onPress,
+  onPress: ownPress,
   pressLabel,
   linkHref,
   leaves = false,
@@ -290,6 +295,7 @@ function InlineRefRoot({
   DataAttributes & {
     carded: boolean;
   }): React.JSX.Element {
+  const onPress = useInlineRefStill() ? undefined : ownPress;
   const linkAddress = useLinkAddress(linkHref);
   const scoped = useInlineRefFit(ownFit);
   const fit = name === INLINE_REF_NAME.WHOLE ? INLINE_REF_FIT.LINE : scoped;

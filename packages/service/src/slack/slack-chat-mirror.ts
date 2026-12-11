@@ -13,12 +13,13 @@ import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
-import { agentLink } from "../agents/written-mentions.js";
+import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
 import {
@@ -66,8 +67,9 @@ const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
 export type ChatReplyAuthor =
   | {
       readonly member: string;
+      readonly messageId?: string | undefined;
       readonly attachments?: readonly AgentAttachment[];
-      readonly answer?: { readonly chatId: string; readonly blocks: readonly SlackBlock[] };
+      readonly answer?: readonly SlackBlock[];
     }
   | {
       readonly manager: true;
@@ -255,9 +257,11 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function managerLink(manager: Agent) {
-  return agentLink(manager.userId, manager.organizationId, manager.id).pipe(
-    Effect.map((link): string | undefined => link),
+function chatMessageLink(manager: Agent, messageId: string) {
+  return workspaceStepOf(manager.userId, manager.organizationId).pipe(
+    Effect.map((step): string | undefined =>
+      linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId }, step),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
@@ -283,11 +287,16 @@ function chatReplyContent(
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : slackControlsPlain(text);
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
-    const link = "manager" in author && !direct ? yield* managerLink(manager) : undefined;
+
+    const link =
+      "manager" in author && !direct
+        ? yield* chatMessageLink(manager, author.messageId)
+        : undefined;
+
     const mirrored = mirroredAttachments(author);
     const mark = drawn.edited ? [slackEditedBlock()] : [];
     const uploads = uploadsOf(mirrored);
-    const lead = "member" in author ? (author.answer?.blocks ?? []) : [];
+    const lead = "member" in author ? (author.answer ?? []) : [];
 
     const asked =
       "manager" in author
@@ -385,22 +394,19 @@ export function postChatReplyToSlack(
     );
 
     const posted = yield* bot.reply(channelId, threadTs, content);
-    const recorded = "manager" in author ? author.messageId : author.answer?.chatId;
 
-    if (Option.isSome(posted) && recorded !== undefined) {
+    if (Option.isSome(posted) && author.messageId !== undefined) {
       yield* recordSlackChatMessage({
         agentId: manager.id,
-        chatId: recorded,
+        chatId: author.messageId,
         organizationId,
         channelId: posted.value.channel,
         ts: posted.value.ts,
         managerApp: bot.managerApp,
         direct: false,
       }).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
-    }
 
-    if (Option.isSome(posted) && "manager" in author) {
-      if (yield* chatAskSettled(manager, author.messageId)) {
+      if ("manager" in author && (yield* chatAskSettled(manager, author.messageId))) {
         yield* updateChatReplyInSlack(manager, author.messageId, text, AS_POSTED);
       }
     }
@@ -485,7 +491,8 @@ export function postChatAnswerToSlack(
 
     yield* postChatReplyToSlack(manager.value, threadRoot, text, {
       member: authorName,
-      answer: { chatId, blocks },
+      messageId: chatId,
+      answer: blocks,
     }).pipe(Effect.provideService(SlackBot, slack.value));
   }).pipe(
     Effect.tapError(logStoreFailure),
@@ -521,7 +528,7 @@ export function editChatAnswerInSlack(
         organizationId,
         manager.value,
         text,
-        { member: authorName, answer: { chatId, blocks } },
+        { member: authorName, messageId: chatId, answer: blocks },
         false,
         { edited: true },
       );

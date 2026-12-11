@@ -22,11 +22,11 @@ import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/descriptio
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
+  HOME_RUN,
   type HomeGroups,
+  type HomeRun,
   homeGroups,
   UNREAD_HEAD,
-  UNREAD_RUN,
-  type UnreadRun,
 } from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import {
@@ -244,7 +244,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAgentPinned } from "../agents/agent-pins-drawn.js";
+import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
 import { useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
@@ -1297,7 +1297,7 @@ function UnreadSection({
   listing,
   hold,
 }: {
-  readonly unread: readonly UnreadRun<ListedAgent>[];
+  readonly unread: readonly HomeRun<ListedAgent>[];
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
@@ -1306,7 +1306,7 @@ function UnreadSection({
 
   const markAllRead = () => {
     for (const run of unread) {
-      if (run.kind === UNREAD_RUN.MANAGER) markManagerRead(run.agent.id);
+      if (run.kind === HOME_RUN.MANAGER) markManagerRead(run.agent.id);
       else {
         for (const { task } of run.rows) {
           if (listing.lookOf(task).unread) listing.markRead(task.id, false);
@@ -1316,7 +1316,7 @@ function UnreadSection({
   };
 
   const count = unread.reduce(
-    (sum, run) => sum + (run.kind === UNREAD_RUN.MANAGER ? 1 : run.rows.length),
+    (sum, run) => sum + (run.kind === HOME_RUN.MANAGER ? 1 : run.rows.length),
     0,
   );
 
@@ -1342,7 +1342,7 @@ function UnreadSection({
       ]}
     >
       {unread.map((run, at) =>
-        run.kind === UNREAD_RUN.MANAGER ? (
+        run.kind === HOME_RUN.MANAGER ? (
           <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
         ) : (
           <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
@@ -1445,10 +1445,12 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
   const home = useHomeStands();
+  const pins = useDrawnAgentPins();
 
   return useMemo(
-    () => (home ? homeGroups({ tree, managers }) : { unread: [], tree, managers }),
-    [home, tree, managers],
+    () =>
+      home ? homeGroups({ tree, managers, pins }) : { unread: [], pinned: [], tree, managers },
+    [home, tree, managers, pins],
   );
 }
 
@@ -1465,19 +1467,19 @@ function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly stri
 
 function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
+    run.kind === HOME_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
   );
 }
 
 function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === UNREAD_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
   );
 }
 
 function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
   return [
-    ...home.unread.flatMap((run) => (run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : [])),
+    ...home.unread.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent.id] : [])),
     ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
   ];
 }

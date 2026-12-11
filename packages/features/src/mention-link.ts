@@ -1320,8 +1320,26 @@ export function withoutMemberLinks(text: string): string {
   return out + text.slice(at);
 }
 
-export function linkLabels(words: string): string {
-  let said = "";
+export const LINK_PIECE = {
+  WORDS: "words",
+  LINK: "link",
+} as const;
+
+export type LinkPiece =
+  | { readonly kind: typeof LINK_PIECE.WORDS; readonly words: string }
+  | {
+      readonly kind: typeof LINK_PIECE.LINK;
+      readonly label: string;
+      readonly target: string;
+      readonly name: string;
+    };
+
+function wordsPiece(words: string): readonly LinkPiece[] {
+  return words === "" ? [] : [{ kind: LINK_PIECE.WORDS, words }];
+}
+
+export function linkPieces(words: string): readonly LinkPiece[] {
+  const pieces: LinkPiece[] = [];
   let from = 0;
   let open: number | undefined;
 
@@ -1338,8 +1356,21 @@ export function linkLabels(words: string): string {
         const label = readLabel(words.slice(open + 1, at));
         const mark = open - 1;
         const picture = mark >= from && words[mark] === "!" && !escapedAt(words, mark);
-        const name = picture ? label : (linkMention(label, link.target, null)?.name ?? label);
-        said += words.slice(from, picture ? mark : open) + name;
+        pieces.push(...wordsPiece(words.slice(from, picture ? mark : open)));
+
+        pieces.push(
+          ...(picture
+            ? wordsPiece(label)
+            : [
+                {
+                  kind: LINK_PIECE.LINK,
+                  label,
+                  target: link.target,
+                  name: linkMention(label, link.target, null)?.name ?? label,
+                } as const,
+              ]),
+        );
+
         from = link.end + 1;
         at = link.end;
       } else if (link !== undefined) {
@@ -1350,5 +1381,11 @@ export function linkLabels(words: string): string {
     }
   }
 
-  return said + words.slice(from);
+  return [...pieces, ...wordsPiece(words.slice(from))];
+}
+
+export function linkLabels(words: string): string {
+  return linkPieces(words)
+    .map((piece) => (piece.kind === LINK_PIECE.WORDS ? piece.words : piece.name))
+    .join("");
 }

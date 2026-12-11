@@ -24,3 +24,13 @@ export function InlineRefFitScope({
 }): React.JSX.Element {
   return <InlineRefFitContext value={fit}>{children}</InlineRefFitContext>;
 }
+
+const InlineRefStillContext = createContext(false);
+
+export function useInlineRefStill(): boolean {
+  return useContext(InlineRefStillContext);
+}
+
+export function InlineRefStillScope({ children }: { children: ReactNode }): React.JSX.Element {
+  return <InlineRefStillContext value={true}>{children}</InlineRefStillContext>;
+}

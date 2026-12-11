@@ -102,6 +102,7 @@
     "effect": "catalog:",
     "hast-util-from-html": "2.1.0",
     "lucide-react": "catalog:",
+    "mdast-util-newline-to-break": "2.0.0",
     "pdfjs-dist": "6.5.438",
     "react": "catalog:",
     "react-dom": "catalog:",

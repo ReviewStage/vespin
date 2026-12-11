@@ -16,9 +16,10 @@ import {
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
@@ -258,6 +259,74 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
             args: { path, ...presigned },
           });
           yield* Fiber.join(uploading);
+        }),
+    );
+
+    it.effect(
+      "a Mac whose host fetches files is handed a stored file's presigned address to fetch itself, and one whose host does not is laid out to read it back as before",
+      () =>
+        Effect.gen(function* () {
+          const { userId, deviceId, session, agent } = yield* openLocalAgent();
+          const machine = yield* deviceMachine;
+          const path = "/Users/dev/.vespin/attachments/line/0-recording.mp4";
+
+          const file = {
+            path,
+            mode: 0o600,
+            blobKey: "attachments/recording",
+            byteCount: 5_000_000,
+          };
+
+          const before = (yield* machine.layout(agent)).fetchesFiles;
+
+          yield* registerDevice(userId, {
+            id: deviceId,
+            name: "Studio",
+            ...DEVICE_LAYOUT,
+            capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.FETCH_FILE],
+          });
+          const after = (yield* machine.layout(agent)).fetchesFiles;
+          const place = Option.getOrUndefined(yield* machine.findPlace(userId, session));
+          assert.ok(place?.running !== undefined, "a local agent's place always stands");
+
+          const fetching = yield* Effect.forkChild(machine.fetchFiles(place.running, [file]));
+
+          const asked = yield* hostAnswered(userId, deviceId, {
+            kind: DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+            fetched: true,
+          });
+
+          yield* Fiber.join(fetching);
+
+          const { url, ...rest } = Schema.decodeUnknownSync(
+            Schema.Struct({
+              path: Schema.String,
+              mode: Schema.Int,
+              byteCount: Schema.Int,
+              url: Schema.String,
+            }),
+          )(asked.args);
+
+          const address = new URL(url);
+
+          assert.deepEqual(
+            [
+              before,
+              after,
+              asked.kind,
+              rest,
+              address.pathname,
+              address.searchParams.get("operation"),
+            ],
+            [
+              false,
+              true,
+              DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+              { path, mode: 0o600, byteCount: 5_000_000 },
+              `/${file.blobKey}`,
+              BLOB_STORE_OPERATION.PRESIGN_GET,
+            ],
+          );
         }),
     );
   },

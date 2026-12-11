@@ -20,7 +20,9 @@ import {
   taskNamesOf,
   unarchiveAgentFrom,
 } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { type LineFileRead, lineRead } from "@repo/database/models/attached-file-parts";
+import { readConversationStoredFile } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageOfLine,
@@ -28,7 +30,7 @@ import {
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { readTaskDescription } from "@repo/database/models/task-store";
-import { releaseWaitedTurns, type WaitedTurn } from "@repo/database/models/turn-state";
+import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -46,7 +48,8 @@ import {
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { runsGoal } from "@repo/features/agent-goal-model";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
@@ -66,7 +69,6 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
@@ -97,12 +99,12 @@ import {
   routedSessions,
 } from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
-import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
+import { TURN_PUBLISH, turnPublished } from "./turn-delivery.js";
 
 export interface SteerLine {
   readonly text: string;
   readonly clientKey: string;
-  readonly attachments?: readonly AgentAttachment[] | undefined;
+  readonly attachments?: readonly HandedFile[] | undefined;
   readonly sender: LineSender;
   readonly metadata?: AwaitingLineMetadata | undefined;
   readonly serverWords?: string | undefined;
@@ -709,6 +711,15 @@ const handedFileOf = (conversationId: string, file: LineFileRead) =>
     if (file.data !== undefined) return [{ name, mediaType, data: file.data, kept }];
 
     if (kept === undefined || !("id" in kept)) return [];
+
+    if (isPlayedType(mediaType)) {
+      const stored = yield* readConversationStoredFile(conversationId, kept.id);
+
+      return Option.isNone(stored)
+        ? []
+        : [{ name, mediaType, data: "", kept, stored: stored.value }];
+    }
+
     const picture = yield* readConversationPictureBytes(conversationId, kept.id);
 
     return Option.isNone(picture)
@@ -789,33 +800,14 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   return true;
 });
 
-const WAITED_TURNS = { RESUME_LIMIT: 100 } as const;
-
-export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurns")(function* (
-  now: number,
-  late?: LateCatches,
-) {
-  const released = yield* releaseWaitedTurns(new Date(now), WAITED_TURNS.RESUME_LIMIT);
-  late?.add(
-    lateAmong(
-      released.map((turn) => turn.waitedUntil.getTime()),
-      yield* Clock.currentTimeMillis,
-    ),
-  );
-  yield* handWaitedTurnsOn(released);
-
-  return released.length;
-});
-
 export const handWaitedTurnsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   released: readonly WaitedTurn[],
 ) {
-  const queue = yield* TurnQueue;
   yield* Effect.forEach(
     released,
     (turn) =>
       turn.status === TURN_STATUS.QUEUED
-        ? queue.publish(turn, TURN_PUBLISH.UNKEYED)
+        ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
         : afterResponse(
             "a waited turn's retry",
             turnRetried(turn).pipe(

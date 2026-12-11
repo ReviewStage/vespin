@@ -27,6 +27,7 @@ import {
   inboxMessageSchema,
   inboxPictureSideSchema,
   inboxReadAskSchema,
+  inboxSlackAuthorSchema,
   inboxThreadOrder,
   standingAsk,
 } from "./inbox-wire.js";
@@ -243,6 +244,7 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   addresseeId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   addresseeName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  slackAuthor: EffectSchema.optionalKey(EffectSchema.NullOr(inboxSlackAuthorSchema)),
   createdAt: countedNumber,
 });
 
@@ -368,6 +370,9 @@ function inboxMessageOfLiveRow(
     ...(row.userId === null || row.name === null
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
+    ...(row.slackAuthor === undefined || row.slackAuthor === null
+      ? undefined
+      : { slackAuthor: row.slackAuthor }),
     text: row.text,
     ...(files.length === 0 ? undefined : { files }),
     ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, item) }),

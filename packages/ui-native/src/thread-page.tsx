@@ -793,6 +793,7 @@ export function MessageBody({
           <Markdown
             look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
+            quoteLines
             repository={drawing.repository}
             githubWords={drawing.githubWords}
             onOpenLink={drawing.onOpenLink}

@@ -1,5 +1,4 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
@@ -19,7 +18,8 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
   inboxSandboxPicturePaths,
-  withoutPictures,
+  type PicturesCut,
+  trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
 import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -28,7 +28,7 @@ import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
@@ -177,26 +177,24 @@ function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_I
   return Result.fail(SEND_TO_USER_REFUSAL.UNREADABLE);
 }
 
-const stampedSaid = (managerId: string, answer: WireRecord) =>
-  Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) => stampAgentSaid(managerId, new Date(now))),
-    Effect.tapError(logStoreFailure),
-    Effect.ignore,
-    Effect.as(answer),
-  );
-
 function titleOf(text: string): string {
   const line = (text.split("\n").find((each) => each.trim() !== "") ?? text).replace(/\s+/gu, " ");
 
   return cutLine(line.trim(), INBOX_BOUNDS.MAX_TITLE_CHARS);
 }
 
-function chatWordsOf(text: string): string {
-  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+function chatWordsOf(text: string, cut: ReadonlySet<string>): PicturesCut {
+  return cut.size === 0
+    ? { text, places: new Map() }
+    : trimmedWithoutPictures(text, (destination) => cut.has(destination));
+}
 
-  return read.size === 0
-    ? text
-    : withoutPictures(text, (destination) => read.has(destination)).trim();
+function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
+  const at = places.get(picture.path);
+
+  return at === undefined || !("id" in picture.attachment)
+    ? picture.attachment
+    : { ...picture.attachment, at };
 }
 
 function altsOf(text: string): ReadonlyMap<string, string> {
@@ -459,15 +457,16 @@ export function runSendToUser(
     if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
-    const attachments = pictures.map((each) => each.attachment);
-    const kept = new Set(pictures.map((each) => each.path));
 
-    const words =
+    const cut = chatWordsOf(
+      text,
       asked === undefined
-        ? kept.size === 0
-          ? text
-          : withoutPictures(text, (destination) => kept.has(destination)).trim()
-        : chatWordsOf(text);
+        ? new Set(pictures.map((each) => each.path))
+        : new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]),
+    );
+
+    const attachments = pictures.map((each) => placedAttachment(each, cut.places));
+    const words = cut.text;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
@@ -497,7 +496,7 @@ export function runSendToUser(
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
 
-    if (posted === undefined) return yield* stampedSaid(manager.id, mirrored);
+    if (posted === undefined) return mirrored;
 
     const withAsk: WireRecord =
       posted.status === ACTION_RESULT_STATUS.ACCEPTED
@@ -508,7 +507,7 @@ export function runSendToUser(
           }
         : { ...mirrored, ask_refused: posted.reason };
 
-    return yield* stampedSaid(manager.id, withAsk);
+    return withAsk;
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),

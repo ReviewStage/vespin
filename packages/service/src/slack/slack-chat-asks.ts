@@ -317,10 +317,11 @@ function settledLine(status: InboxAskStatus | undefined): string {
 }
 
 function teammateHeard(teammate: NonNullable<SlackPresser["teammate"]>): HeardFrom {
-  const { name } = teammate.card;
+  const { name, avatar } = teammate.card;
 
   return {
     sender: { kind: MESSAGE_SENDER.SLACK, name },
+    slackAuthor: { name, ...(avatar === undefined ? undefined : { picture: avatar }) },
     lead: `${name} (Slack user \`${teammate.slackUserId}\`), a member of this Slack workspace with no ${PRODUCT_NAME} account, whose work runs as yours, answered this in Slack.`,
   };
 }
