@@ -36,6 +36,7 @@ import {
   type StallWatchMessage,
   stallClockMs,
   stallHeldBy,
+  stallSendsEvent,
 } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
@@ -287,6 +288,8 @@ function reportMainStall(
 
   const native = stall.native;
   const frames = stall.frames ?? [];
+
+  if (!stallSendsEvent(stall, heldBy)) return;
 
   if (
     native === undefined &&
