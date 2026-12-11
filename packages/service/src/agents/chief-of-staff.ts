@@ -1,7 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
+  type Automation,
   createAutomationCommitted,
   updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
@@ -15,6 +17,7 @@ import {
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { readSchedule, SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
@@ -32,6 +35,7 @@ import {
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
+import { APP_SETTING_SCHEMA, WORKING_STYLE, WORKING_STYLE_LABEL } from "@repo/settings";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
@@ -47,17 +51,48 @@ const MAKE_RETRY = {
   FIRST: Duration.millis(100),
 } as const;
 
+const WORKING_STYLE_KEY = APP_SETTING_SCHEMA.workingStyle.field;
+
+const CHECK_IN_INTRO_LINES = [
+  "It's your weekday check-in.",
+  `Look over your tasks and agents (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`): what finished, what is stuck or failed, and what waits on the person you serve.`,
+  "Message them in your chat only when something changed since your last check-in or needs their call. When nothing did, send nothing.",
+] as const;
+
+const CHECK_IN_RANK_LINE = `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`;
+
+const CHECK_IN_LEARNING_LINES = [
+  `Review their working style (\`${AGENT_TOOL.SETTINGS}({ action: "get", key: "${WORKING_STYLE_KEY}" })\`) against answered Approve asks and merged or reverted pull requests from the last two weeks (using your existing tools, such as \`${AGENT_TOOL.LIST_THREADS}\`, \`${AGENT_TOOL.SEARCH_CHAT}\`, and \`${AGENT_TOOL.LIST_TASKS}\`):`,
+  `- Tighten on your own: if a pull request that merged on green was reverted, or the member asked for a fix to something that merged on green, step back one level immediately with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "${WORKING_STYLE_KEY}", value: ... })\` (\`${WORKING_STYLE.AUTONOMOUS}\` → \`${WORKING_STYLE.BALANCED}\`, or \`${WORKING_STYLE.BALANCED}\` → \`${WORKING_STYLE.CHECK_WITH_ME}\`; it applies at once with an Undo card) and say so in one line.`,
+  `- Loosen by confirm card: at ${WORKING_STYLE_LABEL[WORKING_STYLE.CHECK_WITH_ME]} after the last 6 invisible pull requests were approved without changes, offer one confirm card to move to ${WORKING_STYLE_LABEL[WORKING_STYLE.BALANCED]} (\`value: "${WORKING_STYLE.BALANCED}"\`, "merge those on green from now on?"); at ${WORKING_STYLE_LABEL[WORKING_STYLE.BALANCED]} after 6 small visible fixes were approved without changes, offer one confirm card to move to ${WORKING_STYLE_LABEL[WORKING_STYLE.AUTONOMOUS]} (\`value: "${WORKING_STYLE.AUTONOMOUS}"\`). Offer each step once; if dismissed, wait 30 days before offering again (track with \`${AGENT_TOOL.SEARCH_MEMORY}\` and \`${AGENT_TOOL.SAVE_MEMORY}\`).`,
+] as const;
+
 const CHECK_IN = {
   NAME: "Weekday check-in",
   CRON: SCHEDULE_PRESET.WEEKDAYS,
   FALLBACK_ZONE: "UTC",
-  PROMPT: [
-    "It's your weekday check-in.",
-    `Look over your tasks and agents (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`): what finished, what is stuck or failed, and what waits on the person you serve.`,
-    "Message them in your chat only when something changed since your last check-in or needs their call. When nothing did, send nothing.",
-    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`,
-  ].join("\n"),
+  PROMPT: [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE, ...CHECK_IN_LEARNING_LINES].join("\n"),
 } as const;
+
+const PREVIOUS_CHECK_IN_PROMPTS: ReadonlySet<string> = new Set([
+  CHECK_IN_INTRO_LINES.join("\n"),
+  [...CHECK_IN_INTRO_LINES, CHECK_IN_RANK_LINE].join("\n"),
+]);
+
+export function resolvedChiefOfStaffCheckInPrompt(
+  automation: Pick<Automation, "name" | "action">,
+  target: Pick<Agent, "managerRole">,
+): string {
+  if (
+    target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+    automation.name === CHECK_IN.NAME &&
+    PREVIOUS_CHECK_IN_PROMPTS.has(automation.action.prompt.trim())
+  ) {
+    return CHECK_IN.PROMPT;
+  }
+
+  return automation.action.prompt;
+}
 
 function madeOn(
   stored: ModelChoice | undefined,
