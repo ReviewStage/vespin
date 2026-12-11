@@ -346,7 +346,7 @@ function CloudBrowserBar({
         <>
           {children}
           {phone || standing === undefined ? null : (
-            <span className="cloud-browser-standing">
+            <span className="cloud-browser-view-only">
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
                 {standing}
               </Text>
@@ -959,7 +959,7 @@ export function CloudBrowserDraftPane({
         disabled={opening}
       />
       {refused === undefined ? null : (
-        <div className={CLOUD_LIVE_CLASS.REFUSAL}>
+        <div className={CLOUD_LIVE_CLASS.STANDING}>
           <ErrorState
             failure={failureShown({
               surface: FAILURE_SURFACE.BROWSER_OPEN,
