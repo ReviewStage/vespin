@@ -45,7 +45,8 @@ export default function TabsLayout() {
 }
 
 function TabsKept() {
-  useKeepInboxShown(useInboxShown());
+  const inboxShown = useInboxShown();
+  useKeepInboxShown(inboxShown);
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
@@ -54,9 +55,10 @@ function TabsKept() {
   const segments: readonly string[] = useSegments();
   useOwedChiefOpening(segments);
   useAppReadyFallback(useChiefOpeningOwed(segments));
-  useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
+  const tab = iosTabOfGroup(tabGroupOf(segments));
+  useTabSurfaceOpen(tab);
   useKeepStandingTab();
-  useOpenKeptShare();
+  useOpenKeptShare(tab !== undefined && (tab !== IOS_TAB.INBOX || inboxShown));
 
   return null;
 }
