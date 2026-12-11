@@ -125,7 +125,7 @@ const edited = (
   manager: Agent,
   messageId: string,
   slack = slackBotOver(undefined),
-  text = "Done, PR merged",
+  text = "On it now",
 ) =>
   runEditChat(callOf(manager), unparsedWire({ message_id: messageId, text })).pipe(
     Effect.provide(Layer.succeed(SlackBot, slack)),
@@ -162,7 +162,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         },
         {
           status: ACTION_RESULT_STATUS.ACCEPTED,
-          text: Option.some("Done, PR merged"),
+          text: Option.some("On it now"),
           edited: Option.some(true),
           read: { saidAt: SAID_AT, readThrough: READ_AT },
         },
@@ -382,7 +382,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
           {
             accepted: ACTION_RESULT_STATUS.ACCEPTED,
             refused: ACTION_RESULT_STATUS.REJECTED,
-            updates: [["C0001", "1700000000.000201", "Done, PR merged"]],
+            updates: [["C0001", "1700000000.000201", "On it now"]],
           },
         );
       }),
@@ -411,7 +411,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         ).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
 
         const posted = calls.length;
-        const answer = yield* edited(manager, chatId, slack, "Done <@U0002>, PR merged");
+        const answer = yield* edited(manager, chatId, slack, "On it <@U0002>");
 
         assert.deepEqual(
           {
@@ -432,9 +432,9 @@ it.layer(getTestDB())("chat_edit", (it) => {
               [
                 SLACK_THREAD.channelId,
                 "1700000000.000201",
-                "Done <@U0002>, PR merged",
+                "On it <@U0002>",
                 [
-                  { type: "markdown", text: "Done <@U0002>, PR merged" },
+                  { type: "markdown", text: "On it <@U0002>" },
                   { type: "context", elements: [{ type: "mrkdwn", text: "(edited)" }] },
                 ],
               ],

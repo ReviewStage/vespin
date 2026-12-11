@@ -214,15 +214,10 @@ export const REACT_CHAT_TOOL = {
 export const EDIT_CHAT_TOOL = {
   name: AGENT_TOOL.EDIT_CHAT,
   description:
-    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE}, only to keep a status ` +
-    "message of yours current, such as `On it` becoming `Done, PR merged`, rather than sending a " +
-    "second message. In a thread that mirrors a Slack thread, post one status reply when you " +
-    "take the work on and edit it as the work moves, rather than staying silent until it is " +
-    `done: the reply you posted there, like a message you sent with ${AGENT_TOOL.SEND_SLACK_MESSAGE}, is edited in Slack too. People see the new words marked ` +
-    "(edited), but nobody is told: the chat is not marked unread and no one is notified, in " +
-    `${PRODUCT_NAME} or Slack. So never edit a message to correct what it told people: a correction, like anything a person must see, answer, or act on, goes in a new ${AGENT_TOOL.SEND_TO_USER} ` +
-    "message, with an ask where they must act, and the message it corrects stays as it was sent. You edit only your own messages, and never one " +
-    "with an ask on it, with replies, or spoken on a voice call.",
+    `Fix a small typo or wording slip in a message you just sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE}. ` +
+    `An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in ${PRODUCT_NAME} or Slack. ` +
+    `Never edit an acknowledgment into an outcome or edit a message to correct what it told people: any status outcome, result, or correction goes in a new ${AGENT_TOOL.SEND_TO_USER} message, with an ask where they must act, and the earlier message stays as sent. ` +
+    "You edit only your own messages, and never one with an ask on it, with replies, or spoken on a voice call.",
   inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
