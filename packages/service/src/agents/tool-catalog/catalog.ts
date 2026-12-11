@@ -82,7 +82,7 @@ import {
   runUpdateAutomation,
   UPDATE_AUTOMATION_TOOL,
 } from "../automation-tools.js";
-import type { AgentBrowser } from "../browser/agent-browser.js";
+import { type AgentBrowser, hostsNoBrowser } from "../browser/agent-browser.js";
 import {
   BROWSER_TOOL,
   BROWSER_TOOL_REFUSAL,
@@ -176,6 +176,7 @@ import {
   type SetupReach,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
+import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -366,8 +367,16 @@ function computerContent(result: WorkspaceMcpToolResult): readonly McpContent[] 
     : [text, { type: "image", data: shot.data, mimeType: shot.mime }];
 }
 
-function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValue) {
+function runAgentBrowser(
+  admitted: AdmittedConversation,
+  input: UnparsedWireValue,
+  { standing }: DoorContext,
+) {
   const session = admitted.runtimeSessionId;
+
+  if (Option.exists(standing.agent, hostsNoBrowser)) {
+    return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED));
+  }
 
   if (session === undefined) return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX));
 
@@ -618,6 +627,7 @@ const CATALOG = [
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];

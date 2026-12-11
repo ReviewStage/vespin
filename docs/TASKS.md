@@ -731,8 +731,9 @@ source stops, a new agent starts there on its transcript, named
 `<title> (continued)` where the source has a title, and its tab opens. A
 cloud agent's work comes along on a branch of its own, what it had not
 committed included but files named the way credentials are kept; from a
-device only what it pushed comes along, which each place says, and its
-folder stays on that device. An agent on a device the service did not name
+device's folder only what it pushed comes along, which each place says, and
+its folder stays on that device. An agent in a VM on a device can't move
+yet. An agent on a device the service did not name
 is offered the cloud alone. A move that is refused says why in a toast.
 
 ## Copy

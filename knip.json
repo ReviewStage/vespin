@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": ["openssl", "shasum", "sips", "tiffutil", "xcode-select"],
+  "ignoreBinaries": ["openssl", "route", "shasum", "sips", "tiffutil", "xcode-select"],
   "workspaces": {
     ".": {
       "entry": [
@@ -98,6 +98,16 @@
         "src/member-mcp/coverage.ts"
       ],
       "project": ["src/**"]
+    },
+    "packages/host": {
+      "entry": [
+        "src/ui-messages/index.ts",
+        "src/testing/index.ts",
+        "src/effect/index.ts",
+        "src/analytics/index.ts"
+      ],
+      "project": ["src/**", "scripts/**"],
+      "ignore": ["src/node/smolvm/smolvm-api.ts"]
     },
     "packages/agent-runner": {
       "project": ["src/**", "scripts/**"],

@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readVisibleAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import type { SandboxError } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxError } from "@repo/sandbox";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -10,6 +10,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { reachedAgentById } from "../agent-reach.js";
+import { sandboxLacks } from "../machine/in-sandbox.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
 interface ReachedAgentSession {
@@ -36,6 +37,21 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
     agent,
   };
 });
+
+export const reachedShellSession = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  id: string,
+): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
+  const reached = yield* reachedAgentSession(userId, id);
+
+  if (hostsNoShell(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return reached;
+});
+
+export function hostsNoShell(agent: Agent): boolean {
+  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
+}
 
 export function relayReachedAgent(userId: string, agentId: string) {
   return Effect.gen(function* () {

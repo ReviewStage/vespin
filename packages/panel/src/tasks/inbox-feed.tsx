@@ -100,6 +100,7 @@ import {
   splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
@@ -280,16 +281,19 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { SetupAskCard } from "./setup-card.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { ThreadFromMessage } from "./thread-from-message.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
+import { useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useItemThread } from "./use-item-thread.js";
@@ -313,6 +317,7 @@ const FEED_WORDS = {
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
+  HANDLED_NOT_READ: readFailedWords("your earlier handled items"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
@@ -1343,7 +1348,13 @@ function TaskThreadBody({
       />
     ) : null;
 
+  const setup = setupThreadCard(thread);
+
   const underOf = (message: InboxMessage) => {
+    if (item !== undefined && message.id === setup?.messageId) {
+      return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
+    }
+
     if (message.id === askedAt) return askUnder;
     const held = setAsideAsks.get(message.id);
 
@@ -1429,6 +1440,7 @@ function TaskThreadBody({
     <InboxPictures itemId={item.id} control={images}>
       {frame(
         <div ref={scope} className="contents">
+          <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
           {root !== undefined && newFrom === 0 ? (
             <NewRule unread={lineUnread} lands={allReplies} />
           ) : null}
@@ -1444,7 +1456,7 @@ function TaskThreadBody({
           {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
           {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
         </div>,
-        !boxed || inbox === undefined ? null : (
+        !boxed || inbox === undefined || setup !== undefined ? null : (
           <ItemReplyBox
             inbox={inbox}
             agents={agents}
@@ -2378,11 +2390,11 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Element {
+function OlderReach({ onNear }: { onNear: (near: boolean) => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
   useEffect(() => {
-    if (near) onNear();
+    onNear(near);
   }, [near, onNear]);
 
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
@@ -2959,6 +2971,7 @@ export interface InboxFeedProps {
   keysAside?: boolean | undefined;
   onFeedKeys?: (() => void) | undefined;
   findable?: boolean | undefined;
+  pagesOlder?: boolean | undefined;
 }
 
 function feedFindRow(
@@ -3146,6 +3159,7 @@ function OpenedFeed({
   keysAside = false,
   onFeedKeys,
   findable = true,
+  pagesOlder = false,
   session,
   layings,
   openSlot,
@@ -3238,6 +3252,15 @@ function OpenedFeed({
       setSectionsOpen((held) => ({ ...held, [section]: open })),
     [],
   );
+
+  const handledOpen = pagesOlder && sectionsOpen[FEED_SECTION.HANDLED];
+  const handledReachable = handledOpen || (pagesOlder && laidOut.handled.length === 0);
+  const [olderReached, setOlderReached] = useState(false);
+
+  if (landed && handledReachable && shown && !olderReached) setOlderReached(true);
+
+  const pagingOlder = olderReached && shown;
+  const inboxOlder = useInboxOlderPages(readerId, workspaceId, pagingOlder);
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
@@ -3480,9 +3503,20 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
+  const pagingThreads = olderThreads !== undefined && !olderFailed;
+  const { onAtEnd: olderItemsAtEnd } = inboxOlder;
+
+  const olderNear = useCallback(
+    (near: boolean) => {
+      if (near && pagingThreads) olderThreads?.();
+      olderItemsAtEnd(near && handledReachable);
+    },
+    [pagingThreads, olderThreads, olderItemsAtEnd, handledReachable],
+  );
+
   const olderReach =
-    landed && olderThreads !== undefined && !olderFailed ? (
-      <OlderThreadsReach onNear={olderThreads} />
+    landed && (pagingThreads || pagingOlder) ? (
+      <OlderReach key={inboxOlder.landed} onNear={olderNear} />
     ) : null;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
@@ -3570,6 +3604,17 @@ function OpenedFeed({
                   </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
+            )}
+            {inboxOlder.onRetry === undefined ? null : (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={inboxOlder.onRetry}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {FEED_WORDS.HANDLED_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
             )}
             {olderFailed && olderThreads !== undefined ? (
               <ReplayUnmask>

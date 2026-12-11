@@ -17,9 +17,11 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
 import { composerEditor, editorBundleLanded, installEditorLayout } from "../testing/composer.js";
@@ -107,6 +109,14 @@ function note(id: string, title: string, said: readonly number[]): InboxItem {
 const SUBJECT = note("a1b2c3d4-0000-4000-8000-000000000001", "Subject line drafted", [3_000]);
 
 const BUTTON = note("a1b2c3d4-0000-4000-8000-000000000002", "Button wording picked", [4_000]);
+
+function settled(item: InboxItem): InboxItem {
+  return { ...item, status: INBOX_STATUS.CLOSED, unread: false, settledAt: item.updatedAt };
+}
+
+const SHIPPED = settled(note("a1b2c3d4-0000-4000-8000-000000000005", "Digest shipped", [2_000]));
+
+const RENAMED = settled(note("a1b2c3d4-0000-4000-8000-000000000006", "Sender renamed", [1_000]));
 
 const ASKED_WORDS = "Which address should the digest send from?";
 
@@ -200,14 +210,19 @@ function drawnTitles(): readonly string[] {
   );
 }
 
-function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
+function handInbox(
+  items: readonly InboxItem[],
+  threads: readonly ManagerThreadView[] = [],
+  landed = true,
+  tasks: ListedTasksView = TASKS,
+): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
   handState(
     {},
     {
       account,
-      tasks: TASKS,
+      tasks,
       inbox: {
         waiting: [],
         tasks: [
@@ -219,7 +234,7 @@ function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadV
         ],
         failedRuns: [],
       },
-      [LIVE_READ.INBOX_ITEMS]: itemsRead(items),
+      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
       [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
     },
   );
@@ -499,4 +514,115 @@ test("Edit on the reader's answer on a Manager's thread card opens the ask's pic
     /release-candidate/u,
     "the editor offers the ask's other pick",
   );
+});
+
+test("opening Handled reads the inbox's older page and draws its items there", async () => {
+  handInbox([SUBJECT, SHIPPED]);
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+      await layAppState(() => ({ [LIVE_READ.INBOX_OLDER]: itemsRead([RENAMED]) }));
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  assert.deepEqual(asked, [], "a folded Handled reads nothing older");
+
+  const handled = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (press) =>
+      press.getAttribute("aria-expanded") === "false" && press.textContent?.includes("Handled"),
+  );
+
+  assert.ok(handled, "Handled stands folded");
+  act(() => handled.click());
+  await settleWindow();
+
+  assert.deepEqual(asked, [undefined]);
+  cardTitled(RENAMED.title);
+
+  const shown = () =>
+    [...document.querySelectorAll<HTMLElement>("button")].find(
+      (press) =>
+        press.getAttribute("aria-expanded") === "true" && press.textContent?.includes("Handled"),
+    );
+
+  act(() => shown()?.click());
+  await settleWindow();
+  act(() => handled.click());
+  await settleWindow();
+  assert.deepEqual(asked, [undefined], "folding and reopening Handled keeps its place");
+});
+
+test("an inbox landing after the window draws, with Handled folded, reads nothing older", async () => {
+  handInbox([SUBJECT, SHIPPED], [], false);
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await layAppState(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, SHIPPED]) }));
+  await settleWindow();
+
+  cardTitled(SUBJECT.title);
+  assert.deepEqual(asked, []);
+});
+
+test("an inbox drawn from a kept task list reads nothing older until the live list is read", async () => {
+  handInbox([SUBJECT], [], true, { ...TASKS, listStatus: TASKS_READ.READING, listKept: true });
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  cardTitled(SUBJECT.title);
+  assert.deepEqual(asked, [], "nothing older is asked before the live list is read");
+
+  await layAppState(() => ({ tasks: TASKS }));
+  await settleWindow();
+
+  assert.deepEqual(asked, [undefined]);
+});
+
+test("an inbox with nothing handled yet pages its workspace's older items until one draws, with no Handled to open", async () => {
+  handInbox([SUBJECT]);
+  const asked: { readonly before?: string; readonly workspaceId?: string }[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async (page) => {
+      asked.push(page);
+
+      if (page.before === undefined) return { next: "older" };
+      await layAppState(() => ({ [LIVE_READ.INBOX_OLDER]: itemsRead([RENAMED]) }));
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
 });

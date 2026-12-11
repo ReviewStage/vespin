@@ -266,7 +266,7 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
+export function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
   const colors = useColors();
 
   return (

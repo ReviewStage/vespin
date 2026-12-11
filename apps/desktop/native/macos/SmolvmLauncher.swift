@@ -1,6 +1,7 @@
 import Foundation
 
-private let ENGINE = "Contents/Resources/host/smolvm"
+private let ENGINES = "engine"
+private let SERVE_ENGINE = "serve-engine"
 private let BINARY = "smolvm-bin"
 private let LIB = "lib"
 private let STATE = ".local/state/vespin-host/smolvm"
@@ -19,6 +20,23 @@ private func failed(_ words: String) -> Never {
     exit(EX_OSERR)
 }
 
+private func refused(_ words: String) -> Never {
+    FileHandle.standardError.write(Data("vespin-host-smolvm: \(words)\n".utf8))
+    exit(EX_CONFIG)
+}
+
+private func servedEngine(_ state: String) -> String {
+    let pointer = (state as NSString).appendingPathComponent(SERVE_ENGINE)
+    guard let kept = try? String(contentsOfFile: pointer, encoding: .utf8) else {
+        refused("\(pointer) names no copy of smolVM yet; Vespin writes it as it registers this service")
+    }
+    let version = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+    if version.isEmpty || version.contains("/") || version.hasPrefix(".") {
+        refused("\(pointer) names no copy of smolVM: \(version)")
+    }
+    return ((state as NSString).appendingPathComponent(ENGINES) as NSString).appendingPathComponent(version)
+}
+
 private func ownerOnly(_ folder: String) {
     do {
         try FileManager.default.createDirectory(
@@ -28,6 +46,18 @@ private func ownerOnly(_ folder: String) {
         failed("could not make \(folder)")
     }
     if chmod(folder, OWNER_ONLY) != 0 { failed("could not restrict \(folder)") }
+}
+
+private func excludedFromBackup(_ folder: String) {
+    var url = URL(fileURLWithPath: folder, isDirectory: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    do {
+        try url.setResourceValues(values)
+    } catch {
+        FileHandle.standardError.write(
+            Data("vespin-host-smolvm: Time Machine may back up \(folder): \(error.localizedDescription)\n".utf8))
+    }
 }
 
 private func loggedTo(_ folder: String) {
@@ -46,10 +76,6 @@ private func loggedTo(_ folder: String) {
 @main
 private struct SmolvmLauncher {
     static func main() {
-        let bundle = Bundle.main.executableURL!.resolvingSymlinksInPath()
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let engine = bundle.appendingPathComponent(ENGINE).path
-        let binary = (engine as NSString).appendingPathComponent(BINARY)
         let home = NSHomeDirectory()
         let state = (home as NSString).appendingPathComponent(STATE)
         let docker = (state as NSString).appendingPathComponent(DOCKER)
@@ -58,6 +84,9 @@ private struct SmolvmLauncher {
         ownerOnly((socket as NSString).deletingLastPathComponent)
         ownerOnly(docker)
         loggedTo((home as NSString).appendingPathComponent(LOG_FOLDER))
+        excludedFromBackup(state)
+        let engine = servedEngine(state)
+        let binary = (engine as NSString).appendingPathComponent(BINARY)
         let arguments = [
             binary, "serve", "start", "--listen", "unix://\(socket)",
             "--state-dir", (state as NSString).appendingPathComponent(MACHINES),
@@ -68,6 +97,7 @@ private struct SmolvmLauncher {
             "SMOLVM_LIB_DIR=\((engine as NSString).appendingPathComponent(LIB))",
             "SMOLVM_AGENT_ROOTFS=\((state as NSString).appendingPathComponent(ROOTFS))",
             "DOCKER_CONFIG=\(docker)",
+            "SMOLVM_ALLOW_HOST_LOOPBACK=0",
         ]
         let argv = arguments.map { strdup($0) } + [nil]
         let envp = environment.map { strdup($0) } + [nil]

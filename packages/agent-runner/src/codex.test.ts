@@ -17,6 +17,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
   RUNNER_PLACE,
 } from "./protocol.js";
@@ -39,16 +40,37 @@ const BEARER = "runner-bearer-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
 const FIRST_SEQUENCE = 11;
 const THREAD = "00000000-0000-4000-8000-000000000002";
+const OPENAI_API = "https://api.openai.com/v1";
+const HANDED_GATEWAY = "http://192.168.1.20:8317/v1";
+const WORKSPACE_URL = "https://elsewhere.example.test/v1";
 
 it.effect.each([
-  { place: "in a sandbox", env: () => SANDBOX_ENV },
+  {
+    place: "in a sandbox whose workspace names a base URL of its own",
+    env: () => ({ ...SANDBOX_ENV, [GATEWAY_ENV.OPENAI_BASE_URL]: WORKSPACE_URL }),
+    baseUrl: OPENAI_API,
+    kept: WORKSPACE_URL,
+  },
   {
     place: "on a host past its gateway",
     env: () => ({ ...ENV, [GATEWAY_ENV.OPENAI_BASE_URL]: "http://gateway.test/v1" }),
+    baseUrl: OPENAI_API,
+    kept: undefined,
+  },
+  {
+    place: "on a host handed the key's own gateway",
+    env: () => ({
+      ...ENV,
+      [GATEWAY_ENV.OPENAI_BASE_URL]: HANDED_GATEWAY,
+      [GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN]: "shell-anthropic-gateway-token",
+      [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+    }),
+    baseUrl: HANDED_GATEWAY,
+    kept: HANDED_GATEWAY,
   },
 ])(
-  "on an OpenAI API key, app-server reads it through the provider's env_key, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists: $place",
-  ({ env }) =>
+  "on an OpenAI API key, app-server reads it through the provider's env_key at the key's own gateway or OpenAI, never a shell's, takes no shell gateway's token, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists: $place",
+  ({ env, baseUrl, kept }) =>
     Effect.gen(function* () {
       const apiKey = "openai-api-key-for-tests";
       const service = fakeService("sleep 600");
@@ -82,7 +104,7 @@ it.effect.each([
         [
           'model_provider="openai_api_key"',
           'model_providers.openai_api_key.name="OpenAI API key"',
-          'model_providers.openai_api_key.base_url="https://api.openai.com/v1"',
+          `model_providers.openai_api_key.base_url="${baseUrl}"`,
           'model_providers.openai_api_key.env_key="OPENAI_API_KEY"',
           'model_providers.openai_api_key.wire_api="responses"',
           "model_providers.openai_api_key.requires_openai_auth=false",
@@ -95,7 +117,8 @@ it.effect.each([
         ),
       );
       assert.ok(overrides.every((each) => !each.startsWith("openai_base_url")));
-      assert.equal(process?.env[GATEWAY_ENV.OPENAI_BASE_URL], undefined);
+      assert.equal(process?.env[GATEWAY_ENV.OPENAI_BASE_URL], kept);
+      assert.equal(process?.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN], undefined);
       assert.ok(overrides.includes("features.fast_mode=true"));
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");

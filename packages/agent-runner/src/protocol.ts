@@ -18,6 +18,11 @@ export const RUNNER_ENV = {
   CURSOR_API_KEY: "CURSOR_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   PLACE: "APP_RUNNER_PLACE",
+  GATEWAY: "APP_RUNNER_GATEWAY",
+} as const;
+
+export const RUNNER_GATEWAY = {
+  HANDED: "handed",
 } as const;
 
 export const PROVIDER_CREDENTIALS = [

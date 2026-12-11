@@ -13,7 +13,8 @@ import {
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { PageLinks } from "../pages/page-links.js";
 import {
-  listAgentPorts,
+  type PortsUnrouted,
+  routedAgentPorts,
   shareAgentPort,
   sharedAgentPort,
   unshareAgentPort,
@@ -29,6 +30,14 @@ const PORT_TOOL_REFUSAL = {
   SNAPSHOT_GONE: "Not run: the sandbox's snapshot is gone, so nothing in it can be reached.",
   UNREACHED: "Not run: the sandbox is not one you may reach.",
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
+  UNROUTED:
+    "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
+  UNROUTED_LIST:
+    "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+  UNROUTED_MEMBER:
+    "Not shared: ports and preview links aren't available yet on that agent's machine, so no link can open on it.",
+  UNROUTED_MEMBER_LIST:
+    "Not listed: ports and preview links aren't available yet on that agent's machine, so no port can be shared from it.",
 } as const;
 
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
@@ -75,23 +84,36 @@ export interface PortsReach {
   readonly agentId: string;
 }
 
+type UnroutedWords =
+  | typeof PORT_TOOL_REFUSAL.UNROUTED
+  | typeof PORT_TOOL_REFUSAL.UNROUTED_LIST
+  | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER
+  | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST;
+
+function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: UnroutedWords): string {
+  if ("_tag" in refusal) return unrouted;
+
+  return REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE;
+}
+
 function answered<A extends object>(
-  operation: Effect.Effect<A, HostedRefusal, AgentSandbox | DatabaseServices | PageLinks>,
+  operation: Effect.Effect<
+    A,
+    HostedRefusal | PortsUnrouted,
+    AgentSandbox | DatabaseServices | PageLinks
+  >,
+  unrouted: UnroutedWords,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   return operation.pipe(
     Effect.map((answer) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
-    Effect.catch((refusal) =>
-      Effect.succeed(
-        agentToolRejected(REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE),
-      ),
-    ),
+    Effect.catch((refusal) => Effect.succeed(agentToolRejected(refusalWords(refusal, unrouted)))),
   );
 }
 
 export function runListPorts(
   reach: PortsReach,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
-  return answered(listAgentPorts(reach.userId, reach.agentId));
+  return answered(routedAgentPorts(reach.userId, reach.agentId), PORT_TOOL_REFUSAL.UNROUTED_LIST);
 }
 
 export function runListPortsShared(
@@ -99,16 +121,18 @@ export function runListPortsShared(
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   return answered(
     Effect.zipWith(
-      listAgentPorts(reach.userId, reach.agentId),
+      routedAgentPorts(reach.userId, reach.agentId),
       sharedAgentPort(reach.userId, reach.agentId),
       (listed, shared) => ({ ...listed, ...shared }),
     ),
+    PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST,
   );
 }
 
-export function runSharePort(
+function sharedPortAnswered(
   reach: PortsReach,
   input: UnparsedWireValue,
+  unrouted: UnroutedWords,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   const asked = readShareAsked(input);
 
@@ -118,9 +142,26 @@ export function runSharePort(
 
   const { port } = asked.success;
 
-  if (port === null) return answered(unshareAgentPort(reach.userId, reach.agentId));
+  if (port === null) {
+    return answered(unshareAgentPort(reach.userId, reach.agentId), unrouted);
+  }
 
   return answered(
     Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
+    unrouted,
   );
+}
+
+export function runSharePort(
+  reach: PortsReach,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
+  return sharedPortAnswered(reach, input, PORT_TOOL_REFUSAL.UNROUTED);
+}
+
+export function runMemberSharePort(
+  reach: PortsReach,
+  input: UnparsedWireValue,
+): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
+  return sharedPortAnswered(reach, input, PORT_TOOL_REFUSAL.UNROUTED_MEMBER);
 }

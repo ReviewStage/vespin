@@ -64,7 +64,7 @@ export type HostStanding = keyof typeof MACHINE_STANDING_WORDS;
 export function removeMachineQuestion(label: string) {
   return {
     title: `Remove ${label}?`,
-    body: `It stops taking agents now, and ${PRODUCT_NAME} removes itself from the machine, keeping its agents' folders in ~/.vespin/agents. Their tasks and transcripts stay in ${PRODUCT_NAME}.`,
+    body: `It stops taking agents now, and ${PRODUCT_NAME} removes itself from the machine, deleting the VMs it ran agents in and keeping its agents' folders in ~/.vespin/agents. Their tasks and transcripts stay in ${PRODUCT_NAME}.`,
     verb: "Remove machine",
     running: "Removing",
   } as const;

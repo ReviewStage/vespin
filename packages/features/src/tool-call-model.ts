@@ -1606,6 +1606,7 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_EDIT, input, output, "text"),
   [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
     namedCall(CALL_KIND.START_AGENT, input, output, "message"),
+  [AGENT_TOOL.SETTINGS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "key"),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 type RetiredTool = Exclude<

@@ -1,0 +1,98 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-top
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Verify the digest's sender domain"
+      TIMES: "30"
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Add the three DNS records.*"
+      TIMES: "6"
+- assertVisible: "Add the three DNS records.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-todo
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Cut the release\\?"
+      TIMES: "30"
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Wait for rounding"
+- assertVisible: "Cut it now"
+- assertVisible: "Wait for rounding"
+- assertVisible:
+    id: "feed-card-composer-field"
+    below: "Wait for rounding"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-decide
+- tapOn: "Cut it now"
+- tapOn:
+    text: "Send"
+    below: "Wait for rounding"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "Wait for rounding"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-answered
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Invite limits"
+      TIMES: "30"
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Reply-to address.*"
+      TIMES: "10"
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Reply-to address.*"
+- assertVisible: "Invites a member may send a day.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-form
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "Reply-to address.*"
+    index: 0
+- inputText: "Ten a day is plenty"
+- assertVisible: "Ten a day is plenty"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-note
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003c"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 10000
+- assertNotVisible: "Not delivered.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-inline-answer-landed

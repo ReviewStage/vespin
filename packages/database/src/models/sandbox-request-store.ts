@@ -217,6 +217,29 @@ const deleteRequest = SqlSchema.void({
     ),
 });
 
+const deleteWaitingOf = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    deviceId: Schema.String,
+    sandboxName: Schema.String,
+    kinds: Schema.Array(KindSchema),
+  }),
+  Result: Schema.Struct({ kind: KindSchema }),
+  execute: ({ userId, deviceId, sandboxName, kinds }) =>
+    Database.use((db) =>
+      db
+        .delete(sandboxRequest)
+        .where(
+          and(
+            requestWaiting(userId, deviceId),
+            eq(sandboxRequest.sandboxName, sandboxName),
+            inArray(sandboxRequest.kind, kinds),
+          ),
+        )
+        .returning({ kind: sandboxRequest.kind }),
+    ),
+});
+
 const deleteExpired = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
   execute: ({ userId, before }) =>
@@ -354,6 +377,17 @@ export function takeSandboxRequestOutcome(
 
 export function withdrawSandboxRequest(userId: string, id: string): SandboxRequestEffect<void> {
   return deleteRequest({ userId, id });
+}
+
+export function withdrawWaitingSandboxRequests(
+  userId: string,
+  deviceId: string,
+  sandboxName: string,
+  kinds: readonly SandboxRequestKind[],
+): SandboxRequestEffect<readonly SandboxRequestKind[]> {
+  return Effect.map(deleteWaitingOf({ userId, deviceId, sandboxName, kinds }), (rows) =>
+    rows.map((row) => row.kind),
+  );
 }
 
 export function withdrawExpiredSandboxRequests(

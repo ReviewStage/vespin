@@ -3,17 +3,24 @@ import os from "node:os";
 import { HostedDeviceAgentClient } from "@repo/features";
 import { DEVICE_CAPABILITY, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Clock, Effect, Layer, Option, type Scope, SubscriptionRef } from "effect";
+import { Clock, Effect, Layer, Option, type Scope, Stream, SubscriptionRef } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { composeLocalAgents } from "../compose-local-agents.js";
 import { composeSandboxRequests } from "../compose-sandbox-requests.js";
 import { LocalAgentPlatform, type LocalAgentPlatformSeam, Reporter } from "../effect/seams.js";
-import { type HostDevice, hostDeviceWhen, markHostDeviceRefused } from "../host-device-record.js";
+import {
+  type HostDevice,
+  hostDeviceWhen,
+  markHostDeviceRefused,
+  readHostDevice,
+} from "../host-device-record.js";
 import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
-import type { HostVms, HostVmsServices } from "./host-vms.js";
+import { type HostVms, type HostVmsServices, hostVmsDeleted, hostVmsWorking } from "./host-vms.js";
+
+const MIB = 1024 * 1024;
 
 export const HOST_DAEMON_END = {
   REMOVED: "removed",
@@ -38,6 +45,25 @@ function vmsReported(platform: LocalAgentPlatformSeam, vms: HostVms): LocalAgent
       }
     : { ...platform, deviceVmsUnavailable: vms.unavailable };
 }
+
+const stillEnrolledAs = (stateRoot: string, deviceSecret: string) =>
+  Effect.map(readHostDevice(stateRoot), (kept) =>
+    Option.exists(kept, (record) => record.deviceSecret === deviceSecret),
+  );
+
+const removedVmsDeleted = (stateRoot: string, deviceSecret: string) =>
+  Effect.flatMap(Reporter, ({ report }) =>
+    stillEnrolledAs(stateRoot, deviceSecret).pipe(
+      Effect.flatMap((enrolled) => (enrolled ? hostVmsDeleted(stateRoot) : Effect.void)),
+      Effect.catch((failure) =>
+        Effect.sync(() =>
+          report(`${PRODUCT_NAME} host: its VMs were not all deleted as it was removed.`, {
+            reason: String(failure),
+          }),
+        ),
+      ),
+    ),
+  );
 
 export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOptions) {
   const { report } = yield* Reporter;
@@ -77,6 +103,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           client,
           socket: vms.socket,
           arch: platform.deviceArch,
+          capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,
           switchedOn: standing.asking,
         }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
@@ -88,7 +115,11 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         yield* Effect.forkScoped(
           hostKeepAwake({
             stateRoot: options.stateRoot,
-            working: SubscriptionRef.changes(working),
+            working: Stream.zipLatestWith(
+              SubscriptionRef.changes(working),
+              "socket" in vms ? hostVmsWorking(vms.socket) : Stream.succeed(false),
+              (folders, vmsRunning) => folders || vmsRunning,
+            ),
             pid: options.pid,
           }),
         );
@@ -106,13 +137,19 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
         Effect.updateService(HttpClient.HttpClient, standing.client),
       );
 
-      return yield* Effect.andThen(
+      const end = yield* Effect.andThen(
         composer.lifetime,
         Effect.raceAll([
           Effect.as(standing.secretRefused, HOST_DAEMON_END.REMOVED),
           Effect.as(update?.ended ?? Effect.never, HOST_DAEMON_END.UPDATED),
         ]),
       );
+
+      if (end === HOST_DAEMON_END.REMOVED) {
+        yield* removedVmsDeleted(options.stateRoot, options.device.deviceSecret);
+      }
+
+      return end;
     }),
   );
 

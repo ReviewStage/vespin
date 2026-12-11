@@ -50,6 +50,7 @@ import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
 export const MACHINE_LISTENER_FRESH_MS = 45_000;
@@ -1145,9 +1146,17 @@ export function changeMachine(
 }
 
 export function removeMachine(userId: string, id: string): DeviceEffect<string | undefined> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(stampMachineRemoved({ userId, id, now }), ([removed]) => removed?.txid),
-  );
+  const write = Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const [removed] = yield* stampMachineRemoved({ userId, id, now });
+
+    if (removed === undefined) return undefined;
+    yield* markHostSandboxesOnDeviceDeleted(userId, id);
+
+    return removed.txid;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
 }
 
 export function markCommandsAwayDevices(

@@ -1,4 +1,4 @@
-import { taskFollowerSchema } from "@repo/wire";
+import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
@@ -404,7 +404,7 @@ export const tasksStartAnswerSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     failure: EffectSchema.Literals(START_CALL_FAILURES),
-    localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+    localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
     cause: EffectSchema.optionalKey(failureFactsSchema),
   }),
 ]);

@@ -20,6 +20,12 @@ import {
   transcriptHeadOf,
 } from "./coder-host/transcript.js";
 
+export function pageSeenBy(page: TranscriptPage, reader: string, owner: string): TranscriptPage {
+  if (page.hostAsleep?.host === undefined || reader === owner) return page;
+
+  return { ...page, hostAsleep: {} };
+}
+
 export function transcriptHeadOfPage(page: TranscriptPage, title: string | null): TranscriptHead {
   return {
     status: page.status,
@@ -30,6 +36,7 @@ export function transcriptHeadOfPage(page: TranscriptPage, title: string | null)
     title,
     ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
     ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
+    ...(page.hostAsleep === undefined ? undefined : { hostAsleep: page.hostAsleep }),
     ...(page.usage === undefined ? undefined : { usage: page.usage }),
     ...(page.payer === undefined ? undefined : { payer: page.payer }),
     ...(page.payerSubscriptionId === undefined
@@ -101,7 +108,7 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   return {
-    ...transcriptHeadOfPage(head.page, agent.title),
+    ...transcriptHeadOfPage(pageSeenBy(head.page, userId, agent.userId), agent.title),
     ...(head.wakeIn === undefined ? undefined : { wakeIn: head.wakeIn }),
     ...calls,
     ...(rewound === undefined ? undefined : { rewound }),

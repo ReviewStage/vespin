@@ -280,6 +280,7 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         userId,
         since: String(since),
         threads: "",
+        settledFrom: "",
         settledSince: String(settledSince),
         recent: "",
         wordless: "",
@@ -601,7 +602,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             return { seen: live !== undefined, live: live?.fromMessage, held: held?.fromMessage };
           });
 
-        const said = { agentId: manager, chatId: "a1a1a1a1", how: FROM_MESSAGE_HOW.INFERRED };
+        const said = {
+          agentId: manager,
+          chatId: "a1a1a1a1",
+          how: FROM_MESSAGE_HOW.INFERRED,
+          requesterUserId: agent.userId,
+        };
+
         assert.deepEqual(yield* fromMessageOf(agent.userId), {
           seen: true,
           live: said,
@@ -626,6 +633,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           agentId: manager,
           chatId: "c3c3c3c3",
           how: FROM_MESSAGE_HOW.ONLY,
+          requesterUserId: agent.userId,
         });
       }),
   );

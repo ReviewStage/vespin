@@ -35,7 +35,7 @@ export function ownKeysOf(
     const order = [preferred, ...MODEL_API_PROVIDERS.filter((other) => other !== preferred)];
 
     const own = order.flatMap((provider) => {
-      const row = rows.find((each) => each.provider === provider);
+      const row = rows.find((each) => each.provider === provider && each.baseUrl === null);
 
       const key =
         row === undefined

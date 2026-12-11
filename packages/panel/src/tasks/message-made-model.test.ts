@@ -293,3 +293,79 @@ test("what a thread's reply started rolls up to its root once rolled, and stays 
   );
   assert.deepEqual(messagesMade({ ...rows, rolled: true }), new Map([["root", [root, reply]]]));
 });
+
+test("a thread joins the message it came from, under what posted it or on its own", () => {
+  const thread = (id: string, agentId: string, taskId: string | null, chatId: string) => ({
+    id,
+    title: `Title of ${id}`,
+    workspaceId: HOME,
+    createdAt: 5,
+    agentId,
+    taskId,
+    fromMessage: from(chatId === "elsewhere" ? OTHER_MANAGER : MANAGER, chatId),
+  });
+
+  const made = messagesMade({
+    managerId: MANAGER,
+    tasks: [
+      { id: "task-ship", workspaceId: HOME, createdAt: 1, fromMessage: from(MANAGER, "ask") },
+    ],
+    agents: [
+      {
+        id: "agent-ship",
+        workspaceId: HOME,
+        taskId: "task-ship",
+        createdAt: 2,
+        fromMessage: from(MANAGER, "ask"),
+      },
+    ],
+    pullRequests: [
+      { url: "https://github.com/a/b/pull/1", agentId: "agent-ship", taskId: "task-ship" },
+    ],
+    threads: [
+      thread("thread-asked", "agent-ship", "task-ship", "ask"),
+      thread("thread-own", MANAGER, null, "later"),
+      thread("thread-other", "agent-ship", "task-ship", "elsewhere"),
+    ],
+  });
+
+  assert.deepEqual(
+    made,
+    new Map([
+      [
+        "ask",
+        [
+          {
+            kind: MADE_KIND.TASK,
+            taskId: "task-ship",
+            workspaceId: HOME,
+            under: [
+              { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
+              {
+                kind: MADE_KIND.THREAD,
+                itemId: "thread-asked",
+                title: "Title of thread-asked",
+                agentId: "agent-ship",
+                taskId: "task-ship",
+                workspaceId: HOME,
+              },
+            ],
+          },
+        ],
+      ],
+      [
+        "later",
+        [
+          {
+            kind: MADE_KIND.THREAD,
+            itemId: "thread-own",
+            title: "Title of thread-own",
+            agentId: MANAGER,
+            taskId: null,
+            workspaceId: HOME,
+          },
+        ],
+      ],
+    ]),
+  );
+});

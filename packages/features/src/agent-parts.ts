@@ -17,6 +17,9 @@ import {
   CompactedNoticeSchema,
   type ConnectionLostNotice,
   ConnectionLostNoticeSchema,
+  FOLDER_FALLBACK_PART,
+  type FolderFallbackNotice,
+  FolderFallbackNoticeSchema,
   GOAL_PART,
   type GoalNotice,
   GoalNoticeSchema,
@@ -71,6 +74,7 @@ export const AGENT_PART = {
   SESSION_CLEARED: SESSION_CLEARED_PART,
   AGENT_MOVED: AGENT_MOVED_PART,
   GOAL: GOAL_PART,
+  FOLDER_FALLBACK: FOLDER_FALLBACK_PART,
   TEXT: "text",
   REASONING: "reasoning",
   TOOL: "tool",
@@ -130,6 +134,7 @@ export type AgentPart =
   | { readonly kind: typeof AGENT_PART.SESSION_CLEARED }
   | { readonly kind: typeof AGENT_PART.AGENT_MOVED; readonly mark: AgentMovedMark }
   | { readonly kind: typeof AGENT_PART.GOAL; readonly notice: GoalNotice }
+  | { readonly kind: typeof AGENT_PART.FOLDER_FALLBACK; readonly notice: FolderFallbackNotice }
   | { readonly kind: typeof AGENT_PART.TEXT; readonly text: string }
   | {
       readonly kind: typeof AGENT_PART.REASONING;
@@ -208,6 +213,14 @@ export function agentPart(part: WireValue): AgentPart {
 
     return Option.isSome(notice)
       ? { kind: AGENT_PART.GOAL, notice: notice.value }
+      : { kind: AGENT_PART.OTHER };
+  }
+
+  if (part.type === AGENT_PART.FOLDER_FALLBACK) {
+    const notice = Schema.decodeUnknownOption(FolderFallbackNoticeSchema)(part.data);
+
+    return Option.isSome(notice)
+      ? { kind: AGENT_PART.FOLDER_FALLBACK, notice: notice.value }
       : { kind: AGENT_PART.OTHER };
   }
 
@@ -589,7 +602,8 @@ const AGENT_READING: RowReading<AgentPart> = {
       part.kind === AGENT_PART.COMPACTED ||
       part.kind === AGENT_PART.SESSION_CLEARED ||
       part.kind === AGENT_PART.AGENT_MOVED ||
-      part.kind === AGENT_PART.GOAL
+      part.kind === AGENT_PART.GOAL ||
+      part.kind === AGENT_PART.FOLDER_FALLBACK
     ) {
       return ROW_PART.NOTICE;
     }

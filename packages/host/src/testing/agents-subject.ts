@@ -309,7 +309,7 @@ function fakeService() {
     })),
   };
 
-  const olderPages = new Map<string, OlderPage>();
+  const olderPages = new Map<string, { page: OlderPage; gate: Effect.Effect<void> }>();
 
   const searchHits = new Map<
     string,
@@ -606,11 +606,11 @@ function fakeService() {
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
-            const page = olderPages.get(params.before ?? "");
+            const older = olderPages.get(params.before ?? "");
 
-            return Effect.succeed(
-              page === undefined ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : olderAnswer(page),
-            );
+            return older === undefined
+              ? Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED })
+              : Effect.as(older.gate, olderAnswer(older.page));
           }
 
           case INBOX_SEARCH_READ.name: {
@@ -1333,8 +1333,12 @@ function fakeService() {
     sealAccount: (next: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined) => {
       accountLive = next;
     },
-    answerOlder: (before: string | undefined, page: OlderPage) => {
-      olderPages.set(before ?? "", page);
+    answerOlder: (
+      before: string | undefined,
+      page: OlderPage,
+      gate: Effect.Effect<void> = Effect.void,
+    ) => {
+      olderPages.set(before ?? "", { page, gate });
     },
     answerSearch: (query: string, page: OlderPage, gate: Effect.Effect<void> = Effect.void) => {
       searchHits.set(query, { page, gate });

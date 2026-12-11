@@ -137,11 +137,22 @@ export function BarHead({
   readonly children: ReactNode;
   readonly inPlace?: boolean | undefined;
 }) {
+  if (!inPlace) {
+    return (
+      <VStack alignment="leading" modifiers={[padding(BAR_HEAD_INSET)]}>
+        {children}
+      </VStack>
+    );
+  }
+
+  return <ScrolledHead>{children}</ScrolledHead>;
+}
+
+function ScrolledHead({ children }: { readonly children: ReactNode }) {
   const { height: window } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
   const [tall, setTall] = useState(0);
-  const share = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
-  const most = inPlace ? share : Number.POSITIVE_INFINITY;
+  const most = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
   const scrolls = tall > most;
 
   return (

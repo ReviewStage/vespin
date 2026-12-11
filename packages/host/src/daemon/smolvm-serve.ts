@@ -2,7 +2,7 @@ import path from "node:path";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Effect, Stream } from "effect";
+import { Duration, Effect, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess } from "effect/process";
 
@@ -19,8 +19,6 @@ export type SmolvmServeUnitRoute =
   | typeof SMOLVM_SERVE_ROUTE.LAUNCHD
   | typeof SMOLVM_SERVE_ROUTE.SYSTEMD;
 
-export const SMOLVM_SERVE_VERSION = SMOLVM_VERSION;
-
 export const SMOLVM_SERVE_SERVICE = {
   LAUNCH_AGENT: "dev.vespin.host.standalone.smolvm",
   UNIT: "vespin-host-smolvm.service",
@@ -34,8 +32,15 @@ const SMOLVM_STATE = {
   ROOTFS: "agent-rootfs",
   DOCKER: "docker",
   ENGINE: "engine",
+  SERVE_ENGINE: "serve-engine",
   SERVE_SEEN: "serve-seen",
 } as const;
+
+const TEMPLATE_ARCHIVE = ".zst";
+
+const PROCESSES = ["-A", "-o", "command="] as const;
+
+const PRUNE_WITHIN = Duration.seconds(10);
 
 const UNIT_FOLDER = {
   [SMOLVM_SERVE_ROUTE.LAUNCHD]: ["Library", "LaunchAgents"],
@@ -58,6 +63,7 @@ export interface SmolvmPlaces {
   readonly rootfs: string;
   readonly docker: string;
   readonly engines: string;
+  readonly serveEngine: string;
   readonly serveSeen: string;
 }
 
@@ -95,6 +101,7 @@ export function smolvmPlaces(stateRoot: string): SmolvmPlaces {
     rootfs: path.join(state, SMOLVM_STATE.ROOTFS),
     docker: path.join(state, SMOLVM_STATE.DOCKER),
     engines: path.join(state, SMOLVM_STATE.ENGINE),
+    serveEngine: path.join(state, SMOLVM_STATE.SERVE_ENGINE),
     serveSeen: path.join(state, SMOLVM_STATE.SERVE_SEEN),
   };
 }
@@ -114,6 +121,7 @@ export function smolvmServeEnvironment(input: {
     SMOLVM_LIB_DIR: path.join(input.engine, HOST_SMOLVM.LIB),
     SMOLVM_AGENT_ROOTFS: input.places.rootfs,
     DOCKER_CONFIG: input.places.docker,
+    SMOLVM_ALLOW_HOST_LOOPBACK: "0",
   };
 }
 
@@ -214,6 +222,22 @@ const exited = (command: string, args: readonly string[]) =>
     ),
   );
 
+const printed = (command: string, args: readonly string[]) =>
+  Effect.scoped(
+    Effect.flatMap(
+      ChildProcess.make(command, [...args], {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "ignore",
+      }),
+      (handle) =>
+        Effect.all(
+          [Effect.map(handle.exitCode, Number), Stream.mkString(Stream.decodeText(handle.stdout))],
+          { concurrency: 2 },
+        ),
+    ),
+  );
+
 const ran = (command: string, args: readonly string[]) =>
   Effect.flatMap(exited(command, args), ([code, stderr]) =>
     code === 0
@@ -239,11 +263,33 @@ export const smolvmServeFolders = Effect.fnUntraced(function* (places: SmolvmPla
   yield* ownerOnlyFolder(places.docker);
 });
 
+const templatesCopied = Effect.fnUntraced(function* (smolvm: string, engine: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  const templates = (yield* fileSystem.readDirectory(smolvm)).filter(
+    (name) => path.extname(name) === TEMPLATE_ARCHIVE,
+  );
+
+  for (const name of templates) {
+    const target = path.join(engine, name);
+
+    if (yield* fileSystem.exists(target)) continue;
+    const partial = `${target}${PARTIAL}`;
+    yield* fileSystem.copyFile(path.join(smolvm, name), partial);
+    yield* fileSystem.rename(partial, target);
+  }
+});
+
 const engineCopied = Effect.fnUntraced(function* (smolvm: string, places: SmolvmPlaces) {
   const fileSystem = yield* FileSystem.FileSystem;
   const engine = path.join(places.engines, SMOLVM_VERSION);
 
-  if (yield* fileSystem.exists(engine)) return engine;
+  if (yield* fileSystem.exists(engine)) {
+    yield* Effect.ignore(templatesCopied(smolvm, engine));
+
+    return engine;
+  }
+
   const partial = `${engine}${PARTIAL}`;
   yield* fileSystem.remove(partial, { recursive: true, force: true });
   yield* fileSystem.makeDirectory(partial, { recursive: true, mode: OWNER_ONLY });
@@ -253,7 +299,39 @@ const engineCopied = Effect.fnUntraced(function* (smolvm: string, places: Smolvm
     path.join(partial, HOST_SMOLVM.BINARY),
   );
   yield* fileSystem.chmod(path.join(partial, HOST_SMOLVM.BINARY), 0o755);
+  yield* templatesCopied(smolvm, partial);
   yield* fileSystem.rename(partial, engine);
+
+  return engine;
+});
+
+const enginesPruned = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const [code, table] = yield* printed("ps", PROCESSES);
+
+  if (code !== 0) return;
+  const kept = yield* Effect.orElseSucceed(fileSystem.readDirectory(places.engines), () => []);
+
+  for (const name of kept) {
+    const engine = path.join(places.engines, name);
+
+    if (name !== SMOLVM_VERSION && !table.includes(`${engine}${path.sep}`))
+      yield* fileSystem.remove(engine, { recursive: true, force: true });
+  }
+});
+
+export const smolvmEngineServed = Effect.fnUntraced(function* (input: {
+  readonly smolvm: string;
+  readonly stateRoot: string;
+}) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const places = smolvmPlaces(input.stateRoot);
+  yield* smolvmServeFolders(places);
+  const engine = yield* engineCopied(input.smolvm, places);
+  const partial = `${places.serveEngine}${PARTIAL}`;
+  yield* fileSystem.writeFileString(partial, SMOLVM_VERSION);
+  yield* fileSystem.rename(partial, places.serveEngine);
+  yield* Effect.ignore(enginesPruned(places).pipe(Effect.timeoutOption(PRUNE_WITHIN)));
 
   return engine;
 });

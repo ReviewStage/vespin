@@ -28,7 +28,11 @@ import { agentBootSchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
-import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "./device-agent-wire.js";
+import {
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  deviceVmsUnavailableSchema,
+} from "./device-agent-wire.js";
 import { isStillGif } from "./gif-frames.js";
 import { agentServerNamed, agentServerNameSchema } from "./integration-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
@@ -171,6 +175,7 @@ export const fromMessageSchema = EffectSchema.Struct({
   chatId: EffectSchema.String,
   how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
   threadRoot: EffectSchema.optionalKey(EffectSchema.String),
+  requesterUserId: optionalReadingUnknown(EffectSchema.String),
 });
 
 export type FromMessage = typeof fromMessageSchema.Type;
@@ -199,6 +204,8 @@ export const LOCAL_AGENT_REFUSAL = {
   GITHUB_SIGN_IN: "github-sign-in",
   PERMISSION_MODES: "permission-modes",
   PAUSED: "paused",
+  VMS_UNAVAILABLE: "vms-unavailable",
+  VMS_UNREPORTED: "vms-unreported",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];
@@ -208,6 +215,7 @@ export const localAgentRefusalSchema = EffectSchema.Literals(Object.values(LOCAL
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   owner: EffectSchema.optionalKey(EffectSchema.String),
+  vmsUnavailable: optionalReadingUnknown(deviceVmsUnavailableSchema),
 });
 
 export type RefusedDevice = typeof refusedDeviceSchema.Type;
@@ -994,6 +1002,9 @@ export const agentSummarySchema = EffectSchema.Struct({
       deviceId: EffectSchema.optionalKey(wireUuidSchema),
     }),
   ),
+  portsUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  interactiveUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  takeoverUnavailable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   createdAt: countedNumber,
   status: agentStatusSchema,
   turnId: EffectSchema.NullOr(wireUuidSchema),
@@ -2003,6 +2014,12 @@ export const AGENT_LAUNCH = {
 
 export type AgentLaunch = (typeof AGENT_LAUNCH)[keyof typeof AGENT_LAUNCH];
 
+const hostAsleepSchema = EffectSchema.Struct({
+  host: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type HostAsleep = typeof hostAsleepSchema.Type;
+
 export const agentMessagesAnswerSchema = EffectSchema.Struct({
   messages: arrayReadingKnown(agentTranscriptMessageSchema),
   cursor: agentCursorSchema,
@@ -2023,6 +2040,7 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   title: EffectSchema.NullOr(EffectSchema.String),
   failureReason: EffectSchema.optionalKey(agentFailureSchema),
   hostLost: EffectSchema.optionalKey(EffectSchema.Struct({ host: EffectSchema.String })),
+  hostAsleep: EffectSchema.optionalKey(hostAsleepSchema),
   usage: EffectSchema.optionalKey(agentUsageSchema),
   payer: optionalReadingUnknown(agentPayerSchema),
   payerSubscriptionId: EffectSchema.optionalKey(EffectSchema.String),

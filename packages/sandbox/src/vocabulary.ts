@@ -1,3 +1,4 @@
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Data, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
@@ -52,6 +53,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
   readonly detail?: string;
+  readonly hostRemoved?: true;
 }> {
   override get message(): string {
     const answer = `${asked(this.call)} failed: sandbox unavailable`;
@@ -100,8 +102,42 @@ export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
   }
 }
 
+export const SANDBOX_CAPABILITY = {
+  PORTS: "ports",
+  INTERACTIVE: "interactive",
+  SNAPSHOT: "snapshot",
+  DRIVE_FORK: "drive-fork",
+  EGRESS_SWAP: "egress-swap",
+} as const;
+
+export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
+
+const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
+  {
+    [SANDBOX_PROVIDER.VERCEL]: new Set(Object.values(SANDBOX_CAPABILITY)),
+    [SANDBOX_PROVIDER.HOST]: new Set(),
+  };
+
+export function sandboxProviderCan(
+  provider: SandboxProviderKey,
+  capability: SandboxCapability,
+): boolean {
+  return PROVIDER_CAPABILITIES[provider].has(capability);
+}
+
+export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{
+  readonly call?: SandboxCall;
+  readonly capability: SandboxCapability;
+  readonly provider: string;
+}> {
+  override get message(): string {
+    return `${asked(this.call)} is not supported on ${this.provider}: no ${this.capability}`;
+  }
+}
+
 export type SandboxError =
   | SandboxUnavailable
+  | SandboxUnsupported
   | SandboxGone
   | SnapshotGone
   | SandboxEnding
@@ -115,6 +151,7 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxEnding",
   "ImageNotReady",
   "SandboxNameTaken",
+  "SandboxUnsupported",
 ]);
 
 export function isSandboxError(failure: { readonly _tag: string }): failure is SandboxError {
@@ -137,6 +174,7 @@ export interface ListedSandbox {
   readonly vcpus?: number | undefined;
   readonly expiresAt?: number | undefined;
   readonly routes?: readonly SandboxRoute[] | undefined;
+  readonly provider?: SandboxProviderKey | undefined;
 }
 
 export const SESSION_END = {
@@ -229,6 +267,7 @@ export interface SandboxUser {
 
 export interface SandboxCreate {
   readonly name: string;
+  readonly provider?: SandboxProviderKey;
   readonly from: SandboxSource;
   readonly drive?: SandboxDrive;
   readonly tags: Readonly<Record<string, string>>;
