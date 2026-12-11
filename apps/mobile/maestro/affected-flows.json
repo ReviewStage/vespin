@@ -598,7 +598,6 @@
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
         "packages/ui-native/src/message-row.tsx",
-        "packages/ui-native/src/chat-bubble.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
       "flows": [
@@ -609,6 +608,16 @@
         "manager-chat-gap",
         "manager-thread-apart",
         "link-same-route"
+      ]
+    },
+    {
+      "paths": ["packages/ui-native/src/chat-bubble.tsx"],
+      "flows": [
+        "agent",
+        "agent-not-delivered",
+        "agent-steered",
+        "agent-description",
+        "transcript-open"
       ]
     },
     {

@@ -1,3 +1,4 @@
+import { AGENT_BRIEF } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
@@ -607,5 +608,40 @@ describe("pending thread replies in a Manager's chat and thread", () => {
     expect(refusedMark?.replies).toBe(0);
     expect(refusedMark?.words).toBe("");
     expect(threadRuleWith([root], refused)).toBeUndefined();
+  });
+});
+
+describe("an agent started on its task's description", () => {
+  it("heads the reader's first line after the description's card with its own time, never joining it under the card", () => {
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Build teammate invitations." }],
+          sentAt: 60_000,
+        },
+        {
+          id: "line-2",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Keep the old link working." }],
+          sentAt: 120_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 180_000,
+        pullRequests: [],
+        brief: AGENT_BRIEF.DESCRIPTION,
+      },
+    );
+
+    const after = items.find(
+      (item) => item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === "line-2",
+    );
+
+    expect(after?.kind === TRANSCRIPT_ITEM.SAID ? after.joinsAbove : undefined).toBe(false);
   });
 });

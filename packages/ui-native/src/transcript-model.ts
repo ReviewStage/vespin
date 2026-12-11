@@ -2006,6 +2006,8 @@ type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 function joinsRun(last: SaidItem, next: SaidItem): boolean {
   if (last.from !== undefined || next.from !== undefined || next.body !== undefined) return false;
 
+  if (last.card !== undefined || next.card !== undefined) return false;
+
   if (last.settled !== undefined || next.settled !== undefined) return false;
 
   if (last.by !== next.by || last.sender !== next.sender) return false;
