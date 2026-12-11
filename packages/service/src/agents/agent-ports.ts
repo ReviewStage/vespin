@@ -34,6 +34,8 @@ type RoutedPortsEffect<A, R = AgentSandbox | DatabaseServices | PageLinks> = Eff
 
 export class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
 
+export class PreviewLinksMissing extends Data.TaggedError("PreviewLinksMissing") {}
+
 const cloudSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), (reached) =>
     reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
@@ -135,14 +137,17 @@ export function shareAgentPort(
   userId: string,
   id: string,
   port: number,
-): RoutedPortsEffect<PortShareAnswer> {
+): Effect.Effect<
+  PortShareAnswer,
+  HostedRefusal | PortsUnrouted | PreviewLinksMissing,
+  AgentSandbox | DatabaseServices | PageLinks
+> {
   return Effect.gen(function* () {
-    const { sandbox: links } = yield* PageLinks;
-
-    if (links === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
     if (isSandboxServicePort(port)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const sessionId = yield* routedSession(userId, id);
+    const { sandbox: links } = yield* PageLinks;
+
+    if (links === undefined) return yield* new PreviewLinksMissing();
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
     const shared = yield* onRoutedSandbox((sandbox) => sandbox.share(sessionId, port));

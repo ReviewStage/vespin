@@ -3,7 +3,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { portShareRequestSchema } from "@repo/features/listening-ports-wire";
 import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Predicate, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
   HOSTED_API_ERROR,
@@ -11,9 +11,10 @@ import {
   type WireRecord,
 } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import { PageLinks } from "../pages/page-links.js";
+import type { PageLinks } from "../pages/page-links.js";
 import {
   type PortsUnrouted,
+  type PreviewLinksMissing,
   routedAgentPorts,
   shareAgentPort,
   sharedAgentPort,
@@ -94,7 +95,12 @@ type UnroutedWords =
   | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER
   | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST;
 
-function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: UnroutedWords): string {
+function refusalWords(
+  refusal: HostedRefusal | PortsUnrouted | PreviewLinksMissing,
+  unrouted: UnroutedWords,
+): string {
+  if (Predicate.isTagged(refusal, "PreviewLinksMissing")) return PORT_TOOL_REFUSAL.NO_PREVIEW_LINKS;
+
   if ("_tag" in refusal) return unrouted;
 
   return REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE;
@@ -103,7 +109,7 @@ function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: Unrouted
 function answered<A extends object>(
   operation: Effect.Effect<
     A,
-    HostedRefusal | PortsUnrouted,
+    HostedRefusal | PortsUnrouted | PreviewLinksMissing,
     AgentSandbox | DatabaseServices | PageLinks
   >,
   unrouted: UnroutedWords,
@@ -150,16 +156,10 @@ function sharedPortAnswered(
     return answered(unshareAgentPort(reach.userId, reach.agentId), unrouted);
   }
 
-  return Effect.gen(function* () {
-    const { sandbox } = yield* PageLinks;
-
-    if (sandbox === undefined) return agentToolRejected(PORT_TOOL_REFUSAL.NO_PREVIEW_LINKS);
-
-    return yield* answered(
-      Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
-      unrouted,
-    );
-  });
+  return answered(
+    Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
+    unrouted,
+  );
 }
 
 export function runSharePort(
