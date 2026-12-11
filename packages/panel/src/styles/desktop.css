@@ -1590,12 +1590,12 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
+  .desktop-shell.places-shell[data-room]
   > .desktop-main
   > .desktop-task
   > .task-tabs,
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
+  .desktop-shell.places-shell[data-room]
   > .desktop-main
   > :where(.ui-kept-pane)
   > .desktop-task
@@ -1891,20 +1891,6 @@ body,
   > .side-panel::before {
   top: var(--frame-head-tabs-height);
   box-shadow: inset 0 1px 0 var(--ui-color-border);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > .desktop-task[data-panel-beside="true"]
-  > .task-tabs,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-room]
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task[data-panel-beside="true"]
-  > .task-tabs {
-  --ui-toolbar-end-at: var(--column-inset);
 }
 
 :where(:root):not([data-ui-room="narrow"])
