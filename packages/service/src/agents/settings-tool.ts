@@ -5,6 +5,7 @@ import {
   type InboxSetupAsk,
   SETUP_CARD,
   type SetupCard,
+  type SetupDestination,
 } from "@repo/features/inbox-wire";
 import { INTEGRATION_ROW_STATUS } from "@repo/features/integration-row-wire";
 import {
@@ -174,7 +175,20 @@ function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["
   return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
 }
 
-function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
+function destinationOf(setting: TieredSetting, workspaceId: string): SetupDestination {
+  const { link, anchor } = setting.place;
+
+  return {
+    page: link.page,
+    ...(link.sub === undefined ? undefined : { sub: link.sub }),
+    anchor,
+    workspaceId,
+  };
+}
+
+function cardOf(setting: TieredSetting, workspaceId: string, change?: InboxSetupAsk["change"]) {
+  const destination = destinationOf(setting, workspaceId);
+
   if (change !== undefined) {
     return {
       ask: {
@@ -183,6 +197,7 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
         key: setting.key,
         title: `Change ${setting.label}`,
         change,
+        destination,
       },
       text: changeWords(setting, change),
     };
@@ -197,7 +212,7 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
       : (setting.handOff ?? `Add your ${setting.label}`);
 
   return {
-    ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
+    ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title, destination },
     text: card === SETUP_CARD.CONNECT ? `${title} to use it here.` : `${title} in Settings.`,
   };
 }
@@ -211,7 +226,7 @@ function cardPosted(
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, change);
+  const { ask, text } = cardOf(setting, manager.organizationId, change);
 
   return Effect.gen(function* () {
     const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));

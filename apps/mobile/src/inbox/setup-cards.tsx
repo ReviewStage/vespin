@@ -166,7 +166,7 @@ export function SetupAskCard({
 
   const view = setupAskCard(asked.ask, asked.reply, { ...SETUP_WORDS, account: doors.account });
   const mac = asked.ask.card === SETUP_CARD.MAC;
-  const settings = mac ? doors.openMachines : doors.settingsOf(view.key);
+  const settings = mac ? doors.openMachines : doors.settingsOf(asked.ask);
   const connecting = view.provider;
 
   const reply = (press: typeof INBOX_REPLY.APPROVED | typeof INBOX_REPLY.DECLINED) =>
@@ -239,7 +239,7 @@ function SetupResultCard({ result }: { readonly result: SetupResult }) {
       view={view}
       mac={false}
       onAct={doors.undo(result)}
-      onSettings={doors.settingsOf(view.key)}
+      onSettings={doors.settingsOf(result)}
       onDismiss={undefined}
     />
   );
