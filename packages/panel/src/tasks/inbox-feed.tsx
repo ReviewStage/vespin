@@ -107,6 +107,7 @@ import {
   newLineHolds,
   splittingReadThrough,
 } from "@repo/features/new-line-model";
+import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -554,12 +555,24 @@ function EarlierFold({
   count,
   onOpen,
   busy = false,
+  failed = false,
 }: {
   count: number;
   onOpen: () => void;
   busy?: boolean | undefined;
+  failed?: boolean | undefined;
 }): ReactNode {
   if (count <= 0) return null;
+
+  if (failed) {
+    return (
+      <div className="ps-channel-text">
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={onOpen}>
+          {FEED_WORDS.EARLIER_NOT_READ}
+        </ErrorState>
+      </div>
+    );
+  }
 
   return (
     <MoreRepliesRow
@@ -1854,10 +1867,11 @@ export function FeedManagerThreadTab({
 function openedEarlierOf(
   held: readonly ManagerChatLiveMessage[],
   thread: ManagerThreadView,
+  recent: readonly ManagerThreadMessage[],
   latest: readonly ManagerThreadMessage[],
 ): readonly ManagerThreadMessage[] {
   const drawn = new Set(latest.map((reply) => reply.id));
-  const oldest = Math.min(...latest.map((reply) => reply.seq));
+  const oldest = Math.min(...recent.map((reply) => reply.seq));
 
   return held
     .filter(
@@ -1950,10 +1964,11 @@ function ManagerThreadCard({
         ...openedEarlierOf(
           withThreadReplies(chat?.messages, threadMessagesOf(threadPage)),
           read,
+          kept,
           latest,
         ),
         ...latest,
-      ]
+      ].toSorted((one, other) => one.seq - other.seq)
     : latest;
 
   const shownIds = new Set(shown.map((reply) => reply.id));
@@ -2037,7 +2052,23 @@ function ManagerThreadCard({
     : threadRead.standing === HELD_STANDING.NEVER_FAILED;
 
   const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
-  const earlierBefore = threadPage?.before;
+  const earlierBefore = threadPage?.gaps?.[0]?.above ?? threadPage?.before;
+
+  const earlierAsk =
+    earlierBefore === undefined
+      ? undefined
+      : { agentId: thread.agentId, root: thread.rootId, before: earlierBefore };
+
+  const earlierOlderFailed =
+    olderAskedHere(
+      {
+        pending: threadOlder.isPending,
+        threw: threadOlder.isError,
+        answer: threadOlder.data,
+        of: threadOlder.variables,
+      },
+      earlierAsk,
+    ) === OLDER_READ.FAILED;
 
   const readEarlier = () => {
     if (!earlierOpen) {
@@ -2052,9 +2083,7 @@ function ManagerThreadCard({
       return;
     }
 
-    if (earlierBefore !== undefined) {
-      threadOlder.mutate({ agentId: thread.agentId, root: thread.rootId, before: earlierBefore });
-    }
+    if (earlierAsk !== undefined) threadOlder.mutate(earlierAsk);
   };
 
   const earlierFolded =
@@ -2165,6 +2194,7 @@ function ManagerThreadCard({
                     count={earlierFolded}
                     onOpen={readEarlier}
                     busy={earlierReading || threadOlder.isPending}
+                    failed={earlierOlderFailed}
                   />
                 ) : null}
                 {(at !== undefined && at === newAt) ||
