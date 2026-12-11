@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
-import { dmsOf } from "./dms-model.js";
+import { dmsOf, dmsShown } from "./dms-model.js";
 
 const READER = { userId: "user-ada", name: "Ada Lovelace" };
 
@@ -90,4 +90,10 @@ it("counts the Chief and each row that is unread or waits on the reader", () => 
     ledgerNeedsYou: counted.rows.find((row) => row.agent.id === LEDGER.id)?.needsYou,
     unreadCount: counted.unreadCount,
   }).toEqual({ unread: ["docs", "ledger"], ledgerNeedsYou: 2, unreadCount: 3 });
+});
+
+it("keeps the Chief first and only the unread rows when showing unread alone", () => {
+  const shown = dmsShown(dms(new Map([[LEDGER.id, 2]])), true);
+
+  expect(shown.map((row) => row.agent.title)).toEqual(["chief", "docs", "ledger"]);
 });

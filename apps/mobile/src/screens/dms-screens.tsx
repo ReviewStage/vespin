@@ -1,6 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_SURFACE } from "@repo/features/analytics";
-import type { Dms } from "@repo/features/dms-model";
+import { type DmRow, dmsShown } from "@repo/features/dms-model";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
@@ -8,7 +8,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
@@ -18,6 +18,7 @@ import {
   askForName,
   askForWords,
   type BarMenu,
+  BUTTON_LOOK,
   EmptyState,
   GLYPH,
   LIST_LOOK,
@@ -31,6 +32,7 @@ import {
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
+  TRY_AGAIN_WORDS,
   useSideRail,
   WORDS_KIND,
 } from "@repo/ui-native";
@@ -82,6 +84,7 @@ const AGENTS_WORDS = {
   SHOW_ALL: "All",
   SHOW_UNREAD: "Unread only",
   READING: loadingWords("your conversations"),
+  UNREAD: readFailedWords("your conversations"),
   NO_SELECTION: "No agent selected",
 } as const;
 
@@ -99,8 +102,6 @@ const GROUP_KEY = {
 const DMS_SHOW = { ALL: "all", UNREAD: "unread" } as const;
 
 type DmsShow = (typeof DMS_SHOW)[keyof typeof DMS_SHOW];
-
-type DmRow = Dms["rows"][number];
 
 const NO_AGENTS: readonly ListedAgent[] = [];
 
@@ -365,12 +366,6 @@ export function AgentListSections() {
   );
 }
 
-function dmRowsShown(dms: Dms, show: DmsShow): readonly DmRow[] {
-  const rows = show === DMS_SHOW.UNREAD ? dms.rows.filter((row) => row.unread) : dms.rows;
-
-  return dms.chief === undefined ? rows : [dms.chief, ...rows];
-}
-
 function DmsConversations({ rows }: { readonly rows: readonly DmRow[] }) {
   const asking: AgentAsking = useAgentRowAsk();
 
@@ -401,11 +396,31 @@ function DmsConversations({ rows }: { readonly rows: readonly DmRow[] }) {
   );
 }
 
-function agentsEmpty(shows: ListShows, show: DmsShow): ReactElement | undefined {
+function agentsEmpty(
+  shows: ListShows,
+  show: DmsShow,
+  onRefresh: () => Promise<void>,
+): ReactElement | undefined {
   if (shows === LIST_SHOWS.ROWS) return undefined;
 
   if (shows === LIST_SHOWS.READING)
     return <EmptyState title={AGENTS_WORDS.READING} symbol={GLYPH.DMS} loading />;
+
+  if (shows === LIST_SHOWS.FAILED)
+    return (
+      <EmptyState
+        title={AGENTS_WORDS.UNREAD}
+        symbol={GLYPH.DMS}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: () => {
+            void onRefresh();
+          },
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
 
   if (show === DMS_SHOW.UNREAD)
     return <EmptyState title={AGENTS_WORDS.NO_UNREAD} symbol={GLYPH.DMS} />;
@@ -437,7 +452,7 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
-  const rows = dmRowsShown(dms, show);
+  const rows = dmsShown(dms, show === DMS_SHOW.UNREAD);
   const shows = listShows(rows.length > 0, read);
   useTabDrawnCount(PRODUCT_SURFACE.DMS, shows === LIST_SHOWS.ROWS);
   useAgentsListReady(shows);
@@ -450,7 +465,7 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
         router.push(onOwnTab(iosAgentRoute(id)));
       }}
       onRefresh={refreshTasks}
-      empty={agentsEmpty(shows, show)}
+      empty={agentsEmpty(shows, show, refreshTasks)}
     >
       {shows === LIST_SHOWS.ROWS ? <DmsConversations rows={rows} /> : null}
     </RowList>

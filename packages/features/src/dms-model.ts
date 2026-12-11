@@ -3,7 +3,7 @@ import { agentRowUnread, type UnreadPlace, type UnreadTask } from "./sidebar-age
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { isChiefOfStaff, isManager } from "./workspace-managers-model.js";
 
-interface DmRow {
+export interface DmRow {
   readonly agent: ListedAgent;
   readonly needsYou: number;
   readonly unread: boolean;
@@ -59,4 +59,10 @@ export function dmsOf(input: {
   const unreadRows = rows.filter((row) => row.unread).length;
 
   return { chief, rows, unreadCount: unreadRows + (chief?.unread === true ? 1 : 0) };
+}
+
+export function dmsShown(dms: Dms, unreadOnly: boolean): readonly DmRow[] {
+  const rows = unreadOnly ? dms.rows.filter((row) => row.unread) : dms.rows;
+
+  return dms.chief === undefined ? rows : [dms.chief, ...rows];
 }
