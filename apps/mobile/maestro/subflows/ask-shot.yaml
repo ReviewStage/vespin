@@ -31,7 +31,13 @@ appId: dev.vespin.ios
     env:
       LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-${ITEM}"
 - extendedWaitUntil:
-    visible: "${SAYS}"
+    visible:
+      id: "composer-field"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "${SAYS}"
+    direction: UP
+    visibilityPercentage: 50
     timeout: 60000
 - waitForAnimationToEnd:
     timeout: 5000
