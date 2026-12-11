@@ -306,10 +306,13 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         );
 
         assert.ok(builder !== null && !("waitingForBase" in builder));
-        const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
         assert.ok(round !== null);
-        yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
-        yield* driveBuildClosed(workspaceId).pipe(Effect.provide(services));
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+
+        yield* driveBuildClosed(workspaceId, { builder, landed: polled.landed }).pipe(
+          Effect.provide(services),
+        );
 
         yield* TestClock.adjust(Duration.hours(1));
         assert.equal(
@@ -326,7 +329,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         );
 
         assert.ok(refresher !== null && !("waitingForBase" in refresher));
-        const refresh = yield* driveRoundStarted(refresher, 1).pipe(Effect.provide(services));
+        const refresh = yield* driveRoundStarted(refresher, 1, []).pipe(Effect.provide(services));
         assert.deepEqual(refresh?.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
       }),
   );

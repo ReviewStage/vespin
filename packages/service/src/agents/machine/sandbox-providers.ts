@@ -91,19 +91,12 @@ export function providedSandbox(
       ),
     sessionsOf: (name) => via(SANDBOX_CALL.SESSIONS, name, (provider) => provider.sessionsOf(name)),
     get: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.get(name)),
-    driveStands: (name) => via(SANDBOX_CALL.DRIVE, name, (provider) => provider.driveStands(name)),
-    ownDriveStands: (name) =>
-      via(SANDBOX_CALL.DRIVE, name, (provider) => provider.ownDriveStands(name)),
     resume: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.resume(name)),
     create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
     getOrCreate: (ask, onCreate) =>
       creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask, onCreate)),
     delete: (name) =>
       via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)).pipe(
-        Effect.tap(() => providerOf.forget(name)),
-      ),
-    deleteDrive: (name) =>
-      via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)).pipe(
         Effect.tap(() => providerOf.forget(name)),
       ),
     stop: (target) => via(SANDBOX_CALL.STOP, nameOf(target), (provider) => provider.stop(target)),

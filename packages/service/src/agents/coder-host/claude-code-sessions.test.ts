@@ -35,7 +35,6 @@ import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
-import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -1598,7 +1597,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(onHost.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
-        assert.equal(ask.snapshot, undefined);
+        assert.deepEqual(ask.from, { blank: true });
         assert.ok(!("drive" in ask));
         assert.ok(Option.isSome(yield* hostSandboxNamed(ask.name)));
         assert.equal(hostConfig.warmForMs, undefined);

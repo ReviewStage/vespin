@@ -566,6 +566,14 @@ export const openAgentSandboxPromptly = (of: AgentSandboxOf) =>
     ),
   );
 
+const snapshotsKept = (api: SandboxService, name: string) =>
+  Effect.map(
+    api.get(name),
+    (standing) =>
+      standing?.provider === undefined ||
+      sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
+  );
+
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -573,7 +581,7 @@ export const putAwaySandbox = (
   Effect.gen(function* () {
     const recorded = yield* recordedSandbox(place.session);
 
-    if (recorded?.name !== place.name) {
+    if (recorded?.name !== place.name || !(yield* snapshotsKept(api, place.name))) {
       return yield* api.stop(place);
     }
 

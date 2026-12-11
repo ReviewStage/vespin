@@ -754,10 +754,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           { provider: SANDBOX_PROVIDER.VERCEL, instanceId: name },
         );
         sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
-        sandboxes.state.drives.set(`${name}-drive`, {
-          name: `${name}-drive`,
-          forkedFrom: undefined,
-        });
 
         const continued = yield* startAgent(agentSessions, owner, {
           ...ask,
@@ -776,7 +772,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.machine,
             agent.sandboxProvider,
             agent.startedFrom?.branch,
-            agent.startedFrom?.sandbox,
+            agent.startedFrom?.snapshot,
           ],
           [AGENT_MACHINE.DEVICE, SANDBOX_PROVIDER.HOST, pushed, undefined],
         );
