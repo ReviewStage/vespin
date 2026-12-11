@@ -3465,6 +3465,19 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
 
 const GITHUB_PAGE_HOST = "github.com/";
 
+export function saidFileNames(
+  item: Pick<
+    Extract<TranscriptItem, { readonly kind: typeof TRANSCRIPT_ITEM.SAID }>,
+    "pictures" | "wordPictures" | "files"
+  >,
+): ReadonlySet<string> {
+  return new Set([
+    ...(item.wordPictures?.keys() ?? []),
+    ...(item.pictures ?? []).map((picture) => picture.name),
+    ...(item.files ?? []).map((file) => file.name),
+  ]);
+}
+
 export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {
   return items
     .flatMap((item) => {
