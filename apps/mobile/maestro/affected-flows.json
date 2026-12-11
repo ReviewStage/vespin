@@ -241,7 +241,8 @@
         "portrait-detail",
         "sidebar",
         "manager-chat-dock",
-        "swipe-card"
+        "swipe-card",
+        "catch-up"
       ]
     },
     {
@@ -345,7 +346,8 @@
         "answer",
         "answer-field-focus",
         "ask-scroll",
-        "answer-edit"
+        "answer-edit",
+        "catch-up"
       ]
     },
 
@@ -376,7 +378,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react", "catch-up"]
     },
     {
       "paths": [
@@ -390,7 +392,8 @@
         "thread-latest",
         "agent",
         "message-reminder",
-        "item-thread-react"
+        "item-thread-react",
+        "catch-up"
       ]
     },
     {
@@ -405,12 +408,19 @@
         "inbox-feed-large",
         "inbox-feed-landing-focus",
         "inbox-feed-inline-answer",
-        "sign-in"
+        "sign-in",
+        "catch-up"
       ]
     },
     {
       "paths": ["packages/host/src/fixture-inbox.ts"],
-      "flows": ["inbox-feed", "inbox-feed-landing-focus", "inbox-feed-inline-answer", "activity"]
+      "flows": [
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "inbox-feed-inline-answer",
+        "activity",
+        "catch-up"
+      ]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
@@ -442,7 +452,7 @@
         "packages/ui-native/src/held-",
         "packages/ui-native/src/choice-"
       ],
-      "flows": ["asks", "answer", "held-ask"]
+      "flows": ["asks", "answer", "held-ask", "catch-up"]
     },
     {
       "paths": [
@@ -737,7 +747,16 @@
         "apps/mobile/src/app/(app)/swipe-card.tsx",
         "packages/ui-native/src/swipe-card"
       ],
-      "flows": ["swipe-card"]
+      "flows": ["swipe-card", "catch-up"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/screens/catch-up-screens.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/catch-up.tsx",
+        "packages/ui-native/src/catch-up-deck.tsx",
+        "packages/features/src/catch-up-model.ts"
+      ],
+      "flows": ["catch-up"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],

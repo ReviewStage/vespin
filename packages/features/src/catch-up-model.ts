@@ -1,14 +1,79 @@
-import { type InboxDraft, withPicks, withValue } from "./inbox-draft.js";
-import type { InboxDecideAsk, InboxKnownAsk } from "./inbox-list-model.js";
+import { ASK_PRESS, fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
+import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
+import {
+  type InboxDraft,
+  inboxMissing,
+  inboxThreadSend,
+  withPicks,
+  withValue,
+} from "./inbox-draft.js";
+import { FEED_ENTRY, type FeedAgent, type FeedEntry, feedOrder } from "./inbox-feed-model.js";
+import {
+  type InboxDecideAsk,
+  type InboxKnownAsk,
+  inboxItemPutOff,
+  knownAsk,
+} from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   type InboxItem,
   type InboxMessage,
   inboxThreadRunStart,
+  openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
+import { countWords } from "./words.js";
+
+export const CATCH_UP_WORDS = {
+  TITLE: "Catch up",
+  SEND: "Send",
+  SKIP: "Skip",
+  SKIP_DETAIL: "for now",
+  UNDO: "Undo",
+  DONE: "Done",
+  CLOSE: "Close",
+  MARK_DONE: "Done",
+  PICK_FIRST: "Pick an answer first",
+  CAUGHT_UP: "All caught up",
+  READING: "Reading what needs you",
+} as const;
+
+export const CATCH_UP_LEFT = {
+  SENT: "sent",
+  SKIPPED: "skipped",
+} as const;
+
+export type CatchUpLeft = (typeof CATCH_UP_LEFT)[keyof typeof CATCH_UP_LEFT];
+
+export interface CatchUpRun {
+  readonly order: readonly string[];
+  readonly left: ReadonlyMap<string, CatchUpLeft>;
+  readonly undo: string | undefined;
+}
+
+export interface CatchUpDeck {
+  readonly front: string | undefined;
+  readonly behind: string | undefined;
+  readonly remaining: number;
+  readonly sent: number;
+  readonly skipped: number;
+}
+
+export const CATCH_UP_SEND = {
+  SENDS: "sends",
+  BLOCKED: "blocked",
+} as const;
+
+export type CatchUpSend =
+  | {
+      readonly kind: typeof CATCH_UP_SEND.SENDS;
+      readonly draft: InboxDraft;
+      readonly detail: string | undefined;
+    }
+  | { readonly kind: typeof CATCH_UP_SEND.BLOCKED; readonly words: string };
 
 type AnswerAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.ANSWER }>;
 
@@ -68,6 +133,131 @@ export function catchUpNewFrom(
   );
 
   return first === undefined || first === inboxThreadRunStart(thread) ? undefined : first.id;
+}
+
+function waitsOnReader(row: InboxRow, readerId: string | undefined, now: number): boolean {
+  return threadNeedsReader(row, readerId) && !inboxItemPutOff(row, now);
+}
+
+function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+  now: number,
+): readonly string[] {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return waitsOnReader(entry.item, readerId, now) ? [entry.item.id] : [];
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.asks.flatMap(({ item }) =>
+        waitsOnReader(item, readerId, now) ? [item.id] : [],
+      );
+    case FEED_ENTRY.AGENT_FAILED:
+      return [];
+  }
+}
+
+function picksDetail(choices: readonly string[]): string {
+  const [only] = choices;
+
+  return choices.length === 1 && only !== undefined ? only : `${choices.length} picked`;
+}
+
+function blockedWords(thread: readonly InboxMessage[], draft: InboxDraft): string {
+  const missing = inboxMissing(thread, draft);
+
+  switch (missing?.kind) {
+    case INBOX_MISSING.FIELD:
+      return fillInWords([missing.label]);
+    case INBOX_MISSING.WORDS:
+      return WRITE_AN_ANSWER;
+    default:
+      return CATCH_UP_WORDS.PICK_FIRST;
+  }
+}
+
+export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+  readerId: string | undefined,
+  now: number,
+): readonly string[] {
+  return [
+    ...new Set(
+      feedOrder(undefined, entries).entries.flatMap((entry) => entryAsks(entry, readerId, now)),
+    ),
+  ];
+}
+
+export function catchUpRun(order: readonly string[]): CatchUpRun {
+  return { order, left: new Map(), undo: undefined };
+}
+
+export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): CatchUpRun {
+  return {
+    ...run,
+    left: new Map(run.left).set(id, left),
+    undo: left === CATCH_UP_LEFT.SKIPPED ? id : undefined,
+  };
+}
+
+export function catchUpUndo(run: CatchUpRun): CatchUpRun {
+  if (run.undo === undefined) return run;
+  const left = new Map(run.left);
+  left.delete(run.undo);
+
+  return { ...run, left, undo: undefined };
+}
+
+export function catchUpDeck(
+  run: CatchUpRun,
+  stillAsks: ReadonlySet<string> | undefined,
+): CatchUpDeck {
+  const waiting = run.order.filter(
+    (id) => !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id)),
+  );
+
+  const kinds = [...run.left.values()];
+
+  return {
+    front: waiting[0],
+    behind: waiting[1],
+    remaining: waiting.length,
+    sent: kinds.filter((kind) => kind === CATCH_UP_LEFT.SENT).length,
+    skipped: kinds.filter((kind) => kind === CATCH_UP_LEFT.SKIPPED).length,
+  };
+}
+
+export function catchUpLeftWords(remaining: number): string {
+  return `${remaining} left`;
+}
+
+export function catchUpTally({ sent, skipped }: Pick<CatchUpDeck, "sent" | "skipped">): string {
+  const parts = [
+    ...(sent > 0 ? [`${countWords(sent, { one: "answer", many: "answers" })} sent`] : []),
+    ...(skipped > 0 ? [`${skipped} skipped`] : []),
+  ];
+
+  return parts.length === 0 ? "Nothing needs you right now." : `${parts.join(" · ")}.`;
+}
+
+export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
+  const ask = openAskOf(thread)?.ask;
+  const doing = ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.DO;
+  const pressed = draft.press === INBOX_REPLY.NOT_DONE ? INBOX_REPLY.NOT_DONE : INBOX_REPLY.DONE;
+  const sending = doing ? { ...draft, press: pressed } : draft;
+
+  if (inboxThreadSend(thread, sending) === undefined) {
+    return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
+  }
+
+  const detail = doing
+    ? pressed === INBOX_REPLY.NOT_DONE
+      ? ASK_PRESS.NOT_DONE
+      : CATCH_UP_WORDS.MARK_DONE
+    : draft.choices.length > 0
+      ? picksDetail(draft.choices)
+      : undefined;
+
+  return { kind: CATCH_UP_SEND.SENDS, draft: sending, detail };
 }
 
 export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft {
