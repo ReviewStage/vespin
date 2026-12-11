@@ -232,6 +232,11 @@ const LIMIT_GROUPS: readonly LimitGroup[] = [
         "AGENT_BOUNDS.MAX_IMAGE_BYTES",
       ),
       limit(
+        "Video or audio file on a message from the desktop or web app",
+        formatBytes(MAX_MEDIA_FILE_BYTES),
+        "MAX_MEDIA_FILE_BYTES",
+      ),
+      limit(
         "PDF on a message",
         formatBytes(AGENT_BOUNDS.MAX_PDF_BYTES),
         "AGENT_BOUNDS.MAX_PDF_BYTES",

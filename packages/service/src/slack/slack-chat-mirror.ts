@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   recordSlackChatMessage,
   slackPostOfChatMessage,
@@ -10,7 +11,7 @@ import {
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
-import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -72,7 +73,7 @@ export type ChatReplyAuthor =
   | {
       readonly member: string;
       readonly messageId?: string | undefined;
-      readonly attachments?: readonly AgentAttachment[];
+      readonly attachments?: readonly HandedFile[];
       readonly answer?: readonly SlackBlock[];
     }
   | {
@@ -199,17 +200,29 @@ function memberSender(name: string): SlackSender {
   return { name: `${name.slice(0, SLACK_NAME_CHARS - suffix.length).trimEnd()}${suffix}` };
 }
 
-function slackUploadOf(attachment: AgentAttachment): SlackUpload | undefined {
-  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
-
-  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
-
+function slackUploadOf(attachment: HandedFile): SlackUpload | undefined {
   const extension = ATTACHMENT_EXTENSION.get(attachment.mediaType);
 
   const name =
     extension === undefined || HAS_EXTENSION.test(attachment.name)
       ? attachment.name
       : `${attachment.name}.${extension}`;
+
+  if (attachment.data === "") {
+    const { stored } = attachment;
+
+    return stored === undefined
+      ? undefined
+      : {
+          name,
+          title: attachment.name,
+          stored: { blobKey: stored.blobKey, byteCount: stored.byteCount },
+        };
+  }
+
+  const bytes = new Uint8Array(Buffer.from(attachment.data, "base64"));
+
+  if (bytes.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
 
   return { name, title: attachment.name, bytes };
 }

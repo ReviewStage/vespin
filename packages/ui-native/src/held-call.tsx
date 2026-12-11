@@ -32,6 +32,7 @@ export type HeldAnswer = (typeof HELD_ANSWER)[keyof typeof HELD_ANSWER];
 
 export const HELD_OFFER = {
   ONCE_OR_ALWAYS: "once-or-always",
+  ONCE_OR_SENDERS: "once-or-senders",
   ONCE: "once",
 } as const;
 
@@ -79,7 +80,9 @@ function ApprovalPresses({
   const always =
     answering === HELD_ANSWER.ALLOW_FOR_AGENT
       ? APPROVAL_PRESS_WORDS.ALLOWING
-      : APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT;
+      : offer === HELD_OFFER.ONCE_OR_SENDERS
+        ? APPROVAL_PRESS_WORDS.ALLOW_SENDERS
+        : APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT;
 
   const allow =
     answering === HELD_ANSWER.ALLOW ? APPROVAL_PRESS_WORDS.ALLOWING : APPROVAL_PRESS_WORDS.ALLOW;

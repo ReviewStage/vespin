@@ -54,6 +54,7 @@ export function EditInPlaceComposer({
       keywords={keywords}
       skills={skills}
       takesFiles={takesFiles}
+      uploadsMedia={answer === undefined}
       sendable={sendable}
       inPlace
       wording={EDIT_WORDING}
