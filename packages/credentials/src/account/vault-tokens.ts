@@ -1,7 +1,9 @@
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
-import { Clock, Effect, type Layer, Option, Result, Schema } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
-import { AccountClient } from "./client.js";
+import { Clock, Effect, type Layer, Result, Schema } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 export const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
@@ -13,6 +15,17 @@ const VaultTokensSchema = Schema.Struct({
 });
 
 type VaultTokens = typeof VaultTokensSchema.Type;
+
+const RotatedPairSchema = Schema.Struct({
+  access_token: Schema.String,
+  refresh_token: Schema.optionalKey(Schema.String),
+});
+
+const decodeRotatedPair = Schema.decodeUnknownResult(Schema.fromJsonString(RotatedPairSchema));
+
+const TOKEN_PATH = "/oauth2/token";
+
+const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 
 type VaultAccountTokens = Omit<VaultTokens, "accountEmail">;
 
@@ -45,25 +58,43 @@ interface ShareSignIn {
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
 }
 
+function rotatedPair(
+  sign: ShareSignIn,
+  refreshToken: string,
+): Effect.Effect<typeof RotatedPairSchema.Type | undefined> {
+  const form = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: FIRST_PARTY_OAUTH_CLIENT_ID.IOS,
+  });
+
+  return HttpClient.execute(
+    HttpClientRequest.post(`${sign.accountBaseUrl}${TOKEN_PATH}`, {
+      body: HttpBody.raw(form.toString(), { contentType: FORM_CONTENT_TYPE }),
+    }),
+  ).pipe(
+    Effect.flatMap((answer) => answer.text),
+    Effect.map((answer) => Result.getOrUndefined(decodeRotatedPair(answer))),
+    Effect.provide(sign.httpClient ?? FetchHttpClient.layer),
+    Effect.orElseSucceed(() => undefined),
+    Effect.catchDefect(() => Effect.succeed(undefined)),
+  );
+}
+
 const renewedSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   sign: ShareSignIn,
   vault: VaultTokens,
 ) {
-  const client = new AccountClient({
-    baseUrl: sign.accountBaseUrl,
-    clientId: FIRST_PARTY_OAUTH_CLIENT_ID.IOS,
-    ...(sign.httpClient === undefined ? undefined : { httpClient: sign.httpClient }),
-  });
+  const pair = yield* rotatedPair(sign, vault.refreshToken);
 
-  const renewed = yield* Effect.option(client.refresh(vault.refreshToken));
-
-  if (Option.isNone(renewed)) return undefined;
+  if (pair === undefined) return undefined;
   const { accountEmail, ...held } = vault;
+  const accessToken = pair.access_token;
+  const refreshToken = pair.refresh_token ?? vault.refreshToken;
   const now = yield* Clock.currentTimeMillis;
-  const { accessToken } = renewed.value;
 
   yield* sign.keepRenewed({
-    vaultText: vaultText({ ...held, ...renewed.value }, accountEmail),
+    vaultText: vaultText({ ...held, accessToken, refreshToken }, accountEmail),
     accessToken,
     expiresAt: now + SHARE_TOKEN_LIFETIME_MS,
   });

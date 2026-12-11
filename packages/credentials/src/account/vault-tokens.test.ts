@@ -12,8 +12,19 @@ const KEPT_VAULT = JSON.stringify({
   accountEmail: ACCOUNT_EMAIL,
 });
 
+function streamlessAnswer(answer: string): Response {
+  const response = new Response(answer, {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
+  Object.defineProperty(response, "body", { value: null });
+
+  return response;
+}
+
 it.effect(
-  "a share made after its token expired renews with the vault's refresh token and keeps the rotated pair for the app",
+  "a share made after its token expired renews with the vault's refresh token and keeps the rotated pair for the app, even where fetch answers no body stream, as the share extension's does",
   () =>
     Effect.gen(function* () {
       const asked: URLSearchParams[] = [];
@@ -24,9 +35,8 @@ it.effect(
         assert.equal(new URL(request.url).pathname, "/api/auth/oauth2/token");
         asked.push(new URLSearchParams(await request.text()));
 
-        return new Response(
+        return streamlessAnswer(
           JSON.stringify({ access_token: "renewed-access", refresh_token: "rotated-refresh" }),
-          { status: 200, headers: { "content-type": "application/json" } },
         );
       };
 
