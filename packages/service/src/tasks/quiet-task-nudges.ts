@@ -164,7 +164,9 @@ const overdueQuietTasks = (now: number, graceMs: number, limit: number) =>
     return [
       ...quiet.map((each) => ({ id: each.taskId, dueAt: quietTaskNudgeDue(each) })),
       ...unanswered.map((each) => ({ id: each.taskId, dueAt: quietTaskEscalationDue(each) })),
-    ].slice(0, limit);
+    ]
+      .toSorted((one, other) => one.dueAt - other.dueAt)
+      .slice(0, limit);
   });
 
 export const quietTaskDueCheck: DueCheckHandler = {
@@ -178,6 +180,7 @@ export const nudgeQuietTasks = /* @__PURE__ */ Effect.fn("web/nudgeQuietTasks")(
 ) {
   const at = new Date(now);
   const quietBefore = new Date(now - Duration.toMillis(QUIET_TASK.QUIET_FOR));
+  const read = yield* Clock.currentTimeMillis;
 
   const quiet = yield* quietTasks(quietBefore, QUIET_TASK.EACH_SWEEP);
 
@@ -199,7 +202,7 @@ export const nudgeQuietTasks = /* @__PURE__ */ Effect.fn("web/nudgeQuietTasks")(
   late.add(
     lateAmong(
       acted.map((each) => each.dueAt),
-      now,
+      read,
     ),
   );
 

@@ -298,7 +298,7 @@ const findQuietCandidates = SqlSchema.findAll({
         })
         .from(task)
         .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
-        .where(and(QUIET_CANDIDATE_OF[subject](id), NOTHING_WAITED_ON)),
+        .where(and(QUIET_CANDIDATE_OF[subject](id), eq(task.status, TASK_STATUS.IN_PROGRESS))),
     ),
 });
 
