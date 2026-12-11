@@ -136,6 +136,12 @@ export const INBOX_STATUS = {
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
 
+export const INBOX_PRIORITY_BOUNDS = {
+  MAX_REASON_CHARS: 48,
+  MAX_WHY_CHARS: 200,
+  MAX_BUNDLE_CHARS: 40,
+} as const;
+
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
   [INBOX_STATUS.ANSWERED]: [INBOX_STATUS.OPEN],
@@ -1018,6 +1024,26 @@ export function inboxThreadSeen(
   };
 }
 
+export const INBOX_PRIORITY_TIER = {
+  NOW: "now",
+  NEXT: "next",
+  LATER: "later",
+} as const;
+
+export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
+
+const inboxPrioritySchema = EffectSchema.Struct({
+  rankingId: wireUuidSchema,
+  rankedAt: countedNumber,
+  position: countedNumber,
+  tier: literalsReadingUnknown(Object.values(INBOX_PRIORITY_TIER), INBOX_PRIORITY_TIER.LATER),
+  reason: EffectSchema.String,
+  why: EffectSchema.optionalKey(EffectSchema.String),
+  bundle: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxPriority = typeof inboxPrioritySchema.Type;
+
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -1046,6 +1072,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
+  priority: optionalReadingUnknown(inboxPrioritySchema),
 });
 
 export type InboxItem = typeof inboxItemSchema.Type;

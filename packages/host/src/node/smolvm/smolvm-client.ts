@@ -151,12 +151,24 @@ interface SmolvmAnswer {
 }
 
 export const SMOLVM_EGRESS_ACTION = {
+  ALLOW: "allow",
   DENY: "deny",
+  REDIRECT: "redirect",
+} as const;
+
+export const SMOLVM_TRANSPORT = {
+  TCP: "tcp",
 } as const;
 
 export interface SmolvmEgressRule {
-  readonly cidr: string;
+  readonly transport?: (typeof SMOLVM_TRANSPORT)[keyof typeof SMOLVM_TRANSPORT];
+  readonly cidr?: string;
   readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
+}
+
+export interface SmolvmInterceptor {
+  readonly address: string;
+  readonly token: string;
 }
 
 interface SmolvmCacheDisk {
@@ -209,6 +221,8 @@ type SmolvmBody =
   | typeof SmolvmApi.ExecRequest.Encoded
   | typeof SmolvmApi.CreateExecSessionRequest.Encoded
   | typeof SmolvmApi.ExecStdinRequest.Encoded
+  | typeof SmolvmApi.StartMachineRequest.Encoded
+  | typeof SmolvmApi.ResumeMachineRequest.Encoded
   | Uint8Array;
 
 interface SmolvmCall {
@@ -334,13 +348,30 @@ const createBody = (create: SmolvmCreate): typeof SmolvmApi.CreateMachineRequest
   memoryMb: create.memoryMb,
   network: create.network,
   env: create.env,
-  egressRules: create.egressRules.map((rule) => ({ cidr: rule.cidr, action: rule.action })),
+  egressRules: create.egressRules.map((rule) => ({
+    ...(rule.transport === undefined ? undefined : { transport: rule.transport }),
+    ...(rule.cidr === undefined ? undefined : { cidr: rule.cidr }),
+    action: rule.action,
+  })),
   storageGb: create.storageGb,
   overlayGb: create.overlayGb,
   diskVolumes: create.diskVolumes,
   guestSubnet: create.guestSubnet,
   ...(create.cacheDisk === undefined ? undefined : { cacheDisk: { ...create.cacheDisk } }),
 });
+
+const boundBody = (interceptor: SmolvmInterceptor | undefined) =>
+  interceptor === undefined
+    ? undefined
+    : {
+        body: {
+          egressInterceptor: {
+            address: interceptor.address,
+            token: interceptor.token,
+            mediated: true,
+          },
+        },
+      };
 
 export type SmolvmGeneratedApi = SmolvmApi.SmolvmApi;
 
@@ -441,9 +472,13 @@ export const smolvmCreate = (
 export const smolvmStart = (
   socket: string,
   name: string,
+  interceptor: SmolvmInterceptor | undefined,
 ): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> =>
   Effect.flatMap(
-    called(socket, { request: HttpClientRequest.post(machinePath(name, "start")) }),
+    called(socket, {
+      request: HttpClientRequest.post(machinePath(name, "start")),
+      ...boundBody(interceptor),
+    }),
     (answer): Effect.Effect<SmolvmMachine | undefined, SmolvmFailure> => {
       if (answer.status === HTTP.NOT_FOUND) return Effect.succeed(undefined);
 
@@ -509,9 +544,13 @@ export type SmolvmResumed =
 export const smolvmResume = (
   socket: string,
   name: string,
+  interceptor: SmolvmInterceptor | undefined,
 ): Effect.Effect<SmolvmResumed, SmolvmFailure> =>
   Effect.flatMap(
-    called(socket, { request: HttpClientRequest.post(machinePath(name, "resume")) }),
+    called(socket, {
+      request: HttpClientRequest.post(machinePath(name, "resume")),
+      ...boundBody(interceptor),
+    }),
     (answer): Effect.Effect<SmolvmResumed, SmolvmFailure> => {
       if (answer.status === HTTP.CONFLICT) return Effect.succeed({ kind: SMOLVM_RESUMED.CONFLICT });
 

@@ -291,6 +291,8 @@ export const EDIT_HISTORY_READ = {
 export interface EditVersion {
   readonly text: string;
   readonly writtenAt: number;
+  readonly by?: string | undefined;
+  readonly deleted?: { readonly by: string | undefined } | undefined;
 }
 
 export type EditHistoryRead =
@@ -314,6 +316,8 @@ export function editVersionChanges(
 
   if (version === undefined || before === undefined) return undefined;
 
+  if (version.deleted !== undefined || before.deleted !== undefined) return undefined;
+
   return wordChanges(before.text, version.text);
 }
 
@@ -327,10 +331,15 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_FAILED: "Could not read the earlier versions.",
   HISTORY_NONE: "No earlier versions were kept for this message.",
   HISTORY_ORIGINAL: "Original",
+  HISTORY_DELETED: "This version was deleted.",
   HISTORY_CLOSE: "Close",
   HISTORY_OLDER: "Older version",
   HISTORY_NEWER: "Newer version",
 } as const;
+
+export function editVersionDeletedWords(by: string | undefined): string {
+  return by === undefined ? CHAT_EDIT_WORDS.HISTORY_DELETED : `${by} deleted this version.`;
+}
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";
 

@@ -172,6 +172,7 @@ const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
 const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
 const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
 const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
+const RELAY_THROUGH_THE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 13 };
 const RELAY_ON_AN_IDLE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 12 };
 
 const NO_KEYS: HostedEnvironmentValues = {
@@ -430,14 +431,16 @@ const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
   installation = RELAY_INSTALLATION,
   onHostVm = false,
-  pays: (userId: string) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
+  pays: (
+    userId: string,
+    deviceId: string,
+  ) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
       db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
     );
-    yield* pays(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const deviceId = randomUUID();
@@ -450,6 +453,8 @@ const repositoryAgent = (
         capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
       });
     }
+
+    yield* pays(userId, deviceId);
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -510,6 +515,52 @@ const repositoryAgent = (
       answeredUntilDone(placedInTest(opening), answering);
 
     return { userId, agent, sessions, created, mac, onHost, github: github.layer };
+  });
+
+const ON_LAN = { url: "http://192.168.1.20:8317", token: "lan-gateway-token" };
+
+const ON_INTERNET = { url: "https://gateway.example.test", token: "public-gateway-token" };
+
+const ON_LOOPBACK = { url: "http://127.0.0.1:8317", token: "loopback-gateway-token" };
+
+const HOST_BEFORE_ITS_LOOPBACK = "0.23.0";
+
+const HOST_REACHING_ITS_LOOPBACK = "0.24.0";
+
+const gatewayLaunchedOnVm = (
+  gateways: readonly (typeof ON_LAN)[],
+  hostVersion = HOST_BEFORE_ITS_LOOPBACK,
+  installation = RELAY_THROUGH_A_GATEWAY,
+) =>
+  Effect.gen(function* () {
+    const api = runnerSandboxApi();
+
+    const host = yield* repositoryAgent(api, installation, true, (userId, deviceId) =>
+      Effect.andThen(
+        recordHostVersion(deviceId, hostVersion),
+        Effect.forEach(gateways, (gateway, at) => saveGatewayKey(userId, gateway, at > 0)),
+      ),
+    );
+
+    const sent = yield* host.onHost(
+      deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Go.")),
+    );
+
+    if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
+
+    const runner = host.mac.seen
+      .map(requestOf)
+      .findLast((request) => request.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+
+    assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+    assert.deepEqual(api.policies, []);
+
+    return {
+      handed: [
+        runner.args.env[GATEWAY_ENV.ANTHROPIC_BASE_URL],
+        runner.args.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
+      ],
+    };
   });
 
 const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
@@ -1696,44 +1747,33 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const onLan = { url: "http://192.168.1.20:8317", token: "lan-gateway-token" };
-        const onInternet = { url: "https://gateway.example.test", token: "public-gateway-token" };
 
-        const launchedOnVm = (gateways: readonly (typeof onLan)[]) =>
-          Effect.gen(function* () {
-            const api = runnerSandboxApi();
-
-            const host = yield* repositoryAgent(api, RELAY_THROUGH_A_GATEWAY, true, (userId) =>
-              Effect.forEach(gateways, (gateway, at) => saveGatewayKey(userId, gateway, at > 0)),
-            );
-
-            const sent = yield* host.onHost(
-              deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Go.")),
-            );
-
-            if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
-
-            const runner = host.mac.seen
-              .map(requestOf)
-              .findLast((request) => request.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
-
-            assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
-            assert.deepEqual(api.policies, []);
-
-            return {
-              handed: [
-                runner.args.env[GATEWAY_ENV.ANTHROPIC_BASE_URL],
-                runner.args.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
-              ],
-            };
-          });
-
-        assert.deepEqual(yield* launchedOnVm([onLan, onInternet]), {
-          handed: [onInternet.url, onInternet.token],
+        assert.deepEqual(yield* gatewayLaunchedOnVm([ON_LAN, ON_INTERNET]), {
+          handed: [ON_INTERNET.url, ON_INTERNET.token],
         });
-        assert.deepEqual(yield* launchedOnVm([onLan]), {
+        assert.deepEqual(yield* gatewayLaunchedOnVm([ON_LAN]), {
           refused: KEY_REFUSAL.GATEWAY_UNREACHED,
         });
+        assert.deepEqual(yield* gatewayLaunchedOnVm([ON_LOOPBACK]), {
+          refused: KEY_REFUSAL.GATEWAY_UNREACHED,
+        });
+      }),
+  );
+
+  it.effect(
+    "a host VM agent on a host that reaches its own loopback is handed an http gateway there before a public one behind it, still never one on the member's LAN",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+
+        assert.deepEqual(
+          yield* gatewayLaunchedOnVm(
+            [ON_LAN, ON_LOOPBACK, ON_INTERNET],
+            HOST_REACHING_ITS_LOOPBACK,
+            RELAY_THROUGH_THE_HOST,
+          ),
+          { handed: [ON_LOOPBACK.url, ON_LOOPBACK.token] },
+        );
       }),
   );
 

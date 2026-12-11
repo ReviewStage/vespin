@@ -20,6 +20,8 @@ import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   DARWIN_HOST,
+  type GatewayDecider,
+  gatewayDecider,
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
   HOST_VM_GUEST_GATEWAY,
@@ -27,6 +29,7 @@ import {
 } from "@repo/host/daemon";
 import {
   SMOLVM_ACTED,
+  SMOLVM_EGRESS_ACTION,
   SMOLVM_EXEC_STATE,
   SMOLVM_MACHINE_STATE,
   SMOLVM_RESUMED,
@@ -48,7 +51,7 @@ import {
   smolvmStart,
   smolvmStop,
 } from "@repo/host/smolvm";
-import { Cause, Duration, Effect, Exit, Predicate, Result, Schema, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Predicate, Result, Schema, Scope, Stream } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 const SMOLVM_STATE = {
@@ -205,6 +208,7 @@ interface Listener {
 
 interface Run {
   readonly settings: Settings;
+  readonly decider: GatewayDecider;
   readonly created: string[];
   readonly disk: DiskPoint[];
   readonly scratch: string;
@@ -357,7 +361,12 @@ const created = async (run: Run, suffix: string) => {
 };
 
 const started = async (run: Run, name: string) => {
-  const machine = await smolvm(run, smolvmStart(run.settings.socket, name));
+  const machine = await smolvm(
+    run,
+    Effect.flatMap(run.decider.interceptorFor(name), (interceptor) =>
+      smolvmStart(run.settings.socket, name, interceptor),
+    ),
+  );
 
   if (machine === undefined)
     throw new Error(`${cited(SMOLVM_READ.START)} answered 404 for ${name}`);
@@ -367,11 +376,22 @@ const started = async (run: Run, name: string) => {
 
 const startedBranchable = (run: Run, name: string) =>
   generated(run, DEADLINE.BOOT_MS, (api) =>
-    api.startMachine(name, { payload: { branchable: true } }),
+    Effect.flatMap(run.decider.interceptorFor(name), (interceptor) =>
+      api.startMachine(name, {
+        payload: { branchable: true, egressInterceptor: { ...interceptor, mediated: true } },
+      }),
+    ),
   );
 
 const startOverdue = async (run: Run, name: string) => {
-  const answer = await smolvm(run, Effect.result(smolvmStart(run.settings.socket, name)));
+  const answer = await smolvm(
+    run,
+    Effect.result(
+      Effect.flatMap(run.decider.interceptorFor(name), (interceptor) =>
+        smolvmStart(run.settings.socket, name, interceptor),
+      ),
+    ),
+  );
 
   if (Result.isFailure(answer) && Predicate.isTagged(answer.failure, "SmolvmUnanswered")) {
     return { machine: undefined, words: failureWords(answer.failure) };
@@ -611,7 +631,13 @@ const inIpv4Range = (address: string, cidr: string) => {
 };
 
 const deniedIpv4 = (address: string) =>
-  HOST_VM_EGRESS_RULES.some((rule) => rule.cidr.includes(".") && inIpv4Range(address, rule.cidr));
+  HOST_VM_EGRESS_RULES.some(
+    (rule) =>
+      rule.action === SMOLVM_EGRESS_ACTION.DENY &&
+      rule.cidr !== undefined &&
+      rule.cidr.includes(".") &&
+      inIpv4Range(address, rule.cidr),
+  );
 
 const macAddresses = (iface: string | undefined) => {
   const all = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
@@ -1029,7 +1055,12 @@ const paused = async (run: Run, vm: string) => {
 };
 
 const resumed = async (run: Run, vm: string) => {
-  const answer = await smolvm(run, smolvmResume(run.settings.socket, vm));
+  const answer = await smolvm(
+    run,
+    Effect.flatMap(run.decider.interceptorFor(vm), (interceptor) =>
+      smolvmResume(run.settings.socket, vm, interceptor),
+    ),
+  );
 
   if (answer.kind !== SMOLVM_RESUMED.RESUMED) {
     throw new Error(`${cited(SMOLVM_READ.RESUME)} answered ${answer.kind} for ${vm}`);
@@ -1614,8 +1645,12 @@ const main = async () => {
     return;
   }
 
+  const deciderScope = await Effect.runPromise(Scope.make());
+  const decider = await Effect.runPromise(Scope.provide(gatewayDecider, deciderScope));
+
   const run: Run = {
     settings,
+    decider,
     created: [],
     disk: [],
     scratch: mkdtempSync(join(tmpdir(), "vespin-reproof-")),
@@ -1637,6 +1672,7 @@ const main = async () => {
       report(run, OUTCOME.FAIL, "cleanup", failureWords(cause)),
     );
     rmSync(run.scratch, { recursive: true, force: true });
+    await Effect.runPromise(Scope.close(deciderScope, Exit.void));
   }
 
   diskTable(run);

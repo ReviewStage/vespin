@@ -141,7 +141,6 @@
     "packages/panel/src/tasks/transcript-blocks.tsx"
   ],
   "packages/panel/src/tasks/description-body.tsx": [
-    "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/description-document-editor.tsx",
     "packages/panel/src/tasks/document-frame.tsx",
     "packages/panel/src/tasks/edit-ref.tsx",

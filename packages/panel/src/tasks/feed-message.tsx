@@ -95,7 +95,7 @@ function AgentFace({
   return <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
 }
 
-function usePersonParts(
+export function usePersonParts(
   who: { readonly userId: string; readonly name: string } | undefined,
   slackAuthor: InboxSlackAuthor | undefined,
 ): WriterParts {

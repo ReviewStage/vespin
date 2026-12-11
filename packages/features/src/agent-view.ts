@@ -41,6 +41,7 @@ import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
+import { sentContract } from "./contract/sent.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
@@ -105,6 +106,7 @@ import {
 import { readMarkSchema } from "./read-mark.js";
 import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
+import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,
@@ -137,6 +139,7 @@ const AGENT_ACCOUNT_CALLS = {
   githubToken: githubTokenContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -535,6 +538,14 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
+export const sentListAnswerViewSchema = answerView(sentContract.list);
+
+export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
+
+export const sentListParamsSchema = sentRequestSchema;
+
+export type SentListParams = typeof sentListParamsSchema.Type;
+
 export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
@@ -789,6 +800,15 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 });
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+
+export const messagePreviewParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const messagePreviewAnswerViewSchema = answerView(messagesContract.preview);
+
+export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 

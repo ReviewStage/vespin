@@ -89,6 +89,8 @@ const DECLARED_TABLES = [
   "inbox_message",
   "inbox_message_alias",
   "inbox_message_version",
+  "inbox_rank",
+  "inbox_ranking",
   "installed_skill",
   "installed_skill_file",
   "integration_connection",

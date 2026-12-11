@@ -77,6 +77,7 @@ import {
   checksCount,
   DETAIL_PAGE_INSET,
   DetailPage,
+  EditedMark,
   EmptyState,
   ErrorState,
   Fill,
@@ -111,6 +112,7 @@ import {
   Stack,
   TEXT_ELEMENT,
   TEXT_FONT,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TIME_LOOK,
@@ -221,6 +223,7 @@ import {
 import { DiffListTopRoomContext } from "./diff-list.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
+import { type EditedGitHubBody, useGitHubEditHistory } from "./github-edit-history.js";
 import { MergeControl, MergeStatus } from "./merge-box.js";
 import { OpenOnGitHubButton } from "./open-on-github-button.js";
 import {
@@ -984,6 +987,7 @@ function ThreadComment({
   const acts = start ?? own;
   const writer = useNamer()(comment.by);
   const words = <EntryWords entry={comment} picture={picture} subject={comment.subject} />;
+  const edited = editedBodyOf(comment, actorName(writer), comment.subject, comment.editedAt);
 
   const reply: AnnotationReply | undefined = first
     ? undefined
@@ -993,6 +997,7 @@ function ThreadComment({
         at: comment.at,
         now,
         status: draft === undefined ? undefined : <PendingWords />,
+        edited: <GitHubEdited body={edited} />,
         trailing: draft === undefined ? undefined : <CommentTools>{acts.menu}</CommentTools>,
       };
 
@@ -1001,6 +1006,7 @@ function ThreadComment({
       {draft === undefined ? (
         <>
           {words}
+          {first ? <GitHubEditedLine body={edited} /> : null}
           <Reactions reactions={comment.reactions} subject={comment.subject} />
         </>
       ) : (
@@ -1040,6 +1046,33 @@ function PendingDraft({
       />
     </>
   );
+}
+
+function GitHubEdited({ body }: { body: EditedGitHubBody }): React.JSX.Element | null {
+  const history = useGitHubEditHistory(body);
+
+  if (body.editedAt === undefined) return null;
+
+  return <EditedMark history={history} />;
+}
+
+function GitHubEditedLine({ body }: { body: EditedGitHubBody }): React.JSX.Element | null {
+  if (body.editedAt === undefined) return null;
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.P}>
+      <GitHubEdited body={body} />
+    </Text>
+  );
+}
+
+function editedBodyOf(
+  words: { readonly body: string; readonly markdown?: string | undefined },
+  by: string,
+  subject: string | undefined,
+  editedAt: number | undefined,
+): EditedGitHubBody {
+  return { subject, by, text: words.markdown ?? words.body, editedAt };
 }
 
 function OnGitHubLink({ href, children }: { href: string; children: string }): React.JSX.Element {
@@ -1304,6 +1337,11 @@ function EntryCard({
         nameRef={<ActorRef actor={writer} nameOnly />}
         at={entry.at}
         now={now}
+        edited={
+          <GitHubEdited
+            body={editedBodyOf(entry, actorName(writer), entry.subject, entry.editedAt)}
+          />
+        }
         trailing={
           <>
             {entry.state === undefined ? null : <ReviewStanding state={entry.state} />}
@@ -1753,11 +1791,27 @@ function DescriptionRawBlock({
   return <GitHubWords source={{ markdown: source }} picture={rendered} />;
 }
 
+function DescriptionEdited({
+  pullRequest,
+  subject,
+  editedAt,
+}: {
+  pullRequest: AgentOverviewPullRequest;
+  subject: string | undefined;
+  editedAt: number | undefined;
+}): React.JSX.Element | null {
+  const name = useNamer();
+  const by = pullRequest.author === undefined ? "" : actorName(name(pullRequest.author));
+
+  return <GitHubEditedLine body={{ subject, by, text: pullRequest.body ?? "", editedAt }} />;
+}
+
 function DescriptionPart({
   part,
   onRead,
   reactions,
   subject,
+  editedAt,
   picture,
   fold,
 }: {
@@ -1765,6 +1819,7 @@ function DescriptionPart({
   onRead: ReadAgain;
   reactions: readonly ReactionGroup[] | undefined;
   subject: string | undefined;
+  editedAt: number | undefined;
   picture: GitHubPictureDrawer;
   fold: SectionFold;
 }): React.JSX.Element | null {
@@ -1804,6 +1859,9 @@ function DescriptionPart({
             {PULL_REQUEST_WORDS.NO_DESCRIPTION}
           </p>
         ))
+      )}
+      {part.kind === PART.PENDING ? null : (
+        <DescriptionEdited pullRequest={part.value} subject={subject} editedAt={editedAt} />
       )}
       {part.kind === PART.PENDING ? null : <Reactions reactions={reactions} subject={subject} />}
     </Section>
@@ -2296,6 +2354,7 @@ function ConversationView({
           onRead={parts.ask.pullRequest}
           reactions={landed(parts.conversation)?.descriptionReactions}
           subject={landed(parts.conversation)?.descriptionSubject}
+          editedAt={landed(parts.conversation)?.descriptionEditedAt}
           picture={picture}
           fold={{
             open: filters.descriptionOpen,

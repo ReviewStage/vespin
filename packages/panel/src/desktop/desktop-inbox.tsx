@@ -1,5 +1,6 @@
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NewLineMark } from "@repo/features/new-line-model";
+import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   CHOICE_BAR_LOOK,
@@ -50,11 +51,14 @@ import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { selectInboxView, selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
 import { PhoneHead } from "./phone-head.js";
 import { useColumnFocus } from "./side-panel.js";
 import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
+
+const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
 
 const THREAD_PANE_COLUMN = ".ui-side-split-pane";
 
@@ -72,25 +76,36 @@ function inboxPaneTab(tab: SidePanelTab | undefined): InboxPaneTab | undefined {
     : undefined;
 }
 
-const INBOX_VIEW = {
-  FEED: "feed",
+const INBOX_HEAD_VIEW = {
+  ...INBOX_VIEW,
   LATER: "later",
 } as const;
 
-type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
+type InboxHeadView = (typeof INBOX_HEAD_VIEW)[keyof typeof INBOX_HEAD_VIEW];
 
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
-  [INBOX_VIEW.FEED]: "Inbox",
-  [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
-} as const;
+  [INBOX_HEAD_VIEW.FEED]: "Inbox",
+  [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
+} as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
 
-function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
+const INBOX_VIEW_GLYPH = {
+  [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
+} as const satisfies Record<InboxView, React.ReactNode>;
+
+function inboxViews(
+  shown: readonly InboxView[],
+  overdue: number,
+): readonly ChoiceItem<InboxHeadView>[] {
   return [
-    { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
+    ...shown.map((view) => ({
+      value: view,
+      label: INBOX_VIEW_WORDS[view],
+      icon: INBOX_VIEW_GLYPH[view],
+    })),
     {
-      value: INBOX_VIEW.LATER,
-      label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
+      value: INBOX_HEAD_VIEW.LATER,
+      label: INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER],
       icon: <GLYPH.TIME />,
       ...(overdue === 0 ? undefined : { count: String(overdue) }),
     },
@@ -98,18 +113,20 @@ function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
 }
 
 function InboxViews({
+  shown,
   view,
   onView,
 }: {
-  view: InboxView;
-  onView: (view: InboxView) => void;
+  shown: readonly InboxView[];
+  view: InboxHeadView;
+  onView: (view: InboxHeadView) => void;
 }): React.JSX.Element {
   const overdue = useLaterOverdue();
 
   return (
     <ChoiceBar
       label={INBOX_VIEW_WORDS.LABEL}
-      items={inboxViews(overdue)}
+      items={inboxViews(shown, overdue)}
       value={view}
       look={CHOICE_BAR_LOOK.SEGMENTED}
       size={CHOICE_BAR_SIZE.COMPACT}
@@ -225,16 +242,24 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
-  const [view, setView] = useState<InboxView>(INBOX_VIEW.FEED);
+  const chosenView = useAppStateSlice(selectInboxView) ?? INBOX_VIEW.FEED;
+  const shownViews = useAppStateSlice(selectShownInboxViews) ?? FEED_ALONE;
   const chosenId = chosen?.item.id;
+  const opensOn = chosenId === undefined ? undefined : INBOX_HEAD_VIEW.FEED;
+  const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
   const [viewChose, setViewChose] = useState(chosenId);
   const openPlace = useOpenPlace();
 
   if (chosenId !== viewChose) {
     setViewChose(chosenId);
 
-    if (chosenId !== undefined) setView(INBOX_VIEW.FEED);
+    if (chosenId !== undefined) setView(INBOX_HEAD_VIEW.FEED);
   }
+
+  const view =
+    picked === INBOX_HEAD_VIEW.LATER || (picked !== undefined && shownViews.includes(picked))
+      ? picked
+      : chosenView;
 
   useLayoutEffect(() => {
     pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
@@ -298,7 +323,7 @@ const DrawnInbox = memo(function DrawnInbox({
     return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
-  const viewChoice = <InboxViews view={view} onView={setView} />;
+  const viewChoice = <InboxViews shown={shownViews} view={view} onView={setView} />;
   const title = INBOX_VIEW_WORDS[view];
 
   const head = phone ? (
@@ -393,7 +418,7 @@ const DrawnInbox = memo(function DrawnInbox({
                       as={FILL_ELEMENT.SECTION}
                       className="[&[hidden]]:hidden"
                       aria-label={INBOX_TITLE}
-                      hidden={view !== INBOX_VIEW.FEED}
+                      hidden={view !== INBOX_HEAD_VIEW.FEED}
                     >
                       <ThreadDoorsProvider value={threadDoors}>
                         <InboxFeed
@@ -412,15 +437,15 @@ const DrawnInbox = memo(function DrawnInbox({
                           onViewThread={viewThread}
                           keysAside={sideFocused}
                           onFeedKeys={feedKeys}
-                          findable={view === INBOX_VIEW.FEED}
-                          pagesOlder={view === INBOX_VIEW.FEED && tasks.listRead}
+                          findable={view === INBOX_HEAD_VIEW.FEED}
+                          pagesOlder={view === INBOX_HEAD_VIEW.FEED && tasks.listRead}
                         />
                       </ThreadDoorsProvider>
                     </Fill>
-                    {view === INBOX_VIEW.LATER ? (
+                    {view === INBOX_HEAD_VIEW.LATER ? (
                       <Fill
                         as={FILL_ELEMENT.SECTION}
-                        aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.LATER]}
+                        aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
                       >
                         {head}
                         <LaterList onOpen={openLater} />

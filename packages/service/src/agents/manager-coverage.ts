@@ -442,6 +442,7 @@ export const MANAGER_EXCLUSIONS = {
     chatEdit: MEMBER_ONLY,
     chatVersions: SCREEN_ONLY,
     chatThreadDelete: MEMBER_ONLY,
+    preview: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,
   },
   descriptionComments: { start: MEMBER_ONLY },
@@ -463,6 +464,7 @@ export const MANAGER_EXCLUSIONS = {
     action: CODING_AGENT,
     viewed: CODING_AGENT,
     reviewOptions: SCREEN_ONLY,
+    editHistory: SCREEN_ONLY,
     overviewPullRequest: CODING_AGENT,
     overviewChecks: CODING_AGENT,
     overviewConversation: CODING_AGENT,
@@ -489,6 +491,7 @@ export const MANAGER_EXCLUSIONS = {
     remove: MEMBER_ONLY,
   },
   later: { list: MEMBER_ONLY, put: MEMBER_ONLY, change: MEMBER_ONLY, remove: MEMBER_ONLY },
+  sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: {
     list: NOT_YET_BUILT,

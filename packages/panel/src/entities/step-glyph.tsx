@@ -15,6 +15,7 @@ const PLACE_GLYPHS: ReadonlyMap<RoutedPlace, React.JSX.Element> = new Map<
   [ROUTED_PLACE.HOME, <EntityGlyph key="home" kind={ENTITY_KIND.HOME} />],
   [ROUTED_PLACE.INBOX, <EntityGlyph key="inbox" kind={ENTITY_KIND.INBOX} />],
   [ROUTED_PLACE.BOARD, <EntityGlyph key="board" kind={ENTITY_KIND.BOARD} />],
+  [ROUTED_PLACE.DRAFTS, <GLYPH.DRAFTS_AND_SENT key="drafts" />],
   [ROUTED_PLACE.AUTOMATIONS, <EntityGlyph key="automations" kind={ENTITY_KIND.AUTOMATIONS} />],
   [ROUTED_PLACE.SETTINGS, <EntityGlyph key="settings" kind={ENTITY_KIND.SETTINGS} />],
   [ROUTED_PLACE.ADMIN, <EntityGlyph key="admin" kind={ENTITY_KIND.ADMIN} />],

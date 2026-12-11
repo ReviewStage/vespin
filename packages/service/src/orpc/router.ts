@@ -107,6 +107,7 @@ import {
   type PushDevicesProcedureSeams,
   pushDevicesProcedures,
 } from "../push/push-devices-procedures.js";
+import { type SentProcedureSeams, sentProcedures } from "../sent/sent-procedures.js";
 import { type SlackBotProcedureSeams, slackBotProcedures } from "../slack/slack-bot-procedures.js";
 import {
   type SlackConfigTokenProcedureSeams,
@@ -189,6 +190,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   AgentFollowersProcedureSeams &
   TaskSectionsProcedureSeams &
   LaterProcedureSeams &
+  SentProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
@@ -246,6 +248,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
     later: laterProcedures(seams),
+    sent: sentProcedures(seams),
     voice: voiceProcedures(seams),
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),

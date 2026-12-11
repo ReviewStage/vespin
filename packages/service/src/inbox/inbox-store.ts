@@ -39,6 +39,7 @@ import {
 } from "@repo/database/models/workspace-store";
 import { writeReceiptKept } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -49,6 +50,7 @@ import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-messag
 import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
+import { taskBlock } from "@repo/database/schemas/task-block";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -121,6 +123,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import { searchTokens } from "@repo/features/search-tokens";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   MP4_TYPE,
   PLAYABLE_VIDEO_TYPE,
@@ -130,6 +133,7 @@ import {
 import { isUuid } from "@repo/wire";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -1524,6 +1528,73 @@ const findWaitingItems = SqlSchema.findAll({
         .orderBy(...LATEST_FIRST),
     ),
 });
+
+const OpenAskRowSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  taskId: Schema.NullOr(Schema.String),
+  taskName: Schema.NullOr(Schema.String),
+  agentId: Schema.String,
+  agentName: Schema.String,
+  waitsOn: Schema.String,
+  waitsOnName: Schema.NullOr(Schema.String),
+  postedAt: InstantColumnSchema,
+  updatedAt: InstantColumnSchema,
+  ask: Schema.NullOr(inboxReadAskSchema),
+  pullRequests: Schema.Array(
+    Schema.Struct({
+      repository: Schema.String,
+      number: Schema.Number,
+      state: Schema.String,
+      title: Schema.NullOr(Schema.String),
+    }),
+  ),
+  blocks: Schema.Array(Schema.Struct({ taskId: Schema.String, name: Schema.String })),
+});
+
+export type OpenAskRow = typeof OpenAskRowSchema.Type;
+
+const OPEN_ASK = sql`(select ${qualified(inboxMessage, inboxMessage.ask)} from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.id)} = ${qualified(inboxItem, inboxItem.openAskMessageId)})`;
+
+const ITEM_PULL_REQUESTS = sql`(select coalesce(jsonb_agg(jsonb_build_object('repository', ${qualified(agentPullRequest, agentPullRequest.repository)}, 'number', ${qualified(agentPullRequest, agentPullRequest.number)}, 'state', ${qualified(agentPullRequest, agentPullRequest.state)}, 'title', ${qualified(agentPullRequest, agentPullRequest.pullRequest)} ->> 'title') order by ${qualified(agentPullRequest, agentPullRequest.number)}), '[]'::jsonb) from ${agentPullRequest} where ${qualified(agentPullRequest, agentPullRequest.agentId)} = ${qualified(inboxItem, inboxItem.agentId)})`;
+
+const ITEM_BLOCKS = sql`(select coalesce(jsonb_agg(jsonb_build_object('taskId', ${qualified(task, task.id)}, 'name', ${qualified(task, task.name)}) order by ${qualified(task, task.name)}), '[]'::jsonb) from ${taskBlock} inner join ${task} on ${qualified(task, task.id)} = ${qualified(taskBlock, taskBlock.blockedTaskId)} where ${qualified(taskBlock, taskBlock.blockerTaskId)} = ${qualified(inboxItem, inboxItem.taskId)} and ${qualified(task, task.status)} not in (${TASK_STATUS.DONE}, ${TASK_STATUS.CANCELED}))`;
+
+const findMemberOpenAsks = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  Result: OpenAskRowSchema,
+  execute: ({ userId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: inboxItem.id,
+          title: inboxItem.title,
+          taskId: inboxItem.taskId,
+          taskName: task.name,
+          agentId: inboxItem.agentId,
+          agentName: AGENT_SHOWN_NAME,
+          waitsOn: WAITS_ON,
+          waitsOnName: WAITS_ON_NAME,
+          postedAt: inboxItem.postedAt,
+          updatedAt: inboxItem.updatedAt,
+          ask: OPEN_ASK,
+          pullRequests: ITEM_PULL_REQUESTS,
+          blocks: ITEM_BLOCKS,
+        })
+        .from(inboxItem)
+        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
+        .leftJoin(task, eq(task.id, inboxItem.taskId))
+        .where(and(eq(inboxItem.organizationId, workspaceId), accountWaiting(userId)))
+        .orderBy(asc(inboxItem.postedAt), asc(inboxItem.id)),
+    ),
+});
+
+export function memberOpenAsks(
+  userId: string,
+  workspaceId: string,
+): InboxStoreEffect<readonly OpenAskRow[]> {
+  return findMemberOpenAsks({ userId, workspaceId });
+}
 
 const findWaitingStamps = SqlSchema.findAll({
   Request: AccountRequestSchema,

@@ -397,6 +397,7 @@ export type AgentClient = Pick<
   | "chatPin"
   | "chatEdit"
   | "chatVersions"
+  | "messagePreview"
   | "chatThreadDelete"
   | "chatSend"
   | "choose"
@@ -451,6 +452,7 @@ export type PullRequestClient = Pick<
   HostedPullRequestClient,
   | "pullRequest"
   | "changes"
+  | "editHistory"
   | "overviewPullRequest"
   | "overviewChecks"
   | "overviewConversation"
@@ -2362,6 +2364,7 @@ function composed(
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
+    PULL_REQUESTS_EDIT_HISTORY: (key) => asked(pullRequests.editHistory(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
     PULL_REQUESTS_ACTION: ({ request, ...key }) =>
       Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
@@ -2542,6 +2545,8 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
+    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId }) =>
+      asked(client.messagePreview(agentId, messageId)),
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),
