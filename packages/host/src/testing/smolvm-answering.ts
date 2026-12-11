@@ -76,9 +76,15 @@ const answerTo = (
   refuses: SmolvmRefuses | undefined,
   asked: readonly SmolvmAsked[],
   machines: ReadonlyMap<string, SmolvmDeleteAnswer>,
+  running: ReadonlySet<string>,
 ): SmolvmAnswer => {
   if (url === SMOLVM_MACHINES && method === "GET") {
-    return { status: 200, body: { machines: [...machines.keys()].map((name) => ({ name })) } };
+    const listed = [...machines.keys()].map((name) => ({
+      name,
+      state: running.has(name) ? "running" : "stopped",
+    }));
+
+    return { status: 200, body: { machines: listed } };
   }
 
   if (url === SMOLVM_MACHINES && method === "POST") return { status: 200, body: {} };
@@ -101,6 +107,8 @@ const answerTo = (
       : { status: 200, body: { name: url.split("/").at(-2), state: "running" } };
   }
 
+  if (url.endsWith("/stop") || url.endsWith("/pause")) return { status: 200, body: {} };
+
   if (url.endsWith("/exec")) return { status: 200, body: { exitCode: 0, stdout: "", stderr: "" } };
 
   if (url === "/capacity") return { status: 200, body: { boot_id: bootId } };
@@ -117,14 +125,20 @@ export const smolvmAnswering = (
   standing: ReadonlyMap<string, SmolvmDeleteAnswer> = PLAIN_MACHINES,
 ) => {
   const machines = new Map(standing);
+  const running = new Set<string>();
 
   return Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>>((resume) => {
       const server = createServer((request, response) => {
         const each = { method: request.method ?? "", url: request.url ?? "" };
         asked.push(each);
-        const answer = answerTo(each.method, each.url, bootId, refuses, asked, machines);
+        const answer = answerTo(each.method, each.url, bootId, refuses, asked, machines, running);
         const sent = status?.(each) ?? answer.status;
+        const acted = each.url.split("/").at(-2) ?? "";
+
+        if (sent === 200 && each.url.endsWith("/start")) running.add(acted);
+
+        if (sent === 200 && /\/(stop|pause)$/.test(each.url)) running.delete(acted);
 
         if (sent === 200 && answer.deletes !== undefined) machines.delete(answer.deletes);
         response.writeHead(sent, { "content-type": "application/json" });
