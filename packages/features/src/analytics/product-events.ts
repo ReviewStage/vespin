@@ -370,6 +370,7 @@ export const PRODUCT_EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
+  INBOX_FOCUS_VIEW: "inbox-focus-view",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

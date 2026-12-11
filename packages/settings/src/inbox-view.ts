@@ -3,6 +3,7 @@ import { type AccountExperiment, EXPERIMENT, type ExperimentChoices } from "./ex
 
 export const INBOX_VIEW = {
   FEED: "feed",
+  FOCUS: "focus",
 } as const;
 
 export type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
@@ -13,11 +14,14 @@ export const isInboxView = Schema.is(Schema.Literals(INBOX_VIEW_LIST));
 
 export const INBOX_VIEW_LABEL = {
   [INBOX_VIEW.FEED]: "Feed (default)",
+  [INBOX_VIEW.FOCUS]: "Focus",
 } as const satisfies Record<InboxView, string>;
 
 const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
 
-const INBOX_VIEW_FLAG: Readonly<Partial<Record<InboxView, AccountExperiment>>> = {};
+const INBOX_VIEW_FLAG: Readonly<Partial<Record<InboxView, AccountExperiment>>> = {
+  [INBOX_VIEW.FOCUS]: EXPERIMENT.INBOX_FOCUS_VIEW,
+};
 
 interface InboxViewWrite {
   readonly experiment: AccountExperiment;
