@@ -287,6 +287,9 @@ const fittedToHost = (
   };
 };
 
+const runsUnruled = (machine: SmolvmMachine) =>
+  isRunning(machine) && !hostVmEgressRulesKept(machine);
+
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
 
@@ -301,6 +304,11 @@ interface Woken {
 class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
 
 class VmMissing extends Data.TaggedError("VmMissing") {}
+
+const egressRuled = (machine: SmolvmMachine) =>
+  hostVmEgressRulesKept(machine)
+    ? Effect.succeed(machine)
+    : Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
 
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
@@ -892,15 +900,14 @@ const vmAnswers = (
     });
 
   const woken = (name: string) =>
-    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-      if (!hostVmEgressRulesKept(machine)) {
-        return Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
-      }
+    Effect.flatMap(
+      Effect.flatMap(standing(name), egressRuled),
+      (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+        if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-      if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
-
-      return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
-    });
+        return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+      },
+    );
 
   const started = (name: string) =>
     Effect.map(
@@ -971,6 +978,25 @@ const vmAnswers = (
           },
   });
 
+  const putAwayUnruled = (name: string) =>
+    stoppedNow(name).pipe(
+      Effect.andThen(following.forgotten(name)),
+      Effect.andThen(smolvmMachine(socket, name)),
+      Effect.catchTag("VmMissing", () => Effect.succeed(undefined)),
+      Effect.flatMap((now) =>
+        now !== undefined && runsUnruled(now)
+          ? Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }))
+          : Effect.succeed(now),
+      ),
+    );
+
+  const readPutAwayIfUnruled = (name: string) =>
+    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+      machine !== undefined && runsUnruled(machine)
+        ? putAwayUnruled(name)
+        : Effect.succeed(machine),
+    );
+
   const deleted = (name: string) =>
     Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
       outcome: SANDBOX_OUTCOME.DONE,
@@ -989,7 +1015,7 @@ const vmAnswers = (
         [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
         [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
-          Effect.map(smolvmMachine(socket, name), (machine) => settledNow(stateOf(machine))),
+          Effect.map(readPutAwayIfUnruled(name), (machine) => settledNow(stateOf(machine))),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
       }),
     );
