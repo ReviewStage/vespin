@@ -9,7 +9,7 @@ const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
 
 const INBOX_VIEW_MENU_LABEL = "Inbox view";
 
-export const INBOX_VIEW_FACE = {
+const INBOX_VIEW_FACE = {
   [INBOX_VIEW.FEED]: { label: "Feed", symbol: GLYPH.ACTIVITY },
   [INBOX_VIEW.FOCUS]: { label: "Focus", symbol: GLYPH.STACK },
 } as const satisfies Record<InboxView, { readonly label: string; readonly symbol: Glyph }>;
