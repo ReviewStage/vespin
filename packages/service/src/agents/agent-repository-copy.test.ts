@@ -89,6 +89,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(yield* held, false);
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
           Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
+          Effect.provide(sandbox.layer),
         );
 
         assert.equal(yield* held, true);

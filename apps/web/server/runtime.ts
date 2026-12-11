@@ -36,7 +36,7 @@ const sandboxLayer = Layer.merge(
     Layer.provide(hostSandboxLayer(hostImage)),
     Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
   ),
-  deploymentSandboxSessionsLayer(vercelSandboxSessionsLayer, process.env),
+  vercelSandboxSessionsLayer,
 );
 
 const driveBuildsLayer =

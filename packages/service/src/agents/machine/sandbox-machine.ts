@@ -890,6 +890,15 @@ export function sandboxMachine(
       );
     });
 
+  const setUpFailedDeleted = (name: string) =>
+    api
+      .delete(name)
+      .pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`a sandbox whose set-up failed was not deleted: ${failure._tag}`),
+        ),
+      );
+
   const gotOn = (
     agent: Agent,
     sessionId: string,
@@ -915,9 +924,11 @@ export function sandboxMachine(
       if (created) {
         yield* recordedSandboxBooting(agent.id, opened.name);
 
-        yield* checkout === undefined
-          ? workspaceHanded(opened)
-          : checkedOutIn(context, later, checkout, attempt.from, opened);
+        yield* (
+          checkout === undefined
+            ? workspaceHanded(opened)
+            : checkedOutIn(context, later, checkout, attempt.from, opened)
+        ).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)));
       }
 
       yield* recordedSandboxOpen(

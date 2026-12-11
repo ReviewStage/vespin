@@ -751,7 +751,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const name = `agent-sandbox-${sessionId}`;
         yield* adoptedSessionSandbox(
           { sessionId, agentId: source.id, recordedAt: new Date(0) },
-          { provider: SANDBOX_PROVIDER.VERCEL, instanceId: name },
+          { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
         );
         sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
 

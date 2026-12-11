@@ -21,7 +21,7 @@ import {
 } from "./command-line.js";
 import {
   BeforeSandboxDelete,
-  SANDBOX_IDLE,
+  SANDBOX_LEASE_TTL,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
   Sandbox,
@@ -156,6 +156,8 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
   [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
+  [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
+  [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
 } as const satisfies Record<SandboxCall, string>;
 
 class Refused extends Data.TaggedError("Refused")<{
@@ -442,7 +444,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const paused = (target: SandboxTarget) =>
     Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
       instance.pause === undefined
-        ? Effect.fail(new Refused({ call: SANDBOX_CALL.PAUSE, detail: "the sandbox cannot be paused" }))
+        ? Effect.fail(
+            new Refused({ call: SANDBOX_CALL.PAUSE, detail: "the sandbox cannot be paused" }),
+          )
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
     );
 
@@ -632,7 +636,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
 
       const wanted =
-        Math.max(now + Duration.toMillis(SANDBOX_IDLE), bound.until ?? now) +
+        Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), bound.until ?? now) +
         Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
 
       const allowed =
