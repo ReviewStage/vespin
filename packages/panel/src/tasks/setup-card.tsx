@@ -162,7 +162,7 @@ function SetupCardDrawn({ card, doors }: { card: SetupCardView; doors: SetupDoor
         description={card.detail}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         actions={<ActButton card={card} doors={doors} />}
-        onSettings={onSettings}
+        onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
       />
     </div>
