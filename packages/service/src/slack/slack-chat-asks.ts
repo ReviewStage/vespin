@@ -20,6 +20,7 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  type InboxSetupAsk,
   inboxWaitsOn,
   knownAsk,
   SETUP_CARD,
@@ -27,12 +28,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import {
-  type InboxSetupReadAsk,
-  SETUP_CARD_WORDS,
-  setupAskCard,
-  setupThreadCard,
-} from "@repo/features/setup-card-model";
+import { SETUP_CARD_WORDS, setupAskCard, setupThreadCard } from "@repo/features/setup-card-model";
 import { settingPlaceOf } from "@repo/settings/setting-tiers";
 import { settingsViewNamed } from "@repo/settings/settings-views";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -129,7 +125,7 @@ interface AskControls {
 
 const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
 
-const SETUP_BUTTON_WORDS: Partial<Record<SetupCard, (ask: InboxSetupReadAsk) => string>> = {
+const SETUP_BUTTON_WORDS: Partial<Record<SetupCard, (ask: InboxSetupAsk) => string>> = {
   [SETUP_CARD.CONNECT]: (ask) => ask.title,
   [SETUP_CARD.HAND_OFF]: () => SETUP_CARD_WORDS.SETTINGS,
 };
@@ -144,7 +140,7 @@ function setupSettingsLink(key: string, workspace: string): string | undefined {
   return linkOf({ kind: LINK_DESTINATION.SETTINGS, page, ...sub }, workspace);
 }
 
-function setupControls(ask: InboxSetupReadAsk, workspace: string | undefined): AskControls {
+function setupControls(ask: InboxSetupAsk, workspace: string | undefined): AskControls {
   const words = SETUP_BUTTON_WORDS[ask.card];
   const url = workspace === undefined ? undefined : setupSettingsLink(ask.key, workspace);
 
@@ -208,7 +204,7 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
 }
 
 function askControls(
-  item: InboxItem,
+  itemId: string,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
   workspace: string | undefined,
 ): AskControls {
@@ -216,11 +212,9 @@ function askControls(
     return NO_CONTROLS;
   }
 
-  const itemId = item.id;
   const ask = knownAsk(message.ask);
-  const setup = setupThreadCard(item.thread ?? []);
 
-  if (setup !== undefined) return setupControls(setup.ask, workspace);
+  if (ask?.type === INBOX_ASK.SETUP) return setupControls(ask, workspace);
 
   if (ask?.type === INBOX_ASK.DO) return doControls(itemId, message.id, ask.steps);
 
@@ -659,7 +653,7 @@ export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly S
     return [...details, ...contextBlock(settledLine(status), link)];
   }
 
-  const controls = askControls(item, asked, workspace);
+  const controls = askControls(item.id, asked, workspace);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
