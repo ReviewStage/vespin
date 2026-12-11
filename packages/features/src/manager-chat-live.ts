@@ -278,6 +278,9 @@ const managerChatThreadSummaryFields = {
     EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   ),
   replierFirstAts: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Array(countedNumber))),
+  replierPictures: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.NullOr(EffectSchema.String))),
+  ),
   askedReplyIds: EffectSchema.optionalKey(
     EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   ),
@@ -361,6 +364,7 @@ type ManagerChatReplier = (
       readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
       readonly userId: string | null;
       readonly name: string;
+      readonly picture?: string;
     }
 ) & { readonly firstAt: number };
 
@@ -398,6 +402,7 @@ const managerChatReplierSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.PERSON),
     userId: EffectSchema.NullOr(EffectSchema.String),
     name: EffectSchema.String,
+    picture: EffectSchema.optionalKey(EffectSchema.String),
     firstAt: countedNumber,
   }),
 ]);
@@ -479,6 +484,7 @@ type ThreadLists =
   | "replierUserIds"
   | "replierNames"
   | "replierFirstAts"
+  | "replierPictures"
   | "askedReplyIds";
 
 type PinFields = "pinnedAt" | "pinnedByName" | "pinnedById";
@@ -522,6 +528,7 @@ function threadSummaryOf({
   replierUserIds,
   replierNames,
   replierFirstAts,
+  replierPictures,
   askedReplyIds,
 }: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
   if (replyCount === undefined || replyCount === null) return undefined;
@@ -529,10 +536,12 @@ function threadSummaryOf({
   const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
     const name = replierNames?.[at] ?? "";
     const firstAt = replierFirstAts?.[at] ?? 0;
+    const picture = replierPictures?.[at] ?? undefined;
 
-    return kind === MANAGER_CHAT_AUTHOR.AGENT
-      ? { kind, name, firstAt }
-      : { kind, userId: replierUserIds?.[at] ?? null, name, firstAt };
+    if (kind === MANAGER_CHAT_AUTHOR.AGENT) return { kind, name, firstAt };
+    const person = { kind, userId: replierUserIds?.[at] ?? null, name, firstAt };
+
+    return picture === undefined || picture === "" ? person : { ...person, picture };
   });
 
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
@@ -614,6 +623,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierUserIds,
     replierNames,
     replierFirstAts,
+    replierPictures,
     askedReplyIds,
     slackMirrored,
     slackThreadUrl,
@@ -643,6 +653,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(replierUserIds === undefined ? undefined : { replierUserIds }),
     ...(replierNames === undefined ? undefined : { replierNames }),
     ...(replierFirstAts === undefined ? undefined : { replierFirstAts }),
+    ...(replierPictures === undefined ? undefined : { replierPictures }),
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 

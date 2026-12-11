@@ -20,6 +20,7 @@ interface CountedReply {
   readonly authorKind: ManagerChatAuthor;
   readonly authorUserId: string | null;
   readonly authorName: string;
+  readonly slackAuthorPicture?: string;
 }
 
 type ReaderThreadCount = Pick<ManagerThreadView, "replyCount" | "lastActivityAt"> & {

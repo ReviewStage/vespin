@@ -549,6 +549,7 @@ export type ChatThreadReplier =
       readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
       readonly userId: string | null;
       readonly name: string;
+      readonly picture?: string;
     };
 
 export interface ChatThreadReplies {
@@ -583,6 +584,7 @@ function replierOf(
       readonly authorKind: ManagerChatAuthor;
       readonly authorUserId: string | null;
       readonly authorName: string;
+      readonly slackAuthorPicture?: string;
     },
     unknown
   >,
@@ -605,9 +607,18 @@ function replierOf(
 
   const { message } = line;
 
-  return message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
-    ? { kind: MANAGER_CHAT_AUTHOR.AGENT, name: message.authorName }
-    : { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: message.authorUserId, name: message.authorName };
+  if (message.authorKind === MANAGER_CHAT_AUTHOR.AGENT)
+    return { kind: MANAGER_CHAT_AUTHOR.AGENT, name: message.authorName };
+
+  const person = {
+    kind: MANAGER_CHAT_AUTHOR.PERSON,
+    userId: message.authorUserId,
+    name: message.authorName,
+  };
+
+  const picture = message.authorUserId === null ? message.slackAuthorPicture : undefined;
+
+  return picture === undefined || picture === "" ? person : { ...person, picture };
 }
 
 export function chatThreadReplies<
@@ -618,6 +629,7 @@ export function chatThreadReplies<
     readonly authorKind: ManagerChatAuthor;
     readonly authorUserId: string | null;
     readonly authorName: string;
+    readonly slackAuthorPicture?: string;
   },
   Item extends Pick<InboxItem, "key">,
 >(replies: readonly Message[], asks: readonly ChatThreadAsk<Item>[]): ChatThreadReplies {
