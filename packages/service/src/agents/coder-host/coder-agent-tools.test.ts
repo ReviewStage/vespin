@@ -157,6 +157,7 @@ import {
 } from "../agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -502,6 +503,7 @@ const UNREACHED = Layer.mergeAll(
   blobs.layer,
   Layer.mock(AgentBrowser)({}),
   Layer.mock(AgentSandbox)({}),
+  Layer.mock(SandboxDesktop)({}),
   Layer.succeed(PageLinks, { sandbox: undefined }),
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
   LOCAL_AGENT_ENVIRONMENT,

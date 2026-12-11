@@ -27,7 +27,26 @@ export type SlackManagerAppFailure =
 
 export const SLACK_MANAGER_HANDLE_MAX_CHARS = 80;
 
-export const slackManagerAppRequestSchema = EffectSchema.Struct({
+const SLACK_USERNAME_MAX_CHARS = 21;
+
+const NAME_SEPARATORS = /[\s._-]+/gu;
+
+function slackNameKey(name: string, maxChars: number): string {
+  return name.trim().toLowerCase().slice(0, maxChars).replace(NAME_SEPARATORS, "-");
+}
+
+export function slackHandleClashingChannel(
+  handle: string,
+  channelNames: readonly string[],
+): string | undefined {
+  const key = slackNameKey(handle, SLACK_USERNAME_MAX_CHARS);
+
+  if (key === "") return undefined;
+
+  return channelNames.find((name) => slackNameKey(name, name.length) === key);
+}
+
+const slackManagerAppRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   agentId: wireUuidSchema,
 });

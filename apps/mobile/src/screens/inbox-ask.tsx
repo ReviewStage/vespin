@@ -51,6 +51,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
+import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -94,7 +95,7 @@ import {
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
@@ -113,9 +114,11 @@ import {
   attachedFiles,
   dropPictures,
   PICKER_FAILED,
+  type PickedPictures,
   pickPictures,
   takePastedText,
   takePictures,
+  usePendingPictures,
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
@@ -699,15 +702,34 @@ export function ThreadComposer({
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
-  const take = (picked: Awaited<ReturnType<typeof pickPictures>>) => {
-    if (picked.length === 0) return;
-    let note: string | undefined;
-    onDraft((now) => {
-      const taken = takePictures(now.attachments, picked);
-      note = taken.note;
+  const reservations = usePendingPictures(answer.itemId);
+  const heldNames = useRef<readonly string[]>([]);
 
-      return { ...now, attachments: [...now.attachments, ...taken.files] };
-    });
+  useEffect(() => {
+    heldNames.current = draft.attachments.map((file) => file.name);
+  }, [draft.attachments]);
+
+  const reserve = (count: number) => reservations.reserve(heldNames.current, count);
+
+  const take = (picked: PickedPictures, reserved: readonly PendingPicture[]) => {
+    const still = new Set(reservations.waiting().map(({ id }) => id));
+
+    const named = reserved.flatMap(({ id, name }, index) =>
+      still.has(id) ? [{ name, base64: picked[index] }] : [],
+    );
+
+    let note: string | undefined;
+
+    if (named.length > 0) {
+      onDraft((now) => {
+        const taken = takePictures(now.attachments, named);
+        note = taken.note;
+
+        return { ...now, attachments: [...now.attachments, ...taken.files] };
+      });
+    }
+
+    reservations.settle(reserved.map(({ id }) => id));
     setPictureNote(note);
   };
 
@@ -718,18 +740,30 @@ export function ThreadComposer({
   };
 
   const attach = () => {
-    reading(pickPictures(draft.attachments.length))
-      .then(take)
+    let reserved: readonly PendingPicture[] = [];
+
+    reading(
+      pickPictures(draft.attachments.length + reservations.waiting().length, (count) => {
+        reserved = reserve(count);
+      }),
+    )
+      .then((picked) => take(picked, reserved))
       .catch((cause: unknown) => {
+        reservations.settle(reserved.map(({ id }) => id));
         console.error("The photo picker did not open.", cause);
         setPictureNote(PICKER_FAILED);
       });
   };
 
   const drop = (uris: readonly string[], unreadable: number) => {
+    const reserved = reserve(uris.length + unreadable);
+
     reading(dropPictures(uris, unreadable))
-      .then(take)
-      .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
+      .then((picked) => take(picked, reserved))
+      .catch((cause: unknown) => {
+        reservations.settle(reserved.map(({ id }) => id));
+        console.error("The dropped pictures were not read.", cause);
+      });
   };
 
   const pasteText = (words: string): boolean => {
@@ -742,11 +776,12 @@ export function ThreadComposer({
     return true;
   };
 
-  const detach = (name: string) => {
+  const detach = (id: string) => {
+    reservations.settle([id]);
     setPictureNote(undefined);
     onDraft((now) => ({
       ...now,
-      attachments: now.attachments.filter((file) => file.name !== name),
+      attachments: now.attachments.filter((file) => file.name !== id),
     }));
   };
 
@@ -756,7 +791,11 @@ export function ThreadComposer({
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
   const pills = useComposerPills(
-    { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
+    {
+      words: draft.note,
+      onWords: onNote,
+      pictures: { attached: pictures, pending: reservations.pending, detach },
+    },
     { ...place, agentId: item.agentId },
     place.taskId === undefined ? undefined : { taskId: place.taskId },
     PRODUCT_KEY_SURFACE.INBOX_ASK,

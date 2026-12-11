@@ -6,6 +6,7 @@ import { countedNumber } from "./service-wire.js";
 export const BROWSER_LIVE = {
   PATH: "/api/browser/live",
   QUERY: { AGENT: "agent", TASK: "task", TAB: "tab" },
+  DESKTOP_TAB: "desktop",
 } as const;
 
 export const BROWSER_LIVE_CLOSE_REASON = {

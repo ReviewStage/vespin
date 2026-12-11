@@ -10,10 +10,12 @@ import {
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { andList } from "@repo/features/words";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
@@ -49,6 +51,33 @@ function replyLine(standing: AgentStanding): string {
   }
 
   return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+}
+
+function unconnectedLines(
+  standing: AgentStanding,
+  unconnected: readonly IntegrationProvider[],
+): readonly string[] {
+  const [first] = unconnected;
+
+  if (first === undefined) return [];
+  const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
+  const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
+
+  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+    return [
+      `${said} When the work needs one, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`; never apologize or hand the developer manual steps.`,
+    ];
+  }
+
+  if (standing.open.has(TOOL_GATE.UNMANAGED)) {
+    return [
+      `${said} When the work needs one, ask the developer once to connect it; never apologize or hand them manual steps.`,
+    ];
+  }
+
+  return [
+    `${said} When the work needs one, ask your Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\` to send the developer its Connect card; never apologize or hand the developer manual steps.`,
+  ];
 }
 
 function asksInChat(standing: AgentStanding): boolean {
@@ -412,6 +441,7 @@ export interface AgentInstructionsContext {
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
+  readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly place?:
     | {
         readonly checkoutPath: string;
@@ -461,12 +491,14 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     context.wakesOff,
   );
 
-  if (agent.kind !== AGENT_KIND.MANAGER) return coder;
+  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+
+  if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  return `${coder}\n${managerInstructions(
+  return `${told}\n${managerInstructions(
     {
       name: agent.title,
       repositories,

@@ -455,6 +455,11 @@ export interface ChatThreadMark {
   readonly last?: string | undefined;
 }
 
+interface SaidAgent {
+  readonly agentId: string | undefined;
+  readonly harness: ModelProvider | undefined;
+}
+
 export interface SaidHead {
   readonly lead: string;
   readonly subject: string | undefined;
@@ -502,6 +507,7 @@ export type TranscriptItem = {
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agent?: SaidAgent | undefined;
       readonly manager?: boolean | undefined;
       readonly chat?: boolean | undefined;
       readonly channel?: ChatSender | undefined;
@@ -956,6 +962,15 @@ function senderAddressOf(sentBy: AgentSender, reading: TranscriptReading): strin
   }
 }
 
+function saidAgentOf(sentBy: AgentSender | undefined): SaidAgent | undefined {
+  if (sentBy?.agent !== true) return undefined;
+
+  return {
+    agentId: sentBy.agentId,
+    harness: sentBy.model === undefined ? undefined : providerOf(sentBy.model),
+  };
+}
+
 const PICTURE_TYPES: ReadonlySet<string> = new Set([
   ...Object.values(PICTURE_TYPE),
   AGENT_ATTACHMENT_TYPE.GIF,
@@ -1228,6 +1243,7 @@ function saidItem(
         ? undefined
         : senderAddressOf(line.sentBy, reading),
     received: !own,
+    agent: started || own ? undefined : saidAgentOf(line.sentBy),
     from,
     head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
@@ -3412,6 +3428,18 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
+}
+
+export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {
+  return [
+    ...new Set(
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.agent?.agentId !== undefined
+          ? [item.agent.agentId]
+          : [],
+      ),
+    ),
+  ];
 }
 
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {

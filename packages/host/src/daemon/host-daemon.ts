@@ -41,7 +41,11 @@ function vmsReported(platform: LocalAgentPlatformSeam, vms: HostVms): LocalAgent
   return "socket" in vms
     ? {
         ...platform,
-        deviceCapabilities: [...platform.deviceCapabilities, DEVICE_CAPABILITY.RUNS_VMS],
+        deviceCapabilities: [
+          ...platform.deviceCapabilities,
+          DEVICE_CAPABILITY.RUNS_VMS,
+          DEVICE_CAPABILITY.VM_SEEDS,
+        ],
       }
     : { ...platform, deviceVmsUnavailable: vms.unavailable };
 }
@@ -103,6 +107,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           client,
           socket: vms.socket,
           decider: vms.decider,
+          seeds: vms.seeds,
           arch: platform.deviceArch,
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,

@@ -1,4 +1,5 @@
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import { clippedMarkdownLine } from "@repo/features/markdown-plain-text";
 import type { MessageFileChip } from "@repo/features/message-files";
 import {
   holdsSlashWord,
@@ -22,7 +23,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { KeptFileChips, WordFilesOf } from "./agent-pictures.js";
+import {
+  AgentPicturesProvider,
+  KeptFileChips,
+  useAgentPictureDoor,
+  WordFilesOf,
+} from "./agent-pictures.js";
 import { CommandRef, SENT_COMMAND_NAMES } from "./command-ref.js";
 import { markedPictureFiles, WordFilesContext } from "./file-chips.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -260,6 +266,46 @@ export function SentWords({
       line={line}
       autolinks={autolinks}
     />
+  );
+}
+
+interface LineFiles {
+  readonly words: string;
+  readonly files: readonly MessageFileChip[];
+}
+
+function lineFiles(marked: LineFiles, clip: number | undefined): LineFiles {
+  if (clip === undefined) return marked;
+  const words = clippedMarkdownLine(marked.words, clip);
+  const named = new Set(fileMarkers(words).map((marker) => marker.name));
+
+  return { words, files: marked.files.filter((file) => named.has(file.name)) };
+}
+
+export function SentMessageWords({
+  agentId,
+  files,
+  words,
+  clip,
+}: {
+  agentId: string;
+  files: readonly MessageFileChip[];
+  words: string;
+  clip?: number | undefined;
+}): ReactNode {
+  const pictures = useAgentPictureDoor(agentId);
+
+  const shown = useMemo(
+    () => lineFiles(markedPictureFiles(words, files), clip),
+    [words, files, clip],
+  );
+
+  return (
+    <AgentPicturesProvider value={pictures}>
+      <WordFilesOf files={shown.files} words={shown.words}>
+        <SentWords text={shown.words} line={clip !== undefined} />
+      </WordFilesOf>
+    </AgentPicturesProvider>
   );
 }
 

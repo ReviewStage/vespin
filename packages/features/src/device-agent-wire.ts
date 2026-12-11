@@ -75,6 +75,7 @@ export const DEVICE_CAPABILITY = {
   UPLOAD_FILE: "upload-file",
   FETCH_FILE: "fetch-file",
   RUNS_VMS: "runs-vms",
+  VM_SEEDS: "vm-seeds",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];

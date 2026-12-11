@@ -283,6 +283,7 @@ describe("a host's daemon", () => {
         vms: Effect.succeed({
           socket: places.socket,
           decider: ENV_KEPT_DECIDER,
+          seeds: places.cacheDisks,
           restarted: false,
           serve: Stream.empty,
         }),

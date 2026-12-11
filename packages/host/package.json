@@ -26,6 +26,7 @@
     "./bridge": "./src/bridge.js",
     "./contract": "./src/contract/index.js",
     "./agent-notices": "./src/agent-notices.js",
+    "./app-flavor": "./src/app-flavor.js",
     "./app-identity": "./src/app-identity.js",
     "./desktop-service": "./src/desktop-service.js",
     "./quit": "./src/quit.js",

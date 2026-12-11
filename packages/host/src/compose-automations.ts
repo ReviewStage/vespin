@@ -127,6 +127,9 @@ interface Held {
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
   readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
+  readonly runsLive: Map<string, ReadonlySet<string>>;
+  readonly workspaceLive: Map<string, ReadonlySet<string>>;
+  readonly workspaceSeenLive: Map<string, ReadonlySet<string>>;
 }
 
 interface AutomationFollows {
@@ -302,8 +305,16 @@ const NO_OLDER_RUNS = { more: false } as const;
 
 const NONE_DROPPED: ReadonlySet<string> = new Set();
 
+function liveThrough(
+  held: ReadonlySet<string> | undefined,
+  runs: readonly AutomationRunSummary[],
+): ReadonlySet<string> {
+  return new Set([...(held ?? []), ...runs.map((run) => run.id)]);
+}
+
 function handedOnAcross<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
+  live: ReadonlySet<string> | undefined,
 ): readonly Run[] {
   const taken = new Set<string>();
 
@@ -311,7 +322,7 @@ function handedOnAcross<Run extends AutomationRunSummary>(
     const { agent } = run;
 
     if (agent === null) return run;
-    const handedOn = taken.has(agent.id);
+    const handedOn = taken.has(agent.id) && live?.has(run.id) !== true;
     taken.add(agent.id);
 
     if (
@@ -370,13 +381,25 @@ function automationFollows(
     windows,
     paged,
     runsOut,
+    runsLive,
     workspaceWindows,
     workspaceResets,
-  }: Pick<Held, "windows" | "paged" | "runsOut" | "workspaceWindows" | "workspaceResets">,
+    workspaceLive,
+    workspaceSeenLive,
+  }: Pick<
+    Held,
+    | "windows"
+    | "paged"
+    | "runsOut"
+    | "runsLive"
+    | "workspaceWindows"
+    | "workspaceResets"
+    | "workspaceLive"
+    | "workspaceSeenLive"
+  >,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
-  const workspaceLive = new Map<string, ReadonlySet<string>>();
   const workspaceListed = new Map<string, ReadonlySet<string>>();
 
   const pagedAgain = (workspaceId: string) => {
@@ -388,7 +411,9 @@ function automationFollows(
     const standing = livePageWindow(window, live);
     workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
     workspaceWindows.set(workspaceId, standing);
-    answers.answered(handedOnAcross(standing.rows.toReversed()));
+    answers.answered(
+      handedOnAcross(standing.rows.toReversed(), workspaceSeenLive.get(workspaceId)),
+    );
   };
 
   const readsOtherwise = (workspaceId: string, rows: AutomationsLiveRows) => {
@@ -466,6 +491,7 @@ function automationFollows(
 
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
+        runsLive.set(automationId, liveThrough(runsLive.get(automationId), runs));
 
         if (!paged.has(automationId)) {
           windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
@@ -479,7 +505,10 @@ function automationFollows(
         const joined = withNewestPage(windows.get(automationId), page, NEWEST_RUNS);
         windows.set(automationId, joined);
         answers.answered(
-          withRunsOut(handedOnAcross(joined.rows.toReversed()), runsOut.get(automationId)),
+          withRunsOut(
+            handedOnAcross(joined.rows.toReversed(), runsLive.get(automationId)),
+            runsOut.get(automationId),
+          ),
           () => runs,
         );
       };
@@ -491,6 +520,7 @@ function automationFollows(
               Effect.sync(() => {
                 windows.delete(automationId);
                 paged.delete(automationId);
+                runsLive.delete(automationId);
               }),
             ),
             historyAtEdges(automationRunsOfLiveRows, automationRunsGraceEdge, draw),
@@ -547,9 +577,11 @@ function automationFollows(
 
         if (unread) workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
 
+        const everLive = liveThrough(workspaceSeenLive.get(workspaceId), runs);
         workspaceLive.set(workspaceId, live);
+        workspaceSeenLive.set(workspaceId, everLive);
         workspaceWindows.set(workspaceId, window);
-        answers.answered(handedOnAcross(window.rows.toReversed()));
+        answers.answered(handedOnAcross(window.rows.toReversed(), everLive));
       };
 
       return Effect.scoped(
@@ -565,6 +597,7 @@ function automationFollows(
 
                   workspaceWindows.delete(workspaceId);
                   workspaceLive.delete(workspaceId);
+                  workspaceSeenLive.delete(workspaceId);
                 }),
             ),
             historyAtEdges(
@@ -621,15 +654,21 @@ export function composeAutomations(
     const windows: Held["windows"] = new Map();
     const paged: Held["paged"] = new Set();
     const runsOut: Held["runsOut"] = new Map();
+    const runsLive: Held["runsLive"] = new Map();
     const workspaceWindows: Held["workspaceWindows"] = new Map();
     const workspaceResets: Held["workspaceResets"] = new Map();
+    const workspaceLive: Held["workspaceLive"] = new Map();
+    const workspaceSeenLive: Held["workspaceSeenLive"] = new Map();
 
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
       windows,
       paged,
       runsOut,
+      runsLive,
       workspaceWindows,
       workspaceResets,
+      workspaceLive,
+      workspaceSeenLive,
     });
 
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
@@ -681,6 +720,9 @@ export function composeAutomations(
       lists,
       refusedHere,
       runsOut,
+      runsLive,
+      workspaceLive,
+      workspaceSeenLive,
     });
   });
 }
@@ -701,6 +743,9 @@ function composed(
     lists,
     refusedHere,
     runsOut,
+    runsLive,
+    workspaceLive,
+    workspaceSeenLive,
   }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
@@ -729,7 +774,7 @@ function composed(
 
       windows.set(automationId, laid);
       paged.add(automationId);
-      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed()));
+      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed(), runsLive.get(automationId)));
 
       return { more: laid.before !== undefined };
     });
@@ -765,7 +810,9 @@ function composed(
       const placed =
         laid !== undefined &&
         workspaceRunRows.paged(workspaceId, (rows) =>
-          rows === undefined ? undefined : handedOnAcross(laidUnder(rows, answer.runs)),
+          rows === undefined
+            ? undefined
+            : handedOnAcross(laidUnder(rows, answer.runs), workspaceSeenLive.get(workspaceId)),
         );
 
       if (laid === undefined || !placed) return { more: standing.before !== undefined };
@@ -986,8 +1033,11 @@ function composed(
       windows.clear();
       paged.clear();
       runsOut.clear();
+      runsLive.clear();
       workspaceWindows.clear();
       workspaceResets.clear();
+      workspaceLive.clear();
+      workspaceSeenLive.clear();
     }),
   );
 

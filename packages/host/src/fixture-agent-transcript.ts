@@ -32,7 +32,7 @@ const PREVIEW_MIGRATION = {
   title: "Run the memberships migration on preview?",
 } as const;
 
-const MESSAGING_AGENT = { id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6", name: "Weekly digest email" };
+const MESSAGING_AGENT = { id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f", name: "Triage manager" };
 const DAY = 24 * 60 * MINUTE;
 
 const KEPT = {
@@ -393,9 +393,9 @@ function transcriptMessages(
       TEAMMATE,
     ),
     agentMessage(
-      "fixture-invites-digest-message",
+      "fixture-invites-triage-message",
       startedAt + 62 * MINUTE,
-      "I'm adding pending invites to the weekly digest. Does an invite keep its id when it's resent?",
+      "Grace's report says an expired invite fails with no way out. Can you take that next, and tell me once it's in review?",
     ),
     asked(
       "fixture-invites-resend-ask",

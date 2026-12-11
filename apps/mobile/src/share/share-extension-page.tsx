@@ -10,7 +10,7 @@ import {
   shareKeptNote,
 } from "@repo/features/ios-share-extension";
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendsOf } from "@repo/features/ios-share-send";
+import { shareSendOf } from "@repo/features/ios-share-send";
 import {
   SHARE_DRAFT_PICTURE_FILES,
   type ShareSnapshotRead,
@@ -21,7 +21,7 @@ import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
-import { sendFromExtension } from "./share-extension-send.js";
+import { extensionToken, sendFromExtension } from "./share-extension-send.js";
 import { SharePage, type SharePageBarProps } from "./share-page.js";
 
 const PAGE_PHASE = {
@@ -128,11 +128,7 @@ export function ShareExtensionPage() {
     return kept;
   };
 
-  const send = async (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const send = async (to: string, sent: string) => {
     if (snapshot === undefined) return;
 
     if (sent.trim() !== keyed.current.words.trim()) {
@@ -152,7 +148,7 @@ export function ShareExtensionPage() {
     const chief = snapshot.destinations?.chief;
     const rows = snapshot.destinations?.rows ?? [];
 
-    const sends = shareSendsOf({
+    const sending = shareSendOf({
       to,
       rows: chief === undefined ? rows : [chief, ...rows],
       text: sent,
@@ -160,16 +156,23 @@ export function ShareExtensionPage() {
       keyOf,
     });
 
-    const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
+    if (sending === undefined) {
+      setPhase(PAGE_PHASE.READY);
 
-    const answer = await sendFromExtension(sends, token, {
+      return;
+    }
+
+    const token = await extensionToken(
+      snapshot.service.origin,
+      shareExtensionModule.accessToken(),
+    ).catch(() => undefined);
+
+    const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => ({ failed: sends.map(({ to: place }) => place), noToken: false }));
+    }).catch(() => ({ went: false, noToken: false }));
 
-    const { failed } = answer;
-
-    if (failed.length === 0) {
+    if (answer.went) {
       await shareExtensionModule.finish();
 
       return;
@@ -183,8 +186,8 @@ export function ShareExtensionPage() {
       ...(share.pictures.length === 0
         ? undefined
         : { pictures: SHARE_DRAFT_PICTURE_FILES.slice(0, share.pictures.length) }),
-      destinations: failed,
-      keys: Object.fromEntries(failed.map((each) => [each, keyOf(each)])),
+      destinations: [to],
+      keys: { [to]: keyOf(to) },
       keptAt: Date.now(),
     });
 
@@ -193,20 +196,15 @@ export function ShareExtensionPage() {
       share.pictures.map(({ file }) => file),
     );
 
-    leftTicked(failed);
     setNote(kept ? shareKeptNote(answer) : SHARE_EXTENSION_WORDS.NOT_KEPT);
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
-  const onSend = (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const onSend = (to: string, sent: string) => {
     if (phase !== PAGE_PHASE.READY || snapshot === undefined) return false;
     setPhase(PAGE_PHASE.SENDING);
     setNote(undefined);
-    void send(to, sent, leftTicked).catch(() => {
+    void send(to, sent).catch(() => {
       setNote(SHARE_EXTENSION_WORDS.NOT_KEPT);
       setPhase(PAGE_PHASE.READY);
     });

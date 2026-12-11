@@ -252,6 +252,7 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
         }
       }
       .controlGroupStyle(.palette)
+      .menuActionDismissBehavior(.enabled)
     )
   case .menu:
     let nodes = node.nodes ?? []

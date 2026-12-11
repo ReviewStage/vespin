@@ -452,6 +452,7 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
+  replayPrivate?: boolean | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -668,6 +669,7 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
+    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -802,6 +804,7 @@ function taskRows(
 
       return {
         replayMasked: true,
+        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -1593,6 +1596,7 @@ function paletteItem(
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
+    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };

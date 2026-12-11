@@ -7,10 +7,10 @@ import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schema
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
-  AGENT_SANDBOX_HOLD_KIND,
   agentSandboxHeld,
   agentSandboxHolds,
   recordAgentSandboxBeat,
+  recordAgentSandboxTerminalEnded,
   recordAgentSandboxTerminalOpened,
   WORK_BEATS,
 } from "../agent-sandbox-holds.js";
@@ -69,19 +69,37 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
       }),
   );
 
-  it.effect("a sandbox's holds name its open terminal and its fresh beats, and no stale one", () =>
+  it.effect(
+    "a terminal holds its sandbox only while a relay attached to it beats, and not once ended",
+    () =>
+      Effect.gen(function* () {
+        const sandboxName = yield* openSandbox;
+        yield* recordAgentSandboxTerminalOpened(sandboxName, "terminal-1", after(0));
+
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
+
+        const attached = { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "terminal-1" };
+        assert.equal(yield* recordAgentSandboxBeat(sandboxName, attached, after(1_000)), true);
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000), WORK_BEATS), true);
+
+        yield* recordAgentSandboxTerminalEnded(sandboxName, "terminal-1");
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000)), false);
+      }),
+  );
+
+  it.effect("a sandbox's holds name its fresh beats, and no stale one", () =>
     Effect.gen(function* () {
       const sandboxName = yield* openSandbox;
       yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.VIEW, 0);
       yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 60_000);
-      yield* recordAgentSandboxTerminalOpened(sandboxName, "terminal-1", after(60_000));
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.TERMINAL, 60_000);
 
       assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000)), [
-        AGENT_SANDBOX_HOLD_KIND.TERMINAL,
-        AGENT_SANDBOX_HOLD_KIND.CHAT,
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+        AGENT_SANDBOX_BEAT_KIND.CHAT,
       ]);
       assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000), WORK_BEATS), [
-        AGENT_SANDBOX_HOLD_KIND.TERMINAL,
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
       ]);
     }),
   );

@@ -42,7 +42,7 @@ import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from 
 import { sentLineId } from "@repo/wire/host-ids";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Effect, ErrorReporter, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import {
@@ -651,6 +651,60 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       // SAFETY: each message above is one app-server or the runner emits, written in its JSON shape.
       (message, index) => ({ sequence: from + index, message }) as RunnerEvent,
     );
+
+  it.effect(
+    "a model the starter's ChatGPT plan leaves out fails its turn and opens no issue, where a model OpenAI cannot find opens one",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const leftOut = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+        yield* signedIn(leftOut.userId);
+        yield* post(
+          leftOut.bearer,
+          refusedLaunch(leftOut.lineId, 0, {
+            message:
+              "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.",
+            codexErrorInfo: "modelNotFound",
+            additionalDetails: null,
+          }),
+        );
+
+        const unknown = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+        yield* signedIn(unknown.userId);
+        yield* post(
+          unknown.bearer,
+          refusedLaunch(unknown.lineId, 0, {
+            message: "The model 'gpt-6.1-sol' does not exist or you do not have access to it.",
+            codexErrorInfo: "modelNotFound",
+            additionalDetails: null,
+          }),
+        );
+
+        const turnsOf = yield* Effect.forEach([leftOut, unknown], (agent) =>
+          transcriptOf(agent.target.conversationId),
+        );
+
+        const rows = yield* listProviderKeyRows(leftOut.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        assert.deepEqual(
+          turnsOf.map((each) => each.turns.map((turn) => turn.status)),
+          [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
+        );
+        assert.deepEqual(
+          rows.map((row) => row.status),
+          [PROVIDER_KEY_STATUS.UNVERIFIED],
+        );
+        assert.deepEqual(reported, [unknown.agentId]);
+      }),
+  );
 
   it.effect(
     "a limit a Codex turn reaches is written to the subscription its agent runs on, and the account's first stands",

@@ -85,7 +85,7 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -129,6 +129,7 @@ const isVariableName = Schema.is(workspaceVariableNameSchema);
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
+  NAMED_TWICE: "This name is used twice.",
   CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
   ADD_ANOTHER: "Add another",
@@ -230,7 +231,7 @@ function nameProblem(name: string, others: readonly string[]): string | undefine
 
   if (!isVariableName(name)) return WORDS.NAME_SPELLING;
 
-  if (others.includes(name)) return `${name} is named twice.`;
+  if (others.includes(name)) return WORDS.NAMED_TWICE;
 
   return undefined;
 }
@@ -300,11 +301,11 @@ function ConfigValue({ name, value }: { name: string; value: string }): React.JS
   return (
     <SettingsRowValue>
       <Inline gap={GAP.ICON} wrap={false}>
-        <ReplayMask>
+        <ReplayPrivate>
           <Text as="span" font={TEXT_FONT.MONO} tone={shown ? TEXT_TONE.DEFAULT : TEXT_TONE.MUTED}>
             {shown ? value : WORDS.MASKED}
           </Text>
-        </ReplayMask>
+        </ReplayPrivate>
         <IconButton
           size={BUTTON_SIZE.COMPACT}
           icon={shown ? <GLYPH.HIDE /> : <GLYPH.SHOW />}
@@ -439,7 +440,7 @@ function VariableRow({
         actions={actions}
         row={{
           label: (
-            <ReplayMask>
+            <ReplayPrivate>
               <CopyButton
                 look={COPY_LOOK.CHIP}
                 face={COPY_CHIP_LOOK.TOOLBAR}
@@ -449,7 +450,7 @@ function VariableRow({
                 what={`name ${name}`}
                 copy={copyThroughShell}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           adornment: note === undefined ? undefined : <SettingsAttentionMark note={note} />,
           description: <ChangeLine variable={variable} actor={actor} />,
@@ -470,7 +471,7 @@ function VariableRow({
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
               replayUnmasked: true,
-              titleReplayMasked: true,
+              titleReplayPrivate: true,
             }}
           />
           <ConfirmDialog
@@ -482,7 +483,7 @@ function VariableRow({
               running: "Deleting",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
               replayUnmasked: true,
-              titleReplayMasked: true,
+              titleReplayPrivate: true,
             }}
           />
         </>
@@ -540,7 +541,7 @@ function useEditDialog(
       size={DIALOG_SIZE.CONFIRM}
       title={`Edit ${variable.name}`}
       replayUnmasked
-      titleReplayMasked
+      titleReplayPrivate
       initialFocus={multiline ? lines : line}
       busy={form.settling}
       refused={form.refusal !== undefined}

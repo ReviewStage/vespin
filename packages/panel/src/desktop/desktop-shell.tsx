@@ -86,6 +86,7 @@ import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from ".
 import { SignInGate } from "../sign-in-gate.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
+import { cardMessageWords } from "../tasks/card-message-words.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
@@ -1103,6 +1104,7 @@ export function DesktopShell({
 
         return task === undefined ? undefined : homeTaskCardOf(carded, task, now, focus);
       },
+      messageWords: cardMessageWords,
     };
   }, [onShowAgent, onSelect, me, workspaces, typedNames, cardModels, taskRows]);
 

@@ -4177,6 +4177,18 @@ export function answerInboxAsk(
   );
 }
 
+const findItemAsk = SqlSchema.findOneOption({
+  Request: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
+  Result: Schema.Struct({ ask: inboxReadAskSchema }),
+  execute: ({ itemId, askId }) =>
+    Database.use((db) =>
+      db
+        .select({ ask: inboxMessage.ask })
+        .from(inboxMessage)
+        .where(and(eq(inboxMessage.itemId, itemId), eq(inboxMessage.id, askId))),
+    ),
+});
+
 const findAskAlias = SqlSchema.findOneOption({
   Request: Schema.Struct({ ask: Schema.String }),
   Result: Schema.Struct({ messageId: Schema.String }),
@@ -4252,9 +4264,13 @@ function answerAsk(
               files,
             });
 
-          return resent
-            ? standing(INBOX_ASK_ANSWER.REPEATED)
-            : standing(INBOX_ASK_ANSWER.REFUSED, KEY_NAMES_ANOTHER_MESSAGE);
+          if (!resent) return standing(INBOX_ASK_ANSWER.REFUSED, KEY_NAMES_ANOTHER_MESSAGE);
+          const repeated = yield* findItemAsk({ itemId, askId: sent.answers.ask });
+          const ask = Option.isSome(repeated) ? knownAsk(repeated.value.ask) : undefined;
+
+          return Option.map(standing(INBOX_ASK_ANSWER.REPEATED), (standingAnswer) =>
+            ask === undefined ? standingAnswer : { ...standingAnswer, ask },
+          );
         }
 
         if (found.value.answerKey === sent.clientKey) {

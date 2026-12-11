@@ -18,9 +18,10 @@ export interface SentryInstallProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const settingsOrUnavailable = Effect.flatMap(SentryApp, (app) =>
-  app.settings.pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
-);
+const settingsOrUnavailable = (workspaceId: string) =>
+  Effect.flatMap(SentryApp, (app) =>
+    app.workspaceSettings(workspaceId).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+  );
 
 function installUrl(settings: SentryAppSettings, state: string): string {
   const url = new URL(
@@ -39,7 +40,7 @@ export function sentryInstallProcedures(seams: SentryInstallProcedureSeams) {
   return {
     install: resource.install.effect(function* ({ input, context }) {
       const workspace = yield* managedWorkspace(context.userId, input.workspaceId);
-      const settings = yield* settingsOrUnavailable;
+      const settings = yield* settingsOrUnavailable(workspace.id);
 
       const state = yield* hostedStoreOrUnavailable(
         openIntegrationInstallIntent(TRIGGER_PROVIDER.SENTRY, context.userId, workspace.id),

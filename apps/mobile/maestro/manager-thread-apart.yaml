@@ -57,6 +57,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Reply 5: .*"
     timeout: 120000
+- takeScreenshot: manager-thread-apart-landed
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-apart-link

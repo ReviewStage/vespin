@@ -4,6 +4,7 @@ import {
   credentialRenewedAt,
   releaseCredentialRenewal,
 } from "@repo/database/models/sandbox-terminal-lease";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Sandbox } from "@repo/sandbox";
@@ -13,7 +14,7 @@ import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { connectPty } from "../agents/sandbox-pty.js";
-import { touchedAgentSandbox } from "../agents/sandbox-use.js";
+import { touchedHeldSandbox } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { hostsNoShell, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
@@ -72,7 +73,13 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
         ),
       sandbox,
       connect: (shell) => connectPty(sandboxes, shell),
-      touch: (sessionId) => run(touchedAgentSandbox(agentSandboxName(sessionId))),
+      holdSandbox: (sessionId, terminalId) =>
+        run(
+          touchedHeldSandbox(agentSandboxName(sessionId), {
+            kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+            holder: terminalId,
+          }),
+        ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
         run(claimCredentialRenewal(conversationId, sandboxSessionId, now, renewedBefore)).pipe(
           Effect.tapError(logStoreFailure),

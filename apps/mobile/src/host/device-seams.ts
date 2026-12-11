@@ -31,7 +31,7 @@ export function hostStateRoot(): string {
   return hostStateRootIn(Paths.document.uri);
 }
 
-function onAppActiveChanged(listener: (active: boolean) => void): () => void {
+export function onAppActiveChanged(listener: (active: boolean) => void): () => void {
   const subscription = AppState.addEventListener("change", (state) => {
     listener(state === "active");
   });

@@ -42,11 +42,17 @@ export function admitBrowserLiveUpgrade(
     ? Result.map(readId(query(BROWSER_LIVE.QUERY.AGENT)), (agentId) => ({ agentId }))
     : Result.map(readId(query(BROWSER_LIVE.QUERY.TASK)), (taskId) => ({ taskId }));
 
-  const tabId = readId(query(BROWSER_LIVE.QUERY.TAB));
+  const desktop = address.searchParams.get(BROWSER_LIVE.QUERY.TAB) === BROWSER_LIVE.DESKTOP_TAB;
+
+  const tabId = desktop
+    ? Result.succeed(BROWSER_LIVE.DESKTOP_TAB)
+    : readId(query(BROWSER_LIVE.QUERY.TAB));
 
   if (Result.isFailure(named) || Result.isFailure(tabId)) {
     return { status: RELAY_UPGRADE_STATUS.BAD_REQUEST };
   }
+
+  if (desktop && !("agentId" in named.success)) return { status: RELAY_UPGRADE_STATUS.BAD_REQUEST };
 
   const credential = relayCredential(headers, ownOrigins);
 
@@ -91,19 +97,29 @@ export function admitBrowserLiveAccount(
   });
 }
 
+export interface BrowserLiveRoutes {
+  readonly tab: BrowserLiveDependencies;
+  readonly desktop: BrowserLiveDependencies;
+}
+
 export interface BrowserLiveOptions {
   readonly server: RelayServer;
   readonly ownOrigins: ReadonlySet<string>;
   readonly resolveUserId: BrowserLiveAdmission["resolveUserId"];
-  readonly dependencies: BrowserLiveDependencies;
+  readonly dependencies: BrowserLiveRoutes;
+}
+
+function routeOf(routes: BrowserLiveRoutes, tabId: string): BrowserLiveDependencies {
+  return tabId === BROWSER_LIVE.DESKTOP_TAB ? routes.desktop : routes.tab;
 }
 
 export function standBrowserLive(
   options: BrowserLiveOptions,
 ): Effect.Effect<void, never, Scope.Scope> {
-  const admission = {
+  const admission: BrowserLiveAdmission = {
     resolveUserId: options.resolveUserId,
-    readTab: options.dependencies.readTab,
+    readTab: (userId, place, tabId) =>
+      routeOf(options.dependencies, tabId).readTab(userId, place, tabId),
   };
 
   return standRelay({
@@ -114,7 +130,9 @@ export function standBrowserLive(
     relay: (admitted, panel, webSocket) => {
       const viewer = { ...panel, buffered: Effect.sync(() => webSocket.bufferedAmount) };
 
-      return relayBrowserTab(viewer, admitted.ask, admitted.reached, options.dependencies);
+      const route = routeOf(options.dependencies, admitted.ask.tabId);
+
+      return relayBrowserTab(viewer, admitted.ask, admitted.reached, route);
     },
   });
 }
