@@ -41,6 +41,7 @@ import {
 import {
   SETTINGS_SECTION,
   type SettingsLink,
+  settingsPageInWorkspace,
   settingsSubNamed,
   settingsViewNamed,
 } from "./settings-views.js";
@@ -204,6 +205,8 @@ export function setupPlaceOf({ key, destination }: SetupAskPlace): SetupPlace | 
     (destination === undefined ? undefined : destinationPlace(destination)) ?? settingPlaceOf(key);
 
   if (place === undefined || destination?.workspaceId === undefined) return place;
+
+  if (!settingsPageInWorkspace(place.link.page)) return place;
 
   return { ...place, link: { ...place.link, workspaceId: destination.workspaceId } };
 }

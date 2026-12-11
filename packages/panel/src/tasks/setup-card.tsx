@@ -54,7 +54,13 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "../integration
 import { useOpenSettings } from "../open-settings.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
-import { memoizedSelect, selectAccount, selectRun, useAppStateSlice } from "../use-app-state.js";
+import {
+  memoizedSelect,
+  selectAccount,
+  selectRun,
+  selectWorkspaces,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -108,8 +114,14 @@ function rowDrawn(anchor: string | undefined, view: SettingsRowsInput | undefine
 function useGear(asked: SetupDestined): (() => void) | undefined {
   const openSettings = useOpenSettings();
   const view = useAppStateSlice(selectSettingsVisibility);
+  const workspaces = useAppStateSlice(selectWorkspaces);
   const place = setupPlaceOf(asked);
   const page = settingsViewNamed(asked.key);
+  const workspaceId = place?.link.workspaceId;
+
+  if (workspaceId !== undefined && !workspaces?.some((each) => each.id === workspaceId)) {
+    return undefined;
+  }
 
   if (place !== undefined) {
     const { anchor } = place;

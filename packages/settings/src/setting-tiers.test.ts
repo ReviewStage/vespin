@@ -27,3 +27,13 @@ test("a setup card opens the Settings place and workspace it carries, even for a
     },
   );
 });
+
+test("a setup card for an account page leaves the workspace where the member has it", () => {
+  assert.deepEqual(
+    setupPlaceOf({
+      key: "a-row-from-a-later-release",
+      destination: { page: "agents", anchor: "always-allowed", workspaceId: "workspace-b" },
+    }),
+    { link: { page: "agents" }, anchor: "always-allowed" },
+  );
+});
