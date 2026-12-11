@@ -106,6 +106,8 @@ const SKILLS_REFUSAL = {
     "Not run: the source could not be read; check the link, and that the repository is reachable.",
   NOT_MANAGEABLE: "Not run: only who installed it, or a workspace admin, can remove it.",
   PERSONAL_WORKSPACE: "Not run: a personal workspace installs skills for its owner alone.",
+  SPACED: "Not run: a skill's name or folder holding a space is installed in Settings › Skills.",
+  TOO_MANY: "Not run: install fewer skills at once, so the card can name each one.",
   REFUSED: "Not run: that id or source was refused; check it against list or preview.",
   UNAVAILABLE: "Not run: skills could not be reached just now. The call may be made again.",
 } as const;
@@ -114,6 +116,13 @@ const SCOPE_WORDS = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: "for you",
   [INSTALLED_SKILL_SCOPE.WORKSPACE]: "for everyone in the workspace",
 } as const satisfies Record<InstalledSkillScope, string>;
+
+const SCOPE_LEAD = {
+  [INSTALLED_SKILL_SCOPE.PERSONAL]: "For you",
+  [INSTALLED_SKILL_SCOPE.WORKSPACE]: "For everyone in the workspace",
+} as const satisfies Record<InstalledSkillScope, string>;
+
+const SPACED = /\s/u;
 
 const INSTALL_KEY = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: SKILL_SETUP_KEY.INSTALL_PERSONAL,
@@ -179,7 +188,15 @@ const runList = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, wor
   return { status: ACTION_RESULT_STATUS.ACCEPTED, skills: skills.map(rowOf) };
 });
 
-const runRead = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
+const runRead = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  id: string,
+) {
+  const { skills } = yield* listSkills(userId, workspaceId);
+
+  if (!skills.some((skill) => skill.id === id)) return agentToolRejected(SKILLS_REFUSAL.NOT_FOUND);
+
   const content = yield* readSkill(userId, id);
   const shown = content.skillFile.slice(0, SKILL_FILE_SHOWN_CHARS);
   const leftOut = content.skillFile.length - shown.length;
@@ -252,9 +269,13 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
 
+  const paste = parseSkillPaste(input.source);
+  const pasted = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste : undefined;
+  const named = input.skills ?? (pasted?.skills.length === 0 ? undefined : pasted?.skills);
+
   const chosen = chosenNames(
     preview.skills.map((skill) => skill.name),
-    input.skills,
+    named,
   );
 
   if (Result.isFailure(chosen)) {
@@ -265,7 +286,10 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const names = chosen.success;
   const { skills: installed } = yield* listSkills(userId, workspaceId);
-  const taken = names.filter((name) => installed.some((skill) => skill.name === name));
+
+  const taken = names.filter((name) =>
+    installed.some((skill) => skill.scope === scope && skill.name === name),
+  );
 
   if (taken.length > 0) {
     return agentToolRejected(
@@ -273,8 +297,15 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const paste = parseSkillPaste(input.source);
-  const path = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste.path : "";
+  const path = pasted?.path ?? "";
+  const title = names.join(", ");
+
+  if ([path, ...names].some((word) => SPACED.test(word))) {
+    return agentToolRejected(SKILLS_REFUSAL.SPACED);
+  }
+
+  if (title.length > INBOX_BOUNDS.MAX_TITLE_CHARS)
+    return agentToolRejected(SKILLS_REFUSAL.TOO_MANY);
 
   const command = pinnedSkillCommand({
     owner: preview.owner,
@@ -285,19 +316,19 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (command.length > INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS) {
-    return agentToolRejected("Not run: install fewer skills at once.");
+    return agentToolRejected(SKILLS_REFUSAL.TOO_MANY);
   }
 
-  const title = clipped(names.join(", "), INBOX_BOUNDS.MAX_TITLE_CHARS);
   const from = `${preview.owner}/${preview.repo}${path === "" ? "" : `/${path}`}`;
-  const detail = `From ${from} at ${preview.sha.slice(0, SHORT_SHA_CHARS)}, ${SCOPE_WORDS[scope]}`;
+  const lead = `${SCOPE_LEAD[scope]} at ${preview.sha.slice(0, SHORT_SHA_CHARS)}, from `;
+  const detail = `${lead}${clipped(from, INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS - lead.length)}`;
 
   const ask = {
     type: INBOX_ASK.SETUP,
     card: SETUP_CARD.CONFIRM,
     key: INSTALL_KEY[scope],
     title,
-    detail: clipped(detail, INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
+    detail,
     change: { from: "", to: command },
   } as const;
 
@@ -323,7 +354,10 @@ const runRemove = /* @__PURE__ */ Effect.fnUntraced(function* (
     card: SETUP_CARD.CONFIRM,
     key: SKILL_SETUP_KEY.REMOVE,
     title: clipped(skill.name, INBOX_BOUNDS.MAX_TITLE_CHARS),
-    detail: `Installed ${SCOPE_WORDS[skill.scope]} from ${sourceWords(skill)}`,
+    detail: clipped(
+      `Installed ${SCOPE_WORDS[skill.scope]} from ${sourceWords(skill)}`,
+      INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS,
+    ),
     change: { from: skill.id, to: "" },
   } as const;
 
@@ -345,7 +379,7 @@ function answered(
     case SKILLS_ACTION.READ:
       return id === undefined
         ? Effect.succeed(agentToolRejected(SKILLS_REFUSAL.NO_ID))
-        : runRead(userId, id);
+        : runRead(userId, workspaceId, id);
     case SKILLS_ACTION.PREVIEW:
       return source === undefined
         ? Effect.succeed(agentToolRejected(SKILLS_REFUSAL.NO_SOURCE))

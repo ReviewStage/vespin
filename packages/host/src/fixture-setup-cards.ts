@@ -144,14 +144,14 @@ const SETUP_CASES: readonly SetupCase[] = [
     reply: INBOX_REPLY.APPROVED,
   },
   {
-    chatId: "c0a1e209",
+    chatId: "c0a1e211",
     n: 9,
     said: "release-notes writes the changelog the way your team does. Install it for your agents?",
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
       title: "release-notes",
-      detail: "From acme/skills/release-notes at 4f2c9d1, for you",
+      detail: "For you at 4f2c9d1, from acme/skills/release-notes",
       change: {
         from: "",
         to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d/release-notes --skill release-notes",
@@ -159,7 +159,7 @@ const SETUP_CASES: readonly SetupCase[] = [
     },
   },
   {
-    chatId: "c0a1e20a",
+    chatId: "c0a1e212",
     n: 10,
     said: "pr-style is superseded by the workspace's own review skill. Remove it?",
     ask: {
