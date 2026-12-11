@@ -39,7 +39,7 @@ import type { WebServices } from "../runtime.js";
 import {
   FAKE_IMAGE,
   type FakeCdpPeer,
-  fakeBridgePty,
+  fakeCdpDialer,
   fakeCdpPeer,
   fakeSandboxApi,
   noSandboxBrowserLayer,
@@ -231,7 +231,7 @@ const runningBrowser = Effect.map(fakeCdpPeer(), (peer) => ({
     AgentBrowser,
     agentBrowserOver(
       fakeSandboxApi({ status: "running", sessionId: SESSION }).api,
-      fakeBridgePty(peer),
+      fakeCdpDialer(peer),
       FAKE_IMAGE,
     ),
   ),
