@@ -14,9 +14,8 @@ import {
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import { inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
-import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -34,12 +33,6 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
-import {
-  chatLaterSubject,
-  type MessageLater,
-  useItemLaters,
-  useMessageLaters,
-} from "./message-later.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -50,7 +43,6 @@ const FOCUS_WORDS = {
   PREVIOUS: "Previous card",
   NEXT: "Skip to the next card",
   DONE: "Done",
-  LATER: "Later",
   SKIP: "Skip",
   ZERO_TITLE: "Inbox zero",
   ZERO_BODY: "You went through every card. New asks land here as agents send them.",
@@ -58,8 +50,6 @@ const FOCUS_WORDS = {
   FAILED_TITLE: "Couldn't load your Inbox",
   RETRY: "Try again",
 } as const;
-
-const LATER_TIME = REMIND_TIMES[1];
 
 const NO_FAILED_AGENTS: readonly never[] = [];
 
@@ -74,16 +64,6 @@ function stackHolds(frame: HTMLElement | null): boolean {
   const focused = document.activeElement;
 
   return focused === null || focused === document.body || frame.contains(focused);
-}
-
-function useCardLater(): (card: FocusCard) => MessageLater | undefined {
-  const items = useItemLaters();
-  const messages = useMessageLaters();
-
-  return (card) =>
-    card.kind === FEED_ENTRY.TASK_THREAD
-      ? items(card.item)
-      : messages(chatLaterSubject(card.thread.agentId, card.thread.rootId));
 }
 
 export function InboxFocus({
@@ -119,7 +99,6 @@ export function InboxFocus({
   const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
-  const laterOf = useCardLater();
 
   const doors: CardDoors = useMemo(
     () => ({ tasks, agents, acts, resolve, onViewThread }),
@@ -179,11 +158,6 @@ export function InboxFocus({
     }
   };
 
-  const later = current === undefined ? undefined : laterOf(current);
-
-  const putOff =
-    later === undefined ? undefined : () => later.onLater(LATER_TIME?.at(Date.now()) ?? null);
-
   const holds = () => stackHolds(frame.current);
   const live = shown && current !== undefined;
 
@@ -200,7 +174,6 @@ export function InboxFocus({
     holds,
   );
   useAppCommand(APP_COMMAND.RESOLVE, keyed(doneCurrent), holds);
-  useAppCommand(APP_COMMAND.REMIND_ME, keyed(putOff), holds);
 
   if (current === undefined) {
     return (
@@ -244,16 +217,6 @@ export function InboxFocus({
       fling: CARD_FLING.BACK,
       onAct: () => skipPast(acting),
     },
-    ...(putOff === undefined
-      ? []
-      : [
-          {
-            label: FOCUS_WORDS.LATER,
-            icon: <GLYPH.TIME />,
-            command: APP_COMMAND.REMIND_ME,
-            onAct: putOff,
-          },
-        ]),
     {
       label: FOCUS_WORDS.DONE,
       icon: <GLYPH.DONE />,
