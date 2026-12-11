@@ -3089,7 +3089,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
   );
 
   it.effect(
-    "an unread item past the recent window is carried to a recent build until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
+    "an unread item past the window a recent build holds is carried to it until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
@@ -3098,7 +3098,8 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         const read = yield* openItem(dana);
         const handed = yield* openItem(dana);
         const now = yield* Clock.currentTimeMillis;
-        const settledAt = new Date(now - 2 * INBOX_RECENT.WINDOW_MILLIS);
+        const settledAt = new Date(now - 2 * 86_400_000);
+        const settledFrom = String(now - 86_400_000);
         const db = yield* Database;
 
         const [handedRow] = yield* db
@@ -3122,7 +3123,13 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         const ask = (sync: string) =>
           Effect.map(
-            askHeld(dana, "/api/live/inbox-items", sync, undefined, { build }),
+            askHeld(
+              dana,
+              `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=${settledFrom}`,
+              sync,
+              undefined,
+              { build },
+            ),
             (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
           );
 

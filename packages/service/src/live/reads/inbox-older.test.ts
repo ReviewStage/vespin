@@ -205,7 +205,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
   );
 
   it.effect(
-    "carry a recent client's unread item that waits on it live and page the rest older past three days",
+    "carry a recent client's newest settled items and its unread ones live, page the rest older, and hold the boundary it was handed",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
@@ -216,8 +216,17 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* joinWorkspace(workspaceId, teammate);
         const [read, unread] = yield* postAll(agent, ["read", "unread"]);
         assert.ok(read !== undefined && unread !== undefined);
-        yield* settleAt([read, unread], new Date(now - INBOX_RECENT.WINDOW_MILLIS - DAY));
-        yield* markInboxItemRead(owner, read);
+
+        const newest = yield* postAll(
+          agent,
+          Array.from({ length: INBOX_RECENT.SETTLED_COUNT }, (_, index) => `newer-${index}`),
+        );
+
+        yield* settleAt([read, unread], new Date(now - 2 * DAY));
+        yield* Effect.forEach(newest, (id, index) =>
+          settleAt([id], new Date(now - DAY - index * 60_000)),
+        );
+        yield* Effect.forEach([read, ...newest], (id) => markInboxItemRead(owner, id));
 
         const recent = {
           ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
@@ -229,32 +238,52 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION - 1),
         };
 
-        const pages = (build: Readonly<Record<string, string>>, reader = owner) =>
+        const pages = (build: Readonly<Record<string, string>>, reader = owner, held = "") =>
           Effect.gen(function* () {
+            const asked = held === "" ? "" : `?${INBOX_RECENT.SETTLED_FROM}=${held}`;
+
             const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-              yield* askRead(INBOX_ITEMS_READ.path, reader, build),
+              yield* askRead(`${INBOX_ITEMS_READ.path}${asked}`, reader, build),
             );
 
             const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
-              yield* askRead(INBOX_OLDER_READ.path, reader, build),
+              yield* askRead(`${INBOX_OLDER_READ.path}${asked}`, reader, build),
             );
 
             return {
               live: idsOf(live.queries.stamps).toSorted(),
               older: idsOf(older.queries.stamps).toSorted(),
+              settledFrom: live.settledSince,
             };
           });
 
-        assert.deepEqual(yield* pages(recent), { live: [unread], older: [read] });
+        const first = yield* pages(recent);
+
         assert.deepEqual(
-          yield* pages(recent, teammate),
-          { live: [], older: [read, unread].toSorted() },
+          { live: first.live, older: first.older },
+          { live: [...newest, unread].toSorted(), older: [read] },
+        );
+        assert.deepEqual(
+          { ...(yield* pages(recent, teammate)), settledFrom: undefined },
+          { live: newest.toSorted(), older: [read, unread].toSorted(), settledFrom: undefined },
           "an item unread by one it does not wait on is paged older",
         );
         assert.deepEqual(
           yield* pages(released),
-          { live: [read, unread].toSorted(), older: [] },
+          { live: [...newest, read, unread].toSorted(), older: [], settledFrom: undefined },
           "a released client keeps its thirty days live",
+        );
+
+        const [later] = yield* postAll(agent, ["later"]);
+        assert.ok(later !== undefined && first.settledFrom !== undefined);
+        yield* settleAt([later], new Date(now));
+        yield* markInboxItemRead(owner, later);
+        const held = yield* pages(recent, owner, String(first.settledFrom));
+
+        assert.deepEqual(
+          { live: held.live, older: held.older },
+          { live: [...newest, unread, later].toSorted(), older: [read] },
+          "an item settling later joins the window it holds and pushes none of it older",
         );
       }),
   );

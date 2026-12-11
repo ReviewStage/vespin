@@ -116,6 +116,7 @@ import {
   statusesMovingTo,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { INBOX_RECENT } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -1899,6 +1900,22 @@ function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReade
       unreadCarriedFor(userId, unreadCarried),
     ) ?? sql`true`
   );
+}
+
+export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
+  const key = sql<number>`floor(extract(epoch from greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)})) * 1000)::float8`;
+
+  const read = Database.use((db) =>
+    db
+      .select({ key })
+      .from(inboxItem)
+      .where(and(itemVisibleTo(userId), ne(inboxItem.status, INBOX_STATUS.OPEN)))
+      .orderBy(desc(key))
+      .offset(INBOX_RECENT.SETTLED_COUNT - 1)
+      .limit(1),
+  );
+
+  return Effect.map(read, ([row]) => row?.key ?? 0);
 }
 
 export interface OlderItemsPast {
