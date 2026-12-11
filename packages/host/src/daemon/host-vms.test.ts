@@ -477,11 +477,17 @@ describe("hostVms", () => {
       case: "fails",
       tmutil: { exitCode: 1, stderr: "tmutil: denied\n" },
       reason: "tmutil exited 1",
+      waited: Duration.zero,
     },
-    { case: "never finishes", tmutil: {}, reason: "tmutil did not finish in time" },
+    {
+      case: "never finishes",
+      tmutil: {},
+      reason: "tmutil did not finish in time",
+      waited: Duration.seconds(11),
+    },
   ])(
     "keeps its VMs when Time Machine's exclusion $case, reporting it in its own words",
-    ({ tmutil, reason }) => {
+    ({ tmutil, reason, waited }) => {
       const reasons: string[] = [];
 
       const spawner = scriptedSpawner((program) =>
@@ -493,7 +499,10 @@ describe("hostVms", () => {
         const { options, places } = yield* launchdServeKept(stateRoot);
         const probe = yield* Effect.forkChild(hostVms(options));
 
-        while (serveSpawns(spawner).length === 0) yield* TestClock.adjust(Duration.seconds(1));
+        while (spawner.spawned.length === 0) yield* Effect.yieldNow;
+        yield* TestClock.adjust(waited);
+
+        while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
         yield* healthAnswered(places.socket);
 
         while (probe.pollUnsafe() === undefined) {
