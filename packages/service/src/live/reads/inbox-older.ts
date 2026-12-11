@@ -13,7 +13,7 @@ import {
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { wordlessShownTo } from "../manager-chat-rows.js";
-import { itemsReaderOf, itemsWindowFor, settledFromAdmitted } from "./inbox-items.js";
+import { itemsReaderOf, itemsWindowFor, recentClient, settledFromAdmitted } from "./inbox-items.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
 
@@ -65,12 +65,12 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
 
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       yield* settledFromAdmitted(settledFrom);
-      const window = yield* itemsWindowFor(request, userId, settledFrom);
-      const unpinned = window.recent === INBOX_RECENT.SERVED && settledFrom === "";
 
-      if (past.value !== undefined && unpinned) {
+      if (recentClient(request) && settledFrom === "") {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
+
+      const window = yield* itemsWindowFor(request, userId, settledFrom);
 
       const page = yield* hostedStoreOrUnavailable(
         accountOlderItemsPage(itemsReaderOf({ userId, ...window, wordless }), past.value),

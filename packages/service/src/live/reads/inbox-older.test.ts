@@ -251,8 +251,13 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
               yield* askRead(`${INBOX_ITEMS_READ.path}${asked}`, reader, build),
             );
 
+            const pinned =
+              live.settledSince === undefined
+                ? ""
+                : `?${INBOX_RECENT.SETTLED_FROM}=${live.settledSince}`;
+
             const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
-              yield* askRead(`${INBOX_OLDER_READ.path}${asked}`, reader, build),
+              yield* askRead(`${INBOX_OLDER_READ.path}${pinned}`, reader, build),
             );
 
             return {
@@ -326,7 +331,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         );
         yield* settleAt([unread], new Date(now - 60_000));
         yield* settleAt([old], new Date(now - 3 * DAY));
-        yield* settleAt([reminded], new Date(now - 5 * DAY));
+        yield* settleAt([reminded], new Date(now - 2 * DAY));
         yield* settleAt([oldest], new Date(now - 6 * DAY));
         yield* Effect.forEach([old, oldest, reminded, ...newest], (id) =>
           markInboxItemRead(owner, id),
@@ -343,7 +348,11 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         );
 
         const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
-          yield* askRead(INBOX_OLDER_READ.path, owner, recent),
+          yield* askRead(
+            `${INBOX_OLDER_READ.path}?${INBOX_RECENT.SETTLED_FROM}=${live.settledSince}`,
+            owner,
+            recent,
+          ),
         );
 
         assert.deepEqual(

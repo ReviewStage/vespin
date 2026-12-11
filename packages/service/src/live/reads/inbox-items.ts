@@ -63,22 +63,24 @@ function settledFromAsked(settledFrom: string): boolean {
   return settledFrom === "" || SETTLED_FROM_WORD.test(settledFrom);
 }
 
+export function recentClient(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= INBOX_RECENT.API_VERSION;
+}
+
 export function itemsWindowFor(request: Request, userId: string, settledFrom: string) {
   return Effect.gen(function* () {
-    const client = presentedClient(request.headers);
+    const now = yield* Clock.currentTimeMillis;
+    const floor = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
 
-    if (client === undefined || client.apiVersion < INBOX_RECENT.API_VERSION) {
-      const now = yield* Clock.currentTimeMillis;
-
-      return {
-        settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
-        recent: "",
-      };
+    if (!recentClient(request)) {
+      return { settledSince: String(floor), recent: "" };
     }
 
     const settledSince =
       settledFrom === ""
-        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId)))
+        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId, new Date(floor))))
         : settledFrom;
 
     return { settledSince, recent: INBOX_RECENT.SERVED };

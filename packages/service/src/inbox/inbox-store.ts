@@ -1915,8 +1915,9 @@ function withinWindow(reader: AccountItemsReader): SQL {
   );
 }
 
-export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
-  const key = sql<number>`floor(extract(epoch from greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})) * 1000)::float8`;
+export function accountSettledFrom(userId: string, floor: Date): InboxStoreEffect<number> {
+  const activity = sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})`;
+  const key = sql<number>`floor(extract(epoch from ${activity}) * 1000)::float8`;
   const carried = unreadCarriedFor(userId, UNREAD_CARRIED.WAITING_ON_READER);
 
   const read = Database.use((db) =>
@@ -1927,6 +1928,7 @@ export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
         and(
           itemVisibleTo(userId),
           ne(inboxItem.status, INBOX_STATUS.OPEN),
+          sql`${activity} >= ${floor}`,
           isNull(remindAtFor(userId)),
           carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
         ),
@@ -1936,7 +1938,7 @@ export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
       .limit(1),
   );
 
-  return Effect.map(read, ([row]) => row?.key ?? 0);
+  return Effect.map(read, ([row]) => row?.key ?? floor.getTime());
 }
 
 export interface OlderItemsPast {
