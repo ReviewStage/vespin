@@ -130,6 +130,7 @@ import {
   heldCallPart,
   useAgentApprovals,
   useApprovingSend,
+  useTurnAsks,
 } from "./agent-approvals.js";
 import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
@@ -1487,7 +1488,7 @@ function ManagerChatTabBody({
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
-  const asks = approvals.asks;
+  const asks = useTurnAsks(approvals.asks, standing.working);
 
   const asked = useMessageAsked(agent.id);
 
