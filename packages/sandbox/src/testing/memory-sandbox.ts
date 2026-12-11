@@ -61,7 +61,6 @@ export interface MemoryCommand {
   readonly running: string;
   readonly ask: CommandAsk | DetachedCommandAsk;
   readonly detached: boolean;
-  stdin: string;
   exit: number | null;
   stderr: string;
 }
@@ -291,7 +290,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
       running: record.running,
       ask,
       detached,
-      stdin: "",
       exit: null,
       stderr: "",
     };
@@ -524,18 +522,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           hooks.start?.(started, record);
 
           return started.id;
-        }),
-      ),
-    writeStdin: (target, commandId, text) =>
-      scripted(
-        SANDBOX_CALL.STDIN,
-        nameOf(target),
-        Effect.flatMap(commandOn(SANDBOX_CALL.STDIN, target, commandId), (found) => {
-          if (found.exit !== null)
-            return Effect.fail(new SandboxGone({ call: SANDBOX_CALL.STDIN }));
-          found.stdin += text;
-
-          return Effect.void;
         }),
       ),
     commandExit: (target, commandId) =>

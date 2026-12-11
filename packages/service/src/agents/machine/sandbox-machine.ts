@@ -512,26 +512,6 @@ function keptOf(found: FoundPlace): KeptPlace {
   return found.kept as MachineKept & KeptPlace;
 }
 
-const diedAtStart = (
-  api: SandboxService,
-  place: SandboxRunning,
-  commandId: string,
-  secrets: readonly string[],
-) =>
-  Effect.gen(function* () {
-    const exit = yield* api
-      .commandExit(place, commandId)
-      .pipe(Effect.orElseSucceed(() => undefined));
-
-    const stderr = yield* api
-      .commandStderrTail(place, commandId, secrets)
-      .pipe(Effect.orElseSucceed(() => undefined));
-
-    yield* Effect.logWarning(
-      `A runner's launch took no stdin: exit ${exit === null || exit === undefined ? "unknown" : String(exit)}, stderr: ${stderr ?? "none"}`,
-    );
-  });
-
 function readFileCommand(path: string, maxBytes: number) {
   return {
     command: "bash",
@@ -1304,7 +1284,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         const ready = readyExit.value;
         const handle: RunnerHandle = { ...place, command: commandId };
         yield* Effect.gen(function* () {
-          const { lines, mark } = yield* launch.firstLines(ready, handle);
           yield* recordedIn(
             {
               session: place.session,
@@ -1312,13 +1291,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
               userId: launch.userId,
               agentId: launch.agentId,
             },
-            { kind: RUNNER_RECORD.RUNNING, runner: { handle, mark } },
+            { kind: RUNNER_RECORD.RUNNING, runner: { handle, mark: launch.mark } },
           );
-          yield* api
-            .writeStdin(place, commandId, lines)
-            .pipe(
-              Effect.tapError(() => diedAtStart(api, place, commandId, Object.values(launch.env))),
+          const unread = yield* launch.firstLines(ready, handle);
+
+          if (unread !== undefined) {
+            return yield* Effect.die(
+              new Error("a sandbox's runner reads its lines from the service"),
             );
+          }
+
           yield* recordedSandboxBooted(launch.name);
         }).pipe(
           Effect.withSpan("web/handRunnerFirstLines"),

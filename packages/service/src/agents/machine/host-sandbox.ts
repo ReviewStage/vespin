@@ -63,6 +63,7 @@ import {
   type SandboxCall,
   type SandboxCapability,
   type SandboxCreate,
+  type SandboxError,
   type SandboxFile,
   SandboxGone,
   SandboxNameTaken,
@@ -187,6 +188,11 @@ export interface HostSandboxNeeds {
 
 export interface HostSandboxService extends SandboxService {
   readonly inBox: Pick<CredentialsInBox, "github" | "clones">;
+  readonly writeStdin: (
+    target: SandboxTarget,
+    commandId: string,
+    text: string,
+  ) => Effect.Effect<void, SandboxError>;
 }
 
 export class HostSandbox extends Context.Service<HostSandbox, HostSandboxService>()(

@@ -3,7 +3,7 @@
   "version": "0.24.0",
   "private": true,
   "type": "module",
-  "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages in on stdin, the harness's messages out to Vespin",
+  "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages pulled from Vespin over HTTPS (on stdin on a Mac), the harness's messages out to Vespin",
   "exports": {
     "./agy-install": "./src/agy-install.js",
     "./approvals": "./src/approvals.js",

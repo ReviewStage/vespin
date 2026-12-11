@@ -1370,7 +1370,6 @@ function vercelSandbox(
               ? await session.runCommand({
                   ...asUserParams(ask, sandbox.asUser(ask.user)),
                   detached: true,
-                  stdin: true,
                   signal,
                 })
               : await session.runCommand({
@@ -1378,18 +1377,11 @@ function vercelSandbox(
                   env: { ...ask.env },
                   sudo: ask.sudo,
                   detached: true,
-                  stdin: true,
                   signal,
                 });
 
           return command.cmdId;
         }),
-      ),
-    writeStdin: (target, commandId, text) =>
-      said(
-        onCommand(SANDBOX_CALL.STDIN, target, commandId, (command, signal) =>
-          command.writeStdin(text, { abortSignal: signal }),
-        ),
       ),
     commandExit: (target, commandId, within = SANDBOX_API.EXIT_WAIT) =>
       said(
