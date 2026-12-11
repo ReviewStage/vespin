@@ -244,7 +244,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
   const chosenView = useAppStateSlice(selectInboxView) ?? INBOX_VIEW.FEED;
   const shownViews = useAppStateSlice(selectShownInboxViews) ?? FEED_ALONE;
-  const [picked, setView] = useState<InboxHeadView>(chosenView);
+  const [picked, setView] = useState<InboxHeadView | undefined>(undefined);
   const chosenId = chosen?.item.id;
   const [viewChose, setViewChose] = useState(chosenId);
   const openPlace = useOpenPlace();
@@ -256,7 +256,9 @@ const DrawnInbox = memo(function DrawnInbox({
   }
 
   const view =
-    picked === INBOX_HEAD_VIEW.LATER || shownViews.includes(picked) ? picked : chosenView;
+    picked === INBOX_HEAD_VIEW.LATER || (picked !== undefined && shownViews.includes(picked))
+      ? picked
+      : chosenView;
 
   useLayoutEffect(() => {
     pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
