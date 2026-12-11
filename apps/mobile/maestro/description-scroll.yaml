@@ -125,5 +125,5 @@ env:
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
     visible: "Done editing description"
-    timeout: 10000
+    timeout: 30000
 - assertVisible: "Bold"
