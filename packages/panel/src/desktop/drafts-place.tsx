@@ -27,6 +27,8 @@ import { useInboxOn } from "../inbox-on.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
+import { usePlaceSkills } from "../tasks/repository-skills.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
@@ -280,44 +282,47 @@ function DraftsPage({
 }): React.JSX.Element {
   const [tab, setTab] = useState<DraftsTab>(DRAFTS_TAB.DRAFTS);
   const workspaceId = tasks.workspace?.id;
+  const skills = usePlaceSkills(workspaceId, null);
   const sent = useSentRead(workspaceId, tab === DRAFTS_TAB.SENT);
   const drafts = useWorkspaceDrafts(workspaceId).length;
   const listed = sent.data !== undefined && "messages" in sent.data ? sent.data.messages : [];
 
   return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label={DRAFTS_AND_SENT_WORDS}
-      subject={workspaceId}
-      toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-      filters={
-        <ReplayUnmask>
-          <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
-        </ReplayUnmask>
-      }
-      state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
-      loadingLabel={WORDS.READING_SENT}
-      empty={
-        <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
-          {WORDS.NO_SENT_LINE}
-        </EmptyState>
-      }
-      error={
-        <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
-          onRetry={() => void sent.refetch()}
-          placement={ERROR_STATE_PLACEMENT.CENTERED}
-        >
-          {WORDS.SENT_UNREAD}
-        </ErrorState>
-      }
-    >
-      {tab === DRAFTS_TAB.DRAFTS ? (
-        <DraftsList workspaceId={workspaceId} tasks={tasks} />
-      ) : (
-        <SentList listed={listed} tasks={tasks} />
-      )}
-    </CollectionPage>
+    <PlaceSkillFiles source={skills}>
+      <CollectionPage
+        frame={PAGE_FRAME.TOOLBAR}
+        label={DRAFTS_AND_SENT_WORDS}
+        subject={workspaceId}
+        toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
+        filters={
+          <ReplayUnmask>
+            <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
+          </ReplayUnmask>
+        }
+        state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
+        loadingLabel={WORDS.READING_SENT}
+        empty={
+          <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+            {WORDS.NO_SENT_LINE}
+          </EmptyState>
+        }
+        error={
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
+            onRetry={() => void sent.refetch()}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {WORDS.SENT_UNREAD}
+          </ErrorState>
+        }
+      >
+        {tab === DRAFTS_TAB.DRAFTS ? (
+          <DraftsList workspaceId={workspaceId} tasks={tasks} />
+        ) : (
+          <SentList listed={listed} tasks={tasks} />
+        )}
+      </CollectionPage>
+    </PlaceSkillFiles>
   );
 }
 

@@ -53,6 +53,7 @@ import {
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
+import type { SkillSource } from "./skill-picker.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -257,6 +258,7 @@ export function ItemReplyBox({
   item,
   ask,
   agent,
+  skills,
   keywords,
   replyScope,
 }: {
@@ -266,6 +268,7 @@ export function ItemReplyBox({
   item: InboxItem;
   ask: ReaderAsk | undefined;
   agent: AgentSummary | undefined;
+  skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
 }): React.JSX.Element {
@@ -295,7 +298,7 @@ export function ItemReplyBox({
               text: {
                 self: item.agentId,
                 agent,
-                skills: agents.readSkills,
+                skills,
                 keywords,
                 onEnter: () => sendFromPane(pane.current),
               },
@@ -317,7 +320,7 @@ export function ItemReplyBox({
         agents={agents}
         thread={inboxAskingThread(item)}
         controls={question}
-        skills={agents.readSkills}
+        skills={skills}
         keywords={keywords}
         replyScope={replyScope}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
@@ -387,6 +390,7 @@ function AskBox({
         item={item}
         ask={ask}
         agent={agent}
+        skills={agents.readSkills}
         keywords={agents.keywords}
         replyScope={replyScope}
       />
