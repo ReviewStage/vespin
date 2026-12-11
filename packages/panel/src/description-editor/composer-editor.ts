@@ -47,6 +47,7 @@ import {
   Fragment,
   type Mark,
   type Node as PmNode,
+  type ResolvedPos,
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
@@ -1297,17 +1298,20 @@ function laidInQuote(
   return false;
 }
 
-function inlineEnd(editor: Editor): number {
-  const { $to } = editor.state.selection;
+function inlineBefore($at: ResolvedPos): number {
+  if ($at.parent.inlineContent) return $at.pos;
 
-  if ($to.parent.inlineContent) return $to.pos;
-
-  return Selection.findFrom($to, -1, true)?.to ?? $to.pos;
+  return Selection.findFrom($at, -1, true)?.to ?? $at.pos;
 }
 
-function marked(editor: Editor, state: ComposerState, maxLength: number): ComposerMark {
+function marked(
+  editor: Editor,
+  state: ComposerState,
+  maxLength: number,
+  $at: ResolvedPos,
+): ComposerMark {
   const mark = Symbol("mark");
-  state.marks.set(mark, inlineEnd(editor));
+  state.marks.set(mark, inlineBefore($at));
 
   return {
     insert: (words) => {
@@ -1490,7 +1494,14 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
     ...editorFormatting(editor),
     clear: () => laidIn(editor, state, ""),
     replace: (text) => laidIn(editor, state, text),
-    mark: () => marked(editor, state, props.maxLength),
+    mark: () => marked(editor, state, props.maxLength, editor.state.selection.$to),
+    markEnd: () =>
+      marked(
+        editor,
+        state,
+        props.maxLength,
+        editor.state.doc.resolve(editor.state.doc.content.size),
+      ),
     chooseSkill: (name) =>
       choseChip(editor, state.trigger, editor.schema.node(SKILL_NODE, { name })),
     chooseMention: (mention) =>

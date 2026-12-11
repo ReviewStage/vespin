@@ -395,19 +395,27 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     if (gone.length > 0) latest.current.inWords?.remove(gone);
   };
 
-  const attach = (files: readonly File[]) => {
-    if (files.length === 0 || latest.current.held === true) return;
-    const place = latest.current.inWords?.place();
-    const names = place === undefined ? undefined : named(files);
+  const attach = (chosen: readonly File[]) => {
+    if (chosen.length === 0 || latest.current.held === true) return;
+    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload, inWords, onRefusal } = latest.current;
+    const files = chosen.slice(0, Math.max(0, most - heldNow().length));
+    const full = files.length < chosen.length ? REFUSAL.FULL(most) : undefined;
+    const place = inWords?.place();
+    const names = place === undefined || files.length === 0 ? undefined : named(files);
     const chipped = names !== undefined && place?.(names) === true ? names : [];
+
+    if (files.length === 0 || (inWords !== undefined && chipped.length === 0)) {
+      onRefusal(full ?? REFUSAL.NO_ROOM(files[0]?.name ?? ""));
+
+      return;
+    }
 
     for (const name of chipped) placed.current.add(name);
     setReading((count) => count + 1);
-    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
 
     void readFiles(files, names, upload, roomOf(heldNow(), most))
       .then((read) => {
-        if (mounted.current) take(read, chipped);
+        if (mounted.current) take({ ...read, refusal: read.refusal ?? full }, chipped);
       })
       .finally(() => setReading((count) => count - 1));
   };

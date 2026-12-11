@@ -1,5 +1,6 @@
 import { isUploadedAttachment, type UploadedAttachment } from "@repo/features/agent-wire";
-import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
+import { fileMarker, fileMarkers, writtenMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
 import {
@@ -362,6 +363,33 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
   };
 }
 
+function useHeldChipped<Uploaded extends UploadedAttachment>(
+  takes: boolean,
+  editor: RefObject<ComposerEditorHandle | undefined>,
+  words: BoxWords,
+  files: AttachedFiles<Uploaded>,
+  refuse: (words: string) => void,
+  stands: readonly unknown[],
+): void {
+  const latest = useRef({ takes, words, files, refuse });
+  latest.current = { takes, words, files, refuse };
+
+  useEffect(() => {
+    const { takes, words, files, refuse } = latest.current;
+    const handle = editor.current;
+
+    if (!takes || handle === undefined) return;
+    const marked = new Set(writtenMarkers(words.get()).map((marker) => marker.name));
+    const unmarked = files.now().filter((file) => !marked.has(file.name));
+
+    if (unmarked.length === 0) return;
+
+    if (handle.markEnd().insertFiles(unmarked.map((file) => file.name))) return;
+    files.set(files.now().filter((file) => !unmarked.includes(file)));
+    refuse(unmarked.map((file) => ATTACHMENT_REFUSAL.NO_ROOM(file.name)).join(" "));
+  }, [editor, ...stands]);
+}
+
 function BoxFoot({
   words,
   limit,
@@ -463,6 +491,11 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
   });
 
   const inWords = useBoxFiles(takesFiles, words, files);
+  useHeldChipped(takesFiles, editor, words, files, (refused) => say(SAID.FILE, refused), [
+    bundle.data,
+    options.pooledAs,
+    files.attachments,
+  ]);
   const { placeholder, keywords = NO_KEYWORDS, ...picked } = options;
 
   const pickers = useComposerPickers({
