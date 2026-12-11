@@ -27,9 +27,7 @@ env:
       - takeScreenshot: home-tiles
       - tapOn:
           id: "home-tile-automations"
-      - extendedWaitUntil:
-          visible: "Weekly digest"
-          timeout: 30000
+      - assertVisible: "Weekly digest"
       - assertNotVisible:
           id: "home-tile-automations"
       - waitForAnimationToEnd
@@ -39,9 +37,7 @@ env:
       - waitForAnimationToEnd
       - tapOn:
           id: "home-tile-later"
-      - extendedWaitUntil:
-          visible: "Needs you.*"
-          timeout: 30000
+      - assertVisible: "Needs you.*"
       - assertVisible: "(Nothing set aside for later|Overdue|Upcoming|Set aside).*"
       - assertNotVisible:
           id: "home-tile-later"

@@ -14,6 +14,7 @@ import {
   monospacedDigit,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
+import { useAccessibilitySize } from "./accessibility.js";
 import { cardLook } from "./card.js";
 import { font } from "./font.js";
 import type { Glyph } from "./glyph.js";
@@ -34,6 +35,7 @@ export interface HomeTileShown {
 
 function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
   const counted = tile.count === undefined ? undefined : String(tile.count);
 
   return (
@@ -74,7 +76,7 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
             foregroundStyle(colors.TEXT),
-            lineLimit(1),
+            ...(large ? [] : [lineLimit(1)]),
           ]}
         >
           {tile.label}
