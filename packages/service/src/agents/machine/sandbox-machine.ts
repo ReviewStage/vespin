@@ -915,7 +915,7 @@ export function sandboxMachine(
         tags: agentSandboxTags(sessionId, agent),
         vcpus: yield* workspaceVcpusOf(agent, offeredVcpus(api.defaultVcpus)),
         ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
-        ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
+        provider: agent.sandboxProvider ?? undefined,
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
       }).pipe(Effect.provideService(Sandbox, api));
 

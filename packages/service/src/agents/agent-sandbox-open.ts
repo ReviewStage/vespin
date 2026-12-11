@@ -297,6 +297,7 @@ export function reopenedOf(
         agentId: recorded.agentId,
         tags: { [SESSION_TAG]: sessionId, [AGENT_TAG]: recorded.agentId },
         vcpus: standing.vcpus,
+        provider: standing.provider,
         ...(recorded.savedAs === undefined
           ? undefined
           : { savedAs: recorded.savedAs, snapshot: { snapshotId: recorded.savedAs } }),
@@ -318,6 +319,7 @@ export function reopenedOf(
       agentId,
       tags: { [SESSION_TAG]: sessionId, [AGENT_TAG]: agentId },
       vcpus: standing.vcpus,
+      provider: standing.provider,
     };
   });
 }
@@ -328,7 +330,7 @@ export interface AgentSandboxOf {
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus: number | undefined;
   readonly snapshot?: AgentSnapshotSource;
-  readonly provider?: SandboxProviderKey;
+  readonly provider: SandboxProviderKey | undefined;
   readonly savedAs?: string;
 }
 
