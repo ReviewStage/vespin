@@ -110,7 +110,6 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_AGENT_LINE_STEP: "/api/device-agents/lines/step",
   DEVICE_AGENT_REQUESTS: "/api/device-agents/requests",
   DEVICE_AGENT_REQUEST_CLAIM: "/api/device-agents/requests/claim",
-  DEVICE_AGENT_LIVE_AGENTS: "/api/device-agents/live-agents",
   DEVICE_AGENT_ENROLL_OWN: "/api/device-agents/devices/enroll",
   DEVICE_AGENT_LEAVE: "/api/device-agents/devices/leave",
   HOST_PAIRING_START: "/api/device-agents/pairing",

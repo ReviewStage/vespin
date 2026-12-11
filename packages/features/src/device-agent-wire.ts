@@ -450,10 +450,6 @@ export const deviceAgentBeatAnswerSchema = EffectSchema.Struct({
   release: EffectSchema.optionalKey(deviceAgentReleaseSchema),
 });
 
-export const deviceAgentLiveAgentsAnswerSchema = EffectSchema.Struct({
-  agentIds: EffectSchema.Array(wireUuidSchema),
-});
-
 export const deviceAgentLinesAnswerSchema = EffectSchema.Struct({
   lines: EffectSchema.Array(deviceAgentLineSchema),
 });

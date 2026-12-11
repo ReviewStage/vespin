@@ -391,7 +391,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     leave: INTERNAL,
     register: INTERNAL,
     beat: INTERNAL,
-    liveAgents: INTERNAL,
     lines: INTERNAL,
     claimLine: INTERNAL,
     lineStep: INTERNAL,
