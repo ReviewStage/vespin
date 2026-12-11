@@ -40,12 +40,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-import {
-  type SwitcherWorkspace,
-  WORKSPACE_TILE_SEAT,
-  WorkspaceTile,
-  type WorkspaceTileSeat,
-} from "./workspace-tile.js";
+import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
@@ -110,17 +105,15 @@ function MarkedTile({
   workspace,
   size,
   marked,
-  seat,
 }: {
   readonly workspace: SwitcherWorkspace;
   readonly size: number;
   readonly marked: boolean;
-  readonly seat: WorkspaceTileSeat;
 }) {
   const colors = useColors();
   const dot = useScaledSize(MARK_SIZE.DOT);
 
-  if (!marked) return <WorkspaceTile workspace={workspace} size={size} seat={seat} />;
+  if (!marked) return <WorkspaceTile workspace={workspace} size={size} />;
 
   const disc = dot + WAITING_RING * 2;
 
@@ -129,7 +122,7 @@ function MarkedTile({
       alignment="topTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
-      <WorkspaceTile workspace={workspace} size={size} seat={seat} />
+      <WorkspaceTile workspace={workspace} size={size} />
       <ZStack
         modifiers={[
           frame({ width: disc, height: disc }),
@@ -178,14 +171,7 @@ function SwitcherFace({
   const stacked = useAccessibilitySize();
 
   if (look === SWITCHER_LOOK.TILE) {
-    return (
-      <MarkedTile
-        workspace={chosen}
-        size={tileSize}
-        marked={marked}
-        seat={WORKSPACE_TILE_SEAT.GLASS}
-      />
-    );
+    return <MarkedTile workspace={chosen} size={tileSize} marked={marked} />;
   }
 
   return (
@@ -195,12 +181,7 @@ function SwitcherFace({
     >
       <HStack spacing={SPACE_OFF_GRID.S2_5}>
         <HStack modifiers={[frame({ width: column })]}>
-          <MarkedTile
-            workspace={chosen}
-            size={tile}
-            marked={marked}
-            seat={WORKSPACE_TILE_SEAT.PAGE}
-          />
+          <MarkedTile workspace={chosen} size={tile} marked={marked} />
         </HStack>
         <Text
           modifiers={[
