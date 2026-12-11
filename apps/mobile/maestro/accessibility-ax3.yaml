@@ -22,8 +22,9 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - extendedWaitUntil:
-    visible: "Open the task.*"
-    timeout: 5000
+    visible:
+      id: "composer-field"
+    timeout: 30000
 - repeat:
     times: 14
     while:

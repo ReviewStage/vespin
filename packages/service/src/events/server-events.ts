@@ -7,6 +7,7 @@ import { PULL_REQUEST_CHAPTERS_FAILURE } from "@repo/database/pull-request-chapt
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import type { AgentKind, AgentMachineKind } from "@repo/features/agent-wire";
 import type { AutomationFiringKind, AutomationTriggerKind } from "@repo/features/automation-wire";
+import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { MEMORY_SAVED } from "@repo/features/memory-wire";
 import type { ProviderKeyProvider } from "@repo/features/provider-key-wire";
@@ -73,6 +74,7 @@ export const SERVER_EVENT = {
   AUTOMATION_CHANGE: "automation:change",
   AGENT_TOOL_OPEN: "agent:tool_open",
   AGENT_HARNESS_SWITCH: "agent:harness_switch",
+  HOST_FOLDER_FALLBACK: "host:folder_fallback",
 } as const;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
@@ -173,6 +175,8 @@ export const SERVER_HOST_KIND = {
   BOX_HOST: "box_host",
   THIS_MAC: "this_mac",
 } as const;
+
+export const SERVER_HOST_VMS_UNREPORTED = "unreported";
 
 export const SERVER_TASK_FINISHER = {
   MEMBER: "member",
@@ -382,6 +386,9 @@ export interface ServerEventProperties {
     machine: AgentMachineKind;
     refused?: Values<typeof SERVER_SWITCH_REFUSAL>;
   };
+  [SERVER_EVENT.HOST_FOLDER_FALLBACK]: {
+    reason: DeviceVmsUnavailable | typeof SERVER_HOST_VMS_UNREPORTED;
+  };
 }
 
 type AccountEventName =
@@ -395,7 +402,8 @@ type AccountEventName =
   | typeof SERVER_EVENT.HOST_INSTALL
   | typeof SERVER_EVENT.SKILL_CHANGE
   | typeof SERVER_EVENT.DICTATION_USE
-  | typeof SERVER_EVENT.HOST_PAIRING_CHANGE;
+  | typeof SERVER_EVENT.HOST_PAIRING_CHANGE
+  | typeof SERVER_EVENT.HOST_FOLDER_FALLBACK;
 
 export type ServerEventActor<Name extends ServerEventName> = Name extends AccountEventName
   ? { readonly userId: string; readonly workspaceId?: never }

@@ -23,3 +23,12 @@ test("the card goes once its field lets the keyboard go", () => {
     ["needs-you", "a", "new", "c"],
   );
 });
+
+test("the feed keeps its order while a card's field holds the keyboard, and new cards land in place", () => {
+  const next = [row("needs-you"), row("c"), row("a"), row("d"), row("b"), row("new")];
+
+  assert.deepEqual(
+    rowsHoldingField(DRAWN, next, "b").map(({ key }) => key),
+    ["needs-you", "a", "d", "b", "new", "c"],
+  );
+});

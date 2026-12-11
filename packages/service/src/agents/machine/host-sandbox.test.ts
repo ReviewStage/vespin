@@ -7,6 +7,7 @@ import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   claimIdleHostSandbox,
   hostSandboxNamed,
@@ -22,7 +23,11 @@ import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/data
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
+import {
+  SANDBOX_REQUEST_BOUNDS,
+  SANDBOX_REQUEST_KIND,
+  SANDBOX_VM_STATE,
+} from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -34,6 +39,7 @@ import {
 } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
 import {
   Clock,
@@ -48,6 +54,8 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
   answeredUntilDone,
   DEVICE_POLL,
@@ -56,6 +64,7 @@ import {
   macSeenNow,
   requestOf,
 } from "../../testing/host-mac-fake.js";
+import { removeAccountHost } from "../hosts-procedures.js";
 import { sandboxFirewall } from "../sandbox-firewall.js";
 import {
   HOST_SANDBOX_IDLE,
@@ -171,6 +180,31 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           Option.some([userId, deviceId]),
         );
       }),
+  );
+
+  it.effect("hands a command stdin longer than one frame whole and in order", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const text = Array.from({ length: 200_000 }, (_, line) => `${line} é\n`).join("");
+
+      const commandId = yield* answeredUntilDone(
+        api.start(opened, { command: "node", args: ["runner.mjs"], env: {}, user: "agent" }),
+        answering,
+      );
+
+      yield* answeredUntilDone(api.writeStdin(opened, commandId, text), answering);
+
+      const frames = mac.seen.flatMap((each) => {
+        const request = requestOf(each);
+
+        return request.kind === SANDBOX_REQUEST_KIND.WRITE_STDIN ? [request.args.data] : [];
+      });
+
+      assert.ok(frames.length > 1);
+      assert.ok(frames.every((frame) => frame.length <= SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES));
+      assert.equal(Buffer.concat(frames).toString("utf8"), text);
+    }),
   );
 
   it.effect("makes no VM for an agent that was not started on its Mac's VMs", () =>
@@ -507,6 +541,84 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.PAUSED);
       assert.equal(yield* api.touch(ask.name), false);
     }),
+  );
+
+  it.effect(
+    "puts away an idle VM through its due check with no sweep, re-armed past a touch and a held runner",
+    () => {
+      const armed: DueCheck[] = [];
+
+      return Effect.gen(function* () {
+        const {
+          api,
+          ask,
+          mac,
+          answering: answered,
+          deviceId,
+          agentId,
+        } = yield* openHostAgent(true);
+
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+        const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
+        const idleCheck = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.HOST_VM_IDLE];
+
+        const deliveredAt = (dueAt: number) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust(Duration.millis(dueAt - (yield* Clock.currentTimeMillis)));
+
+            return yield* answeredUntilDone(
+              Effect.provideService(idleCheck.handle(ask.name, dueAt), Sandbox, api),
+              answering,
+            );
+          });
+
+        yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const made = yield* hostSandboxNamed(ask.name);
+        const first = Option.getOrThrow(made).lastUsedAt.getTime() + idle;
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        const touchedAt = yield* Clock.currentTimeMillis;
+        yield* api.touch(ask.name);
+        const pastTouch = yield* deliveredAt(first);
+
+        yield* TestClock.adjust(
+          Duration.millis(touchedAt + idle - (yield* Clock.currentTimeMillis)),
+        );
+
+        const heldAt = yield* Clock.currentTimeMillis;
+        const holder = randomUUID();
+        yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
+
+        const whileHeld = yield* Effect.provideService(
+          idleCheck.handle(ask.name, heldAt),
+          Sandbox,
+          api,
+        );
+
+        const stateWhileHeld = mac.vms.get(ask.name);
+        yield* releaseAgentRunnerLease(agentId, holder);
+        const afterRelease = yield* deliveredAt(heldAt + idle);
+
+        assert.deepEqual(
+          armed.filter((check) => check.kind === DUE_CHECK_KIND.HOST_VM_IDLE),
+          [{ kind: DUE_CHECK_KIND.HOST_VM_IDLE, id: ask.name, dueAt: first }],
+        );
+        assert.deepEqual(pastTouch, dueCheckMoved(touchedAt + idle));
+        assert.deepEqual(
+          [whileHeld, stateWhileHeld],
+          [dueCheckMoved(heldAt + idle), SANDBOX_VM_STATE.RUNNING],
+        );
+        assert.deepEqual(
+          [afterRelease, mac.vms.get(ask.name)],
+          [DUE_CHECK_ACTED, SANDBOX_VM_STATE.PAUSED],
+        );
+      }).pipe(
+        Effect.provideService(DueCheckListener, {
+          heard: (check) => Effect.sync(() => void armed.push(check)),
+        }),
+        Effect.provide(noNetwork),
+      );
+    },
   );
 
   it.effect("keeps a VM up when the sweep comes right after its wake or a slow create", () =>
@@ -924,6 +1036,32 @@ it.layer(getTestDB())("a host sandbox", (it) => {
               : request.kind,
           ),
         [paths],
+      );
+    }),
+  );
+
+  it.effect("refuses for good, asking nothing, once its Mac is removed from its account", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, userId, deviceId } = yield* openHostAgent(true);
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const asked = mac.seen.length;
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ secretHash: `secret-${randomUUID()}` })
+          .where(eq(device.id, deviceId)),
+      );
+
+      yield* removeAccountHost(userId, deviceId);
+      const refused = yield* Effect.flip(api.getOrCreate(ask));
+
+      assert.ok(refused instanceof SandboxUnavailable);
+      assert.equal(refused.hostRemoved, true);
+      assert.equal(refused.retryable, false);
+      assert.equal(mac.seen.length, asked);
+      assert.deepEqual(
+        Option.map(yield* hostSandboxNamed(ask.name), (row) => row.desiredState),
+        Option.some(HOST_SANDBOX_STATE.DELETED),
       );
     }),
   );

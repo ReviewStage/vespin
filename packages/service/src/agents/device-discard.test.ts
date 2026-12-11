@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { archiveAgent } from "@repo/database/models/agent-store";
-import { recordHostSandbox } from "@repo/database/models/host-sandboxes";
+import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { task } from "@repo/database/schemas/task";
 import {
   getTestDB,
@@ -17,11 +18,18 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { SANDBOX_CALL, Sandbox, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
+import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
 import { archivedWithDoneTask } from "./agent-change.js";
-import { hostVmsDeletedOrLogged } from "./device-discard.js";
+import { deletedStoppedAgent } from "./agent-lifecycle.js";
+import { CODER } from "./coder-host/bounds.js";
+import { holdingRunner } from "./coder-host/runner-lease.js";
+import { accountHostVmsDeleted, hostVmsDeletedOrLogged } from "./device-discard.js";
 import { providedSandbox } from "./machine/sandbox-providers.js";
 
 const hostVmAgent = (host: { userId: string; deviceId: string; organizationId: string }, vms = 1) =>
@@ -153,5 +161,93 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
         assert.deepEqual(onHost.state.deletedDrives, ofTask.vms);
       }),
+  );
+
+  it.effect("are deleted with their account before its rows go, and another account's stay", () =>
+    Effect.gen(function* () {
+      const onHost = memorySandbox();
+      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const leaving = yield* openAccount;
+      const staying = yield* openAccount;
+      const left = yield* hostVmAgent(yield* openHost(leaving), 2);
+      const kept = yield* hostVmAgent(yield* openHost(staying));
+
+      standingOn(onHost, [...left.vms, ...kept.vms]);
+
+      yield* beforeAccountDeletion(leaving).pipe(
+        Effect.provideService(Sandbox, sandbox),
+        Effect.provide(accountDeletionTestServices),
+      );
+
+      assert.deepEqual([...onHost.state.deletedDrives].sort(), [...left.vms].sort());
+      assert.deepEqual(cloud.state.deletedDrives, []);
+    }),
+  );
+  it.effect(
+    "are read under each agent's lease, so one an archive tombstoned meanwhile never reaches the cloud",
+    () =>
+      Effect.gen(function* () {
+        const read = yield* Deferred.make<void>();
+        const leaving = yield* openAccount;
+        const host = yield* openHost(leaving);
+        const loose = hostSandboxOn(host, {});
+        yield* recordHostSandbox(loose);
+
+        const onHost = memorySandbox({
+          fail: (call, name) =>
+            call === SANDBOX_CALL.DRIVE && name === loose.name
+              ? Effect.andThen(
+                  Deferred.succeed(read, undefined),
+                  Effect.fail(new SandboxUnavailable({ call })),
+                )
+              : undefined,
+        });
+
+        const { cloud, sandbox } = yield* hostAndCloud(onHost);
+        const archived = yield* hostVmAgent(host);
+        standingOn(onHost, archived.vms);
+        standingOn(cloud, archived.vms);
+
+        const sweep = yield* holdingRunner(
+          archived.id,
+          Effect.gen(function* () {
+            const forked = yield* Effect.forkChild(
+              accountHostVmsDeleted(leaving).pipe(Effect.provideService(Sandbox, sandbox)),
+            );
+
+            yield* Deferred.await(read);
+            yield* Effect.forEach(archived.vms, (vm) =>
+              markHostSandboxWanted(vm, HOST_SANDBOX_STATE.DELETED),
+            );
+
+            return forked;
+          }),
+        );
+
+        yield* TestClock.adjust(CODER.RUNNER_LEASE.POLL);
+        yield* Fiber.join(sweep);
+
+        assert.deepEqual(cloud.state.deletedDrives, []);
+      }),
+  );
+
+  it.effect("are deleted when it is deleted, though it was never archived", () =>
+    Effect.gen(function* () {
+      const onHost = memorySandbox();
+      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const userId = yield* openAccount;
+      const deleted = yield* hostVmAgent(yield* openHost(userId));
+      const standing = yield* hostVmAgent(yield* openHost(userId));
+
+      standingOn(onHost, [...deleted.vms, ...standing.vms]);
+
+      yield* deletedStoppedAgent(userId, deleted.id).pipe(
+        Effect.provideService(Sandbox, sandbox),
+        Effect.provide(fakeHttpClientLayer(() => assert.fail("a delete reaches no network"))),
+      );
+
+      assert.deepEqual(onHost.state.deletedDrives, deleted.vms);
+      assert.deepEqual(cloud.state.deletedDrives, []);
+    }),
   );
 });

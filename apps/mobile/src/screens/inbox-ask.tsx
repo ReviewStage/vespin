@@ -71,6 +71,7 @@ import {
   type ChoiceListLook,
   Composer,
   ComposerFoot,
+  ComposerInCard,
   cardChoice,
   cardFields,
   composerHead,
@@ -539,7 +540,7 @@ export function heldChatAsk(
 
 function undeliveredWords(
   line: UndeliveredReply,
-  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk | undefined },
 ): string {
   const answers = line.answers;
 
@@ -553,7 +554,14 @@ function undeliveredWords(
     .join(" · ");
 }
 
-const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+export function undeliveredItemWords(line: UndeliveredReply, item: InboxItem): string {
+  return undeliveredWords(line, {
+    id: openAskOf(item.thread ?? [])?.message.id,
+    ask: openAsk(item),
+  });
+}
+
+export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
 
 export function InPlaceAsk({
   listed,
@@ -652,6 +660,11 @@ export function HeldAskCard({
   );
 }
 
+const CARD_TEST_IDS = {
+  field: "feed-card-composer-field",
+  add: "feed-card-composer-attach",
+} as const;
+
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
 export function ThreadComposer({
@@ -660,6 +673,7 @@ export function ThreadComposer({
   agentName,
   inColumn,
   askInThread,
+  inCard,
   place,
   doors,
   replies,
@@ -675,6 +689,7 @@ export function ThreadComposer({
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
+  readonly inCard?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
@@ -794,6 +809,8 @@ export function ThreadComposer({
       ],
     },
   };
+
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
 

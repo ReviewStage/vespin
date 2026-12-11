@@ -36,7 +36,9 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
 import {
+  HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
+  HOST_VM_GUEST_SUBNET,
   type HostVmsServe,
   hostVmEgressRulesKept,
   SMOLVM_SERVE_STATE,
@@ -66,6 +68,7 @@ import {
   smolvmExecSessions,
   smolvmFileWrite,
   smolvmGaveUpPause,
+  smolvmHostMemoryAvailableMb,
   smolvmMachine,
   smolvmNameTaken,
   smolvmPause,
@@ -73,7 +76,7 @@ import {
   smolvmResume,
   smolvmStart,
   smolvmStop,
-} from "./node/smolvm-client.js";
+} from "./node/smolvm/smolvm-client.js";
 
 const REREAD = Duration.seconds(2);
 
@@ -97,9 +100,15 @@ const decodeOwnerIds = Schema.decodeUnknownOption(
 
 const MS_PER_SECOND = 1000;
 
+const VM_MEMORY_FLOOR_MIB = 1024;
+
+const VM_SHARE_OF_HOST_MEMORY = 2;
+
 const OWNER_IDS = ["set -eu", 'id -u "$1"', 'id -g "$1"'].join("\n");
 
 const ROOT = "root";
+
+const STEP_EXEC_SECONDS = 90;
 
 const MAKE_USER = [
   "set -eu",
@@ -128,7 +137,10 @@ const REASON = {
   PAUSE_HELD: "smolvm kept the VM paused through every resume",
   PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
   EGRESS_UNRULED: "this VM was made before the local-network rules; delete it and send again",
+  PATH_DOTTED: "a file's path holds a . or .. segment",
 } as const;
+
+const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
 
 const RESUME_HELD = {
   TRIES: 3,
@@ -142,11 +154,17 @@ type SandboxRequestsClient = Pick<
   "sandboxRequests" | "claimSandboxRequest" | "answerSandboxRequest"
 >;
 
+interface HostCapacity {
+  readonly cpus: number;
+  readonly memoryMib: number;
+}
+
 interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
   readonly switchedOn: Stream.Stream<boolean>;
 }
@@ -246,17 +264,39 @@ const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
 const MISSING: SandboxOutcome = { outcome: SANDBOX_OUTCOME.MISSING };
 
 const sessionOf = (machine: SmolvmMachine) =>
-  machine.runtime === undefined ? {} : { session: String(machine.runtime.startTime) };
+  Predicate.isNullish(machine.runtime) ? {} : { session: String(machine.runtime.startTime) };
 
 const isRunning = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING;
 
-const isPaused = (machine: SmolvmMachine) =>
-  machine.state === SMOLVM_MACHINE_STATE.PAUSED || machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+const isPaused = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.PAUSED;
+
+const isPausing = (machine: SmolvmMachine) => machine.state === SMOLVM_MACHINE_STATE.PAUSING;
+
+const isPausedOrPausing = (machine: SmolvmMachine) => isPaused(machine) || isPausing(machine);
+
+const fittedToHost = (
+  ask: { readonly vcpus: number; readonly memoryMib: number },
+  capacity: HostCapacity,
+  hostMemoryAvailableMib: number | undefined,
+) => {
+  const memoryCeiling = Math.min(
+    Math.floor(capacity.memoryMib / VM_SHARE_OF_HOST_MEMORY),
+    hostMemoryAvailableMib ?? Number.POSITIVE_INFINITY,
+  );
+
+  return {
+    cpus: Math.max(1, Math.min(ask.vcpus, capacity.cpus)),
+    memoryMb: Math.min(ask.memoryMib, Math.max(VM_MEMORY_FLOOR_MIB, memoryCeiling)),
+  };
+};
+
+const runsUnruled = (machine: SmolvmMachine) =>
+  isRunning(machine) && !hostVmEgressRulesKept(machine);
 
 const vmStateOf = (machine: SmolvmMachine) => {
   if (isRunning(machine)) return SANDBOX_VM_STATE.RUNNING;
 
-  return isPaused(machine) ? SANDBOX_VM_STATE.PAUSED : SANDBOX_VM_STATE.STOPPED;
+  return isPausedOrPausing(machine) ? SANDBOX_VM_STATE.PAUSED : SANDBOX_VM_STATE.STOPPED;
 };
 
 interface Woken {
@@ -267,6 +307,11 @@ interface Woken {
 class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
 
 class VmMissing extends Data.TaggedError("VmMissing") {}
+
+const egressRuled = (machine: SmolvmMachine) =>
+  hostVmEgressRulesKept(machine)
+    ? Effect.succeed(machine)
+    : Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
 
 class AnswerUnsaved extends Data.TaggedError("AnswerUnsaved")<{}> {}
 
@@ -428,7 +473,11 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
 const commandAnswers = (socket: string, following: CommandFollowing) => {
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
-      smolvmExec(socket, name, { command: ["sh", "-c", OWNER_IDS, "sh", owner], user: ROOT }),
+      smolvmExec(socket, name, {
+        command: ["sh", "-c", OWNER_IDS, "sh", owner],
+        user: ROOT,
+        timeoutSeconds: STEP_EXEC_SECONDS,
+      }),
       (exec) => {
         const ids = Option.getOrUndefined(decodeOwnerIds(exec.stdout.trim().split("\n")));
 
@@ -502,6 +551,10 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
     let budget = SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES;
 
     for (const file of request.args.files) {
+      if (file.path.split("/").some((segment) => DOT_SEGMENTS.has(segment))) {
+        return yield* new VmStepFailed({ reason: REASON.PATH_DOTTED });
+      }
+
       const contents = yield* contentsOf(file, budget);
       budget -= contents.length;
       decoded.push({ file, contents });
@@ -627,7 +680,12 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
   };
 };
 
-const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing) => {
+const vmAnswers = (
+  socket: string,
+  arch: DeviceArch,
+  capacity: HostCapacity,
+  following: CommandFollowing,
+) => {
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
       exec.exitCode === 0
@@ -646,11 +704,13 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
   ) {
     const group = (yield* ran(name, "reading the default user's group", {
       command: ["id", "-gn"],
+      timeoutSeconds: STEP_EXEC_SECONDS,
     })).trim();
 
     yield* ran(name, `making the user ${user}`, {
       command: ["sh", "-c", MAKE_USER, "sh", user, group, ...homeFolders],
       user: ROOT,
+      timeoutSeconds: STEP_EXEC_SECONDS,
     });
   });
 
@@ -697,16 +757,25 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       }),
     );
 
+  const hostMemoryAvailableMib = smolvmHostMemoryAvailableMb(socket).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
-    madeUnderFreeName({
-      name,
-      image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
-      cpus: args.vcpus,
-      memoryMb: args.memoryMib,
-      network: true,
-      env: args.env ?? {},
-      egressRules: HOST_VM_EGRESS_RULES,
-    }).pipe(
+    Effect.flatMap(hostMemoryAvailableMib, (available) =>
+      madeUnderFreeName({
+        name,
+        image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
+        ...fittedToHost(args, capacity, available),
+        network: true,
+        env: args.env ?? {},
+        egressRules: HOST_VM_EGRESS_RULES,
+        storageGb: HOST_VM_DISK.STORAGE_GB,
+        overlayGb: HOST_VM_DISK.OVERLAY_GB,
+        diskVolumes: HOST_VM_DISK.VOLUMES,
+        guestSubnet: HOST_VM_GUEST_SUBNET,
+      }),
+    ).pipe(
       Effect.tapError((failure) =>
         Predicate.isTagged(failure, "SmolvmRefused") && !smolvmNameTaken(failure)
           ? deletedAfterFailure(name)
@@ -823,7 +892,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
           if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
-          if (!isPaused(now)) return startedAfresh(name, now);
+          if (!isPausedOrPausing(now)) return startedAfresh(name, now);
 
           return tries > 1
             ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
@@ -834,15 +903,14 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     });
 
   const woken = (name: string) =>
-    Effect.flatMap(standing(name), (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-      if (!hostVmEgressRulesKept(machine)) {
-        return Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }));
-      }
+    Effect.flatMap(
+      Effect.flatMap(standing(name), egressRuled),
+      (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+        if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-      if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
-
-      return isPaused(machine) ? resumedNatively(name) : startedAfresh(name, machine);
-    });
+        return isPausedOrPausing(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+      },
+    );
 
   const started = (name: string) =>
     Effect.map(
@@ -866,7 +934,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
     Effect.flatMap(standing(name), (now): Effect.Effect<void, AnswerFailure | VmMissing> => {
       if (isRunning(now)) return stoppedNow(name);
 
-      return now.state === SMOLVM_MACHINE_STATE.PAUSED || now.state === SMOLVM_MACHINE_STATE.STOPPED
+      return isPaused(now) || now.state === SMOLVM_MACHINE_STATE.STOPPED
         ? Effect.void
         : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_UNSETTLED }));
     });
@@ -874,7 +942,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
   const paused = (name: string) =>
     standing(name).pipe(
       Effect.flatMap((machine) =>
-        isRunning(machine)
+        isRunning(machine) || isPausing(machine)
           ? smolvmPause(socket, name).pipe(
               Effect.matchEffect({
                 onFailure: () => putAwayAfterFailedPause(name),
@@ -913,6 +981,25 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
           },
   });
 
+  const putAwayUnruled = (name: string) =>
+    stoppedNow(name).pipe(
+      Effect.andThen(following.forgotten(name)),
+      Effect.andThen(smolvmMachine(socket, name)),
+      Effect.catchTag("VmMissing", () => Effect.succeed(undefined)),
+      Effect.flatMap((now) =>
+        now !== undefined && runsUnruled(now)
+          ? Effect.fail(new VmStepFailed({ reason: REASON.EGRESS_UNRULED }))
+          : Effect.succeed(now),
+      ),
+    );
+
+  const readPutAwayIfUnruled = (name: string) =>
+    Effect.flatMap(smolvmMachine(socket, name), (machine) =>
+      machine !== undefined && runsUnruled(machine)
+        ? putAwayUnruled(name)
+        : Effect.succeed(machine),
+    );
+
   const deleted = (name: string) =>
     Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
       outcome: SANDBOX_OUTCOME.DONE,
@@ -931,7 +1018,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
         [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
-          Effect.map(smolvmMachine(socket, name), (machine) => settledNow(stateOf(machine))),
+          Effect.map(readPutAwayIfUnruled(name), (machine) => settledNow(stateOf(machine))),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
       }),
     );
@@ -975,7 +1062,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, capacity, serve, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
@@ -1084,7 +1171,7 @@ export function composeSandboxRequests(
       yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, commandFollowing(socket, followers));
+      const outcomeOf = vmAnswers(socket, arch, capacity, commandFollowing(socket, followers));
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

@@ -53,6 +53,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
   readonly detail?: string;
+  readonly hostRemoved?: true;
 }> {
   override get message(): string {
     const answer = `${asked(this.call)} failed: sandbox unavailable`;
@@ -173,6 +174,7 @@ export interface ListedSandbox {
   readonly vcpus?: number | undefined;
   readonly expiresAt?: number | undefined;
   readonly routes?: readonly SandboxRoute[] | undefined;
+  readonly provider?: SandboxProviderKey | undefined;
 }
 
 export const SESSION_END = {

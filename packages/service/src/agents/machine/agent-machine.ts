@@ -8,6 +8,7 @@ import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import {
   type Brand,
   Context,
@@ -97,6 +98,7 @@ export interface FoundPlace {
   readonly runner: RecordedRunner | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
+  readonly sandboxProvider?: SandboxProviderKey | undefined;
 }
 
 interface ResumedPlace {

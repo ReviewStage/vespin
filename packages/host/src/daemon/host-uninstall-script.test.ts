@@ -1,0 +1,133 @@
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "@effect/vitest";
+
+const SCRIPT = join(import.meta.dirname, "../../../../apps/host/scripts/vespin-host.sh");
+
+const FAKE_NODE = `#!/bin/sh
+printf '%s\\n' "$2" >> "$FAKE_CALLS"
+case "$2" in
+  count-vms) printf '%s\\n' "$FAKE_LISTED" ;;
+  delete-vms) exit "$FAKE_DELETE_EXIT" ;;
+  stop-vms) exit "$FAKE_STOP_EXIT" ;;
+esac
+`;
+
+const FAKE_TOOLS = {
+  uname: "#!/bin/sh\nprintf 'Linux\\n'\n",
+  systemctl: "#!/bin/sh\n[ \"$2\" = is-active ] && printf 'inactive\\n'\nexit 0\n",
+  loginctl: "#!/bin/sh\nexit 0\n",
+} as const;
+
+const folders: string[] = [];
+
+afterEach(() => {
+  for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true });
+});
+
+const executable = (file: string, contents: string) => {
+  writeFileSync(file, contents);
+  chmodSync(file, 0o755);
+};
+
+const installed = () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "vespin-host-uninstall-")));
+  folders.push(home);
+  const release = join(home, ".local/share/vespin-host/versions/1.0.0");
+  const state = join(home, ".local/state/vespin-host");
+  const tools = join(home, "tools");
+
+  for (const made of [join(release, "bin"), join(release, "node/bin"), state, tools]) {
+    mkdirSync(made, { recursive: true });
+  }
+
+  copyFileSync(SCRIPT, join(release, "bin/vespin-host"));
+  chmodSync(join(release, "bin/vespin-host"), 0o755);
+  executable(join(release, "node/bin/node"), FAKE_NODE);
+
+  for (const [name, contents] of Object.entries(FAKE_TOOLS)) {
+    executable(join(tools, name), contents);
+  }
+
+  writeFileSync(join(state, "device.json"), "{}");
+
+  const uninstall = (
+    flags: readonly string[],
+    smolvm: { listed: number; deleteExit: number; stopExit?: number },
+  ) => {
+    const calls = join(home, "calls");
+
+    const ran = spawnSync(join(release, "bin/vespin-host"), ["uninstall", ...flags], {
+      env: {
+        HOME: home,
+        PATH: `${tools}:${process.env.PATH ?? ""}`,
+        FAKE_CALLS: calls,
+        FAKE_LISTED: String(smolvm.listed),
+        FAKE_DELETE_EXIT: String(smolvm.deleteExit),
+        FAKE_STOP_EXIT: String(smolvm.stopExit ?? 0),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+    });
+
+    return { ...ran, calls: readFileSync(calls, "utf8").trim().split("\n") };
+  };
+
+  return { home, release, state, uninstall };
+};
+
+describe("the host's uninstall", () => {
+  it("keeps its state, but not its record, while smolVM still lists a VM it could not delete", () => {
+    const host = installed();
+
+    const ran = host.uninstall([], { listed: 1, deleteExit: 1 });
+
+    expect(ran.status).toBe(0);
+    expect(ran.calls).toEqual(["count-vms", "delete-vms", "count-vms", "leave"]);
+    expect(existsSync(host.state)).toBe(true);
+    expect(existsSync(join(host.state, "device.json"))).toBe(false);
+    expect(existsSync(host.release)).toBe(false);
+    expect(ran.stdout).toContain("smolVM still lists VMs Vespin host ran agents in (1)");
+  });
+
+  it("stops its VMs, deleting none, and keeps the state they live in when its agents are kept", () => {
+    const host = installed();
+
+    const ran = host.uninstall(["--keep-agents"], { listed: 2, deleteExit: 0 });
+
+    expect(ran.status).toBe(0);
+    expect(ran.calls).toEqual(["count-vms", "stop-vms", "count-vms", "leave"]);
+    expect(existsSync(host.state)).toBe(true);
+    expect(ran.stdout).toContain("A paused one stays paused");
+  });
+
+  it("does not call kept VMs stopped when smolVM could not stop them", () => {
+    const host = installed();
+
+    const ran = host.uninstall(["--keep-agents"], { listed: 1, deleteExit: 0, stopExit: 1 });
+
+    expect(existsSync(host.state)).toBe(true);
+    expect(ran.stdout).toContain("not every one stopped");
+  });
+
+  it("removes its state once smolVM lists no VM", () => {
+    const host = installed();
+
+    const ran = host.uninstall([], { listed: 0, deleteExit: 0 });
+
+    expect(ran.status).toBe(0);
+    expect(existsSync(host.state)).toBe(false);
+  });
+});

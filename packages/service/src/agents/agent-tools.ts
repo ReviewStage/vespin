@@ -42,6 +42,7 @@ import {
   type AgentPermissionMode,
   agentPermissionModeSchema,
 } from "@repo/features/agent-approval-wire";
+import { folderFallbackWords } from "@repo/features/agent-notice-words";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
@@ -478,7 +479,6 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
   [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.VMS_UNREPORTED]: `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
-  [LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM]: `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
   Exclude<
     LocalAgentRefusal,
@@ -2547,10 +2547,20 @@ export function runStartAgent(
         return agentToolRejected(startFromRefusalWords(refusal, from));
       }
 
+      const { agent, folderFallback } = started.success;
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(started.success.agent, yield* offeredModels, ownTask),
-        ...earlierContinuations(landing?.success.continuedBy, started.success.agent.id),
+        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        ...earlierContinuations(landing?.success.continuedBy, agent.id),
+        ...(folderFallback === undefined
+          ? undefined
+          : {
+              notice: folderFallbackWords(
+                folderFallback,
+                userId === agent.userId ? folderFallback.name : undefined,
+              ),
+            }),
       };
     }),
   );

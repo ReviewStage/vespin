@@ -210,6 +210,7 @@ export const agentApprovalSync = defineSyncTable(agentApproval, {
 });
 
 export const agentSandboxSync = defineSyncTable(agentSandboxTable, {
+  ignore: [agentSandboxTable.releaseAttemptedAt],
   topics: [
     { kind: TOPIC.AGENT, column: agentSandboxTable.agentId },
     {

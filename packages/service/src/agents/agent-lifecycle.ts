@@ -23,6 +23,7 @@ import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { runnerWarmed } from "./coder-host/runtime-sessions.js";
 import { startedBlank } from "./coder-host/status.js";
 import { standsStopped, statusOf, stoppedForGood, summaryOf } from "./coder-host/stop.js";
+import { hostVmsDeletedWithAgents } from "./device-discard.js";
 import { type Retiring, retiredBeforeDelete, retiringReach } from "./retire-sessions.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
@@ -72,7 +73,7 @@ export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
@@ -87,7 +88,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
   const deleted = yield* hostedStoreOrUnavailable(
     deleteAgent(userId, agent.id, {
@@ -99,6 +100,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* hostVmsDeletedWithAgents([agent]);
 
   return { deleted: true as const, txid: deleted.value.txid };
 });

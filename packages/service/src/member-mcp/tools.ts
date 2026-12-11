@@ -2506,7 +2506,9 @@ const LIST_AGENT_PORTS_TOOL = memberMcpTool({
     "can see, by its id, such as a dev server it started, the lowest first, and the port it " +
     `shares by link now, if any, with that link, to choose one to share with ` +
     `${MEMBER_MCP_TOOL.SHARE_AGENT_PORT}. A sandbox that is not running is never woken: it ` +
-    "answers running false with no ports, as does an agent on a Mac. Answers `accepted` with " +
+    "answers running false with no ports, as does an agent on a Mac outside a VM, while an " +
+    "agent in a VM on a Mac is refused, since its ports can't be reached yet. Answers " +
+    "`accepted` with " +
     "whether the sandbox is running, its ports, labels saying what serves each port where it " +
     "could be read (such as `storybook dev`), and the port shared with its link, or shared " +
     "null, or `rejected` and why.",

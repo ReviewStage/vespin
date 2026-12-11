@@ -1,0 +1,43 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      landThreads: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Merge #128 now\\?"
+      TIMES: "60"
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Merge #128 now\\?"
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "Merge #128 now\\?"
+    index: 0
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- assertVisible: "space|[Dd]elete"
+- inputText: "Holding my place"
+- extendedWaitUntil:
+    visible: "Never on screen"
+    timeout: 9000
+    optional: true
+- inputText: " still"
+- assertVisible: "Holding my place still"
+- assertVisible: "space|[Dd]elete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-landing-focus

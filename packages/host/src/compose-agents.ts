@@ -1479,6 +1479,7 @@ function composed(
 
   const olderRead = (
     userId: string,
+    workspaceId: string | undefined,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
     before: string | undefined,
   ): Effect.Effect<OlderPageRead | undefined> =>
@@ -1486,7 +1487,11 @@ function composed(
       const sealed = yield* asked(
         client.liveRead(
           INBOX_OLDER_READ,
-          { userId, ...(before === undefined ? undefined : { before }) },
+          {
+            userId,
+            ...(before === undefined ? undefined : { before }),
+            ...(workspaceId === undefined ? undefined : { workspaceId }),
+          },
           {},
         ),
       );
@@ -1511,16 +1516,16 @@ function composed(
       return { items: placed, holders, next: sealed.next };
     });
 
-  const olderPage = (before: string | undefined) =>
+  const olderPage = (before: string | undefined, workspaceId: string | undefined) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
       const drawHolders = dependencies.coldMarked?.();
 
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
 
-      const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
+      const read = (at: string | undefined) => olderRead(userId, workspaceId, drawHolders, at);
 
-      return yield* olderKeep.page(userId, before, read, drawHolders);
+      return yield* olderKeep.page(userId, workspaceId, before, read, drawHolders);
     });
 
   const placedPastFeed = (
@@ -2497,7 +2502,7 @@ function composed(
     AGENTS_INBOX_READ_STATE: inboxEither(leanWrites.readState, wholeWrites.readState),
     AGENTS_INBOX_REMIND: inboxEither(leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
-    AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
+    AGENTS_INBOX_OLDER_PAGE: ({ before, workspaceId }) => olderPage(before, workspaceId),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
       threadOlder(itemId, before, workspaceId, continues),
     AGENTS_INBOX_THREAD_OLDER_SLID: ({ workspaceId, itemId, ...slid }) =>

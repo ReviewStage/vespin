@@ -31,7 +31,7 @@ import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
-import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm-client.js";
+import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm/smolvm-client.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -41,9 +41,7 @@ const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const DEFAULT_GROUP = "ubuntu";
 
-const SMOLVM_API = "/api";
-
-const MACHINES = `${SMOLVM_API}/v1/machines`;
+const MACHINES = "/api/v1/machines";
 
 interface SmolvmCall {
   readonly method: string;
@@ -128,6 +126,7 @@ type FakeSmolvmAnswer =
       readonly output: readonly FakeChunk[];
     }
   | { readonly stdinApplied: number }
+  | { readonly boot_id: string; readonly host_memory_available_mb?: number }
   | { readonly path: string; readonly size: number }
   | {
       readonly execs: readonly { readonly execId: string; readonly state: string }[];
@@ -174,6 +173,8 @@ interface FakeSmolvmOptions {
   readonly resumesHeld?: number;
   readonly pausesFailed?: boolean;
   readonly goneOn?: "start" | "resume" | "pause" | "stop";
+  readonly hostMemoryAvailableMb?: number;
+  readonly capacityHeld?: () => void;
 }
 
 const chunkOf = (
@@ -345,11 +346,14 @@ const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
     vm.pauseLost.delete(name);
   }
 
-  if (action === "pause" && state === SMOLVM_MACHINE_STATE.RUNNING) {
+  const pauseStands =
+    state === SMOLVM_MACHINE_STATE.PAUSED || state === SMOLVM_MACHINE_STATE.PAUSING;
+
+  if (action === "pause" && (state === SMOLVM_MACHINE_STATE.RUNNING || pauseStands)) {
     vm.machines.set(name, SMOLVM_MACHINE_STATE.PAUSED);
   }
 
-  if (action === "resume" && state === SMOLVM_MACHINE_STATE.PAUSED) booted(vm, name);
+  if (action === "resume" && pauseStands) booted(vm, name);
 };
 
 const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {}) =>
@@ -381,6 +385,23 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         };
 
         const missing = () => answer(404, { error: "machine not found", code: "NOT_FOUND" });
+
+        if (
+          url.pathname === "/capacity" &&
+          method === "GET" &&
+          options.capacityHeld !== undefined
+        ) {
+          return options.capacityHeld();
+        }
+
+        if (url.pathname === "/capacity" && method === "GET") {
+          return answer(200, {
+            boot_id: "boot",
+            ...(options.hostMemoryAvailableMb === undefined
+              ? undefined
+              : { host_memory_available_mb: options.hostMemoryAvailableMb }),
+          });
+        }
 
         if (url.pathname === "/drain" && method === "POST" && options.drainHeld !== undefined) {
           return options.drainHeld();
@@ -559,8 +580,16 @@ interface Asked {
   readonly args?: ClaimedSandboxRequest["args"];
 }
 
+interface HostCapacity {
+  readonly cpus: number;
+  readonly memoryMib: number;
+}
+
+const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
+
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
+  readonly capacity?: HostCapacity;
 }
 
 const answeringAll = (
@@ -615,6 +644,7 @@ const answeringAll = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
       switchedOn: Stream.make(true),
     });
@@ -773,6 +803,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      capacity: ROOMY_MAC,
       serve:
         options.serve ??
         Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: options.restarted ?? true }),
@@ -839,6 +870,7 @@ describe("composeSandboxRequests", () => {
       expect(machines.get(SANDBOX)).toBe("running");
 
       expect(touched(calls)).toEqual([
+        "GET /capacity",
         `POST ${MACHINES}`,
         `POST ${MACHINES}/${SANDBOX}/start`,
         `POST ${MACHINES}/${SANDBOX}/exec`,
@@ -853,13 +885,54 @@ describe("composeSandboxRequests", () => {
         network: true,
         env: { NO_COLOR: "1" },
         egressRules: HOST_VM_DENIED,
+        storageGb: 50,
+        overlayGb: 10,
+        diskVolumes: ["/var/lib/docker"],
+        guestSubnet: "203.0.113.0/30",
       });
 
-      const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
+      const execs = calls.filter((call) => call.path.endsWith("/exec"));
+      expect(execs.map((call) => call.body)).toEqual([
+        expect.objectContaining({ timeoutSeconds: expect.any(Number) }),
+        expect.objectContaining({ timeoutSeconds: expect.any(Number) }),
+      ]);
+
+      const [, made] = execs;
       expect(made?.body).toMatchObject({
         user: "root",
         command: expect.arrayContaining(["agent", DEFAULT_GROUP, "/home/agent/.codex"]),
       });
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "to the Mac's CPUs and half its memory",
+      options: { capacity: { cpus: 2, memoryMib: 6144 } },
+      fitted: { cpus: 2, memoryMb: 3072 },
+    },
+    {
+      name: "to the memory smolvm reports free when that is less",
+      options: { hostMemoryAvailableMb: 1536 },
+      fitted: { cpus: 4, memoryMb: 1536 },
+    },
+  ])("fits a VM asked for more than the host holds $name", ({ options, fitted }) =>
+    Effect.gen(function* () {
+      const { calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.CREATE,
+            args: { ...CREATE_ARGS, vcpus: 4, memoryMib: 8192 },
+          },
+        ],
+        undefined,
+        options,
+      );
+
+      expect(
+        calls.find((call) => call.path === MACHINES && call.method === "POST")?.body,
+      ).toMatchObject(fitted);
     }),
   );
 
@@ -891,6 +964,26 @@ describe("composeSandboxRequests", () => {
       after: "paused",
       answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
       sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "waits out a pause still in flight, answering it only once smolvm has paused the VM",
+      kind: SANDBOX_REQUEST_KIND.PAUSE,
+      before: "pausing",
+      after: "paused",
+      answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
+      sent: [`GET ${MACHINES}/${SANDBOX}`, `POST ${MACHINES}/${SANDBOX}/pause`],
+    },
+    {
+      name: "resumes a VM still pausing that it is asked to start, never starting it",
+      kind: SANDBOX_REQUEST_KIND.START,
+      before: "pausing",
+      after: "running",
+      answer: { kind: SANDBOX_REQUEST_KIND.START, session: "1" },
+      sent: [
+        `GET ${MACHINES}/${SANDBOX}`,
+        `GET ${MACHINES}/${SANDBOX}/execs`,
+        `POST ${MACHINES}/${SANDBOX}/resume`,
+      ],
     },
     {
       name: "leaves a paused VM paused when asked to stop it",
@@ -980,6 +1073,33 @@ describe("composeSandboxRequests", () => {
         expect(touched(calls)).toEqual([`GET ${MACHINES}/${SANDBOX}`]);
         expect(vm.machines.get(SANDBOX)).toBe(standing);
       }),
+  );
+
+  it.effect("stops a running VM made before the local-network rules when read, keeping it", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+      vm.rules.set(SANDBOX, []);
+
+      const { outcomes, calls } = yield* answeringAll(
+        vm,
+        [{ kind: SANDBOX_REQUEST_KIND.GET, args: {} }],
+        SMOLVM_MACHINE_STATE.RUNNING,
+      );
+
+      expect(outcomes).toEqual([
+        done({
+          kind: SANDBOX_REQUEST_KIND.GET,
+          state: SANDBOX_VM_STATE.STOPPED,
+          arch: DEVICE_ARCH.ARM64,
+        }),
+      ]);
+      expect(touched(calls)).toEqual([
+        `GET ${MACHINES}/${SANDBOX}`,
+        `POST ${MACHINES}/${SANDBOX}/stop`,
+        `GET ${MACHINES}/${SANDBOX}`,
+      ]);
+      expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+    }),
   );
 
   it.effect("answers a create from a source VM as unsupported", () =>
@@ -1238,6 +1358,25 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
       expect(host.machines.get(SANDBOX)).toBe("running");
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("makes a VM at its ask when smolvm's capacity does not answer within seconds", () =>
+    Effect.gen(function* () {
+      const asked = Promise.withResolvers<void>();
+
+      const host = yield* hosting(
+        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        { capacityHeld: () => asked.resolve() },
+      );
+
+      yield* Effect.promise(() => asked.promise);
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* Deferred.await(host.settled);
+
+      expect(host.outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
+      ]);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
@@ -1900,6 +2039,10 @@ describe("composeSandboxRequests", () => {
 
       expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.WRITE_FILES })]);
 
+      expect(calls.filter((call) => call.path.endsWith("/exec")).map((call) => call.body)).toEqual([
+        expect.objectContaining({ user: "root", timeoutSeconds: expect.any(Number) }),
+      ]);
+
       expect(
         calls.flatMap((call) =>
           JSON.stringify({ ...call, body: String(call.body) }).includes(token) ? [call.path] : [],
@@ -1952,6 +2095,33 @@ describe("composeSandboxRequests", () => {
       );
 
       expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) }]);
+      expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses files whose path climbs out of its folder, writing none", () =>
+    Effect.gen(function* () {
+      const file = (where: string) => ({
+        path: where,
+        contents: Buffer.from("x").toString("base64"),
+        mode: 0o644,
+        owner: "agent",
+      });
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: { files: [file("/opt/a.txt"), file("/opt/../../../other-vm/stop")] },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        { outcome: SANDBOX_OUTCOME.FAILED, reason: expect.stringContaining("..") },
+      ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
   );

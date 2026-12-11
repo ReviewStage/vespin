@@ -35,6 +35,7 @@ import {
   automationLineMetadata,
   type ConversationTarget,
   type LineSender,
+  storeWriter,
 } from "@repo/database/models/writer";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
@@ -64,6 +65,7 @@ import {
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
+import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -78,8 +80,8 @@ import {
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, type Sandbox, sandboxProviderCan } from "@repo/sandbox";
-import { EXPERIMENT, newAgentServersOffFrom } from "@repo/settings";
+import type { Sandbox } from "@repo/sandbox";
+import { newAgentServersOffFrom } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
@@ -97,6 +99,7 @@ import {
   SERVER_AGENT_START_FAILURE,
   SERVER_AGENT_STARTER,
   SERVER_EVENT,
+  SERVER_HOST_VMS_UNREPORTED,
   type ServerAgentStarter,
   type ServerAgentStartFailure,
 } from "../../events/server-events.js";
@@ -136,7 +139,6 @@ import {
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -154,10 +156,10 @@ import {
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
 import { startBoot } from "./boot.js";
+import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { fromMessageOfCause, linkCause, type WorkCause } from "./from-message.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
-import { type SourceWork, TAKEN_ON } from "./replay.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { failedCallRefusal } from "./runtime-sessions.js";
 import { agentLineSender } from "./steer.js";
@@ -176,6 +178,7 @@ import {
   type WorkspaceWhere,
   whereOf,
 } from "./takeover.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
 
 export { placeOfAgent } from "./takeover.js";
 
@@ -696,12 +699,28 @@ function openingOf(
   return { sender, metadata };
 }
 
+interface FolderFallback {
+  readonly deviceId: string;
+  readonly name: string;
+  readonly vmsUnavailable: DeviceVmsUnavailable | null;
+}
+
 interface StartMachine {
   readonly asked: {
     readonly machine: AgentMachineKind;
     readonly deviceId?: string | undefined;
     readonly sandboxProvider: SandboxProviderKey | null;
   };
+  readonly folderFallback?: FolderFallback | undefined;
+}
+
+export interface StartedAgent extends AgentStarted {
+  readonly folderFallback?: FolderFallback | undefined;
+}
+
+interface DevicePlacement {
+  readonly sandboxProvider: SandboxProviderKey | null;
+  readonly folderFallback?: FolderFallback | undefined;
 }
 
 interface PlaceRead {
@@ -715,16 +734,32 @@ const IN_THE_CLOUD: StartMachine = {
 
 const deviceSandboxOf = Effect.fnUntraced(function* (
   userId: string,
-  workspaceId: string,
   { deviceId, name }: { readonly deviceId: string; readonly name: string },
-): Effect.fn.Return<SandboxProviderKey | null, HostedRefusal, DatabaseServices> {
-  if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.HOST_VMS))) return null;
-
+): Effect.fn.Return<DevicePlacement, HostedRefusal, DatabaseServices> {
   const machine = Option.getOrUndefined(
     yield* hostedStoreOrUnavailable(hostMachineOf(userId, deviceId)),
   );
 
-  if (machine?.refusesVms === true) {
+  const refusesVms = machine?.refusesVms === true;
+
+  if (!refusesVms && machine?.runsVms === true) {
+    return { sandboxProvider: SANDBOX_PROVIDER.HOST };
+  }
+
+  if ((yield* DeviceWithoutVms) === HOST_VM_FALLBACK.FOLDER) {
+    yield* recordServerEvent(
+      SERVER_EVENT.HOST_FOLDER_FALLBACK,
+      { userId },
+      { reason: machine?.vmsUnavailable ?? SERVER_HOST_VMS_UNREPORTED },
+    );
+
+    return {
+      sandboxProvider: null,
+      folderFallback: { deviceId, name, vmsUnavailable: machine?.vmsUnavailable ?? null },
+    };
+  }
+
+  if (refusesVms) {
     return yield* Effect.fail(
       localAgentRefused(
         LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE,
@@ -735,11 +770,20 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
     );
   }
 
-  if (machine?.runsVms !== true) {
-    return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name }));
-  }
+  return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name }));
+});
 
-  return SANDBOX_PROVIDER.HOST;
+const folderFallbackNoted = Effect.fnUntraced(function* (agent: Agent, fallback: FolderFallback) {
+  const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+  const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+  yield* writer
+    .markFolderFallback(target, {
+      ownerId: agent.userId,
+      deviceId: fallback.deviceId,
+      vmsUnavailable: fallback.vmsUnavailable,
+    })
+    .pipe(Effect.catch(logStoreFailure), Effect.annotateLogs(agentLogIds(agent)));
 });
 
 const defaultPlaceOf = Effect.fnUntraced(function* (
@@ -782,9 +826,7 @@ const machineOfStart = Effect.fnUntraced(function* (
   userId: string,
   ask: Pick<StartAsk, "runsOn" | "automationOrigin">,
   source: Agent | undefined,
-  work: SourceWork | undefined,
   task: Task | undefined,
-  workspaceId: string,
 ): Effect.fn.Return<StartMachine, HostedRefusal, DatabaseServices> {
   const place: PlaceRead =
     ask.runsOn ??
@@ -798,17 +840,9 @@ const machineOfStart = Effect.fnUntraced(function* (
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
-  const sandboxProvider = yield* deviceSandboxOf(userId, workspaceId, { deviceId, name });
+  const { sandboxProvider, folderFallback } = yield* deviceSandboxOf(userId, { deviceId, name });
 
-  if (
-    work?.on === TAKEN_ON.SNAPSHOT &&
-    sandboxProvider !== null &&
-    !sandboxProviderCan(sandboxProvider, SANDBOX_CAPABILITY.DRIVE_FORK)
-  ) {
-    return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM, { name }));
-  }
-
-  return { asked: { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider } };
+  return { asked: { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider }, folderFallback };
 });
 
 const ownDeviceOf = Effect.fnUntraced(function* (
@@ -935,7 +969,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   >,
   userId: string,
   ask: StartAsk,
-): Effect.fn.Return<AgentStarted, HostedRefusal | ModelChoiceRefused, StartServices> {
+): Effect.fn.Return<StartedAgent, HostedRefusal | ModelChoiceRefused, StartServices> {
   const startedAs = yield* startedAsOf(userId, ask);
 
   if (startedAs !== userId && ask.id !== undefined) {
@@ -1017,14 +1051,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     mentions,
   );
 
-  const where = yield* machineOfStart(
-    userId,
-    ask,
-    rules.source,
-    taken.from?.told.work,
-    landing.task,
-    landing.workspaceId,
-  );
+  const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
 
   const choice =
     rules.choice === undefined && where.asked.deviceId !== undefined && !runsInSandbox(where.asked)
@@ -1113,6 +1140,10 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   });
 
   if (!created) return { agent, created };
+
+  const folderFallback = rules.source === undefined ? where.folderFallback : undefined;
+
+  if (folderFallback !== undefined) yield* folderFallbackNoted(agent, folderFallback);
 
   const handed = brief.prompt ?? brief.descriptionSnapshot;
 
@@ -1259,7 +1290,11 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     },
   );
 
-  return committed === undefined ? { agent, created } : { agent, created, txid: committed };
+  const fellBack = folderFallback === undefined ? undefined : { folderFallback };
+
+  return committed === undefined
+    ? { agent, created, ...fellBack }
+    : { agent, created, txid: committed, ...fellBack };
 });
 
 export interface RequestedStart {

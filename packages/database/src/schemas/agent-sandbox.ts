@@ -26,6 +26,7 @@ export const agentSandboxTable = pgTable(
     usedAt: timestamptz("used_at").notNull(),
     state: text("state").$type<AgentSandboxState>().notNull().default(AGENT_SANDBOX_STATE.LIVE),
     bootingSince: timestamptz("booting_since"),
+    releaseAttemptedAt: timestamptz("release_attempted_at"),
   },
   (table) => [
     index("agent_sandbox_agent").on(table.agentId),

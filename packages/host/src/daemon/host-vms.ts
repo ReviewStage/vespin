@@ -30,16 +30,18 @@ import {
   type SmolvmEgressRule,
   type SmolvmFailure,
   type SmolvmMachine,
+  smolvmAnyRunning,
   smolvmBootId,
   smolvmCreate,
   smolvmDelete,
+  smolvmDeleteForcedOnConflict,
   smolvmDrain,
   smolvmExec,
   smolvmHealth,
   smolvmMachine,
   smolvmMachineNames,
   smolvmStart,
-} from "../node/smolvm-client.js";
+} from "../node/smolvm/smolvm-client.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
@@ -53,6 +55,12 @@ import {
 } from "./smolvm-serve.js";
 
 const KVM = "/dev/kvm";
+
+const PROC_VERSION = "/proc/version";
+
+const WSL_KERNEL = /microsoft|wsl/i;
+
+const ROOT_UID = 0;
 
 const SMOLVM_STATE = {
   ROOTFS: "agent-rootfs",
@@ -82,6 +90,15 @@ type BootProven = typeof BootProvenSchema.Type;
 const decodeBootProven = Schema.decodeUnknownOption(Schema.fromJsonString(BootProvenSchema));
 
 class VmBootFailed extends Data.TaggedError("VmBootFailed")<{ readonly reason: string }> {}
+
+const TIME_MACHINE_EXCLUSION = {
+  COMMAND: "/usr/bin/tmutil",
+  ADD: "addexclusion",
+  UNSTARTED: "tmutil did not start",
+  UNFINISHED: "tmutil did not finish in time",
+} as const;
+
+const TIME_MACHINE_EXCLUSION_WITHIN = Duration.seconds(10);
 
 const HOST_VM_DENIED_RANGES = [
   "127.0.0.0/8",
@@ -121,6 +138,16 @@ export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
   );
 };
 
+export const HOST_VM_DISK = {
+  STORAGE_GB: 50,
+  OVERLAY_GB: 10,
+  VOLUMES: ["/var/lib/docker"],
+} as const;
+
+export const HOST_VM_GUEST_SUBNET = "203.0.113.0/30";
+
+export const HOST_VM_GUEST_GATEWAY = "203.0.113.1";
+
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
 const HEALTH_EVERY = Duration.millis(250);
@@ -130,6 +157,8 @@ const STDERR_TAIL = 2048;
 const HEALTH_WATCH_EVERY = Duration.seconds(15);
 
 const SERVE_AGAIN_EVERY = Duration.seconds(1);
+
+const WORKING_READ_EVERY = Duration.seconds(30);
 
 export const SMOLVM_SERVE_STATE = {
   ANSWERING: "answering",
@@ -182,8 +211,18 @@ const kvmUnavailable = Effect.gen(function* () {
   return openable ? undefined : DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE;
 });
 
+const linuxUnavailable = Effect.fnUntraced(function* (options: HostVmsOptions) {
+  if (options.uid === ROOT_UID) return DEVICE_VMS_UNAVAILABLE.ROOT_LINUX;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const kernel = yield* Effect.orElseSucceed(fileSystem.readFileString(PROC_VERSION), () => "");
+
+  if (WSL_KERNEL.test(kernel)) return DEVICE_VMS_UNAVAILABLE.UNSUPPORTED_PLATFORM;
+
+  return yield* kvmUnavailable;
+});
+
 const machineUnavailable = (options: HostVmsOptions) =>
-  options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : kvmUnavailable;
+  options.platform === DEVICE_PLATFORM.DARWIN ? Effect.undefined : linuxUnavailable(options);
 
 const ran = (command: string, args: readonly string[]) =>
   Effect.scoped(
@@ -231,6 +270,41 @@ const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) 
   yield* fileSystem.writeFileString(stamp, SMOLVM_VERSION);
 
   return rootfs;
+});
+
+const exclusionExit = (state: string) =>
+  Effect.scoped(
+    Effect.flatMap(
+      ChildProcess.make(TIME_MACHINE_EXCLUSION.COMMAND, [TIME_MACHINE_EXCLUSION.ADD, state], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      }),
+      (handle) => handle.exitCode,
+    ),
+  );
+
+const backupExcluded = Effect.fnUntraced(function* (options: HostVmsOptions, state: string) {
+  if (options.platform !== DEVICE_PLATFORM.DARWIN) return;
+  const { report } = yield* Reporter;
+
+  const reason = yield* exclusionExit(state).pipe(
+    Effect.map((code) => (Number(code) === 0 ? undefined : `tmutil exited ${Number(code)}`)),
+    Effect.orElseSucceed(() => TIME_MACHINE_EXCLUSION.UNSTARTED),
+    Effect.timeoutOrElse({
+      duration: TIME_MACHINE_EXCLUSION_WITHIN,
+      orElse: () => Effect.succeed(TIME_MACHINE_EXCLUSION.UNFINISHED),
+    }),
+  );
+
+  if (reason === undefined) return;
+
+  yield* Effect.sync(() =>
+    report(
+      `${PRODUCT_NAME} host: Time Machine may back up this Mac's VM disks, since tmutil could not exclude them.`,
+      { reason },
+    ),
+  );
 });
 
 const serveSpawned = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
@@ -296,6 +370,7 @@ const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: 
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
   const places = smolvmPlaces(options.stateRoot);
   yield* smolvmServeFolders(places);
+  yield* backupExcluded(options, places.state);
   yield* rootfsReady(options.smolvm, places.state);
   const first = yield* connected(options, places);
 
@@ -318,6 +393,10 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
     network: true,
     env: {},
     egressRules: HOST_VM_EGRESS_RULES,
+    storageGb: HOST_VM_DISK.STORAGE_GB,
+    overlayGb: HOST_VM_DISK.OVERLAY_GB,
+    diskVolumes: HOST_VM_DISK.VOLUMES,
+    guestSubnet: HOST_VM_GUEST_SUBNET,
   }).pipe(Effect.mapError(bootStep("create")));
 
   const made = yield* smolvmMachine(socket, BOOT_PROOF.NAME).pipe(
@@ -550,6 +629,15 @@ const seenForgotten = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   yield* fileSystem.remove(places.serveSeen, { force: true });
 });
 
+export const hostVmsWorking = (socket: string): Stream.Stream<boolean> =>
+  Stream.concat(
+    Stream.succeed(false),
+    Stream.fromEffectSchedule(
+      Effect.result(smolvmAnyRunning(socket)),
+      Schedule.spaced(WORKING_READ_EVERY),
+    ).pipe(Stream.filterMap((read) => read)),
+  ).pipe(Stream.changes);
+
 export const hostVmsStopped = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
 
@@ -557,12 +645,58 @@ export const hostVmsStopped = Effect.fnUntraced(function* (stateRoot: string) {
   yield* seenForgotten(places);
 });
 
+export class HostVmsStillListed extends Data.TaggedError("HostVmsStillListed")<{
+  readonly names: readonly string[];
+}> {
+  override get message() {
+    return `smolVM still lists ${this.names.length} VM${this.names.length === 1 ? "" : "s"}: ${this.names.join(", ")}`;
+  }
+}
+
+export class HostVmsUnlisted extends Data.TaggedError("HostVmsUnlisted")<{
+  readonly machines: string;
+}> {
+  override get message() {
+    return `smolVM is not serving, so the VMs in ${this.machines} cannot be listed`;
+  }
+}
+
+const unservedStore = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  if (yield* fileSystem.exists(places.machines)) {
+    return yield* Effect.fail(new HostVmsUnlisted({ machines: places.machines }));
+  }
+
+  return [];
+});
+
+export const hostVmsListed = Effect.fnUntraced(function* (stateRoot: string) {
+  const { places, standing } = yield* servedSocket(stateRoot);
+
+  return standing ? yield* smolvmMachineNames(places.socket) : yield* unservedStore(places);
+});
+
+export const hostVmsNoneListed = Effect.fnUntraced(function* (stateRoot: string) {
+  const names = yield* hostVmsListed(stateRoot);
+
+  if (names.length > 0) return yield* Effect.fail(new HostVmsStillListed({ names }));
+});
+
 export const hostVmsDeleted = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
 
   if (standing) {
+    yield* Effect.ignore(smolvmDrain(places.socket));
     const names = yield* smolvmMachineNames(places.socket);
-    yield* Effect.forEach(names, (name) => smolvmDelete(places.socket, name), { discard: true });
+    yield* Effect.forEach(names, (name) =>
+      Effect.ignore(smolvmDeleteForcedOnConflict(places.socket, name)),
+    );
+    const left = yield* smolvmMachineNames(places.socket);
+
+    if (left.length > 0) return yield* Effect.fail(new HostVmsStillListed({ names: left }));
+  } else {
+    yield* unservedStore(places);
   }
 
   yield* seenForgotten(places);

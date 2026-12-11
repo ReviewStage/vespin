@@ -122,6 +122,14 @@
   },
   "overrides": [
     {
+      "files": ["packages/host/src/node/smolvm/smolvm-api.ts"],
+      "rules": {
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/require-readable-spacing": "off",
+        "anti-slop/require-safety-comment-for-type-assertion": "off"
+      }
+    },
+    {
       "files": ["packages/ui/src/icons/icons.ts"],
       "rules": {
         "no-restricted-imports": "off"

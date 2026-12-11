@@ -9,6 +9,7 @@ import {
   compactedWords,
   connectionLostCaption,
   connectionLostWords,
+  folderFallbackWords,
   movedTo,
   movedWords,
   NEW_SESSION_WORDS,
@@ -281,6 +282,7 @@ export const NOTICE_MARK = {
   COMPACTED: "compacted",
   NEW_SESSION: "new-session",
   MOVED: "moved",
+  FOLDER_FALLBACK: "folder-fallback",
   GOAL: "goal",
   GOAL_MET: "goal-met",
   GOAL_PAUSED: "goal-paused",
@@ -1866,6 +1868,12 @@ function noticeOf(
         mark: NOTICE_MARK.MOVED,
         words: movedWords(movedTo(part.mark, undefined)),
       };
+    case AGENT_PART.FOLDER_FALLBACK:
+      return {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.FOLDER_FALLBACK,
+        words: folderFallbackWords(part.notice),
+      };
     case AGENT_PART.CONNECTION_LOST:
       return {
         kind: TRANSCRIPT_NOTICE.CONNECTION_LOST,
@@ -1919,6 +1927,7 @@ function partItems(
     case AGENT_PART.COMPACTED:
     case AGENT_PART.SESSION_CLEARED:
     case AGENT_PART.AGENT_MOVED:
+    case AGENT_PART.FOLDER_FALLBACK:
     case AGENT_PART.CONNECTION_LOST:
     case AGENT_PART.GOAL:
     case AGENT_PART.USAGE_LIMIT:
