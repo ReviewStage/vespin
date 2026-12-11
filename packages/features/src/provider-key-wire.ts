@@ -150,6 +150,15 @@ export const PROVIDER_KEY_BOUNDS = {
   MAX_KEY_CHARS: 512,
 } as const;
 
+const GATEWAY_BASE_URL_MAX_CHARS = 2048;
+
+export function takesGatewayBaseUrl(provider: ProviderKeyProvider, kind: ProviderKeyKind): boolean {
+  return (
+    kind === PROVIDER_KEY_KIND.API_KEY &&
+    MODEL_API_PROVIDERS.some((gatewayProvider) => gatewayProvider === provider)
+  );
+}
+
 export const PROVIDER_KEY_QUERY = {
   PROVIDER: "provider",
   KIND: "kind",
@@ -178,6 +187,7 @@ const providerKeySummarySchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(EffectSchema.String),
   position: EffectSchema.optionalKey(countedNumber),
   label: EffectSchema.optionalKey(EffectSchema.String),
+  baseUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ProviderKeySummary = typeof providerKeySummarySchema.Type;
@@ -271,6 +281,11 @@ export const providerKeySaveRequestSchema = EffectSchema.Struct({
   key: pastedKeySchema,
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
+  baseUrl: EffectSchema.optionalKey(
+    EffectSchema.NullOr(
+      EffectSchema.String.check(EffectSchema.isMaxLength(GATEWAY_BASE_URL_MAX_CHARS)),
+    ),
+  ),
 });
 
 const subscriptionKindSchema = EffectSchema.Literals([

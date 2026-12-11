@@ -794,6 +794,64 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
+    "a gateway's token is kept unchecked beside its base URL, which a save without one leaves alone and an explicit null clears",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
+        const gateway = "https://gateway.example.test/v1";
+        const token = "gateway-token-0000000000001";
+
+        const put = (body: Record<string, WireBoundaryInput>) =>
+          ask(
+            request(owner, {
+              method: "PUT",
+              body: { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, ...body },
+            }),
+          );
+
+        const withSecret = yield* put({
+          key: token,
+          baseUrl: "https://me:pw@gateway.example.test",
+        });
+
+        assert.equal(withSecret.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const added = keysOf(
+          yield* put({ key: token, baseUrl: "https://Gateway.Example.test/v1/" }),
+        );
+
+        const [kept] = added.keys;
+        const subscriptionId = kept?.id ?? "";
+
+        assert.equal(added.keys.length, 1);
+        assert.equal(kept?.baseUrl, gateway);
+        assert.equal(kept?.status, PROVIDER_KEY_STATUS.UNVERIFIED);
+        assert.deepEqual(
+          checks,
+          [],
+          "neither the gateway nor the provider is asked about the token",
+        );
+
+        const resaved = keysOf(yield* put({ key: "gateway-token-0000000000002", subscriptionId }));
+
+        assert.deepEqual(
+          resaved.keys.map((key) => [key.id, key.baseUrl, key.status]),
+          [[subscriptionId, gateway, PROVIDER_KEY_STATUS.UNVERIFIED]],
+        );
+        assert.deepEqual(checks, []);
+
+        const cleared = keysOf(yield* put({ key: KEY.ANTHROPIC, subscriptionId, baseUrl: null }));
+
+        assert.deepEqual(
+          cleared.keys.map((key) => [key.id, key.baseUrl, key.status]),
+          [[subscriptionId, undefined, PROVIDER_KEY_STATUS.VERIFIED]],
+        );
+        assert.ok(checks.length > 0, "a key without a gateway is checked with its provider");
+        assert.ok(logged.every((line) => !line.includes(token) && !line.includes(gateway)));
+      }),
+  );
+
+  it.effect(
     "a Claude setup-token is kept sealed and unverified as a subscription beside the keys, never sent to a provider, answered or logged, and removed by its kind for the bearer's account alone",
     () =>
       Effect.gen(function* () {

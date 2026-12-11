@@ -64,6 +64,7 @@ const SealedRowSchema = Schema.Struct({
   position: Schema.Int,
   label: Schema.NullOr(Schema.String),
   accountEmail: Schema.NullOr(Schema.String),
+  baseUrl: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
 });
 
@@ -103,6 +104,7 @@ const ROW_COLUMNS = {
   position: accountProviderKey.position,
   label: accountProviderKey.label,
   accountEmail: accountProviderKey.accountEmail,
+  baseUrl: accountProviderKey.baseUrl,
   createdAt: accountProviderKey.createdAt,
 } as const;
 
@@ -204,6 +206,7 @@ const SavedSchema = Schema.Struct({
   hint: Schema.String,
   fastAccess: Schema.NullOr(FastAccessSchema),
   accessExpiresAt: Schema.NullOr(Schema.Date),
+  baseUrl: Schema.NullOr(Schema.String),
   now: Schema.Date,
 });
 
@@ -212,8 +215,9 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
   sealedDataKey: write.sealedDataKey,
   sealedKey: write.sealedKey,
   hint: write.hint,
+  baseUrl: write.baseUrl,
   status:
-    write.kind === PROVIDER_KEY_KIND.API_KEY
+    write.kind === PROVIDER_KEY_KIND.API_KEY && write.baseUrl === null
       ? PROVIDER_KEY_STATUS.VERIFIED
       : PROVIDER_KEY_STATUS.UNVERIFIED,
   statusAt: write.now,
@@ -583,6 +587,7 @@ export interface SubscriptionPlacement {
   readonly add?: boolean;
   readonly accountEmail?: string;
   readonly label?: string;
+  readonly baseUrl?: string | null;
 }
 
 function landingOf(
@@ -613,7 +618,19 @@ export function saveProviderKey(
   accessExpiresAt: Date | null = null,
   placement: SubscriptionPlacement = {},
 ): TaskStoreEffect<string> {
-  const write = { userId, provider, kind, ...sealed, hint, fastAccess, accessExpiresAt, now };
+  const baseUrl = placement.baseUrl ?? null;
+
+  const write = {
+    userId,
+    provider,
+    kind,
+    ...sealed,
+    hint,
+    fastAccess,
+    accessExpiresAt,
+    baseUrl,
+    now,
+  };
 
   const placed = {
     ...write,
