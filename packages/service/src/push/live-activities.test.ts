@@ -555,7 +555,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
 
         assert.deepEqual(yield* overdueOwned(reported + grace - 1), []);
         assert.deepEqual(yield* overdueOwned(reported + grace), [{ id: owner, dueAt: reported }]);
-      });
+      }).pipe(Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer)));
     },
   );
 

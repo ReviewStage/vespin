@@ -1258,7 +1258,7 @@ export interface TaskCommitted<A> {
   readonly txid?: string;
 }
 
-export interface TaskReassigned {
+interface TaskReassigned {
   readonly from: string | null;
   readonly to: string | null;
 }
