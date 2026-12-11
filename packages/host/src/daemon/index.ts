@@ -52,6 +52,6 @@ export { machineUsageSampler } from "./machine-usage.js";
 
 export {
   SMOLVM_SERVE_ROUTE,
-  SMOLVM_SERVE_VERSION,
   type SmolvmServeRoute,
+  smolvmEngineServed,
 } from "./smolvm-serve.js";

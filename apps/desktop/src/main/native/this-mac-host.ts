@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
@@ -8,7 +9,7 @@ import {
   DARWIN_HOST,
   launchdJobOf,
   machineUsageSampler,
-  SMOLVM_SERVE_VERSION,
+  smolvmEngineServed,
 } from "@repo/host/daemon";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
@@ -28,6 +29,8 @@ const STANDALONE_LABEL = "dev.vespin.host.standalone";
 const STANDALONE_PLIST = ["Library", "LaunchAgents", `${STANDALONE_LABEL}.plist`] as const;
 
 const LAUNCHER = ["MacOS", "vespin-host"] as const;
+
+const SMOLVM = ["host", "smolvm"] as const;
 
 const DAEMON_RUN = { script: "host/lib/vespin-host.mjs", args: "run --bundled" } as const;
 
@@ -126,13 +129,14 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   const standsRegistered = (now: string) =>
     now === THIS_MAC_AGENT_STATUS.ENABLED || now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL;
 
-  const smolvmRegisteredHere = Effect.sync(() => {
-    try {
-      return readFileSync(smolvmRegisteredFile, "utf8") === SMOLVM_SERVE_VERSION;
-    } catch {
-      return false;
-    }
-  });
+  const smolvmRegisteredHere = (engine: string) =>
+    Effect.sync(() => {
+      try {
+        return readFileSync(smolvmRegisteredFile, "utf8") === engine;
+      } catch {
+        return false;
+      }
+    });
 
   const smolvmUnregistered = Effect.gen(function* () {
     yield* Effect.sync(() => app.setLoginItemSettings({ ...SMOLVM_SERVICE, openAtLogin: false }));
@@ -144,17 +148,34 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       : Result.succeed<void>(undefined);
   });
 
+  const smolvmCopied = smolvmEngineServed({
+    smolvm: path.join(process.resourcesPath, ...SMOLVM),
+    stateRoot: DARWIN_HOST.stateRoot(os.homedir()),
+  }).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.map((engine) => Result.succeed(engine)),
+    Effect.catch((failure) =>
+      Effect.succeed(Result.fail(`could not copy smolVM out of the app: ${failure.message}`)),
+    ),
+  );
+
   const smolvmRegistered = Effect.gen(function* () {
-    if ((yield* smolvmStatus) === THIS_MAC_AGENT_STATUS.ENABLED && (yield* smolvmRegisteredHere))
+    const copied = yield* smolvmCopied;
+
+    if (Result.isFailure(copied)) return Result.fail(copied.failure);
+    const engine = copied.success;
+
+    if (
+      (yield* smolvmStatus) === THIS_MAC_AGENT_STATUS.ENABLED &&
+      (yield* smolvmRegisteredHere(engine))
+    )
       return Result.succeed<void>(undefined);
     yield* Effect.sync(() => app.setLoginItemSettings({ ...SMOLVM_SERVICE, openAtLogin: false }));
     yield* Effect.sync(() => app.setLoginItemSettings({ ...SMOLVM_SERVICE, openAtLogin: true }));
     const now = yield* smolvmStatus;
 
     if (!standsRegistered(now)) return Result.fail(`macOS did not register smolVM: ${now}`);
-    yield* Effect.ignore(
-      Effect.try(() => writeFileSync(smolvmRegisteredFile, SMOLVM_SERVE_VERSION)),
-    );
+    yield* Effect.ignore(Effect.try(() => writeFileSync(smolvmRegisteredFile, engine)));
 
     return Result.succeed<void>(undefined);
   });
