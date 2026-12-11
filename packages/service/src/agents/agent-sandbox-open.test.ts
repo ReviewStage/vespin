@@ -573,9 +573,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       putAway: undefined,
     },
     {
-      name: "an entry that keeps snapshots but prefers to pause",
+      name: "a provider that pauses and keeps snapshots too, with no preference",
       hooks: { pauses: true },
-      putAway: PUT_AWAY.PAUSE,
+      putAway: undefined,
     },
   ])(
     "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for",
@@ -605,6 +605,31 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect(
+    "saved as a snapshot before its provider paused opens again from that snapshot, never resumed",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name });
+        const snapshotting = { ...sandboxes.service, putAway: Effect.succeed(PUT_AWAY.SNAPSHOT) };
+
+        yield* putAway(sandboxes, sessionId, name, snapshotting);
+        const savedAs = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
+        assert.ok(savedAs !== undefined);
+
+        const reopenedSandbox = yield* reopened(sandboxes, sessionId);
+
+        assert.deepEqual(
+          {
+            from: sandboxes.state.sandboxes.get(reopenedSandbox.name)?.from,
+            resumed: sandboxes.state.resumed,
+          },
+          { from: { snapshotId: savedAs }, resumed: [] },
+        );
+      }),
+  );
+
   it.effect("takes no snapshot while its session's claim is held, leaving the sandbox up", () =>
     Effect.gen(function* () {
       const { sessionId, name } = yield* openRecordedSandbox;
@@ -630,21 +655,6 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         { failed: false, snapshots: 0, standing: true },
       );
     }),
-  );
-
-  it.effect(
-    "on a provider that keeps snapshots and could also pause is saved and deleted, never paused",
-    () =>
-      Effect.gen(function* () {
-        const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox({ pauses: true });
-        sandboxes.stand({ name });
-
-        yield* putAway(sandboxes, sessionId, name);
-
-        assert.equal(sandboxes.state.sandboxes.has(name), false);
-        assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
-      }),
   );
 
   it.effect(

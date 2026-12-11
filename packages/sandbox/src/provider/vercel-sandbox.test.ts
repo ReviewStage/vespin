@@ -228,16 +228,26 @@ it.effect("a deployment with no OIDC context is a refused credential", () =>
   }),
 );
 
-it.effect("a create hands Vercel the ask's tags", () =>
-  Effect.gen(function* () {
-    const created = Object.assign(runningBox(), { [Symbol.asyncDispose]: () => Promise.resolve() });
-    const create = vi.spyOn(VercelSandbox, "create").mockResolvedValue(created);
-    const tags = { "vespin-session": "session-fixture", "vespin-agent": "agent-fixture" };
+it.effect(
+  "a create hands Vercel the ask's tags and makes the sandbox persistent, so it can pause",
+  () =>
+    Effect.gen(function* () {
+      const created = Object.assign(runningBox(), {
+        [Symbol.asyncDispose]: () => Promise.resolve(),
+      });
 
-    yield* (yield* vercelSandbox).create({ ...CREATE_ASK, tags });
+      const create = vi.spyOn(VercelSandbox, "create").mockResolvedValue(created);
+      const tags = { "vespin-session": "session-fixture", "vespin-agent": "agent-fixture" };
 
-    assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
-  }),
+      yield* (yield* vercelSandbox).create({ ...CREATE_ASK, tags });
+
+      const asked = create.mock.calls[0]?.[0];
+
+      assert.deepEqual(
+        { tags: asked?.tags, persistent: asked?.persistent },
+        { tags, persistent: true },
+      );
+    }),
 );
 
 function commandData(id: string) {

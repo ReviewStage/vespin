@@ -333,9 +333,9 @@ function putAwayOf(
 ): PutAway | undefined {
   if (preferred !== undefined) return preferred;
 
-  if (capabilities.snapshot) return PUT_AWAY.SNAPSHOT;
+  if (capabilities.pause) return PUT_AWAY.PAUSE;
 
-  return capabilities.pause ? PUT_AWAY.PAUSE : undefined;
+  return capabilities.snapshot ? PUT_AWAY.SNAPSHOT : undefined;
 }
 
 function isSizeUnsupported(cause: unknown): boolean {
@@ -534,6 +534,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const putAway = putAwayOf(capabilities, config.putAway);
   const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
+  const pausable = putAway === PUT_AWAY.PAUSE ? provider.instances.pause?.createOptions : undefined;
+
   const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
 
   const pollBound =
@@ -672,6 +674,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ask.lifetime ?? (capabilities.extendTimeout ? config.lifetimeCap : config.lifetime);
 
     return {
+      ...pausable,
       name: ask.label,
       ...source,
       ...(restoring && !taken.restoreEnv ? undefined : { envs: { ...ask.env } }),
