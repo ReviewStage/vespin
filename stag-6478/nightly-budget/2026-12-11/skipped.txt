@@ -1,0 +1,1 @@
+Mini not idle from 10:00 to 12:00 UTC; at the last check: booted simulators: 1, xcodebuild processes: 0 (Rig feed9361 iPhone Duo)
