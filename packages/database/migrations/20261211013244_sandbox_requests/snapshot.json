@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "f5aac626-c919-43b9-90b7-4dc61d47e370",
-  "prevIds": ["7648d379-1495-4214-b749-7b6028a4e944"],
+  "id": "7815bfb6-79d0-4706-af02-7181d88f8a97",
+  "prevIds": ["7648d379-1495-4214-b749-7b6028a4e944", "e6c976e6-94b5-4e97-bf08-5722f3c64e5c"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -21985,6 +21985,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "live_activity_refresh_due_at_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "live_activity"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "started_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"started_at\" is not null and \"refresh_due_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "live_activity_started_unarmed_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "live_activity"
