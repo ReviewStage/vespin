@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { agentBootsOf } from "@repo/database/models/agent-boot-store";
 import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
@@ -1102,11 +1102,19 @@ const queuedPullRequestWakes = (agentId: string, repository: string, pullRequest
     });
   });
 
-const botReviewCapDecision = (owned: OwnedAgent, wake: AgentWake, deliveryId: string) => {
+type BotReviewCapDecision =
+  | { readonly capped: false }
+  | { readonly capped: true; readonly sinceKey: string };
+
+const botReviewCapDecision = (
+  owned: OwnedAgent,
+  wake: AgentWake,
+  deliveryId: string,
+): Effect.Effect<BotReviewCapDecision, StoreFailure, DatabaseServices> => {
   const { pullRequest } = wake;
 
   if (wake.kind !== AGENT_WAKE.REVIEW || !isBotLogin(wake.by) || pullRequest === undefined) {
-    return Effect.succeed({ capped: false as const });
+    return Effect.succeed({ capped: false });
   }
 
   return Effect.gen(function* () {
@@ -1121,10 +1129,10 @@ const botReviewCapDecision = (owned: OwnedAgent, wake: AgentWake, deliveryId: st
     const state = botReviewWakeState([...committed, ...queued], sentLineId(deliveryId));
 
     if (state.alreadyDelivered || state.botReviewsSinceHuman < BOT_REVIEW_WAKE_CAP) {
-      return { capped: false as const };
+      return { capped: false };
     }
 
-    return { capped: true as const, sinceKey: state.sinceKey };
+    return { capped: true, sinceKey: state.sinceKey };
   });
 };
 
