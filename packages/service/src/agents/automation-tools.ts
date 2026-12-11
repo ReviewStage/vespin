@@ -716,7 +716,7 @@ const integrationRefused = Effect.fn("agents/automationIntegrationRefused")(func
   }
 
   const app = yield* SentryApp;
-  const configured = yield* Effect.result(app.settings);
+  const configured = yield* Effect.result(app.workspaceSettings(workspaceId));
 
   if (Result.isFailure(configured)) return AUTOMATION_TOOL_REFUSAL.SENTRY_UNCONFIGURED;
   const installations = yield* workspaceIntegrationInstallations(workspaceId);

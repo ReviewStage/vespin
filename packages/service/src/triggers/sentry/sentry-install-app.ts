@@ -174,7 +174,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   }
 
   const app = yield* SentryApp;
-  const settings = yield* Effect.result(app.settings);
+  const settings = yield* Effect.result(app.workspaceSettings(organizationId));
 
   if (Result.isFailure(settings)) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
   const proven = yield* Effect.result(proveInstallation(settings.success, installationId, code));
