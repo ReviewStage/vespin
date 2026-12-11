@@ -44,6 +44,7 @@ import {
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
 import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
@@ -544,6 +545,8 @@ export function agentPage(
   macs: ReadonlyMap<string, Device> = NO_MACS,
   repositories: readonly string[] = agent.repository === null ? [] : [agent.repository],
 ): AgentPage {
+  const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
+
   return {
     id: agent.id,
     taskId: agent.taskId,
@@ -556,8 +559,6 @@ export function agentPage(
     repository: agent.repository,
     repositories,
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
-    ...(agent.kind === AGENT_KIND.MANAGER && agent.instructions != null && agent.instructions !== ""
-      ? { instructions: agent.instructions }
-      : undefined),
+    ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };
 }

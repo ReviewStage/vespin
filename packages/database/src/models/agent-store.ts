@@ -37,6 +37,7 @@ import {
   type ManagerFace,
   managerFaceSchema,
 } from "@repo/features/manager-face";
+import { MANAGER_TEMPLATES, type ManagerTemplate } from "@repo/features/manager-templates";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import {
@@ -164,6 +165,7 @@ export interface Agent {
   readonly kind: AgentKind;
   readonly face?: ManagerFace | null;
   readonly managerRole?: ManagerRole | null;
+  readonly managerTemplate?: ManagerTemplate | null;
   readonly instructions?: string | null;
   readonly createdAt: Date;
   readonly machine?: AgentMachineKind;
@@ -258,6 +260,7 @@ export type NewAgent = AgentPlace & {
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
   readonly managerRole?: ManagerRole | undefined;
+  readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
 };
 
@@ -310,6 +313,7 @@ const AGENT_COLUMNS = {
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
+  managerTemplate: agentTable.managerTemplate,
   instructions: agentTable.instructions,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
@@ -371,6 +375,7 @@ export function agentLineOf(agent: Agent): AgentLine {
     automationOrigin,
     descriptionSnapshot: _descriptionSnapshot,
     prompt: _prompt,
+    managerTemplate: _managerTemplate,
     instructions: _instructions,
     ...line
   } = agent;
@@ -450,6 +455,7 @@ const AgentRowSchema = Schema.Struct({
   kind: Schema.Literals(Object.values(AGENT_KIND)),
   face: Schema.NullOr(managerFaceSchema),
   managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+  managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
   instructions: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
@@ -462,6 +468,7 @@ const {
   automationOrigin: _automationOrigin,
   descriptionSnapshot: _descriptionSnapshot,
   prompt: _prompt,
+  managerTemplate: _managerTemplate,
   instructions: _instructions,
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;
@@ -639,6 +646,7 @@ const insertAgent = SqlSchema.findOne({
     sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+    managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
     instructions: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
@@ -678,6 +686,7 @@ const insertAgent = SqlSchema.findOne({
           sandboxProvider: write.sandboxProvider,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
+          managerTemplate: write.managerTemplate,
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           instructions: write.instructions,
           idempotencyKey: write.idempotencyKey,
@@ -788,7 +797,7 @@ const updateManagerInstructionsRow = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ instructions })
+        .set({ instructions, managerTemplate: null })
         .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
     ),
@@ -2487,6 +2496,8 @@ export function createAgent(
           sandboxProvider: started.sandboxProvider ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
+          managerTemplate:
+            (started.kind === AGENT_KIND.MANAGER ? started.managerTemplate : undefined) ?? null,
           instructions:
             (started.kind === AGENT_KIND.MANAGER ? started.instructions : undefined) ?? null,
           now,

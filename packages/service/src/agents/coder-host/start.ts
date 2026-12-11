@@ -69,6 +69,7 @@ import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
 import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { ManagerTemplate } from "@repo/features/manager-templates";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
@@ -207,6 +208,7 @@ export type StartAsk = StartPlace & {
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
+  readonly managerTemplate?: ManagerTemplate | undefined;
   readonly instructions?: string | undefined;
   readonly carried?: SlackLineMetadata | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
@@ -1096,6 +1098,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     title: rules.title,
     kind: ask.kind,
     face: ask.face,
+    managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
     id: ask.id,
     idempotencyKey: ask.idempotencyKey,

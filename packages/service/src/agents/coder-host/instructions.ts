@@ -14,6 +14,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { andList } from "@repo/features/words";
@@ -514,7 +515,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       repositories,
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
-      instructions: agent.instructions,
+      instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
     },
     asksInChat(context.standing),

@@ -14,7 +14,6 @@ import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
-import { findUserName } from "./account-store.js";
 import { createAgent } from "./agent-store.js";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
@@ -24,19 +23,6 @@ const CHIEF_OF_STAFF_FACE: ManagerFace = {
   color: MANAGER_FACE_COLOR.BLUE,
   emoji: "👨‍💼",
 };
-
-const UNNAMED_MEMBER = "this member";
-
-function chiefOfStaffStarterInstructions(memberName: string): string {
-  const name = memberName.trim() === "" ? UNNAMED_MEMBER : memberName.trim();
-
-  return [
-    `You're ${name}'s Chief of Staff: their point person for getting work done.`,
-    "- Hand each request to the Manager that owns it, or start agents on it directly, and see it through.",
-    "- Set up new Managers when an area of work would benefit from an owner.",
-    `- Check in on progress and bring ${name} only what needs their call.`,
-  ].join("\n");
-}
 
 export interface ChiefOfStaffChoice {
   readonly model: string;
@@ -166,7 +152,6 @@ export function ensureChiefOfStaff(
     const { userId, workspaceId } = membership;
 
     if (Option.isSome(yield* findChiefOfStaffId(membership))) return Option.none();
-    const member = yield* findUserName(userId);
 
     const made = yield* createAgent(userId, {
       taskId: null,
@@ -176,12 +161,6 @@ export function ensureChiefOfStaff(
       kind: AGENT_KIND.MANAGER,
       face: CHIEF_OF_STAFF_FACE,
       managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
-      instructions: chiefOfStaffStarterInstructions(
-        Option.match(member, {
-          onNone: () => "",
-          onSome: ({ name }) => name,
-        }),
-      ),
       model: choice.model,
       effort: choice.effort,
       runtime: choice.runtime,

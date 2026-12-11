@@ -21,6 +21,7 @@ import {
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { ManagerTemplate } from "@repo/features/manager-templates";
 import type { SandboxProviderKey } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import {
@@ -136,6 +137,7 @@ export const agentTable = pgTable(
     saidAt: timestamptz("said_at"),
     face: jsonb("face").$type<ManagerFace>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
+    managerTemplate: text("manager_template").$type<ManagerTemplate>(),
     servesUserId: text("serves_user_id").references((): AnyPgColumn => user.id, {
       onDelete: "cascade",
     }),

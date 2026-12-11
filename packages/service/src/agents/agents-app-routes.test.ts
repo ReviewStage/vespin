@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { conversations, messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
   getTestDB,
@@ -18,6 +19,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
@@ -39,6 +41,7 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_IMAGE_TYPE, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { transcriptNowAnswerSchema } from "@repo/features/live-wire";
+import { chiefOfStaffStarterInstructions } from "@repo/features/manager-templates";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { taskStartAnswerSchema } from "@repo/features/task-wire";
 import { eq, sql } from "drizzle-orm";
@@ -598,6 +601,44 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
         assert.equal(instructed, "Triage billing bugs first.");
         assert.equal(cleared, undefined);
+      }),
+  );
+
+  it.effect(
+    "reading an uncustomized Chief of Staff returns live starter instructions, while saving custom or blank instructions overrides it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* messagedAgent(fakeAgentSessions(), { running: false });
+
+        const chiefId = Option.getOrThrow(
+          yield* ensureChiefOfStaff(
+            { userId: owner, workspaceId: task.workspaceId },
+            {
+              model: "anthropic/claude-opus-5.5",
+              effort: "medium",
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+            },
+          ),
+        );
+
+        const read = Effect.map(
+          ask(request(AGENT, owner, { id: chiefId })),
+          (answer) =>
+            readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).agent.instructions,
+        );
+
+        const write = (instructions: string) =>
+          ask(request(AGENT, owner, { method: "PATCH", id: chiefId, body: { instructions } }));
+
+        const live = yield* read;
+        assert.equal(live, chiefOfStaffStarterInstructions("Test User"));
+
+        yield* write("Prioritize production incidents.");
+        assert.equal(yield* read, "Prioritize production incidents.");
+
+        yield* write("");
+        assert.equal(yield* read, undefined);
       }),
   );
 });
