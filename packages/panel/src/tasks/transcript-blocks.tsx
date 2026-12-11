@@ -226,12 +226,7 @@ import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
-import {
-  isMessageLink,
-  LINKED_PREVIEW,
-  MessageLinkCard,
-  useLinkedPreview,
-} from "./message-link-card.js";
+import { isMessageLink, MessageLinkCard } from "./message-link-card.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
@@ -324,12 +319,6 @@ const LONE_LINK_ELEMENT = {
 const MESSAGE_CARD_ELEMENT = {
   TAG: "app-message-card",
   TARGET: "to",
-  LONE: "lone",
-} as const;
-
-const MESSAGE_LINK_ELEMENT = {
-  TAG: "app-message-link",
-  TARGET: MENTION_ELEMENT.TARGET,
 } as const;
 
 const MAX_MESSAGE_CARDS = 3;
@@ -345,8 +334,7 @@ const MENTION_TAGS = {
   [PICTURE_ELEMENT.TAG]: [PICTURE_ELEMENT.ADDRESS, PICTURE_ELEMENT.WORDS, PICTURE_ELEMENT.CAPTION],
   [LONE_LINK_ELEMENT.TAG]: [LONE_LINK_ELEMENT.TARGET, LONE_LINK_ELEMENT.WORDS],
   [PICTURE_ROW_ELEMENT.TAG]: [],
-  [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET, MESSAGE_CARD_ELEMENT.LONE],
-  [MESSAGE_LINK_ELEMENT.TAG]: [MESSAGE_LINK_ELEMENT.TARGET],
+  [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET],
 };
 
 interface WordsNode {
@@ -584,19 +572,9 @@ function messageCard(target: string): MarkdownNode {
   };
 }
 
-function markMessageLink(link: MessageLinkNode): void {
-  link.node.data = {
-    hName: MESSAGE_LINK_ELEMENT.TAG,
-    hProperties: { [MESSAGE_LINK_ELEMENT.TARGET]: link.target },
-  };
-}
-
 const MESSAGE_CARD_CONTAINERS: ReadonlySet<string> = new Set(["list", "listItem", "blockquote"]);
 
-const RAW_MESSAGE_ELEMENT = new RegExp(
-  `<\\/?(?:${MESSAGE_CARD_ELEMENT.TAG}|${MESSAGE_LINK_ELEMENT.TAG})\\b`,
-  "i",
-);
+const RAW_MESSAGE_ELEMENT = new RegExp(`<\\/?${MESSAGE_CARD_ELEMENT.TAG}\\b`, "i");
 
 interface CardBudget {
   left: number;
@@ -619,24 +597,6 @@ function paragraphCarded(
   const found = messageLinksIn(block, definitions);
   const targets = [...new Set(found.map((link) => link.target))].slice(0, budget.left);
   budget.left -= targets.length;
-
-  for (const link of found) if (targets.includes(link.target)) markMessageLink(link);
-  const said = (block.children ?? []).filter((child) => !blank(child));
-  const [lone] = targets;
-
-  if (
-    targets.length === 1 &&
-    lone !== undefined &&
-    said.length === 1 &&
-    said[0] === found[0]?.node
-  ) {
-    block.data = {
-      hName: MESSAGE_CARD_ELEMENT.TAG,
-      hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: lone, [MESSAGE_CARD_ELEMENT.LONE]: "true" },
-    };
-
-    return [block];
-  }
 
   return [block, ...targets.map(messageCard)];
 }
@@ -849,40 +809,13 @@ function quotedWords(text: string): ReactNode {
   );
 }
 
-function MessageCardElement({
-  node,
-  children,
-}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
+function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
   const inside = useContext(InsideMessageCard);
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
-  const lone = node?.properties[MESSAGE_CARD_ELEMENT.LONE] === "true";
-  const refused = lone ? <p>{children}</p> : null;
 
-  if (inside) return refused;
+  if (inside) return null;
 
-  return (
-    <MessageLinkCard
-      target={target}
-      refused={refused}
-      drawing={{
-        face: authorFace,
-        words: quotedWords,
-      }}
-    />
-  );
-}
-
-function MessageLinkElement({
-  node,
-  children,
-}: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
-  const inside = useContext(InsideMessageCard);
-  const target = String(node?.properties[MESSAGE_LINK_ELEMENT.TARGET] ?? "");
-  const read = useLinkedPreview(target);
-
-  if (!inside && read.state !== LINKED_PREVIEW.REFUSED) return null;
-
-  return <MentionElement node={node}>{children}</MentionElement>;
+  return <MessageLinkCard target={target} drawing={{ face: authorFace, words: quotedWords }} />;
 }
 
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
@@ -972,7 +905,6 @@ const TRANSCRIPT_COMPONENTS: MarkdownComponents = {
   [LONE_LINK_ELEMENT.TAG]: LoneLinkElement,
   [PICTURE_ROW_ELEMENT.TAG]: PictureRowElement,
   [MESSAGE_CARD_ELEMENT.TAG]: MessageCardElement,
-  [MESSAGE_LINK_ELEMENT.TAG]: MessageLinkElement,
   img: () => null,
 };
 

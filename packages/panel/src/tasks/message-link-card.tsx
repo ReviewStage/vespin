@@ -15,7 +15,7 @@ const MESSAGE_SOURCE_WORDS = {
   THREAD: (thread: string) => `Thread: ${thread}`,
 } as const;
 
-export const LINKED_PREVIEW = {
+const LINKED_PREVIEW = {
   READING: "reading",
   SHOWN: "shown",
   REFUSED: "refused",
@@ -71,7 +71,7 @@ const messagePreviewQuery = (linked: LinkedMessage) =>
     retry: false,
   });
 
-export function useLinkedPreview(target: string): LinkedPreview {
+function useLinkedPreview(target: string): LinkedPreview {
   const linked = linkedMessageOf(target);
 
   const { data, isPending } = useQuery({
@@ -97,18 +97,16 @@ function sourceLine(preview: MessagePreview): string {
 export function MessageLinkCard({
   target,
   drawing,
-  refused,
 }: {
   target: string;
   drawing: MessageCardDrawing;
-  refused: ReactNode;
 }): ReactNode {
   const openLink = useOpenLink();
   const read = useLinkedPreview(target);
 
   if (read.state === LINKED_PREVIEW.READING) return <MessageQuoteCardSkeleton />;
 
-  if (read.state === LINKED_PREVIEW.REFUSED) return refused;
+  if (read.state === LINKED_PREVIEW.REFUSED) return null;
   const { linked, preview } = read;
 
   return (
