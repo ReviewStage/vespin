@@ -1877,7 +1877,7 @@ function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReade
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
       sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
-      unreadCarried ? unreadFor(userId) : undefined,
+      unreadCarried ? sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})` : undefined,
     ) ?? sql`true`
   );
 }

@@ -205,13 +205,15 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
   );
 
   it.effect(
-    "carry a recent client's unread item live and page its read one older past three days",
+    "carry a recent client's unread item that waits on it live and page the rest older past three days",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
         const owner = yield* openUser;
+        const teammate = yield* openUser;
         const now = yield* Clock.currentTimeMillis;
-        const { agent } = yield* openAgent(owner);
+        const { agent, workspaceId } = yield* openAgent(owner);
+        yield* joinWorkspace(workspaceId, teammate);
         const [read, unread] = yield* postAll(agent, ["read", "unread"]);
         assert.ok(read !== undefined && unread !== undefined);
         yield* settleAt([read, unread], new Date(now - INBOX_RECENT.WINDOW_MILLIS - DAY));
@@ -227,23 +229,28 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION - 1),
         };
 
-        const pages = (build: Readonly<Record<string, string>>) =>
+        const pages = (build: Readonly<Record<string, string>>, reader = owner) =>
           Effect.gen(function* () {
             const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-              yield* askRead(INBOX_ITEMS_READ.path, owner, build),
+              yield* askRead(INBOX_ITEMS_READ.path, reader, build),
             );
 
             const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
-              yield* askRead(INBOX_OLDER_READ.path, owner, build),
+              yield* askRead(INBOX_OLDER_READ.path, reader, build),
             );
 
             return {
               live: idsOf(live.queries.stamps).toSorted(),
-              older: idsOf(older.queries.stamps),
+              older: idsOf(older.queries.stamps).toSorted(),
             };
           });
 
         assert.deepEqual(yield* pages(recent), { live: [unread], older: [read] });
+        assert.deepEqual(
+          yield* pages(recent, teammate),
+          { live: [], older: [read, unread].toSorted() },
+          "an item unread by one it does not wait on is paged older",
+        );
         assert.deepEqual(
           yield* pages(released),
           { live: [read, unread].toSorted(), older: [] },
