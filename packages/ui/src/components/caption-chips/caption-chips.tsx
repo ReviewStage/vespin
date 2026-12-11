@@ -99,7 +99,7 @@ export function CaptionChipsLine({
       <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
         {glyph}
       </GlyphSlot>
-      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
+      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap *:my-0 *:h-caption-leading">
         {subject}
         {follows === undefined ? null : (
           <>
