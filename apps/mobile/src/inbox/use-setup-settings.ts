@@ -6,7 +6,11 @@ import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { settingPlaceOf } from "@repo/settings/setting-tiers";
-import { SETTINGS_VIEW } from "@repo/settings/settings-views";
+import {
+  SETTINGS_VIEW,
+  type SettingsView,
+  TOUCH_PREFERENCE_FIELDS,
+} from "@repo/settings/settings-views";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
@@ -17,6 +21,14 @@ import { SETTINGS_ROUTE } from "../settings-button.js";
 import { phonePage } from "../settings-pages.js";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
+
+const PHONE_PREFERENCES: ReadonlySet<string> = new Set(
+  Object.values(TOUCH_PREFERENCE_FIELDS).flat(),
+);
+
+function drawnOnPhone(page: SettingsView, key: string): boolean {
+  return page !== SETTINGS_VIEW.PREFERENCES || PHONE_PREFERENCES.has(key);
+}
 
 export function useSetupSettings(
   connectionOf: (provider: IntegrationProvider) => string | undefined,
@@ -42,7 +54,7 @@ export function useSetupSettings(
           : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
       }
 
-      const page = phonePage(link.page);
+      const page = drawnOnPhone(link.page, key) ? phonePage(link.page) : undefined;
 
       if (page !== undefined) return () => router.push(page.route, { withAnchor: true });
 
