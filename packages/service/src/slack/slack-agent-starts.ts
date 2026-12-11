@@ -739,7 +739,7 @@ function messageAt(addressed: SlackAddressed): string {
 }
 
 function managerReplyPlace(chatRoot: string): string {
-  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. Post one short status reply there as you take the work on, and keep it current with \`${AGENT_TOOL.EDIT_CHAT}\` as the work moves, rather than staying silent until it is done.`;
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there. For longer work, post one short \`${AGENT_TOOL.SEND_TO_USER}\` line there as you take it on and leave it as sent, then post the result as a new \`${AGENT_TOOL.SEND_TO_USER}\` reply once done.`;
 }
 
 function earlierInThread(
