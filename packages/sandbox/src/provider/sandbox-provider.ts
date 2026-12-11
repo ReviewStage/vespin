@@ -4,8 +4,9 @@ import { vercel } from "@computesdk/vercel";
 import { Sandbox } from "@insforge/instabox-sdk";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Drive, DriveAPIError } from "@vercel/sandbox";
-import { Config, Duration, Effect } from "effect";
+import { Config, Duration, Effect, Option, Schema } from "effect";
 import { onInstance } from "../native-commands.js";
+import { providerFetch } from "../provider-requests.js";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_STOP_AFTER, SANDBOX_UNEXTENDED_LIFETIME } from "../sandbox.js";
 import {
@@ -177,12 +178,46 @@ function instaboxHostId(machineId: string): string {
     : machineId;
 }
 
+const INSTABOX_STATE_PATHS = new Set(["/v1/machines", "/v1/machines/{id}"]);
+
+const INSTABOX_OPERATIONS_PATH = "/v1/operations/";
+
+const InstaboxStateSchema = Schema.Struct({
+  state: Schema.optional(Schema.String),
+  phase: Schema.optional(Schema.String),
+  type: Schema.optional(Schema.String),
+});
+
+const decodeInstaboxState = Schema.decodeUnknownOption(InstaboxStateSchema);
+
+function instaboxStateAttributes({ body }: { readonly body: unknown }) {
+  const read = decodeInstaboxState(body);
+
+  if (Option.isNone(read)) return {};
+  const { state, phase, type } = read.value;
+
+  return {
+    ...(state === undefined ? undefined : { "instabox.state": state }),
+    ...(phase === undefined ? undefined : { "instabox.phase": phase }),
+    ...(type === undefined ? undefined : { "instabox.type": type }),
+  };
+}
+
+const instaboxFetch = providerFetch((input, init) => globalThis.fetch(input, init), {
+  readsBody: (path) => INSTABOX_STATE_PATHS.has(path) || path.startsWith(INSTABOX_OPERATIONS_PATH),
+  attributesOf: instaboxStateAttributes,
+});
+
 function instaboxForPlan(plan: InstaboxPlan) {
   const idlePause = INSTABOX_IDLE_PAUSE[plan];
 
-  if (idlePause === undefined) return instabox({ vault: false });
+  if (idlePause === undefined) return instabox({ vault: false, fetch: instaboxFetch });
 
-  return instabox({ vault: false, autoSuspendMs: Duration.toMillis(idlePause) });
+  return instabox({
+    vault: false,
+    autoSuspendMs: Duration.toMillis(idlePause),
+    fetch: instaboxFetch,
+  });
 }
 
 const INSTABOX_SANDBOX_ENTRY: Omit<SandboxProviderEntry, "open" | "callBound"> = {

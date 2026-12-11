@@ -1,8 +1,8 @@
 diff --git a/dist/index.d.mts b/dist/index.d.mts
-index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a34852b5c01b 100644
+index 0576dd344b12898c5c859a66c0429e46a3966289..e068e6bb9c400ba5137b914986a9215421f92b7e 100644
 --- a/dist/index.d.mts
 +++ b/dist/index.d.mts
-@@ -7,13 +7,17 @@ interface InstaboxConfig {
+@@ -7,13 +7,19 @@ interface InstaboxConfig {
      apiKey?: string;
      /** API base URL - if not provided, will fallback to INSTABOX_API_URL, then https://api.instabox.sh */
      apiUrl?: string;
@@ -10,6 +10,8 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
 +    vault?: boolean;
 +    /** Idle time after which the server pauses every machine this provider creates (see `SandboxOpts.autoSuspendMs`); `keepAwake` wins. */
 +    autoSuspendMs?: number;
++    /** The fetch every request to the InstaBox API is sent with (see `SandboxOpts.fetch`). */
++    fetch?: typeof fetch;
  }
  type InstaboxSandbox = Sandbox;
  declare const INSTABOX_SIZES: Readonly<Record<string, {
@@ -22,10 +24,10 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
  declare function infoStatus(state: string): InstanceInfo['status'];
  declare const instabox: (config: InstaboxConfig & computesdk.ProcessRuntimeOptions) => computesdk.Provider<Sandbox, any, any, computesdk.Volume> & {
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a34852b5c01b 100644
+index 0576dd344b12898c5c859a66c0429e46a3966289..e068e6bb9c400ba5137b914986a9215421f92b7e 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -7,13 +7,17 @@ interface InstaboxConfig {
+@@ -7,13 +7,19 @@ interface InstaboxConfig {
      apiKey?: string;
      /** API base URL - if not provided, will fallback to INSTABOX_API_URL, then https://api.instabox.sh */
      apiUrl?: string;
@@ -33,6 +35,8 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
 +    vault?: boolean;
 +    /** Idle time after which the server pauses every machine this provider creates (see `SandboxOpts.autoSuspendMs`); `keepAwake` wins. */
 +    autoSuspendMs?: number;
++    /** The fetch every request to the InstaBox API is sent with (see `SandboxOpts.fetch`). */
++    fetch?: typeof fetch;
  }
  type InstaboxSandbox = Sandbox;
  declare const INSTABOX_SIZES: Readonly<Record<string, {
@@ -45,9 +49,18 @@ index 0576dd344b12898c5c859a66c0429e46a3966289..38a414e006a73b83f11966937476a348
  declare function infoStatus(state: string): InstanceInfo['status'];
  declare const instabox: (config: InstaboxConfig & computesdk.ProcessRuntimeOptions) => computesdk.Provider<Sandbox, any, any, computesdk.Volume> & {
 diff --git a/dist/index.js b/dist/index.js
-index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..cff0383e1aabc6c38c9c73fc2205e02abf33952a 100644
+index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..006c4ae99d9917be7453491f112453c0463182b7 100644
 --- a/dist/index.js
 +++ b/dist/index.js
+@@ -47,7 +47,7 @@ function connection(config) {
+     );
+   }
+   const apiUrl = config.apiUrl || env?.INSTABOX_API_URL || void 0;
+-  return { apiKey, ...apiUrl ? { apiUrl } : {} };
++  return { apiKey, ...apiUrl ? { apiUrl } : {}, ...config.fetch ? { fetch: config.fetch } : {} };
+ }
+ var isNotFound = (error) => error instanceof import_instabox_sdk.InstaboxError && error.code === "not_found";
+ function createOptions(options = {}) {
 @@ -57,9 +57,16 @@ function createOptions(options = {}) {
    if (options.envs) opts.envs = options.envs;
    if (typeof options.vcpus === "number") opts.vcpus = options.vcpus;
@@ -75,9 +88,18 @@ index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..cff0383e1aabc6c38c9c73fc2205e02a
          return { instance: sandbox, instanceId: sandbox.sandboxId };
        },
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 9a517bfa221ec97c97f774050a46d892c7acf40e..ec5732ea8a4da83dbb8b602bba46da9acf2ae792 100644
+index 9a517bfa221ec97c97f774050a46d892c7acf40e..3910b1788119900135da91cef9ddaf08aebaf04b 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
+@@ -19,7 +19,7 @@ function connection(config) {
+     );
+   }
+   const apiUrl = config.apiUrl || env?.INSTABOX_API_URL || void 0;
+-  return { apiKey, ...apiUrl ? { apiUrl } : {} };
++  return { apiKey, ...apiUrl ? { apiUrl } : {}, ...config.fetch ? { fetch: config.fetch } : {} };
+ }
+ var isNotFound = (error) => error instanceof InstaboxError && error.code === "not_found";
+ function createOptions(options = {}) {
 @@ -29,9 +29,16 @@ function createOptions(options = {}) {
    if (options.envs) opts.envs = options.envs;
    if (typeof options.vcpus === "number") opts.vcpus = options.vcpus;

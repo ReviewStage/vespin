@@ -33,6 +33,7 @@ import {
   type NativeCommands,
   type NativeProcess,
 } from "./native-commands.js";
+import { providerRequestsTraced } from "./provider-requests.js";
 import {
   type ProviderRefusal,
   REFUSAL,
@@ -195,6 +196,18 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.ACTIVITY]: "web/sandboxActivity",
   [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
 } as const satisfies Record<SandboxCall, string>;
+
+const REQUESTS_TRACED: ReadonlySet<SandboxCall> = new Set([
+  SANDBOX_CALL.CREATE,
+  SANDBOX_CALL.GET_OR_CREATE,
+  SANDBOX_CALL.GET,
+  SANDBOX_CALL.DELETE,
+  SANDBOX_CALL.SNAPSHOT,
+  SANDBOX_CALL.PAUSE,
+  SANDBOX_CALL.RESUME,
+]);
+
+const REQUESTS_UNTRACED = Effect.succeed(<A>(run: () => Promise<A>) => run());
 
 class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
@@ -548,21 +561,25 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     run: (signal: AbortSignal) => Promise<A>,
   ): Effect.Effect<A, Refused> =>
     heldToBound(
-      Effect.tryPromise({
-        try: run,
-        catch: (cause) =>
-          cause instanceof Refused
-            ? cause
-            : cause instanceof CommandGone
-              ? gone(call, cause.detail)
-              : isSizeUnsupported(cause)
-                ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-                : new Refused({
-                    call,
-                    refusal: config.classify(cause),
-                    detail: causeDetail(cause),
-                  }),
-      }),
+      Effect.flatMap(
+        REQUESTS_TRACED.has(call) ? providerRequestsTraced : REQUESTS_UNTRACED,
+        (traced) =>
+          Effect.tryPromise({
+            try: (signal) => traced(() => run(signal)),
+            catch: (cause) =>
+              cause instanceof Refused
+                ? cause
+                : cause instanceof CommandGone
+                  ? gone(call, cause.detail)
+                  : isSizeUnsupported(cause)
+                    ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
+                    : new Refused({
+                        call,
+                        refusal: config.classify(cause),
+                        detail: causeDetail(cause),
+                      }),
+          }),
+      ),
     ).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]), Effect.retry(WAITED_OUT_RETRY));
 
   const instanceOf = (call: SandboxCall, name: string) =>
