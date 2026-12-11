@@ -79,7 +79,7 @@ export const HANDOVER_REFUSAL = {
     [KEY_REFUSAL.MISSING]: "Not run: no credential for the agent's model provider is saved.",
     [KEY_REFUSAL.UNREADABLE]: CODER_REFUSAL.ACCOUNT_KEY_UNREADABLE,
     [KEY_REFUSAL.GATEWAY_UNREACHED]:
-      "Not run: your API key for the agent's model goes through a gateway this agent can't use. A cloud agent needs a gateway at a public https address on the default port, and an agent on a Mac needs its host updated; update the Mac's host, or change the key's gateway in Settings.",
+      "Not run: your API key for the agent's model goes through a gateway this agent can't use. A cloud agent, or one in a VM on a host, needs a gateway at a public https address on the default port, and an agent on a Mac needs its host updated; update the Mac's host, or change the key's gateway in Settings.",
   },
   RUNTIME: {
     [RUNTIME_REFUSAL.NOT_HERE]: "Not run: the agent cannot be reached from here yet.",

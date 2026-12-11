@@ -112,6 +112,7 @@ import { providedSandboxLayer } from "../machine/sandbox-providers.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
+  KEY_REFUSAL,
   RUNTIME_REFUSAL,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
@@ -168,6 +169,7 @@ const RELAY_INSTALLATION: InstallationFixture = {
 const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
 const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
 const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
+const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -393,17 +395,46 @@ const ON_A_HOST_VM = (deviceId: string) => ({
   sandboxProvider: SANDBOX_PROVIDER.HOST,
 });
 
+const saveGatewayKey = (
+  userId: string,
+  gateway: { readonly url: string; readonly token: string },
+  add: boolean,
+) =>
+  Effect.gen(function* () {
+    const ring = parseKeyRing(Redacted.make(RING));
+    assert.ok(Result.isSuccess(ring));
+
+    const owner = {
+      userId,
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+
+    return yield* saveProviderKey(
+      userId,
+      owner.provider,
+      owner.kind,
+      sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
+      "…oken",
+      null,
+      new Date(0),
+      null,
+      { baseUrl: gateway.url, add },
+    );
+  });
+
 const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
   installation = RELAY_INSTALLATION,
   onHostVm = false,
+  pays: (userId: string) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
       db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
     );
-    yield* savePlan(userId);
+    yield* pays(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const deviceId = randomUUID();
@@ -1625,6 +1656,52 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             assert.ok(!said.includes(secret), said);
           }
         }
+      }),
+  );
+
+  it.effect(
+    "a host VM agent is handed its key's public https gateway token itself in its sealed launch, never a gateway only the member's network reaches, and with no other key is refused as unreached",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const onLan = { url: "http://192.168.1.20:8317", token: "lan-gateway-token" };
+        const onInternet = { url: "https://gateway.example.test", token: "public-gateway-token" };
+
+        const launchedOnVm = (gateways: readonly (typeof onLan)[]) =>
+          Effect.gen(function* () {
+            const api = runnerSandboxApi();
+
+            const host = yield* repositoryAgent(api, RELAY_THROUGH_A_GATEWAY, true, (userId) =>
+              Effect.forEach(gateways, (gateway, at) => saveGatewayKey(userId, gateway, at > 0)),
+            );
+
+            const sent = yield* host.onHost(
+              deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Go.")),
+            );
+
+            if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
+
+            const runner = host.mac.seen
+              .map(requestOf)
+              .findLast((request) => request.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+
+            assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+            assert.deepEqual(api.policies, []);
+
+            return {
+              handed: [
+                runner.args.env[GATEWAY_ENV.ANTHROPIC_BASE_URL],
+                runner.args.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
+              ],
+            };
+          });
+
+        assert.deepEqual(yield* launchedOnVm([onLan, onInternet]), {
+          handed: [onInternet.url, onInternet.token],
+        });
+        assert.deepEqual(yield* launchedOnVm([onLan]), {
+          refused: KEY_REFUSAL.GATEWAY_UNREACHED,
+        });
       }),
   );
 

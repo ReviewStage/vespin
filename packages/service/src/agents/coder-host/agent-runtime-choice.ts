@@ -67,7 +67,6 @@ import type * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountKeyEnvironment,
   agentApiKeyOf,
-  GATEWAY_UNREACHED,
   KEY_REACH,
   type KeyReach,
   keyEnvironmentOn,
@@ -230,9 +229,7 @@ const apiKeyOnHostVm = Effect.fnUntraced(function* (
 > {
   const key = yield* agentApiKeyOf(userId, provider, environment, KEY_REACH.CLOUD, undefined);
 
-  if (key === undefined || key === GATEWAY_UNREACHED) {
-    return yield* Effect.fail(new AgentCredentialMissing({ provider }));
-  }
+  if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
 
   if (key === PROVIDER_KEY_UNREADABLE) return yield* Effect.fail(new AgentApiKeyUnreadable());
 });
