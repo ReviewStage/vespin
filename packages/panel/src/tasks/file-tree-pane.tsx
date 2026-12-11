@@ -14,10 +14,12 @@ import {
   ResizeEdge,
   type ResizeEdgeHandle,
   SearchField,
+  Skeleton,
+  SkeletonRegion,
   SpinnerRegion,
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TREE_LOAD_FAILED, useSideBundles } from "../bundle-loader.js";
 import { unreadShown } from "../failure-report.js";
 import {
@@ -137,6 +139,16 @@ function TreeSearch({
       onClear={() => onQuery("")}
       onEscape={answerEscape}
     />
+  );
+}
+
+function TreeSearchBar(props: Parameters<typeof TreeSearch>[0]): React.JSX.Element {
+  return (
+    <search className="file-tree-search flex items-center gap-control-gap border-b border-border px-item-gap py-tight-gap">
+      <Fill>
+        <TreeSearch {...props} />
+      </Fill>
+    </search>
   );
 }
 
@@ -269,17 +281,13 @@ function FileTreeBody({
         field.current?.select();
       }}
     >
-      <search className="file-tree-search flex items-center gap-control-gap border-b border-border px-item-gap py-tight-gap">
-        <Fill>
-          <TreeSearch
-            field={field}
-            query={query}
-            scope={scope}
-            floating={floating}
-            onQuery={setQuery}
-          />
-        </Fill>
-      </search>
+      <TreeSearchBar
+        field={field}
+        query={query}
+        scope={scope}
+        floating={floating}
+        onQuery={setQuery}
+      />
       <FileTreeStage
         module={module}
         missed={loaded.isError}
@@ -292,23 +300,28 @@ function FileTreeBody({
   );
 }
 
-export function FileTreePane({
+interface FileTreeFrameProps {
+  label?: string | undefined;
+  over?: PaneOver | undefined;
+  narrow?: boolean | undefined;
+  pane?: React.Ref<HTMLElement> | undefined;
+  width?: number | undefined;
+  edge?: ResizeEdgeHandle | undefined;
+}
+
+function FileTreeFrame({
   label = "Files",
   over,
   narrow = false,
   pane,
   width,
   edge,
-  ...tree
-}: FileTreeBodyProps & {
-  label?: string;
-  over?: PaneOver | undefined;
-  narrow?: boolean;
-  pane?: React.Ref<HTMLElement> | undefined;
-  width?: number | undefined;
-  edge?: ResizeEdgeHandle | undefined;
+  field,
+  body,
+}: FileTreeFrameProps & {
+  field: React.RefObject<HTMLInputElement | null>;
+  body: (floating: boolean) => ReactNode;
 }): React.JSX.Element {
-  const field = useRef<HTMLInputElement>(null);
   const phone = usePhoneRoom();
 
   if (over !== undefined) {
@@ -325,7 +338,7 @@ export function FileTreePane({
           phone ? OVER_PANE_WIDTH.FULL : narrow ? OVER_PANE_WIDTH.SHEET : OVER_PANE_WIDTH.COLUMN
         }
       >
-        <FileTreeBody {...tree} field={field} floating />
+        {body(true)}
       </OverPane>
     );
   }
@@ -341,7 +354,73 @@ export function FileTreePane({
       onPin={undefined}
     >
       {edge === undefined ? null : <ResizeEdge edge={edge} />}
-      <FileTreeBody {...tree} field={field} floating={false} />
+      {body(false)}
     </PanePin>
+  );
+}
+
+export function FileTreePane({
+  label,
+  over,
+  narrow,
+  pane,
+  width,
+  edge,
+  ...tree
+}: FileTreeBodyProps & FileTreeFrameProps): React.JSX.Element {
+  const field = useRef<HTMLInputElement>(null);
+
+  return (
+    <FileTreeFrame
+      label={label}
+      over={over}
+      narrow={narrow}
+      pane={pane}
+      width={width}
+      edge={edge}
+      field={field}
+      body={(floating) => <FileTreeBody {...tree} field={field} floating={floating} />}
+    />
+  );
+}
+
+const FILE_TREE_SKELETON_ROWS = ["46%", "58%", "72%", "64%", "52%", "80%", "60%", "68%"] as const;
+
+export function FileTreePaneSkeleton({
+  rows,
+  search,
+  ...frame
+}: FileTreeFrameProps & {
+  rows: number;
+  search: { readonly query: string; readonly onQuery: (query: string) => void };
+}): React.JSX.Element {
+  const field = useRef<HTMLInputElement>(null);
+
+  return (
+    <FileTreeFrame
+      {...frame}
+      field={field}
+      body={(floating) => (
+        <Fill>
+          <TreeSearchBar
+            field={field}
+            query={search.query}
+            scope={SEARCH_SCOPE.UNREAD}
+            floating={floating}
+            onQuery={search.onQuery}
+          />
+          <SkeletonRegion label={TREE_WORDS.READING} delay>
+            <div className="file-tree-skeleton">
+              {Array.from({ length: rows }, (_, at) => (
+                <Skeleton
+                  key={at}
+                  width={FILE_TREE_SKELETON_ROWS[at % FILE_TREE_SKELETON_ROWS.length]}
+                />
+              ))}
+            </div>
+          </SkeletonRegion>
+        </Fill>
+      )}
+    />
   );
 }
