@@ -683,6 +683,7 @@ function PlaceChip({
   doors,
   read,
   drawnLabel,
+  threadRoot,
 }: {
   href: string;
   place: LinkDestination;
@@ -691,6 +692,7 @@ function PlaceChip({
   doors: MentionDoors;
   read?: ((known: KnownNames) => KnownNames) | undefined;
   drawnLabel?: ReactNode;
+  threadRoot?: string | undefined;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const held = useNamesOf(place);
@@ -712,7 +714,14 @@ function PlaceChip({
   const hasCard = entityHasCard(entityOfDestination(place), own !== undefined);
 
   const card = hasCard ? (
-    <PlaceCard place={place} workspace={workspace} name={name} glyph={glyph} fallback={own} />
+    <PlaceCard
+      place={place}
+      workspace={workspace}
+      name={name}
+      glyph={glyph}
+      fallback={own}
+      threadRoot={threadRoot}
+    />
   ) : undefined;
 
   return (
@@ -741,12 +750,14 @@ function PlaceCard({
   name,
   glyph,
   fallback,
+  threadRoot,
 }: {
   place: LinkDestination;
   workspace: string;
   name: string;
   glyph: ReactNode;
   fallback: ReactNode;
+  threadRoot?: string | undefined;
 }): ReactNode {
   const workspaceId = useWordsWorkspaceId({ taskId: placeTaskId(place), workspace });
 
@@ -758,6 +769,7 @@ function PlaceCard({
     wordsWorkspaceId: workspaceId,
     repository: undefined,
     gone: undefined,
+    threadRoot,
   });
 }
 
@@ -912,8 +924,14 @@ export function drawnLinkChip(
   label: string,
   drawnLabel: ReactNode,
   doors: MentionDoors,
+  threadRoot?: string | undefined,
 ): React.JSX.Element | undefined {
-  const chip = chipOfLink(href, label, doors, { at: undefined, after: undefined, drawnLabel });
+  const chip = chipOfLink(href, label, doors, {
+    at: undefined,
+    after: undefined,
+    drawnLabel,
+    threadRoot,
+  });
 
   return chip === undefined ? undefined : (
     <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
@@ -947,13 +965,14 @@ interface ChipDrawing {
   readonly at: MarkdownSpan | undefined;
   readonly after: ReactNode;
   readonly drawnLabel: ReactNode;
+  readonly threadRoot?: string | undefined;
 }
 
 function chipOfLink(
   href: string,
   label: string,
   doors: MentionDoors,
-  { at, after, drawnLabel }: ChipDrawing,
+  { at, after, drawnLabel, threadRoot }: ChipDrawing,
 ): React.JSX.Element | undefined {
   const bare = isBareLink(label, href);
   const placed = pageDoors(doors, href);
@@ -1034,6 +1053,7 @@ function chipOfLink(
       label={chip.name}
       doors={placed}
       drawnLabel={drawnLabel}
+      threadRoot={threadRoot}
     />
   );
 }
