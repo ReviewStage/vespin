@@ -8,6 +8,7 @@ import type { AppInboxItems } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
+  ChannelMessage,
   ChoiceBar,
   COLLECTION_STATE,
   CollectionPage,
@@ -15,7 +16,10 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  FeedCardSkeleton,
   PAGE_FRAME,
+  SKELETON_KIND,
+  Skeleton,
   STATUS_TONE,
   Toolbar,
 } from "@repo/ui";
@@ -30,6 +34,7 @@ import {
   type KeptDraft,
   type ListedDraftPlace,
 } from "../composer-drafts.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
@@ -180,6 +185,36 @@ function DraftsHead({
     <div className="flex-none">
       <Toolbar title={DRAFTS_AND_SENT_WORDS} titleReplayUnmasked />
     </div>
+  );
+}
+
+const SENT_SKELETON_CARDS = [
+  { place: "10rem", lines: ["72%", "48%"] },
+  { place: "8.5rem", lines: ["64%"] },
+  { place: "11rem", lines: ["80%", "54%"] },
+] as const;
+
+const SKELETON_NAME = "6.5rem";
+
+const SKELETON_TIME = "3.5rem";
+
+function SentListSkeleton(): React.JSX.Element {
+  return (
+    <FeedList label={WORDS.READING_SENT}>
+      {SENT_SKELETON_CARDS.map((card, at) => (
+        <FeedCardSkeleton key={at} place={card.place}>
+          <ChannelMessage
+            avatar={<Skeleton kind={SKELETON_KIND.CIRCLE} width="var(--spacing-channel-avatar)" />}
+            name={<Skeleton width={SKELETON_NAME} />}
+            at={<Skeleton width={SKELETON_TIME} />}
+          >
+            {card.lines.map((width) => (
+              <Skeleton key={width} width={width} />
+            ))}
+          </ChannelMessage>
+        </FeedCardSkeleton>
+      ))}
+    </FeedList>
   );
 }
 
@@ -340,43 +375,46 @@ export function DraftsPage({
   const listed = sent.data !== undefined && "messages" in sent.data ? sent.data.messages : [];
 
   return (
-    <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-      <PlaceSkillFiles source={skills}>
-        <CollectionPage
-          frame={PAGE_FRAME.TOOLBAR}
-          label={DRAFTS_AND_SENT_WORDS}
-          subject={workspaceId}
-          toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-          filters={
-            <ReplayUnmask>
-              <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
-            </ReplayUnmask>
-          }
-          state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
-          loadingLabel={WORDS.READING_SENT}
-          empty={
-            <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
-              {WORDS.NO_SENT_LINE}
-            </EmptyState>
-          }
-          error={
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
-              onRetry={() => void sent.refetch()}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORDS.SENT_UNREAD}
-            </ErrorState>
-          }
-        >
-          {tab === DRAFTS_TAB.DRAFTS ? (
-            <DraftsList workspaceId={workspaceId} tasks={tasks} />
-          ) : (
-            <SentList listed={listed} tasks={tasks} />
-          )}
-        </CollectionPage>
-      </PlaceSkillFiles>
-    </MemberDirectory>
+    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        <PlaceSkillFiles source={skills}>
+          <CollectionPage
+            frame={PAGE_FRAME.TOOLBAR}
+            label={DRAFTS_AND_SENT_WORDS}
+            subject={workspaceId}
+            toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
+            filters={
+              <ReplayUnmask>
+                <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
+              </ReplayUnmask>
+            }
+            state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
+            loadingLabel={WORDS.READING_SENT}
+            skeleton={<SentListSkeleton />}
+            empty={
+              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+                {WORDS.NO_SENT_LINE}
+              </EmptyState>
+            }
+            error={
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
+                onRetry={() => void sent.refetch()}
+                placement={ERROR_STATE_PLACEMENT.CENTERED}
+              >
+                {WORDS.SENT_UNREAD}
+              </ErrorState>
+            }
+          >
+            {tab === DRAFTS_TAB.DRAFTS ? (
+              <DraftsList workspaceId={workspaceId} tasks={tasks} />
+            ) : (
+              <SentList listed={listed} tasks={tasks} />
+            )}
+          </CollectionPage>
+        </PlaceSkillFiles>
+      </MemberDirectory>
+    </LinkWorkspaceProvider>
   );
 }
 

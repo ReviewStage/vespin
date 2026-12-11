@@ -7,8 +7,8 @@ import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wir
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { awaitsNod, knownAsk, readersItem } from "@repo/features/inbox-list-model";
+import { INBOX_ASK, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -57,7 +57,8 @@ import {
   type FeedWriter,
   usePersonParts,
 } from "../tasks/feed-message.js";
-import { useReader } from "../tasks/inbox-message.js";
+import { HeldControls } from "../tasks/inbox-ask-controls.js";
+import { SendingReplyWords, useReader } from "../tasks/inbox-message.js";
 import { useManagerChatReads } from "../tasks/manager-chat-reads.js";
 import { PlaceMark } from "../tasks/place-mark.js";
 import { useListedAgent } from "../tasks/use-workspace-agents.js";
@@ -387,6 +388,61 @@ function ThreadContext({
   );
 }
 
+function inboxDraftOf(draft: KeptDraft<ListedDraftPlace>): InboxDraft {
+  return {
+    choices: draft.choices,
+    values: draft.values,
+    note: draft.text,
+    attachments: inlineAttachmentsOf(draft.attachments),
+    steps: draft.steps,
+    press: draft.press,
+  };
+}
+
+function DraftPicks({
+  draft,
+  item,
+}: {
+  draft: KeptDraft<ListedDraftPlace>;
+  item: InboxItem | undefined;
+}): ReactNode {
+  const kept = item === undefined ? draft : draftOfItem(draft, item);
+
+  if (!holdsPicks(kept)) return null;
+  const asking = item === undefined ? undefined : openAskOf(inboxAskingThread(item));
+
+  if (asking !== undefined && knownAsk(asking.ask) && asking.ask.type !== INBOX_ASK.SETUP) {
+    return (
+      <div className="flex min-w-0 flex-col gap-ui-4">
+        <HeldControls ask={asking.ask} title={item?.title} draft={inboxDraftOf(kept)} />
+      </div>
+    );
+  }
+
+  const lines = [
+    ...kept.choices,
+    ...kept.values
+      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
+      .filter((line) => !line.endsWith(": ")),
+    ...((kept.steps?.length ?? 0) > 0 ? [`${kept.steps?.length} checked`] : []),
+    ...(kept.press !== undefined && kept.choices.length === 0 ? [kept.press] : []),
+  ];
+
+  if (lines.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-ui-4">
+      {lines.map((words) => (
+        <MetaReason key={words} reason={{ words, tone: STATUS_TONE.NEUTRAL }} />
+      ))}
+    </div>
+  );
+}
+
+function DraftWords({ draft }: { draft: KeptDraft<ListedDraftPlace> }): ReactNode {
+  return <SendingReplyWords text={draft.text} attachments={draft.attachments} uploading={false} />;
+}
+
 function DraftMessage({
   draft,
   item,
@@ -432,7 +488,8 @@ function DraftMessage({
         contextMenu={actions.contextMenu}
         held={actions.held}
       >
-        <span className="whitespace-pre-wrap wrap-anywhere">{draft.text}</span>
+        <DraftPicks draft={draft} item={item} />
+        <DraftWords draft={draft} />
       </ChannelMessage>
       {actions.menu}
       <ConfirmDialog open confirm={deleting} question={DELETE_QUESTION} />
@@ -452,14 +509,21 @@ export function DraftCard({
   onOpenAgent: () => void;
 }): React.JSX.Element {
   const { place } = draft;
-  const { name } = useAgentPlace(place.agentId, null);
-  const thread = place.kind === DRAFT_PLACE.AGENT ? place.thread : undefined;
+  const { agent, name } = useAgentPlace(place.agentId, null);
   const reply = place.kind === DRAFT_PLACE.INBOX;
+  const chatRoot = reply && item !== undefined ? managerAskMessage(item, agent?.kind) : undefined;
+  const thread = place.kind === DRAFT_PLACE.AGENT ? place.thread : chatRoot;
+
+  const title = reply
+    ? (item?.title ?? WORDS.REPLY)
+    : thread === undefined
+      ? undefined
+      : WORDS.THREAD;
 
   return (
     <FeedCard
       place={name}
-      title={reply ? WORDS.REPLY : thread === undefined ? undefined : WORDS.THREAD}
+      title={title}
       glyph={<PlaceGlyph agentId={place.agentId} name={name} />}
       onOpenPlace={onOpenAgent}
       onPress={onEdit}
@@ -501,6 +565,7 @@ export function SentCard({
       title={titled ?? (threaded ? WORDS.THREAD : undefined)}
       glyph={<PlaceGlyph agentId={sent.agentId} name={name} />}
       onOpenPlace={onOpenAgent}
+      onPress={onOpen}
     >
       <ChannelMessage
         avatar={me.avatar}
@@ -514,7 +579,7 @@ export function SentCard({
         {sent.text === "" ? (
           <MetaReason reason={{ words: WORDS.NO_WORDS, tone: STATUS_TONE.NEUTRAL }} />
         ) : (
-          <span className="whitespace-pre-wrap wrap-anywhere">{sent.text}</span>
+          <SendingReplyWords text={sent.text} attachments={[]} uploading={false} />
         )}
       </ChannelMessage>
       {actions.menu}

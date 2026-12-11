@@ -20,6 +20,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import {
   WORKSPACE_ROLE,
@@ -256,6 +257,9 @@ function SeedDrafts({
 
 async function mountDrafts(
   entries: readonly { readonly place: DraftPlace; readonly draft: Partial<Draft> }[],
+  options: {
+    readonly sentList?: () => Promise<{ readonly messages: readonly SentRow[] }>;
+  } = {},
 ) {
   const acts: AnyAct[] = [];
   const openedLinks: ReadLink[] = [];
@@ -314,6 +318,7 @@ async function mountDrafts(
 
       return Promise.resolve({ agent: WORKER });
     },
+    ...(options.sentList === undefined ? undefined : { [ACT_KIND.SENT_LIST]: options.sentList }),
   });
 
   const tasks = tasksControl({
@@ -367,11 +372,10 @@ async function mountDrafts(
 
   await act(async () => {
     for (const message of container.querySelectorAll<HTMLElement>(".ui-channel-message")) {
-      message.dispatchEvent(new Event("pointerenter", { bubbles: true }));
-      message.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+      message.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await new Promise((resolve) => setTimeout(resolve, 80));
   });
 
   return { container, acts, openedLinks, openedAgents, revealedMessages };
@@ -461,8 +465,8 @@ test("clicking the draft row itself runs the same Edit action without catching n
     },
   ]);
 
-  const draftWords = [...container.querySelectorAll<HTMLElement>("span")].find(
-    (span) => span.textContent === "Follow up in thread",
+  const draftWords = [...container.querySelectorAll<HTMLElement>("p")].find(
+    (paragraph) => paragraph.textContent === "Follow up in thread",
   );
 
   expect(draftWords).toBeDefined();
@@ -603,4 +607,106 @@ test("Send on an incomplete required ask form falls back to opening the draft", 
       thread: true,
     },
   ]);
+});
+
+test("draft with staged ask picks or attachments renders them and hides empty drafts", async () => {
+  const attachment = {
+    name: "notes.txt",
+    mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
+    data: "aGVsbG8=",
+  } as const;
+
+  const { container } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_DECIDE_ITEM.id,
+      },
+      draft: { text: "", choices: ["Ship tonight"], revision: 2 },
+    },
+    {
+      place: { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: MANAGER_ID, thread: CHAT_ROOT_ID },
+      draft: { text: "", attachments: [attachment] },
+    },
+    {
+      place: { kind: DRAFT_PLACE.AGENT, taskId: TASK_ID, agentId: WORKER_ID },
+      draft: { text: "   " },
+    },
+  ]);
+
+  expect(container.querySelectorAll(".ui-feed-card")).toHaveLength(2);
+  expect(container.textContent).toContain("Ship tonight");
+  expect(container.textContent).toContain("notes.txt");
+});
+
+test("DraftCard shows the real inbox item title and renders markdown instead of raw text", async () => {
+  const { container } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_ASK_ITEM.id,
+      },
+      draft: { text: "Ship **0.25.0** tonight" },
+    },
+  ]);
+
+  expect(container.textContent).toContain(MANAGER_ASK_ITEM.title);
+  expect(container.querySelector("strong")?.textContent).toBe("0.25.0");
+});
+
+test("SentCard renders markdown and clicking a non-threaded sent card opens it", async () => {
+  const sentRow: SentRow = {
+    id: "sent-1",
+    place: SENT_PLACE.TRANSCRIPT,
+    agentId: WORKER_ID,
+    agentTitle: "Worker",
+    taskId: TASK_ID,
+    taskName: null,
+    threadRoot: null,
+    chatId: null,
+    itemId: null,
+    itemTitle: null,
+    text: "Deployed **v0.25.0** cleanly",
+    sentAt: 1_700_000_000_000,
+  };
+
+  const { container, openedLinks } = await mountDrafts([], {
+    sentList: () => Promise.resolve({ messages: [sentRow] }),
+  });
+
+  await act(async () => {
+    buttonByLabel(container, "Sent").click();
+    await settleQueries();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+
+  const bold = container.querySelector("strong");
+  expect(bold?.textContent).toBe("v0.25.0");
+
+  act(() => bold?.click());
+  expect(openedLinks).toHaveLength(1);
+  expect(openedLinks[0]?.place).toEqual({
+    kind: LINK_DESTINATION.MESSAGE,
+    taskId: TASK_ID,
+    agentId: WORKER_ID,
+    messageId: "sent-1",
+  });
+});
+
+test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", async () => {
+  const { container } = await mountDrafts([], {
+    sentList: () => new Promise(() => {}),
+  });
+
+  await act(async () => {
+    buttonByLabel(container, "Sent").click();
+  });
+
+  expect(container.querySelector(".ui-collection-page-skeleton")).toBeNull();
+  expect(container.querySelector(".ui-feed-card")).not.toBeNull();
+  expect(container.querySelector(".ui-channel-message")).not.toBeNull();
 });
