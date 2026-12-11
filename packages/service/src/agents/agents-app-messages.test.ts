@@ -547,9 +547,9 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect.each([
-    { kind: AGENT_KIND.MANAGER, paused: undefined },
-    { kind: AGENT_KIND.CODER, paused: QUEUE_PAUSE.STOPPED },
-  ])("a member's send to a stopped $kind leaves its queue paused as $paused", ({ kind, paused }) =>
+    { kind: AGENT_KIND.MANAGER, lifts: true, paused: undefined },
+    { kind: AGENT_KIND.CODER, lifts: false, paused: QUEUE_PAUSE.STOPPED },
+  ])("a member's send to a stopped $kind lifts its queue's pause: $lifts", ({ kind, paused }) =>
     Effect.gen(function* () {
       const agentSessions = fakeAgentSessions();
       const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
