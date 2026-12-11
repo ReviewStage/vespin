@@ -79,6 +79,7 @@ function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors):
 }
 
 const SHOWN_BEFORE_MORE = 3;
+const SHOW_LESS_WORDS = "Show less";
 
 function everyUnder(thing: MadeThing): readonly MadeThing[] {
   return underOf(thing).flatMap((each) => [each, ...everyUnder(each)]);
@@ -106,14 +107,14 @@ function MadeChips({
   const [open, setOpen] = useState(false);
   const hidden = every.length - SHOWN_BEFORE_MORE;
 
-  if (open || hidden <= 1) return chipsOf(every, stepOf, doors);
+  if (hidden <= 1) return chipsOf(every, stepOf, doors);
 
   return (
     <>
-      {chipsOf(every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
+      {chipsOf(open ? every : every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        <TextButton aria-expanded={false} onClick={() => setOpen(true)}>
-          <ReplayUnmask>{`+${hidden} more`}</ReplayUnmask>
+        <TextButton aria-expanded={open} onClick={() => setOpen(!open)}>
+          <ReplayUnmask>{open ? SHOW_LESS_WORDS : `+${hidden} more`}</ReplayUnmask>
         </TextButton>
       </Text>
     </>
