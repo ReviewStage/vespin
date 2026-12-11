@@ -197,7 +197,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     before: string | undefined,
   ) =>
     Effect.map(read(before), (landed) => {
-      if (landed === undefined) return landed;
+      if (landed === undefined || holding !== held) return undefined;
       held.holders = holdersWith(held.holders, landed.holders);
       const answered = new Set(landed.items.map((item) => item.id));
       held.unverified = held.unverified.filter((item) => !answered.has(item.id));

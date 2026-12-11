@@ -2268,6 +2268,53 @@ function olderTold(told: WireValue | undefined) {
   };
 }
 
+function olderTitles(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return (Array.isArray(items) ? items : []).map((item) =>
+    isRecord(item) ? item.title : undefined,
+  );
+}
+
+it.effect(
+  "an older page read for a workspace the feed has since left draws nothing over the pages read after it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+
+      const answered = yield* Deferred.make<void>();
+
+      harness.answerOlder(
+        undefined,
+        olderPage([{ ...RENAME_ITEM, title: "Rename the flag, as it stood" }]),
+        Deferred.await(answered),
+      );
+
+      const left = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" }),
+      );
+
+      yield* settled;
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM]));
+
+      const shown = yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-personal" }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(left);
+      yield* Fiber.join(shown);
+
+      assert.deepEqual(olderTitles(harness.olderItems().at(-1)), [RENAME_ITEM.title]);
+    }),
+);
+
 function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
