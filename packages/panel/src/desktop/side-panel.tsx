@@ -2228,6 +2228,9 @@ function TabContent({
             agentId={drawn.desktop.agentId}
             agentName={drawn.owner.name}
             shown={shown}
+            memberName={(userId) =>
+              directory.members?.find((member) => member.userId === userId)?.name
+            }
           />
         );
       }

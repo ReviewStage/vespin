@@ -6,7 +6,13 @@ import {
   renewBrowserTabTakeover,
   takeOverBrowserTab,
 } from "@repo/database/models/agent-browser-tabs";
-import { readVisibleAgent, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
+import {
+  handBackDesktop,
+  readVisibleDesktop,
+  renewDesktopTakeover,
+  takeOverDesktop,
+} from "@repo/database/models/agent-desktop-drivers";
+import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { standingSessionsNamed } from "@repo/database/models/recorded-session";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox } from "@repo/sandbox";
@@ -61,6 +67,7 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
       renew: (tabId, userId, heldUntil, now) =>
         run(renewBrowserTabTakeover(tabId, userId, heldUntil, now)),
       handBack: (tabId, userId) => run(handBackBrowserTab(tabId, userId)),
+      letGo: () => Effect.void,
       counted: (userId, agentId, tool) =>
         run(
           recordServerEventIn(
@@ -97,8 +104,13 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
     return {
       tab,
       desktop: desktopLiveDependencies(tab, {
-        readAgent: (userId, agentId) => run(readVisibleAgent(userId, agentId)),
+        readDesktop: (userId, agentId) => run(readVisibleDesktop(userId, agentId)),
         connect: (sessionId) => connectDesktopLive(sandbox, pty, image, desktop, sessionId),
+        takeOver: (conversationId, userId, heldUntil, now) =>
+          run(takeOverDesktop(conversationId, userId, heldUntil, now)),
+        renew: (conversationId, userId, heldUntil, now) =>
+          run(renewDesktopTakeover(conversationId, userId, heldUntil, now)),
+        handBack: (conversationId, userId) => run(handBackDesktop(conversationId, userId)),
       }),
     };
   });

@@ -14,6 +14,8 @@ export * from "./agent-boot.js";
 
 export * from "./agent-browser-tab.js";
 
+export * from "./agent-desktop-driver.js";
+
 export * from "./agent-follower.js";
 
 export * from "./agent-message-reaction.js";

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { desktopDriverOf } from "@repo/database/models/agent-desktop-drivers";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -30,7 +31,7 @@ import {
 import { mp4Dimensions, webmDimensions } from "@repo/features/video-signature";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type KeptPictureNote, keepPictureNote } from "../storage/attachment-keeps.js";
 import { reserveAttachmentUpload, withAttachmentUploads } from "../storage/attachment-uploads.js";
@@ -321,6 +322,13 @@ const COMPUTER_TOOL_REFUSAL = {
     "pixels of the app's last get_app_state screenshot.",
   NO_WINDOW: "list_apps lists the desktop's windows by id, class, and title.",
   AGAIN: "The call may be made again.",
+  DRIVEN:
+    "Not run: a member is driving your sandbox's desktop from its Desktop tab. Wait until " +
+    "they hand it back, then call again, or ask them what they need. list_apps and " +
+    "stop_recording still run.",
+  UNCHECKED:
+    "Not run: whether a member is driving your sandbox's desktop could not be read. " +
+    "The call may be made again.",
 } as const;
 
 export const COMPUTER_TOOL = {
@@ -974,6 +982,24 @@ function desktopNotRun(failure: DesktopFailure): MachineCommandAnswer {
   );
 }
 
+const LEAVES_THE_DESKTOP_ALONE: ReadonlySet<MacComputerAction["op"]> = new Set([
+  COMPUTER_ACTION.LIST_APPS,
+  COMPUTER_ACTION.STOP_RECORDING,
+]);
+
+function memberDriving(
+  conversationId: string,
+): Effect.Effect<string | undefined, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    const driver = yield* desktopDriverOf(conversationId, yield* DateTime.nowAsDate);
+
+    return Option.isSome(driver) ? COMPUTER_TOOL_REFUSAL.DRIVEN : undefined;
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => COMPUTER_TOOL_REFUSAL.UNCHECKED),
+  );
+}
+
 function runDesktopComputer(
   transcript: ConversationTarget,
   sessionId: string,
@@ -989,6 +1015,12 @@ function runDesktopComputer(
 
   return Effect.gen(function* () {
     const desktop = yield* SandboxDesktop;
+
+    if (!LEAVES_THE_DESKTOP_ALONE.has(action.op)) {
+      const driven = yield* memberDriving(transcript.conversationId);
+
+      if (driven !== undefined) return machineCommandNotRun(driven);
+    }
 
     if (action.op === COMPUTER_ACTION.LIST_APPS) return yield* desktopApps(desktop, sessionId);
 
