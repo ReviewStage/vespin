@@ -19,9 +19,7 @@ function sweepRequest(
 }
 
 interface Recorded {
-  republished: number[];
   keptUp: number[];
-  resumed: number[];
   heldPushes: number[];
   liveActivities: number[];
   awayHosts: number[];
@@ -32,9 +30,7 @@ interface Recorded {
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
-    republished: [],
     keptUp: [],
-    resumed: [],
     heldPushes: [],
     liveActivities: [],
     awayHosts: [],
@@ -47,21 +43,9 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     request: sweepRequest(),
     cronSecret: CRON_SECRET,
     monitor: { run: (sweep) => sweep },
-    republishTurns: (now) =>
-      Effect.sync(() => {
-        recorded.republished.push(now);
-
-        return 0;
-      }),
     keepSandboxesUp: (now) =>
       Effect.sync(() => {
         recorded.keptUp.push(now);
-
-        return 0;
-      }),
-    resumeWaitedTurns: (now) =>
-      Effect.sync(() => {
-        recorded.resumed.push(now);
 
         return 0;
       }),
@@ -123,9 +107,7 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.equal(answer.status, 503);
     assert.equal(answer.body.error, HOSTED_API_ERROR.UNAVAILABLE);
     assert.deepEqual(recorded, {
-      republished: [],
       keptUp: [],
-      resumed: [],
       heldPushes: [],
       liveActivities: [],
       awayHosts: [],
@@ -147,9 +129,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.equal(wrongAnswer.body.error, HOSTED_API_ERROR.INVALID_TOKEN);
     assert.equal(missingAnswer.status, 401);
     assert.deepEqual(wrong.recorded, {
-      republished: [],
       keptUp: [],
-      resumed: [],
       heldPushes: [],
       liveActivities: [],
       awayHosts: [],
@@ -158,9 +138,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       quietTasks: [],
     });
     assert.deepEqual(missing.recorded, {
-      republished: [],
       keptUp: [],
-      resumed: [],
       heldPushes: [],
       liveActivities: [],
       awayHosts: [],

@@ -719,6 +719,10 @@ const agentMessageAnswerViewSchema = answerView(messagesContract.send);
 
 export type AgentMessageAnswerView = typeof agentMessageAnswerViewSchema.Type;
 
+export const attachmentUploadAnswerViewSchema = answerView(messagesContract.attachmentUpload);
+
+export type AttachmentUploadAnswerView = typeof attachmentUploadAnswerViewSchema.Type;
+
 export const agentChatSendAnswerViewSchema = answerView(messagesContract.chatSend);
 
 export type AgentChatSendAnswerView = typeof agentChatSendAnswerViewSchema.Type;

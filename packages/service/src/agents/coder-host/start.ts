@@ -58,6 +58,8 @@ import {
   type AgentStartFrom,
   type AgentStartRequest,
   type AgentSummary,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
@@ -129,6 +131,7 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
+import { handedFilesOf } from "../uploaded-files.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -211,7 +214,7 @@ export type StartAsk = StartPlace & {
 
 export type KeptFiles = (
   target: ConversationTarget,
-) => Effect.Effect<readonly HandedFile[], never, DatabaseServices>;
+) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
 
 export interface StartReach {
   readonly repository: string;
@@ -1068,7 +1071,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       const kept =
         ask.keptFiles === undefined
           ? []
-          : yield* ask.keptFiles({ userId: agent.userId, conversationId: agent.conversationId });
+          : yield* ask
+              .keptFiles({ userId: agent.userId, conversationId: agent.conversationId })
+              .pipe(
+                Effect.tapError((refusal) =>
+                  discardedAt(
+                    userId,
+                    agent,
+                    `a Start's attached files could not be kept: ${refusal.error}`,
+                    refusal.error,
+                    { failure: SERVER_AGENT_START_FAILURE.FIRST_LINE, startedBy: starterOf(ask) },
+                  ),
+                ),
+              );
 
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
@@ -1219,6 +1234,12 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { note } = request;
   const choice = yield* requestedChoice(request);
+  const files = request.attachments ?? [];
+  const uploads = files.some(isUploadedAttachment);
+
+  const keptFiles: KeptFiles | undefined = uploads
+    ? (target) => handedFilesOf(userId, target, files)
+    : undefined;
 
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     ...whereOf(where),
@@ -1226,7 +1247,11 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     idempotencyKey: request.idempotencyKey,
     choice,
     prompt: request.prompt,
-    attachments: request.attachments,
+    attachments:
+      request.attachments === undefined || uploads
+        ? undefined
+        : inlineAttachmentsOf(request.attachments),
+    keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
     note: note === "" ? undefined : note,

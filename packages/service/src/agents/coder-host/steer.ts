@@ -30,7 +30,7 @@ import {
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { readTaskDescription } from "@repo/database/models/task-store";
-import { releaseWaitedTurns, type WaitedTurn } from "@repo/database/models/turn-state";
+import type { WaitedTurn } from "@repo/database/models/turn-state";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -69,7 +69,6 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
@@ -100,7 +99,7 @@ import {
   routedSessions,
 } from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
-import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
+import { TURN_PUBLISH, turnPublished } from "./turn-delivery.js";
 
 export interface SteerLine {
   readonly text: string;
@@ -801,33 +800,14 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   return true;
 });
 
-const WAITED_TURNS = { RESUME_LIMIT: 100 } as const;
-
-export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurns")(function* (
-  now: number,
-  late?: LateCatches,
-) {
-  const released = yield* releaseWaitedTurns(new Date(now), WAITED_TURNS.RESUME_LIMIT);
-  late?.add(
-    lateAmong(
-      released.map((turn) => turn.waitedUntil.getTime()),
-      yield* Clock.currentTimeMillis,
-    ),
-  );
-  yield* handWaitedTurnsOn(released);
-
-  return released.length;
-});
-
 export const handWaitedTurnsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   released: readonly WaitedTurn[],
 ) {
-  const queue = yield* TurnQueue;
   yield* Effect.forEach(
     released,
     (turn) =>
       turn.status === TURN_STATUS.QUEUED
-        ? queue.publish(turn, TURN_PUBLISH.UNKEYED)
+        ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
         : afterResponse(
             "a waited turn's retry",
             turnRetried(turn).pipe(

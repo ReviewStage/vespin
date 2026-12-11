@@ -28,6 +28,8 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { openTaskThreadOwners } from "../inbox/inbox-store.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { archiveAskedStatus } from "./archive-settle.js";
 
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
@@ -203,9 +205,22 @@ export const taskChangeWritten = (
 export const taskChangeSettled = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   userId: string,
-  { task, archived, statusMoved }: TaskChanged,
+  { task, archived, statusMoved, reassigned }: TaskChanged,
 ) {
   yield* archivedWithTaskLetGo(reach, archived);
+
+  if (reassigned !== undefined) {
+    const owners = yield* openTaskThreadOwners(task.id).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a reassigned task's thread owners were not read: ${failure._tag}`),
+          [],
+        ),
+      ),
+    );
+
+    yield* refreshLiveActivitiesAfterResponse([reassigned.from, reassigned.to, ...owners]);
+  }
 
   if (statusMoved && isTaskSettled(task.status)) {
     yield* recordServerEvent(

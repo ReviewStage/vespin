@@ -1,5 +1,5 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
-import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
+import { agentAttachmentTypeOf, type MessageAttachment } from "@repo/features/agent-wire";
 import {
   addressedToOf,
   type InboxItem,
@@ -54,20 +54,27 @@ export interface ThreadRows<Ask extends OlderAsk> {
 
 type OlderAsk = OlderAskNamed & { readonly before: number };
 
-export function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
-  const files = row.attachments.flatMap((file) => {
+export function sentAttachments(row: PooledMessage): readonly MessageAttachment[] | undefined {
+  const uploads = (row.uploads ?? []).values();
+
+  const files = row.attachments.flatMap((file): MessageAttachment[] => {
     if (!("url" in file)) return [];
     const at = file.url.indexOf(BASE64_MARK);
 
-    return at < 0
-      ? []
-      : [
-          {
-            name: file.name,
-            mediaType: agentAttachmentTypeOf(file.mediaType),
-            data: file.url.slice(at + BASE64_MARK.length),
-          },
-        ];
+    if (at >= 0) {
+      return [
+        {
+          name: file.name,
+          mediaType: agentAttachmentTypeOf(file.mediaType),
+          data: file.url.slice(at + BASE64_MARK.length),
+        },
+      ];
+    }
+
+    if (file.url !== "") return [];
+    const uploaded = uploads.next();
+
+    return uploaded.done === true ? [] : [uploaded.value];
   });
 
   return files.length === 0 ? undefined : files;

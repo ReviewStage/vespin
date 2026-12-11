@@ -52,6 +52,7 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable, pathUuid } from "../http/http
 import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import {
   acknowledgeInboxItem,
   askOfAlias,
@@ -770,6 +771,7 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse([userId]);
 
   return { id: itemId, ...marked };
 });
