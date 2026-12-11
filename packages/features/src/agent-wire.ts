@@ -1228,6 +1228,15 @@ export const listedAgentSchema = EffectSchema.Struct({
 
 export type ListedAgent = typeof listedAgentSchema.Type;
 
+export function agentWorksForPerson(
+  agent: Pick<ListedAgent, "worksFor" | "startedBy">,
+  userId: string,
+): boolean {
+  return agent.worksFor === undefined
+    ? agent.startedBy?.userId === userId
+    : agent.worksFor.includes(userId);
+}
+
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
     automationId,

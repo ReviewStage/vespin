@@ -16,6 +16,8 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
 export const MANAGER_THREADS_PAGE = 50;
 
+export const MANAGER_THREADS_CLAIMS = { API_VERSION: 22, LOADED: "1", UNSERVED: "" } as const;
+
 export const MANAGER_THREAD_REPLIES_SHOWN = 3;
 
 const threadRowSchema = EffectSchema.Struct({
@@ -61,6 +63,7 @@ export const MANAGER_THREADS_READ = liveRead({
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREADS,
   params: {
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    claims: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.SNAPSHOT,
@@ -164,13 +167,21 @@ function messagesByThread(
   return index;
 }
 
+export function threadClaimsReader(
+  thread: Pick<ManagerThreadView, "mentionsUnread" | "remindAt">,
+): boolean {
+  return thread.mentionsUnread === true || (thread.remindAt ?? null) !== null;
+}
+
 export function managerThreadsPageOf(
   rows: typeof MANAGER_THREADS_READ.rows.Type,
 ): ManagerThreadsPageView {
   const messages = messagesByThread(rows);
   const ordered = rows.threads.toSorted((a, b) => b.latestSeq - a.latestSeq);
 
-  const threads = ordered.slice(0, MANAGER_THREADS_PAGE).flatMap((row): ManagerThreadView[] => {
+  const shown = ordered.filter((row, at) => at < MANAGER_THREADS_PAGE || threadClaimsReader(row));
+
+  const threads = shown.flatMap((row): ManagerThreadView[] => {
     const held = messages.get(row.agentId)?.get(row.rootId) ?? [];
     const [root, ...replies] = held;
 

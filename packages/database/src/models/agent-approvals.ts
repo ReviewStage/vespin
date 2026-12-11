@@ -52,6 +52,7 @@ export interface ApprovalAsked {
   readonly input: AgentPendingApproval["input"];
   readonly commandPrefix: CommandPrefix | null;
   readonly connection?: string;
+  readonly choices?: readonly string[];
   readonly at: Date;
 }
 
@@ -388,6 +389,7 @@ export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolea
         askedAt: asked.at.getTime(),
         ...(asked.commandPrefix === null ? undefined : { commandPrefix: asked.commandPrefix }),
         ...(asked.connection === undefined ? undefined : { connection: asked.connection }),
+        ...(asked.choices === undefined ? undefined : { choices: asked.choices }),
       },
       at: asked.at,
     });

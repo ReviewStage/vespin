@@ -13,6 +13,7 @@ export const DUE_CHECK_KIND = {
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
   LATER_REMINDER: "later-reminder",
+  QUIET_TASK: "quiet-task",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

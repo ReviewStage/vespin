@@ -36,12 +36,14 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
+import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
+import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
 import {
   answerInboxAsk,
   INBOX_ASK_ANSWER,
   type InboxAnswerRefusal,
   type InboxAskAnswered,
+  inboxItemWaitsOn,
   readInboxItem,
   withdrawInboxAnswer,
 } from "./inbox-store.js";
@@ -59,6 +61,27 @@ export function threadSettled(itemId: string) {
 
 export function settledForAgent(agentId: string, itemId: string) {
   return Effect.andThen(threadSettled(itemId), reconsiderRunArchive(agentId));
+}
+
+export function waiterRefreshedAround<A, E, R>(
+  itemId: string,
+  write: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | DatabaseServices> {
+  return Effect.gen(function* () {
+    const waiter = yield* inboxItemWaitsOn(itemId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`an inbox item's waiter was not read: ${failure._tag}`),
+          Option.none<string>(),
+        ),
+      ),
+    );
+
+    const written = yield* write;
+    yield* refreshItemWaitersAfterResponse(itemId, Option.getOrNull(waiter));
+
+    return written;
+  });
 }
 
 export function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadLineMetadata {
@@ -121,10 +144,10 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.ignore,
-      ),
+      waiterRefreshedAround(
+        itemId,
+        withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone),
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
   );
   yield* counted;
@@ -138,6 +161,7 @@ export interface MemberAnswer {
   readonly answers: InboxAnswers;
   readonly id?: string | undefined;
   readonly heardFrom?: HeardFrom | undefined;
+  readonly inSlack?: boolean | undefined;
   readonly refusalOf?: InboxAnswerRefusal | undefined;
 }
 
@@ -209,9 +233,15 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
 
+  const mirrored =
+    sent.inSlack !== true
+      ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
+      : Effect.void;
+
   if (asked?.type !== INBOX_ASK.SETUP && !inboxAnswerHeard(item, reply, attachments)) {
     yield* counted;
     yield* settledForAgent(item.agentId, itemId);
+    yield* mirrored;
 
     return { item, outcome, ...writtenIn };
   }
@@ -229,6 +259,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     asChat,
     heardFrom,
   );
+  yield* mirrored;
 
   return { item, outcome, ...writtenIn };
 });

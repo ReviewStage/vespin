@@ -27,6 +27,11 @@ export const SHELL_ACCESS_USAGE_DESCRIPTIONS = Object.freeze({
 export const BUNDLED_HOST_ENTITLEMENTS = Object.freeze({
   launcher: Object.freeze([]),
   node: Object.freeze(["com.apple.security.cs.allow-jit"]),
+  smolvm: Object.freeze([
+    "com.apple.security.hypervisor",
+    "com.apple.security.cs.allow-jit",
+    "com.apple.security.cs.disable-library-validation",
+  ]),
 });
 
 export const SIGNING_MODE = {

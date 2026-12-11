@@ -1266,6 +1266,8 @@ interface TaskReassigned {
 export interface TaskChanged extends TaskCommitted<Task> {
   readonly archived: readonly TaskArchivedAgent[];
   readonly statusMoved: boolean;
+  readonly managerMoved: boolean;
+  readonly workspaceMoved: boolean;
   readonly reassigned?: TaskReassigned;
 }
 
@@ -1991,6 +1993,12 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         const statusMoved = columns.status !== undefined;
         const from = locked.value.assigneeId;
 
+        const managerMoved =
+          columns.managerAgentId !== undefined &&
+          columns.managerAgentId !== locked.value.managerAgentId;
+
+        const workspaceMoved = row.organizationId !== locked.value.organizationId;
+
         const reassigned =
           columns.assigneeId === undefined || columns.assigneeId === from
             ? undefined
@@ -2003,6 +2011,8 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           ...(txid === undefined ? undefined : { txid }),
           archived,
           statusMoved,
+          managerMoved,
+          workspaceMoved,
           ...(reassigned === undefined ? undefined : { reassigned }),
         });
       }),

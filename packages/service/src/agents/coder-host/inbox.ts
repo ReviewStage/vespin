@@ -84,6 +84,7 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.js";
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
@@ -1168,8 +1169,13 @@ function postReady(
     );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { item, replaced } = posted.success;
+    const { item, replaced, waitedOn } = posted.success;
     const { taskId } = agent;
+
+    if (waitedOn !== null && waitedOn !== item.waitsOn?.userId) {
+      yield* refreshLiveActivitiesAfterResponse([waitedOn]);
+    }
+
     yield* afterResponse(
       "a thread's push",
       pushThreadPost({

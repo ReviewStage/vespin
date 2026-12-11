@@ -177,11 +177,11 @@ onFlowComplete:
 - eraseText
 - inputText: "machine"
 - scrollUntilVisible:
-    element: "Machines"
+    element: "Your machines"
     direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: search-settings-found
-- tapOn: "Machines"
+- tapOn: "Your machines"
 - extendedWaitUntil:
     visible: "Ada's MacBook Pro"
     timeout: 10000

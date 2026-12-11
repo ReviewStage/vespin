@@ -94,6 +94,7 @@ import {
   settledForAgent,
   threadLine,
   threadSettled,
+  waiterRefreshedAround,
 } from "./member-answer.js";
 
 export type InboxTitleModelOf = () => Effect.Effect<
@@ -228,10 +229,10 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (recorded.outcome === INBOX_ASK_ANSWER.TAKEN) {
     yield* Effect.tapError(write, () =>
-      withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.ignore,
-      ),
+      waiterRefreshedAround(
+        itemId,
+        withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone),
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     );
   }
 
@@ -249,6 +250,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -401,10 +403,10 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.ignore,
-      ),
+      waiterRefreshedAround(
+        itemId,
+        withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
   );
 
@@ -448,7 +450,7 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? withdrawInboxClose(userId, itemId, clientKey)
       : withdrawInboxAnswer(userId, itemId, clientKey);
 
-  const reopened = yield* hostedStoreOrUnavailable(withdrawn);
+  const reopened = yield* hostedStoreOrUnavailable(waiterRefreshedAround(itemId, withdrawn));
 
   if (Option.isNone(reopened)) {
     const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
@@ -525,6 +527,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly id?: string | undefined;
     readonly answersNothing?: boolean | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, revision, id, heardFrom } = asked;
@@ -546,6 +549,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       attachments,
       answers,
       heardFrom,
+      inSlack: asked.inSlack,
     });
   }
 
@@ -575,7 +579,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
-      ? withdrawInboxMessage(userId, itemId, clientKey)
+      ? waiterRefreshedAround(itemId, withdrawInboxMessage(userId, itemId, clientKey))
       : Effect.void;
 
   const handedOver = Effect.gen(function* () {
@@ -658,7 +662,7 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
-      ? withdrawInboxThread(userId, item.id, clientKey)
+      ? waiterRefreshedAround(item.id, withdrawInboxThread(userId, item.id, clientKey))
       : Effect.void;
 
   const handedOver = Effect.gen(function* () {

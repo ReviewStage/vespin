@@ -65,3 +65,18 @@ test("a release refuses a zip blockmap that does not map the zip beside it", asy
     `${zipPath}.sha256`,
   );
 });
+
+test("the bundled smolvm is signed with the hypervisor entitlement, and its disk data is left unsigned", () => {
+  const options = electronBuilderSignOptions(HANDED_OVER, ["AAAA111111"]);
+  const smolvm = path.join(APP_PATH, "Contents/Resources/host/smolvm");
+
+  expect(options.optionsForFile(path.join(smolvm, "smolvm-bin")).entitlements).toContain(
+    "com.apple.security.hypervisor",
+  );
+  expect(options.ignore.some((ignored) => ignored(path.join(smolvm, "agent-rootfs.tar")))).toBe(
+    true,
+  );
+  expect(options.ignore.some((ignored) => ignored(path.join(smolvm, "lib", "libkrun.dylib")))).toBe(
+    false,
+  );
+});

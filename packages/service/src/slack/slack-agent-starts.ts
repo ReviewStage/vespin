@@ -1307,6 +1307,7 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
     attachments,
     answers,
     heardFrom,
+    inSlack: true,
   }).pipe(
     Effect.as(true),
     Effect.catchIf(

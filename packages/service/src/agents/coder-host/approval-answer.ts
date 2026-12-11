@@ -6,7 +6,9 @@ import {
   releaseApprovalClaim,
 } from "@repo/database/models/agent-approvals";
 import type { Agent } from "@repo/database/models/agent-store";
+import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
 import {
+  type AgentPendingApproval,
   APPROVAL_STATUS,
   APPROVAL_STATUS_OF_ANSWER,
   type ApprovalAnswerAnswer,
@@ -25,8 +27,11 @@ import {
 import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
 
-function connectionStatusOf(status: ApprovalStatus): ApprovalStatus {
-  return status === APPROVAL_STATUS.ALLOWED_FOR_AGENT ? APPROVAL_STATUS.ALLOWED : status;
+function connectionStatusOf(ask: AgentPendingApproval, status: ApprovalStatus): ApprovalStatus {
+  if (status !== APPROVAL_STATUS.ALLOWED_FOR_AGENT || alwaysAllowOf(ask) !== ALWAYS_ALLOW.NONE)
+    return status;
+
+  return APPROVAL_STATUS.ALLOWED;
 }
 
 const refusedAsItStands = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -64,7 +69,12 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(claimed)) return yield* refusedAsItStands(userId, agent.id, approvalId);
 
   if (claimed.value.ask.connection !== undefined) {
-    return { approval: { id: claimed.value.id, status: connectionStatusOf(claimed.value.status) } };
+    return {
+      approval: {
+        id: claimed.value.id,
+        status: connectionStatusOf(claimed.value.ask, claimed.value.status),
+      },
+    };
   }
 
   const line: ApprovalLine = {

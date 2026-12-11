@@ -39,6 +39,40 @@ function launchAgentPlist() {
 `;
 }
 
+function smolvmServicePlist() {
+  const service = BUNDLED_HOST.smolvmService;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>${service.label}</string>
+	<key>BundleProgram</key>
+	<string>Contents/${service.launcherPath}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>${service.launcher.binary}</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>${APP_ID}</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>1</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+</dict>
+</plist>
+`;
+}
+
 function pnpm(...args) {
   execFileSync("pnpm", args, { cwd: appRoot, stdio: "inherit" });
 }
@@ -70,5 +104,7 @@ pnpm(
 fs.mkdirSync(path.dirname(host.plist), { recursive: true });
 
 fs.writeFileSync(host.plist, launchAgentPlist());
+
+fs.writeFileSync(host.smolvmPlist, smolvmServicePlist());
 
 process.stdout.write(`Readied the host for the bundle: ${path.dirname(host.plist)}\n`);

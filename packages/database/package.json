@@ -56,6 +56,7 @@
     "./models/slack-config-token-store": "./src/models/slack-config-token-store.js",
     "./models/slack-manager-app-store": "./src/models/slack-manager-app-store.js",
     "./models/device-agent-store": "./src/models/device-agent-store.js",
+    "./models/sandbox-request-store": "./src/models/sandbox-request-store.js",
     "./models/mac-app-icon-store": "./src/models/mac-app-icon-store.js",
     "./models/machine-command-store": "./src/models/machine-command-store.js",
     "./models/machine-command-ask-store": "./src/models/machine-command-ask-store.js",

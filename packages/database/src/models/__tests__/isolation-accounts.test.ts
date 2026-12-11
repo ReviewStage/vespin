@@ -98,6 +98,7 @@ import {
   forgetLiveActivityToken,
   LIVE_ACTIVITY_TOKEN,
   listLiveActivityPhones,
+  pullLiveActivityRefreshDue,
   readAgentManagers,
   readNextSnoozeEnd,
   recordAgentsWidgetPushed,
@@ -1173,6 +1174,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           }),
           false,
         );
+        assert.equal(yield* pullLiveActivityRefreshDue(other, new Date(1_000)), false);
         yield* recordAgentsWidgetPushed(other, before.pushDeviceId, {
           sentAt: new Date(1_000),
           sentState: "theirs",
