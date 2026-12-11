@@ -37,6 +37,7 @@ import {
 } from "./slack-bot.js";
 import {
   type ChatAsk,
+  type ChatAskPlace,
   chatAnswerBlocks,
   chatAskBlocks,
   chatAskOf,
@@ -68,6 +69,8 @@ const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
 ]);
 
 const HAS_EXTENSION = /\.[^.\s]{1,16}$/u;
+
+const NO_PLACE: ChatAskPlace = { link: undefined, workspace: undefined };
 
 export type ChatReplyAuthor =
   | {
@@ -280,13 +283,16 @@ function withSharedUnmarked(
   return [...lead, withoutMarkers(text, shared)].filter((part) => part !== "").join(" ");
 }
 
-function chatMessageLink(manager: Agent, messageId: string) {
+function chatMessagePlace(manager: Agent, messageId: string) {
   return workspaceStepOf(manager.userId, manager.organizationId).pipe(
-    Effect.map((step): string | undefined =>
-      linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId }, step),
+    Effect.map(
+      (workspace): ChatAskPlace => ({
+        workspace,
+        link: linkOf({ kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId }, workspace),
+      }),
     ),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => undefined),
+    Effect.orElseSucceed((): ChatAskPlace => NO_PLACE),
   );
 }
 
@@ -311,10 +317,12 @@ function chatReplyContent(
     const plain = direct ? text : slackControlsPlain(text);
     const mentioned = yield* withSlackMentions(bot, organizationId, plain);
 
-    const link =
+    const place =
       "manager" in author && !direct
-        ? yield* chatMessageLink(manager, author.messageId)
-        : undefined;
+        ? yield* chatMessagePlace(manager, author.messageId)
+        : NO_PLACE;
+
+    const { link } = place;
 
     const mirrored = mirroredAttachments(author);
     const mark = drawn.edited ? [slackEditedBlock()] : [];
@@ -325,7 +333,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (chatAsk) => chatAskBlocks(drawn.foreseen?.(chatAsk) ?? chatAsk, link),
+            onSome: (chatAsk) => chatAskBlocks(drawn.foreseen?.(chatAsk) ?? chatAsk, place),
           })
         : [];
 
