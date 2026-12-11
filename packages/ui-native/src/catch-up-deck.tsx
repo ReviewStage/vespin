@@ -121,11 +121,13 @@ export function CatchUpDeck({
   barRoom,
   end,
   acts,
+  testID,
   children,
 }: {
   readonly barRoom: number | undefined;
   readonly end: ReactNode;
   readonly acts: readonly CatchUpFootAct[];
+  readonly testID?: string | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -142,7 +144,7 @@ export function CatchUpDeck({
         },
       ]}
     >
-      <View style={styles.deck}>
+      <View style={styles.deck} collapsable={false} testID={testID}>
         {end}
         {children}
       </View>

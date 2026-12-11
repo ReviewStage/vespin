@@ -367,6 +367,7 @@ export function CatchUpScreen() {
           />
         }
         acts={acts}
+        testID="catch-up-deck"
       >
         {[...run.order].reverse().map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>

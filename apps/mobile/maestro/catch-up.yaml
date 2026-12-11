@@ -15,22 +15,34 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - takeScreenshot: catch-up-resting
 - tapOn: "Skip"
 - extendedWaitUntil:
-    visible: "Undo"
+    visible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
     timeout: 10000
 - assertVisible: "9 left"
 - assertVisible: ".*audit log line needs a schema change.*"
 - assertVisible: "Close"
 - takeScreenshot: catch-up-skipped
-- tapOn: "Undo"
+- tapOn:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     visible: "10 left"
     timeout: 10000
 - extendedWaitUntil:
-    notVisible: "Undo"
+    notVisible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -40,10 +52,16 @@ appId: dev.vespin.ios
     start: 85%, 45%
     end: 5%, 45%
 - extendedWaitUntil:
-    visible: "Undo"
+    visible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
     timeout: 10000
 - assertVisible: "9 left"
-- tapOn: "Undo"
+- tapOn:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     visible: "10 left"
     timeout: 10000
@@ -57,7 +75,10 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: ".*audit log line needs a schema change.*"
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - assertVisible: "Close"
 - takeScreenshot: catch-up-sent
 - swipe:
@@ -70,14 +91,20 @@ appId: dev.vespin.ios
     timeout: 5000
 - assertVisible: "9 left"
 - assertVisible: ".*audit log line needs a schema change.*"
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - takeScreenshot: catch-up-blocked
 - tapOn: "Send"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "9 left"
 - assertVisible: ".*audit log line needs a schema change.*"
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: "8 left"
@@ -91,7 +118,10 @@ appId: dev.vespin.ios
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible: "6 left"
@@ -135,12 +165,18 @@ appId: dev.vespin.ios
 - assertVisible: "2 answers sent · 8 skipped."
 - assertVisible: "Done"
 - extendedWaitUntil:
-    visible: "Undo"
+    visible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: catch-up-end
-- tapOn: "Undo"
+- tapOn:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     visible: "1 left"
     timeout: 10000
