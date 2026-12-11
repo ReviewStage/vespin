@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +38,7 @@ import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-d
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -282,25 +284,27 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent,
-              skills: agents.readSkills,
-              keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft,
-          }}
-          numbered={keys !== undefined}
-        />
-      </DraftQuestion>
+      <ComposerFocusApart>
+        <DraftQuestion pane={pane}>
+          <AskControls
+            ask={ask}
+            title={item.title}
+            doors={{
+              draft: inbox.draftOf(item),
+              disabled: false,
+              text: {
+                self: item.agentId,
+                agent,
+                skills: agents.readSkills,
+                keywords,
+                onEnter: () => sendFromPane(pane.current),
+              },
+              onDraft,
+            }}
+            numbered={keys !== undefined}
+          />
+        </DraftQuestion>
+      </ComposerFocusApart>
     );
 
   return (
@@ -459,22 +463,24 @@ export function ChatThreadBox({
     setStanding(wanted);
   });
 
-  if (moves) return null;
-
-  if (asks === undefined || asking === undefined) return chatBox;
-
   return (
-    <MovingBox at={askAt}>
-      <AskBox
-        key={asking.item.id}
-        asks={asks}
-        item={asking.item}
-        ask={asking.ask}
-        agent={agent}
-        replyScope={replyScope}
-        inThread={inThread}
-      />
-    </MovingBox>
+    <ComposerFocusCarry>
+      {moves ? null : asks === undefined || asking === undefined ? (
+        chatBox
+      ) : (
+        <MovingBox at={askAt}>
+          <AskBox
+            key={asking.item.id}
+            asks={asks}
+            item={asking.item}
+            ask={asking.ask}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={inThread}
+          />
+        </MovingBox>
+      )}
+    </ComposerFocusCarry>
   );
 }
 
@@ -523,12 +529,12 @@ function MovingBox({
     if (was.isConnected) was.focus();
   }, [at, box]);
 
-  useLayoutEffect(() => () => box.remove(), [box]);
+  useEffect(() => () => box.remove(), [box]);
 
   return (
     <>
-      {at === undefined ? <div ref={foot} className="contents" /> : null}
       {createPortal(children, box)}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
     </>
   );
 }

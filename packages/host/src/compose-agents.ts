@@ -481,6 +481,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   inboxKeeping?: () => InboxKeeping;
   inboxKeepingKnown?: Effect.Effect<void>;
   retryInboxRows?: Effect.Effect<void>;
+  accountSettingsMoved?: Effect.Effect<void>;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -996,6 +997,7 @@ export function composeAgents(
       tell: (held: AppAccountPreferences) =>
         dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
       kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
+      storedMoved: dependencies.accountSettingsMoved,
     });
 
     const holdPreferences = (userId: string) =>

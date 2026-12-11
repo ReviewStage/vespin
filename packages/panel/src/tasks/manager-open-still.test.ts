@@ -1087,7 +1087,7 @@ test("a drawn row's thread summary holds as the reader's threads land a delivery
 });
 
 test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
-  "a thread's earlier replies pressed on the %s tab open the thread beside it, on that tab",
+  "a thread's earlier replies pressed on the %s tab open in the card, on that tab",
   async (view) => {
     const root: ManagerChatLiveMessage = {
       ...said(58),
@@ -1149,8 +1149,8 @@ test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
       "the reader stays on the tab they pressed on",
     );
     assert.ok(
-      container.querySelector(".manager-thread-pane") !== null,
-      "the thread opens in the pane beside the tab",
+      container.querySelector(".manager-thread-pane") === null,
+      "the earlier replies open in the card, not in a pane beside the tab",
     );
   },
 );

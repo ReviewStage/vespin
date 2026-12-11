@@ -86,6 +86,8 @@ export * from "./host-pairing.js";
 
 export * from "./host-sandbox.js";
 
+export * from "./host-workspace-seed.js";
+
 export * from "./inbox.js";
 
 export * from "./inbox-item-read.js";

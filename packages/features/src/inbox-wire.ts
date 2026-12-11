@@ -113,6 +113,21 @@ export const INBOX_FIELD = {
   BOOLEAN: "boolean",
 } as const;
 
+export const BOOLEAN_ANSWER = {
+  YES: "Yes",
+  NO: "No",
+} as const;
+
+type BooleanAnswer = (typeof BOOLEAN_ANSWER)[keyof typeof BOOLEAN_ANSWER];
+
+export function booleanOfAnswer(answer: BooleanAnswer): boolean {
+  return answer === BOOLEAN_ANSWER.YES;
+}
+
+export function answerOfBoolean(value: boolean): BooleanAnswer {
+  return value ? BOOLEAN_ANSWER.YES : BOOLEAN_ANSWER.NO;
+}
+
 export const INBOX_STATUS = {
   OPEN: "open",
   ANSWERED: "answered",
@@ -356,7 +371,11 @@ const inboxFieldInputSchema = EffectSchema.Union([
     options: inboxFieldSchema.fields.options.schema,
     recommended: inboxFieldSchema.fields.recommended,
   }),
-  EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_FIELD.BOOLEAN), ...FIELD_INPUT_KEYS }),
+  EffectSchema.Struct({
+    type: EffectSchema.Literal(INBOX_FIELD.BOOLEAN),
+    ...FIELD_INPUT_KEYS,
+    recommended: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(BOOLEAN_ANSWER))),
+  }),
 ]);
 
 const recommendedInputSchema = EffectSchema.Union([

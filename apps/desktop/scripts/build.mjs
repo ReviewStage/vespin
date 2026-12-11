@@ -13,6 +13,7 @@ import {
   redirectOf,
 } from "@repo/panel/build-table";
 import { build } from "esbuild";
+import { appFlavorDefine, resolveAppFlavor } from "./app-flavor.mjs";
 import { writeDockIcons } from "./dock-icons.mjs";
 import { replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
 import { tailwindPlugin } from "./tailwind.mjs";
@@ -28,7 +29,7 @@ const appVersion = JSON.parse(
   await fs.readFile(path.join(appRoot, "package.json"), "utf8"),
 ).version;
 
-const sentryRelease = `Vespin@${appVersion}`;
+const sentryRelease = `${resolveAppFlavor(process.env).artifactName}@${appVersion}`;
 
 const SENTRY_PROJECT = { SENTRY_ORG: "stage-review", SENTRY_PROJECT: "vespin-desktop" };
 
@@ -271,6 +272,7 @@ await Promise.all([
       STALL_WATCH_WORKER: JSON.stringify(stallWatchWorkerText),
       PACKAGED_BUILD_COMMIT: JSON.stringify(buildCommit()),
       ...signingModeDefine(process.env),
+      ...appFlavorDefine(process.env),
     },
     sourcemap: "external",
     logLevel: "info",

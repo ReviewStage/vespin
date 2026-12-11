@@ -315,6 +315,7 @@ function CredentialMenu({
 interface PastedSecret {
   readonly pasted: string;
   readonly rejection: string | undefined;
+  readonly checking: boolean;
   readonly change: (value: string) => void;
   readonly save: () => void;
   readonly paste: (value: string) => void;
@@ -339,12 +340,33 @@ function usePastedSecret({
 
   const [pasted, setPasted] = useState("");
   const [rejection, setRejection] = useState<string | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  const drawn = useRef(true);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
+
+  useEffect(() => {
+    drawn.current = true;
+
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
+
+  const refuse = (words: string) => {
+    if (!drawn.current) {
+      refusalToast(rejectedWith(words));
+
+      return;
+    }
+
+    setChecking(false);
+    setRejection(words);
+  };
 
   const save = (value = pasted) => {
     const key = value.trim();
 
-    if (key === "") return;
+    if (checking || key === "") return;
 
     if (!fits(key)) {
       setRejection(refused(PROVIDER_KEY_REJECTION.INVALID));
@@ -353,21 +375,21 @@ function usePastedSecret({
     }
 
     setRejection(undefined);
-    setPasted("");
-    onKept();
+    setChecking(true);
     void sendProviderKeysSave(payload(key)).then(
       (answer) => {
-        if ("failure" in answer) refusalToast(rejectedWith(failed));
-        else if (answer.rejected !== undefined)
-          refusalToast(rejectedWith(refused(answer.rejected)));
+        if ("failure" in answer) refuse(failed);
+        else if (answer.rejected !== undefined) refuse(refused(answer.rejected));
+        else if (drawn.current) onKept();
       },
-      () => refusalToast(rejectedWith(failed)),
+      () => refuse(failed),
     );
   };
 
   return {
     pasted,
     rejection,
+    checking,
     change: (value) => {
       setPasted(value);
       setRejection(undefined);
@@ -519,6 +541,12 @@ function CredentialPasteSteps({
 
   useEffect(() => field.current?.focus(), []);
 
+  useEffect(() => {
+    if (secret.rejection === undefined) return;
+    field.current?.focus();
+    field.current?.select();
+  }, [secret.rejection]);
+
   return (
     <PasteSteps
       first={kind.first}
@@ -543,6 +571,7 @@ function CredentialPasteSteps({
                 autoCorrect={false}
                 spellCheck={false}
                 placeholder={WORDS.BASE_URL_EXAMPLE}
+                readOnly={secret.checking}
                 value={baseUrl}
                 onChange={(value) => {
                   setBaseUrl(value);
@@ -556,6 +585,8 @@ function CredentialPasteSteps({
         )
       }
       saved={held}
+      busy={secret.checking}
+      busyWords={WORDS.CHECKING}
       error={refusedShown(secret.rejection, FAILURE_SURFACE.AGENT_KEY_SAVE)}
       value={secret.pasted}
       onChange={secret.change}

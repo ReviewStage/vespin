@@ -56,7 +56,6 @@ private enum Feel {
   static let flickSpeed: CGFloat = 650
   static let fullTint: CGFloat = 0.88
   static let fullTintAt: CGFloat = 0.28
-  static let fullLabelAt: CGFloat = 0.12
   static let tiltFar: CGFloat = 12 * .pi / 180
   static let tiltCurve: CGFloat = 2.45
   static let pivotBelowCenter: CGFloat = 0.8
@@ -285,11 +284,14 @@ final class SideMark: UIView {
     words.font = font
     words.textColor = side.ink
     words.text = [side.title, side.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     for layer in [track, stroke] {
       layer.strokeColor = side.ink.cgColor
       layer.lineDashPattern = dashed ? Look.dash : nil
     }
     fill.fillColor = side.ink.cgColor
+    CATransaction.commit()
     glyph.image = side.glyph.flatMap { name in
       (UIImage(named: name) ?? UIImage(systemName: name))?.withRenderingMode(.alwaysTemplate)
     }
@@ -318,8 +320,11 @@ final class SideMark: UIView {
       endAngle: leading ? 3 * .pi / 2 : -5 * .pi / 2,
       clockwise: leading
     ).cgPath
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     for layer in [track, stroke] { layer.path = path }
     fill.path = UIBezierPath(ovalIn: ring.bounds).cgPath
+    CATransaction.commit()
     let glyphOrigin = (Look.ring - Look.glyph) / 2
     glyph.frame = CGRect(x: glyphOrigin, y: glyphOrigin, width: Look.glyph, height: Look.glyph)
     let wordsTop = Look.ring + Look.ringGap
@@ -713,10 +718,9 @@ final class SwipeCardView: ExpoView {
       let other = heldFull != nil && !held
       let fills = canCommit(direction) && (held || toward >= Feel.threshold)
       if fills && phase == .dragging { nowFilled = direction }
-      let tint: CGFloat = quiet || other ? 0 : held ? Feel.fullTint : min(toward / Feel.fullTintAt, 1) * Feel.fullTint
-      let label: CGFloat = quiet || other ? 0 : held ? 1 : min(toward / Feel.fullLabelAt, 1)
-      tints[direction]?.alpha = tint
-      marks[direction]?.alpha = label
+      let wash: CGFloat = quiet || other ? 0 : held ? 1 : min(toward / Feel.fullTintAt, 1)
+      tints[direction]?.alpha = wash * Feel.fullTint
+      marks[direction]?.alpha = wash
       marks[direction]?.draw(progress: held ? 1 : toward / Feel.threshold, filled: fills && !quiet)
     }
 

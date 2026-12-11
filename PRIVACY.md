@@ -392,7 +392,9 @@ type, or where you added it.
 
 While you are signed in, the Mac app and the web app record how you use
 Vespin's window, such as the screens you visit and where you click, never your
-screen or other apps. Text you type and other content that may be sensitive is
+screen or other apps. Session replays record app UI and navigation to help us
+diagnose bugs. Text you type, secrets, and your workspace content (tasks,
+messages, transcripts, code, terminal output, and connected tool data) are
 masked before a recording leaves your device. Recordings are filed under your
 account's id, name, and email, so we can find them when you ask for help and
 erase them with your account. While a maintainer is signed in as your account

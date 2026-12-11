@@ -1,7 +1,9 @@
 import { EncryptedStorageUnavailable, type TokenVault } from "@repo/host";
 import { Effect } from "effect";
 import * as SecureStore from "expo-secure-store";
+import { AppState } from "react-native";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { shareTokenModule } from "./share-token-module.js";
 
 const TOKENS_ITEM = "account-tokens";
 
@@ -22,12 +24,53 @@ function forgetRetiredItems(): void {
   }
 }
 
-export const keychainTokens: TokenVault = {
-  read: Effect.orElseSucceed(
+const forgetAppOnlyItem = Effect.ignore(
+  Effect.tryPromise(() => SecureStore.deleteItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS)),
+);
+
+const sharedRead = Effect.orElseSucceed(
+  Effect.tryPromise(() => shareTokenModule.readTokens()),
+  () => null,
+);
+
+const keptShared = (tokens: string) =>
+  Effect.orElseSucceed(
+    Effect.tryPromise(() => shareTokenModule.keepTokens(tokens)),
+    () => false,
+  );
+
+const movedFromAppOnly = Effect.gen(function* () {
+  const held = yield* Effect.orElseSucceed(
     Effect.tryPromise(() => SecureStore.getItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS)),
     () => null,
-  ).pipe(
-    Effect.map((held) => held ?? undefined),
+  );
+
+  if (held === null) return undefined;
+
+  if (yield* keptShared(held)) yield* forgetAppOnlyItem;
+
+  return held;
+});
+
+function changedElsewhere(heard: () => void): () => void {
+  const rotated = shareTokenModule.addListener("onTokensChanged", heard);
+
+  const foreground = AppState.addEventListener("change", (state) => {
+    if (state === "active") heard();
+  });
+
+  return () => {
+    rotated.remove();
+    foreground.remove();
+  };
+}
+
+export const keychainTokens: TokenVault = {
+  read: Effect.gen(function* () {
+    const shared = yield* sharedRead;
+
+    return shared ?? (yield* movedFromAppOnly);
+  }).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
         noteLaunchPhase(LAUNCH_PHASE.ACCOUNT);
@@ -36,11 +79,12 @@ export const keychainTokens: TokenVault = {
     ),
   ),
   write: (tokens) =>
-    Effect.tryPromise({
-      try: () => SecureStore.setItemAsync(TOKENS_ITEM, tokens, KEYCHAIN_OPTIONS),
-      catch: () => new EncryptedStorageUnavailable(),
-    }),
-  clear: Effect.ignore(
-    Effect.tryPromise(() => SecureStore.deleteItemAsync(TOKENS_ITEM, KEYCHAIN_OPTIONS)),
+    Effect.flatMap(keptShared(tokens), (kept) =>
+      kept ? forgetAppOnlyItem : Effect.fail(new EncryptedStorageUnavailable()),
+    ),
+  clear: Effect.andThen(
+    Effect.ignore(Effect.tryPromise(() => shareTokenModule.clearTokens())),
+    forgetAppOnlyItem,
   ),
+  changedElsewhere,
 };

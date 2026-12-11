@@ -97,11 +97,12 @@ builds a control of its own.
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
-  while a call stands, all on one row while its words fit one line; once
-  they wrap, the field stands on a full-width line of its own with that row
-  under it (Dean, Dec 3, 2026), until it is emptied, so the field keeps its
-  place in the view tree, its focus and its caret through the change, and
-  never flips back and forth at the width where its words just fit. Its +
+  while a call stands, all on one row while it rests unfocused and empty;
+  once it takes the keyboard, or holds a draft or something to send, the
+  field stands on a full-width line of its own with that row under it (Dean,
+  Dec 11, 2026, STAG-13069), so it never jumps mid-typing as its words
+  wrap, and the field keeps its place in the view tree, its focus and its
+  caret through the change. Its +
   is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
   chip hold them). A page that composes a new item, the share
@@ -582,7 +583,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   heads its card with its question (`OpenAskCard`), so an ask stands one way
   with or without its question (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, "Recommended" in the muted footnote before the check, on the
+  checks one, "Recommended" in the muted subheadline before the check, on the
   label's line, and a detail line under it across the row's whole width, its
   label and detail drawn as Markdown so a link of ours stands as its chip,
   whose press opens it and picks nothing; `AskActs`, an ask's

@@ -74,8 +74,16 @@ import {
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
-import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
+import {
+  isChatPinned,
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+} from "@repo/features/manager-chat-live";
+import {
+  cardThreadOf,
+  threadMessagesOf,
+  withThreadReplies,
+} from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
@@ -99,6 +107,7 @@ import {
   newLineHolds,
   splittingReadThrough,
 } from "@repo/features/new-line-model";
+import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -107,6 +116,7 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -125,6 +135,7 @@ import {
   IconButton,
   KEPT_SCROLL,
   type KeptPlace,
+  MoreRepliesRow,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
@@ -137,8 +148,6 @@ import {
   SkeletonRegion,
   STATUS_TONE,
   StandingMark,
-  TEXT_BUTTON_TONE,
-  TextButton,
   Tooltip,
   useChangedAround,
   useMinute,
@@ -542,15 +551,36 @@ function readEntry(
   readSeen(entry, READ_BY.HAND, acts, drafted);
 }
 
-function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): ReactNode {
+function EarlierFold({
+  count,
+  onOpen,
+  busy = false,
+  failed = false,
+}: {
+  count: number;
+  onOpen: () => void;
+  busy?: boolean | undefined;
+  failed?: boolean | undefined;
+}): ReactNode {
   if (count <= 0) return null;
 
+  if (failed) {
+    return (
+      <div className="ps-channel-text">
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.INBOX_READ)} onRetry={onOpen}>
+          {FEED_WORDS.EARLIER_NOT_READ}
+        </ErrorState>
+      </div>
+    );
+  }
+
   return (
-    <div className="ps-channel-text text-caption">
-      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={onOpen}>
-        {moreRepliesWords(count)}
-      </TextButton>
-    </div>
+    <MoreRepliesRow
+      words={moreRepliesWords(count)}
+      onOpen={onOpen}
+      busy={busy}
+      busyLabel={FEED_WORDS.READING_EARLIER}
+    />
   );
 }
 
@@ -1834,6 +1864,24 @@ export function FeedManagerThreadTab({
   );
 }
 
+function openedEarlierOf(
+  held: readonly ManagerChatLiveMessage[],
+  thread: ManagerThreadView,
+  recent: readonly ManagerThreadMessage[],
+  latest: readonly ManagerThreadMessage[],
+): readonly ManagerThreadMessage[] {
+  const drawn = new Set(latest.map((reply) => reply.id));
+  const oldest = Math.min(...recent.map((reply) => reply.seq));
+
+  return held
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
+    )
+    .toSorted((one, other) => one.seq - other.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
+}
+
 interface CardPinned {
   readonly onUnpin: () => void;
 }
@@ -1855,11 +1903,15 @@ function ManagerThreadCard({
   const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
 
-  const { chat, threadPage } = useManagerChatReads(
+  const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,
     near,
     near ? entry.thread.rootId : undefined,
   );
+
+  const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
+  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  const threadOlder = threadOnDevice ? pooledThread.older : heldThreadOlder;
 
   const read = useMemo(
     () => cardThreadOf(entry.thread, chat?.messages, threadPage, readerId),
@@ -1905,7 +1957,20 @@ function ManagerThreadCard({
       ? []
       : read.replies.filter((reply) => isChatPinned(reply) && !keptIds.has(reply.id));
 
-  const shown = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
+  const latest = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
+
+  const shown = earlierOpen
+    ? [
+        ...openedEarlierOf(
+          withThreadReplies(chat?.messages, threadMessagesOf(threadPage)),
+          read,
+          kept,
+          latest,
+        ),
+        ...latest,
+      ].toSorted((one, other) => one.seq - other.seq)
+    : latest;
+
   const shownIds = new Set(shown.map((reply) => reply.id));
 
   const thread: ManagerThreadView = {
@@ -1982,6 +2047,48 @@ function ManagerThreadCard({
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
+  const earlierFailed = threadOnDevice
+    ? pooledThread.failed
+    : threadRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
+  const earlierBefore = threadPage?.gaps?.[0]?.above ?? threadPage?.before;
+
+  const earlierAsk =
+    earlierBefore === undefined
+      ? undefined
+      : { agentId: thread.agentId, root: thread.rootId, before: earlierBefore };
+
+  const earlierOlderFailed =
+    olderAskedHere(
+      {
+        pending: threadOlder.isPending,
+        threw: threadOlder.isError,
+        answer: threadOlder.data,
+        of: threadOlder.variables,
+      },
+      earlierAsk,
+    ) === OLDER_READ.FAILED;
+
+  const readEarlier = () => {
+    if (!earlierOpen) {
+      openEarlier();
+
+      return;
+    }
+
+    if (earlierFailed) {
+      viewThread();
+
+      return;
+    }
+
+    if (earlierAsk !== undefined) threadOlder.mutate(earlierAsk);
+  };
+
+  const earlierFolded =
+    earlierOpen && threadPage !== undefined && earlierBefore === undefined ? 0 : earlier;
+
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
     (message) => message.id,
   );
@@ -2016,7 +2123,7 @@ function ManagerThreadCard({
   const cardRun = cardLines.flatMap((each) => {
     if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
     const at = replyAt.get(each.message.id);
-    const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+    const broken = (at === 0 && earlierFolded > 0) || (at !== undefined && at === newAt);
 
     return [
       ...(broken ? [RUN_BREAK] : []),
@@ -2082,7 +2189,14 @@ function ManagerThreadCard({
 
             return (
               <div key={each.message.id} className="contents">
-                {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
+                {at === 0 ? (
+                  <EarlierFold
+                    count={earlierFolded}
+                    onOpen={readEarlier}
+                    busy={earlierReading || threadOlder.isPending}
+                    failed={earlierOlderFailed}
+                  />
+                ) : null}
                 {(at !== undefined && at === newAt) ||
                 (newFrom === 0 && each.message.id === thread.root.id) ? (
                   <NewRule unread={thread.unread} />

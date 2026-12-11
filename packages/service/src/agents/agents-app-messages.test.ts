@@ -4,6 +4,11 @@ import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import {
+  agentQueueNow,
+  pauseAgentQueue,
+  queueAgentMessage,
+} from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
@@ -36,6 +41,7 @@ import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
+import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
   AGENT_BOUNDS,
   AGENT_FAILURE,
@@ -537,6 +543,28 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         agentSessions.sent.map((each) => each.message.lineId),
         [sentLineId(clientKey), sentLineId(clientKey)],
       );
+    }),
+  );
+
+  it.effect.each([
+    { kind: AGENT_KIND.MANAGER, lifts: true, paused: undefined },
+    { kind: AGENT_KIND.CODER, lifts: false, paused: QUEUE_PAUSE.STOPPED },
+  ])("a member's send to a stopped $kind lifts its queue's pause: $lifts", ({ kind, paused }) =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions();
+      const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+
+      yield* (yield* Database).update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id));
+
+      yield* queueAgentMessage(owner, agent.id, {
+        id: randomUUID(),
+        text: "Then post the notes.",
+      });
+
+      yield* pauseAgentQueue(agent.id, QUEUE_PAUSE.STOPPED);
+      yield* ask(messageAs(owner, agent.id, { text: "Draft the notes.", clientKey: randomUUID() }));
+
+      assert.equal((yield* agentQueueNow(agent.id)).paused?.because, paused);
     }),
   );
 

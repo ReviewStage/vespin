@@ -74,6 +74,182 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.61.0 — 2026-12-11
+
+### Agents on your machine run in their own VM
+
+Agents you start on your own machine now run inside a small VM of their own,
+kept away from the rest of your files and your local network. Where a machine
+can't run VMs, the agent runs in a folder as before, and Vespin says why.
+
+[#13779](https://github.com/ReviewStage/vespin/pull/13779),
+[#13780](https://github.com/ReviewStage/vespin/pull/13780),
+[#13781](https://github.com/ReviewStage/vespin/pull/13781),
+[#13782](https://github.com/ReviewStage/vespin/pull/13782),
+[#13783](https://github.com/ReviewStage/vespin/pull/13783),
+[#13785](https://github.com/ReviewStage/vespin/pull/13785),
+[#13787](https://github.com/ReviewStage/vespin/pull/13787),
+[#13794](https://github.com/ReviewStage/vespin/pull/13794),
+[#13797](https://github.com/ReviewStage/vespin/pull/13797),
+[#13807](https://github.com/ReviewStage/vespin/pull/13807),
+[#13808](https://github.com/ReviewStage/vespin/pull/13808),
+[#13810](https://github.com/ReviewStage/vespin/pull/13810),
+[#13811](https://github.com/ReviewStage/vespin/pull/13811),
+[#13847](https://github.com/ReviewStage/vespin/pull/13847),
+[#14202](https://github.com/ReviewStage/vespin/pull/14202),
+[#14206](https://github.com/ReviewStage/vespin/pull/14206),
+[#14212](https://github.com/ReviewStage/vespin/pull/14212)
+
+### Your own LLM gateway
+
+Anthropic and OpenAI API keys in Settings › Agents now take an optional custom
+base URL, so Claude Code and Codex agents can run through your own gateway or
+proxy, in the cloud and on your own machines.
+
+[#14218](https://github.com/ReviewStage/vespin/pull/14218),
+[#14219](https://github.com/ReviewStage/vespin/pull/14219),
+[#14220](https://github.com/ReviewStage/vespin/pull/14220),
+[#14230](https://github.com/ReviewStage/vespin/pull/14230)
+
+### Setup cards in chat
+
+When a Manager needs something connected or a setting changed, it now asks
+with a card right in its chat and the Inbox, which you finish there.
+Managers can also read and change your settings for you, asking first where
+it matters.
+
+[#14182](https://github.com/ReviewStage/vespin/pull/14182),
+[#14167](https://github.com/ReviewStage/vespin/pull/14167),
+[#14188](https://github.com/ReviewStage/vespin/pull/14188),
+[#14292](https://github.com/ReviewStage/vespin/pull/14292),
+[#14301](https://github.com/ReviewStage/vespin/pull/14301),
+[#14308](https://github.com/ReviewStage/vespin/pull/14308),
+[#14318](https://github.com/ReviewStage/vespin/pull/14318),
+[#14312](https://github.com/ReviewStage/vespin/pull/14312)
+
+### Improvements
+
+- The Inbox now reads like Slack's Threads view, with replies you can expand
+  ([#14110](https://github.com/ReviewStage/vespin/pull/14110),
+  [#14163](https://github.com/ReviewStage/vespin/pull/14163),
+  [#14300](https://github.com/ReviewStage/vespin/pull/14300),
+  [#14094](https://github.com/ReviewStage/vespin/pull/14094),
+  [#14119](https://github.com/ReviewStage/vespin/pull/14119),
+  [#14221](https://github.com/ReviewStage/vespin/pull/14221),
+  [#14286](https://github.com/ReviewStage/vespin/pull/14286))
+- Agents a usage limit stopped now share one Inbox card
+  ([#13919](https://github.com/ReviewStage/vespin/pull/13919))
+- Press (edited) on a message to see its earlier versions
+  ([#14108](https://github.com/ReviewStage/vespin/pull/14108),
+  [#14109](https://github.com/ReviewStage/vespin/pull/14109))
+- New Manager is now one step, and a new Manager proposes its first jobs
+  ([#14139](https://github.com/ReviewStage/vespin/pull/14139),
+  [#14135](https://github.com/ReviewStage/vespin/pull/14135),
+  [#14147](https://github.com/ReviewStage/vespin/pull/14147))
+- Managers now reply first, then do the work
+  ([#14121](https://github.com/ReviewStage/vespin/pull/14121))
+- Agents can now react to each other's messages
+  ([#13928](https://github.com/ReviewStage/vespin/pull/13928))
+- Settings › Machines lists each machine's running agents, CPU, and memory
+  ([#13744](https://github.com/ReviewStage/vespin/pull/13744),
+  [#14101](https://github.com/ReviewStage/vespin/pull/14101),
+  [#13727](https://github.com/ReviewStage/vespin/pull/13727),
+  [#13725](https://github.com/ReviewStage/vespin/pull/13725),
+  [#13751](https://github.com/ReviewStage/vespin/pull/13751),
+  [#13753](https://github.com/ReviewStage/vespin/pull/13753))
+- You can now attach videos and audio up to 100 MB
+  ([#14143](https://github.com/ReviewStage/vespin/pull/14143),
+  [#14140](https://github.com/ReviewStage/vespin/pull/14140),
+  [#14129](https://github.com/ReviewStage/vespin/pull/14129))
+- Threads now show who started them, and where, as chips
+  ([#13767](https://github.com/ReviewStage/vespin/pull/13767),
+  [#14205](https://github.com/ReviewStage/vespin/pull/14205),
+  [#14207](https://github.com/ReviewStage/vespin/pull/14207),
+  [#14305](https://github.com/ReviewStage/vespin/pull/14305))
+- A starting cloud agent now shows which step it's on
+  ([#13953](https://github.com/ReviewStage/vespin/pull/13953))
+- An agent on your Mac now names the Mac when it can't reach it
+  ([#13790](https://github.com/ReviewStage/vespin/pull/13790),
+  [#13792](https://github.com/ReviewStage/vespin/pull/13792))
+- Answering a Manager from Slack now works for asks, to-dos, and edits
+  ([#13920](https://github.com/ReviewStage/vespin/pull/13920),
+  [#14040](https://github.com/ReviewStage/vespin/pull/14040),
+  [#14146](https://github.com/ReviewStage/vespin/pull/14146),
+  [#14038](https://github.com/ReviewStage/vespin/pull/14038),
+  [#14017](https://github.com/ReviewStage/vespin/pull/14017),
+  [#13917](https://github.com/ReviewStage/vespin/pull/13917),
+  [#14127](https://github.com/ReviewStage/vespin/pull/14127),
+  [#13916](https://github.com/ReviewStage/vespin/pull/13916))
+- Slack threads now carry PDFs, videos, and audio both ways
+  ([#13922](https://github.com/ReviewStage/vespin/pull/13922),
+  [#13924](https://github.com/ReviewStage/vespin/pull/13924),
+  [#14097](https://github.com/ReviewStage/vespin/pull/14097),
+  [#14120](https://github.com/ReviewStage/vespin/pull/14120))
+- Slack-synced messages now link to their copy in Slack
+  ([#14153](https://github.com/ReviewStage/vespin/pull/14153),
+  [#14123](https://github.com/ReviewStage/vespin/pull/14123))
+- Google's confirmations now reach you as approvals, with Always allow
+  ([#14026](https://github.com/ReviewStage/vespin/pull/14026),
+  [#14193](https://github.com/ReviewStage/vespin/pull/14193))
+- GitHub setup now installs first, then lists your newest repositories
+  ([#13954](https://github.com/ReviewStage/vespin/pull/13954),
+  [#13957](https://github.com/ReviewStage/vespin/pull/13957))
+- You can now request a connection from Settings › Integrations
+  ([#14226](https://github.com/ReviewStage/vespin/pull/14226))
+- Personal Integrations are now called Connected accounts
+  ([#13927](https://github.com/ReviewStage/vespin/pull/13927))
+- Hover a message's time to see its full date
+  ([#13912](https://github.com/ReviewStage/vespin/pull/13912))
+- The Inbox and chats load faster
+  ([#14210](https://github.com/ReviewStage/vespin/pull/14210),
+  [#14231](https://github.com/ReviewStage/vespin/pull/14231),
+  [#14281](https://github.com/ReviewStage/vespin/pull/14281),
+  [#14112](https://github.com/ReviewStage/vespin/pull/14112),
+  [#14056](https://github.com/ReviewStage/vespin/pull/14056),
+  [#14007](https://github.com/ReviewStage/vespin/pull/14007))
+
+### Fixes
+
+- Fixed agents starting on a model or account that couldn't run them
+  ([#14051](https://github.com/ReviewStage/vespin/pull/14051),
+  [#14020](https://github.com/ReviewStage/vespin/pull/14020),
+  [#14028](https://github.com/ReviewStage/vespin/pull/14028),
+  [#14053](https://github.com/ReviewStage/vespin/pull/14053))
+- Fixed previews giving up while the dev server was still starting
+  ([#14132](https://github.com/ReviewStage/vespin/pull/14132),
+  [#14130](https://github.com/ReviewStage/vespin/pull/14130))
+- Fixed the view jumping when you come back to the window
+  ([#14126](https://github.com/ReviewStage/vespin/pull/14126))
+- Fixed dragging the window from places that weren't its title strip
+  ([#13931](https://github.com/ReviewStage/vespin/pull/13931))
+- Fixed the full-screen side panel showing through
+  ([#14148](https://github.com/ReviewStage/vespin/pull/14148))
+- Fixed line breaks disappearing inside quotes
+  ([#14174](https://github.com/ReviewStage/vespin/pull/14174))
+- Fixed agents showing a hard hat instead of their own face
+  ([#14025](https://github.com/ReviewStage/vespin/pull/14025))
+- Fixed the key paste card closing before the key was saved
+  ([#14289](https://github.com/ReviewStage/vespin/pull/14289))
+
+### Misc
+
+- Updated the agent icon
+  ([#14124](https://github.com/ReviewStage/vespin/pull/14124))
+- Updated error messages to plain words
+  ([#14070](https://github.com/ReviewStage/vespin/pull/14070),
+  [#14071](https://github.com/ReviewStage/vespin/pull/14071),
+  [#14068](https://github.com/ReviewStage/vespin/pull/14068),
+  [#14077](https://github.com/ReviewStage/vespin/pull/14077))
+- Updated Claude Code, Codex, and Cursor
+  ([#14064](https://github.com/ReviewStage/vespin/pull/14064),
+  [#14065](https://github.com/ReviewStage/vespin/pull/14065),
+  [#14066](https://github.com/ReviewStage/vespin/pull/14066))
+- Updated the docs
+  ([#13589](https://github.com/ReviewStage/vespin/pull/13589),
+  [#14013](https://github.com/ReviewStage/vespin/pull/14013),
+  [#14214](https://github.com/ReviewStage/vespin/pull/14214),
+  [#13925](https://github.com/ReviewStage/vespin/pull/13925))
+
 ## 0.60.1 — 2026-12-10
 
 ### Improvements

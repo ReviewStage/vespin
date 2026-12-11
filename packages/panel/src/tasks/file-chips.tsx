@@ -6,6 +6,7 @@ import {
   markedPictures,
 } from "@repo/features/file-marker";
 import { AttachmentRef } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
@@ -74,12 +75,16 @@ function WordFileChip({
 }
 
 export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }): ReactNode {
-  return pieces.map((piece, at) =>
-    Predicate.isString(piece) ? (
-      <Fragment key={at}>{piece}</Fragment>
-    ) : (
-      <WordFileChip key={at} name={piece.name} file={piece} />
-    ),
+  return (
+    <ReplayPrivate>
+      {pieces.map((piece, at) =>
+        Predicate.isString(piece) ? (
+          <Fragment key={at}>{piece}</Fragment>
+        ) : (
+          <WordFileChip key={at} name={piece.name} file={piece} />
+        ),
+      )}
+    </ReplayPrivate>
   );
 }
 
