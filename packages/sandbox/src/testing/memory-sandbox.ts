@@ -34,7 +34,6 @@ import {
   memorySessionOf,
   memorySessionOpened,
   memorySnapshotCreated,
-  memoryStateOf,
 } from "./memory-provider.js";
 
 const MEMORY_VCPUS = SANDBOX_VCPUS.TWO;
@@ -67,7 +66,6 @@ export function memorySandboxEntry(
     capabilities: capabilitiesOf(provider, commands.stdin),
     classify: memoryRefusal,
     files: memoryFileBytes,
-    stateOf: memoryStateOf,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
     vcpusOf: undefined,
@@ -163,7 +161,6 @@ export function memorySandbox(
     vcpus: MEMORY_VCPUS,
     classify: memoryRefusal,
     files: memoryFileBytes,
-    stateOf: memoryStateOf,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
     commands,

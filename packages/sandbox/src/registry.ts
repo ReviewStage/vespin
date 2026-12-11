@@ -21,7 +21,6 @@ import {
   type SandboxFileBytes,
   type SandboxSessionReader,
   type SandboxSnapshotExpiry,
-  type SandboxStateReader,
   type SandboxVcpusReader,
   type SandboxVolumeReader,
   type SnapshotCreatedReader,
@@ -82,7 +81,6 @@ export interface SandboxProviderEntry {
   readonly capabilities: SandboxCapabilities;
   readonly classify: RefusalClassifier;
   readonly files: SandboxFileBytes;
-  readonly stateOf: SandboxStateReader | undefined;
   readonly vcpusOf: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader;
   readonly snapshotCreated?: SnapshotCreatedReader;
@@ -179,7 +177,6 @@ function openedOver(
     vcpus: entry.vcpus,
     classify: entry.classify,
     files: entry.files,
-    stateOf: entry.stateOf,
     vcpusOf: entry.vcpusOf,
     sessionOf: entry.sessionOf,
     snapshotCreated: entry.snapshotCreated,

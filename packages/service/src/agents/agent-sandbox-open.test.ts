@@ -663,30 +663,6 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "one the provider put to sleep is read as running, so it is saved and deleted rather than left asleep",
-    () =>
-      Effect.gen(function* () {
-        const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox({ wakesOnUse: true });
-        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
-
-        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
-
-        assert.equal(standing?.status, SANDBOX_STATUS.RUNNING);
-        assert.ok(standing.running !== undefined);
-
-        yield* putAwaySandbox(sandboxes.service, {
-          name,
-          running: standing.running,
-          session: sessionId,
-        }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
-
-        assert.equal(sandboxes.state.sandboxes.has(name), false);
-        assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
-      }),
-  );
-
-  it.effect(
     "releases the snapshot it replaced only once the session's record names the new one",
     () =>
       Effect.gen(function* () {

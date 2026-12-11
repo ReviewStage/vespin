@@ -14,7 +14,6 @@ import { commandWords } from "../command-line.js";
 import type {
   SandboxFileBytes,
   SandboxSessionReader,
-  SandboxStateReader,
   SnapshotCreatedReader,
 } from "../compute-sandbox.js";
 import {
@@ -133,7 +132,6 @@ export interface MemorySandboxHooks {
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
   readonly machines?: number;
-  readonly wakesOnUse?: boolean;
   readonly unseen?: (name: string) => boolean;
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
@@ -246,15 +244,6 @@ const MEMORY_STATE = {
 
 type MemoryState = (typeof MEMORY_STATE)[keyof typeof MEMORY_STATE];
 
-const STATUS_OF_MEMORY_STATE = {
-  [MEMORY_STATE.PENDING]: SANDBOX_STATUS.STARTING,
-  [MEMORY_STATE.RUNNING]: SANDBOX_STATUS.RUNNING,
-  [MEMORY_STATE.SUSPENDED]: SANDBOX_STATUS.RUNNING,
-  [MEMORY_STATE.STOPPING]: SANDBOX_STATUS.STOPPING,
-  [MEMORY_STATE.STOPPED]: SANDBOX_STATUS.STOPPED,
-  [MEMORY_STATE.FAILED]: SANDBOX_STATUS.FAILED,
-} as const satisfies Record<MemoryState, SandboxStatus>;
-
 const MEMORY_STATE_OF_STATUS = {
   [SANDBOX_STATUS.STARTING]: MEMORY_STATE.PENDING,
   [SANDBOX_STATUS.RUNNING]: MEMORY_STATE.RUNNING,
@@ -262,10 +251,6 @@ const MEMORY_STATE_OF_STATUS = {
   [SANDBOX_STATUS.STOPPED]: MEMORY_STATE.STOPPED,
   [SANDBOX_STATUS.FAILED]: MEMORY_STATE.FAILED,
 } as const satisfies Record<SandboxStatus, MemoryState>;
-
-const memoryStateOfInfo = Schema.decodeUnknownOption(
-  Schema.Struct({ state: Schema.Literals(Object.values(MEMORY_STATE)) }),
-);
 
 const memorySessionOfInfo = Schema.decodeUnknownOption(Schema.Struct({ session: Schema.String }));
 
@@ -286,11 +271,6 @@ function refusal(
 function upCount(state: MemorySandboxState): number {
   return [...state.sandboxes.values()].filter((each) => UP_STATUSES.has(each.status)).length;
 }
-
-export const memoryStateOf: SandboxStateReader = (_instance, info) =>
-  Option.getOrUndefined(
-    Option.map(memoryStateOfInfo(info.metadata), ({ state }) => STATUS_OF_MEMORY_STATE[state]),
-  );
 
 export const memorySessionOf: SandboxSessionReader = (_instance, info) =>
   Option.getOrUndefined(memorySessionOfInfo(info.metadata))?.session;
@@ -471,7 +451,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   const boxFiles: MemoryFiles = {
     write: (handle, written) => {
       refused(MEMORY_CALL.WRITE, handle.name);
-      const record = wokenOf(handle);
+      const record = upOf(handle);
 
       for (const file of written) {
         state.files.push({ name: record.name, running: record.running, file });
@@ -480,7 +460,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     },
     read: (handle, path, maxBytes) => {
       refused(MEMORY_CALL.READ_FILE, handle.name);
-      const record = wokenOf(handle);
+      const record = upOf(handle);
 
       return state.files
         .findLast((each) => each.running === record.running && each.file.path === path)
@@ -599,20 +579,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     released: () => undefined,
   });
 
-  const wokenOf = (handle: MemoryHandle) => {
-    const asleep = recordOf(handle);
-
-    if (hooks.wakesOnUse === true && asleep.status === SANDBOX_STATUS.STOPPED) {
-      asleep.status = SANDBOX_STATUS.RUNNING;
-    }
-
-    return upOf(handle);
-  };
-
   const commands: NativeCommands<MemoryHandle> = {
     stdin: true,
     run: async (handle, { ask }) => {
-      const record = wokenOf(handle);
+      const record = upOf(handle);
       refused(MEMORY_CALL.RUN, record.name);
       sentOf({ ...ask, sudo: false });
       const made = commandMade(record, ask, false);
@@ -620,7 +590,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
       return processOf(made, finished(made, record));
     },
     start: async (handle, ask) => {
-      const record = wokenOf(handle);
+      const record = upOf(handle);
       refused(MEMORY_CALL.START, record.name, ask);
       sentOf(ask);
       const made = commandMade(record, ask, true);
@@ -679,7 +649,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   };
 
   const runCommand = async (handle: MemoryHandle, command: string): Promise<CommandResult> => {
-    const record = wokenOf(handle);
+    const record = upOf(handle);
     state.sent.push(command);
     const script = shellTierScriptOf(command);
 
@@ -705,7 +675,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   };
 
   const nativeStateOf = (record: MemorySandboxRecord) => {
-    if (record.status === SANDBOX_STATUS.STOPPED && hooks.wakesOnUse === true) {
+    if (record.status === SANDBOX_STATUS.STOPPED && hooks.pauses === true) {
       return MEMORY_STATE.SUSPENDED;
     }
 
@@ -837,7 +807,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
             snapshot: {
               create: async (_config, name, options) => {
                 refused(MEMORY_CALL.SNAPSHOT, name);
-                const record = wokenOf({ name });
+                const record = upOf({ name });
                 const id = `snap_${randomUUID()}`;
 
                 state.snapshots.push({

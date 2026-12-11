@@ -26,13 +26,7 @@ import {
   vercelSnapshotSourceOf,
 } from "./snapshot-progress.js";
 import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
-import {
-  instaboxStateOf,
-  sailStateOf,
-  vercelSessionOf,
-  vercelSnapshotCreated,
-  vercelStateOf,
-} from "./states.js";
+import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 import { vercelCommands } from "./vercel-commands.js";
 
@@ -128,7 +122,6 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   capabilities: VERCEL_CAPABILITIES,
   classify: vercelRefusal,
   files: vercelFileBytes,
-  stateOf: vercelStateOf,
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
@@ -156,7 +149,6 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   capabilities: SAIL_CAPABILITIES,
   classify: sailRefusal,
   files: sailFileBytes,
-  stateOf: sailStateOf,
   vcpusOf: sailVcpusOf,
   snapshotProgressOf: sailSnapshotProgressOf,
   createOptions: { tags: false, restoreEnv: false, sizes: true },
@@ -229,7 +221,6 @@ const INSTABOX_SANDBOX_ENTRY: Omit<SandboxProviderEntry, "open" | "callBound"> =
   capabilities: INSTABOX_CAPABILITIES,
   classify: instaboxRefusal,
   files: instaboxFileBytes,
-  stateOf: instaboxStateOf,
   vcpusOf: instaboxVcpusOf,
   snapshotProgressOf: instaboxSnapshotProgressOf,
   createOptions: { tags: true, restoreEnv: false, sizes: false },

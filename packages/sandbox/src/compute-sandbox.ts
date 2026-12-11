@@ -94,10 +94,6 @@ const STATUS_OF_INSTANCE = {
   error: SANDBOX_STATUS.FAILED,
 } as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
 
-const INSTANCE_FAILED = "error" satisfies InstanceInfo["status"];
-
-const INSTANCE_STOPPED = "stopped" satisfies InstanceInfo["status"];
-
 const SIZE_UNSUPPORTED: ReadonlySet<string> = new Set(["unknown", "unsupported"]);
 
 const UNKNOWN_EXIT = -1;
@@ -380,8 +376,8 @@ function gone(call: SandboxCall, detail: string): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.GONE), detail });
 }
 
-function ending(call: SandboxCall): Refused {
-  return new Refused({ call, refusal: refused(REFUSAL.ENDING) });
+function statusOf(info: InstanceInfo): SandboxStatus {
+  return STATUS_OF_INSTANCE[info.status];
 }
 
 function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
@@ -392,11 +388,6 @@ function sizeClassOf(vcpus: number): InstanceSizeClass | undefined {
 function nameOf(target: SandboxTarget): string {
   return Predicate.isString(target) ? target : target.name;
 }
-
-export type SandboxStateReader = (
-  instance: ProviderInstance,
-  info: InstanceInfo,
-) => SandboxStatus | undefined;
 
 export type SandboxVcpusReader = (
   instance: ProviderInstance,
@@ -471,7 +462,6 @@ export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
-  readonly stateOf?: SandboxStateReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
@@ -593,20 +583,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const readStatusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
-    config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status];
-
-  const pausedUnder = (info: InstanceInfo, read: SandboxStatus) =>
-    putAway === PUT_AWAY.PAUSE && info.status === INSTANCE_STOPPED && UP_STATUSES.has(read);
-
-  const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus => {
-    if (info.status === INSTANCE_FAILED) return SANDBOX_STATUS.FAILED;
-
-    const read = readStatusOf(instance, info);
-
-    return pausedUnder(info, read) ? SANDBOX_STATUS.STOPPED : read;
-  };
-
   const runningOf = (instance: ProviderInstance, info: InstanceInfo): string =>
     config.sessionOf?.(instance, info) ?? String(info.createdAt.getTime());
 
@@ -614,19 +590,19 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
         called(call, () => instance.getInfo()),
-        (info) => ({ instance, info, status: statusOf(instance, info) }),
+        (info) => ({ instance, info, status: statusOf(info) }),
       ),
     );
 
   const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
     name: instance.instanceId,
-    status: statusOf(instance, info),
+    status: statusOf(info),
     createdAt: info.createdAt.getTime(),
     vcpus: instance.sizing?.resolved.vcpus ?? config.vcpusOf?.(instance, info) ?? config.vcpus,
   });
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
-    UP_STATUSES.has(statusOf(instance, info))
+    UP_STATUSES.has(statusOf(info))
       ? { ...describedOf(instance, info), running: runningOf(instance, info) }
       : describedOf(instance, info);
 
@@ -852,10 +828,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ask.id === undefined ? Option.none() : yield* found(SANDBOX_CALL.GET_OR_CREATE, ask.id);
 
       if (Option.isSome(stands)) {
-        if (stands.value.status === SANDBOX_STATUS.STOPPING) {
-          return yield* ending(SANDBOX_CALL.GET_OR_CREATE);
-        }
-
         const up = yield* upOf(stands.value);
 
         if (Option.isSome(up)) return { sandbox: up.value, created: false };

@@ -343,9 +343,9 @@ it.effect("input for a running command reaches its stdin, never a command's argv
 
 it.effect.each([
   {
-    said: "a Vercel sandbox taking its snapshot reads as stopping, never running",
+    said: "a Vercel sandbox taking its snapshot reads as stopped, never running",
     vercel: "snapshotting",
-    status: SANDBOX_STATUS.STOPPING,
+    status: SANDBOX_STATUS.STOPPED,
   },
   {
     said: "an aborted Vercel sandbox reads as failed, never an ordinary stop",
@@ -407,17 +407,18 @@ it.effect("a command on a Vercel sandbox still starting reaches it, never refuse
   }),
 );
 
-it.effect("reopening a Vercel sandbox mid-snapshot meets it ending, never deleting it", () =>
+it.effect("reopening a Vercel sandbox mid-snapshot resumes it as itself, never deleting it", () =>
   Effect.gen(function* () {
     const box = boxOf("snapshotting");
     vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
     vi.spyOn(box, "delete").mockRejectedValue(answered(500, "internal", "try later"));
 
-    const failure = yield* Effect.flip(
-      (yield* vercelSandbox).getOrCreate({ ...CREATE_ASK, id: NAME }),
-    );
+    const reopened = yield* (yield* vercelSandbox).getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.deepEqual(failed(failure), { tag: "SandboxEnding", retryable: undefined });
+    assert.deepEqual(
+      { created: reopened.created, name: reopened.sandbox.name },
+      { created: false, name: NAME },
+    );
   }),
 );
 

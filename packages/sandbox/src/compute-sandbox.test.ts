@@ -188,22 +188,13 @@ it.effect.each([
 );
 
 it.effect.each([
-  { case: "keeps no snapshots", keepsNoSnapshots: true, reportsSuspended: false },
-  { case: "keeps snapshots too", keepsNoSnapshots: false, reportsSuspended: false },
-  {
-    case: "reads a paused sandbox as up while ComputeSDK reports it stopped",
-    keepsNoSnapshots: false,
-    reportsSuspended: true,
-  },
+  { case: "keeps no snapshots", keepsNoSnapshots: true },
+  { case: "keeps snapshots too", keepsNoSnapshots: false },
 ])(
-  "a paused sandbox on a provider that $case is resumed in place as a new session of the sandbox it was, never replaced",
-  ({ keepsNoSnapshots, reportsSuspended }) =>
+  "a paused sandbox its provider natively reports suspended, on a provider that $case, is resumed in place as a new session of the sandbox it was, never replaced",
+  ({ keepsNoSnapshots }) =>
     Effect.gen(function* () {
-      const memory = memorySandbox({
-        keepsNoSnapshots,
-        pauses: true,
-        wakesOnUse: reportsSuspended,
-      });
+      const memory = memorySandbox({ keepsNoSnapshots, pauses: true });
 
       const opened = yield* memory.service.create(CREATE_ASK);
       yield* memory.service.pause(opened);
@@ -350,8 +341,8 @@ it.effect("a sandbox made whose first read cannot be read as one is deleted", ()
     const memory = memorySandbox(
       {},
       {
-        stateOf: () => {
-          throw new Error("unreadable state");
+        sessionOf: () => {
+          throw new Error("unreadable session");
         },
       },
     );
@@ -655,27 +646,11 @@ it.effect.each([SANDBOX_IDS.OPAQUE, SANDBOX_IDS.LABELED])(
     }),
 );
 
-it.effect.each([
-  {
-    said: "one its provider reports asleep and waking on use is running, reached and kept as it stands",
-    wakesOnUse: true,
-    answered: { status: SANDBOX_STATUS.RUNNING, ran: "0", created: false, deleted: [] },
-  },
-  {
-    said: "one its provider reports stopped is found gone, and the open deletes it and creates another",
-    wakesOnUse: false,
-    answered: {
-      status: SANDBOX_STATUS.STOPPED,
-      ran: "SandboxGone",
-      created: true,
-      deleted: [NAME],
-    },
-  },
-])(
-  "a sandbox's state is what its provider reports, never probed or resumed: $said",
-  ({ wakesOnUse, answered }) =>
+it.effect(
+  "a stopped sandbox is read as its provider reports it, never probed or resumed: found gone, the open deletes it and creates another",
+  () =>
     Effect.gen(function* () {
-      const memory = memorySandbox({ wakesOnUse });
+      const memory = memorySandbox();
       memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
 
       const read = yield* memory.service.get(NAME);
@@ -697,7 +672,7 @@ it.effect.each([
           created: opened.created,
           deleted: memory.state.deleted,
         },
-        answered,
+        { status: SANDBOX_STATUS.STOPPED, ran: "SandboxGone", created: true, deleted: [NAME] },
       );
     }),
 );
@@ -857,25 +832,6 @@ it.effect("a run interrupted while its command runs stops the command", () =>
 
     assert.deepEqual(memory.state.commands[0]?.signals, ["SIGTERM"]);
   }),
-);
-
-it.effect.each([
-  { status: SANDBOX_STATUS.STARTING, answered: { opened: "reused", deleted: [] } },
-  { status: SANDBOX_STATUS.STOPPING, answered: { opened: "SandboxEnding", deleted: [] } },
-])(
-  "a reopen of a sandbox its provider reports $status is answered as it stands",
-  ({ status, answered }) =>
-    Effect.gen(function* () {
-      const memory = memorySandbox();
-      memory.stand({ name: NAME, status });
-
-      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
-        Effect.map((each) => (each.created ? "created" : "reused")),
-        Effect.catch((failure) => Effect.succeed(failure._tag)),
-      );
-
-      assert.deepEqual({ opened, deleted: memory.state.deleted }, answered);
-    }),
 );
 
 const promisesSettled = Effect.promise(() => Promise.resolve()).pipe(
