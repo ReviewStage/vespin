@@ -114,6 +114,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Option,
   Predicate,
   Redacted,
@@ -925,14 +926,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const github =
-          repositoryToken === undefined
-            ? launchGitHubCredential(target, agent)
-            : Effect.flatMap(repositoryToken, (read) =>
-                read === undefined
-                  ? launchGitHubCredential(target, agent)
-                  : Effect.succeed(repositoryCredentialOf(read)),
-              );
+        const githubMinting = yield* Effect.forkDetach(
+          Effect.exit(
+            repositoryToken === undefined
+              ? launchGitHubCredential(target, agent)
+              : Effect.flatMap(repositoryToken, (read) =>
+                  read === undefined
+                    ? launchGitHubCredential(target, agent)
+                    : Effect.succeed(repositoryCredentialOf(read)),
+                ),
+          ),
+        );
+
+        const github = Effect.flatMap(Fiber.join(githubMinting), (minted) => minted);
 
         const [launch, environment, integrations] = yield* Effect.all(
           [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
