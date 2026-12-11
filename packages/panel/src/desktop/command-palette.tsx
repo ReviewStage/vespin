@@ -1171,10 +1171,14 @@ function commandLabel(command: AppCommand, experiments: ExperimentChoices): stri
   return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
 }
 
+function placeName(command: AppCommand, label: string): string {
+  return command === APP_COMMAND.HOME ? label : label.toLowerCase();
+}
+
 function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
   const label = commandLabel(command, experiments);
 
-  return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
+  return PLACE_COMMANDS.has(command) ? `Go to ${placeName(command, label)}` : label;
 }
 
 function actionRows(
