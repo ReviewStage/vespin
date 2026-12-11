@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
   PRODUCT_EVENT,
   PRODUCT_EVENT_PROPERTY,
@@ -11,6 +11,8 @@ import {
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
   PRODUCT_PAGE_VERSION,
+  PRODUCT_PALETTE_FILTER,
+  PRODUCT_PALETTE_KIND,
   PRODUCT_PICTURE_BYTES,
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
@@ -719,4 +721,51 @@ test("a standing chip's wait to draw its change travels on a rung, with which ch
     }),
     undefined,
   );
+});
+
+test("a command palette pick carries only closed-set kind, filter, and had_query, never query text, titles, or IDs", () => {
+  const pick = {
+    [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: PRODUCT_PALETTE_KIND.AGENTS,
+    [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: PRODUCT_PALETTE_FILTER.ALL,
+    [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: true,
+  };
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        query: "secret search",
+        title: "Secret task",
+        id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
+      },
+    }),
+  ).toEqual({
+    name: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+    at: AT,
+    properties: pick,
+  });
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: "arbitrary prose",
+      },
+    }),
+  ).toBeUndefined();
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: "yes",
+      },
+    }),
+  ).toBeUndefined();
 });

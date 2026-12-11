@@ -1,4 +1,11 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  PRODUCT_PALETTE_FILTER,
+  PRODUCT_PALETTE_KIND,
+  PRODUCT_SURFACE_EVENT,
+  type ProductPaletteFilter,
+  type ProductPaletteKind,
+} from "@repo/features/analytics";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -132,6 +139,7 @@ import {
   useAppCommand,
   useOverlayHold,
 } from "../app-commands.js";
+import { appPlatform } from "../app-platform.js";
 import { useBillingShown } from "../billing.js";
 import {
   COMMAND_PLACE,
@@ -240,15 +248,15 @@ import { WorkspaceRef } from "./workspace-ref.js";
 
 const PALETTE_FILTER = {
   ALL: "all",
-  TASKS: "plans",
-  THIS_TASK: "this-task",
   AGENTS: "agents",
   INBOX: "inbox",
-  PEOPLE: "people",
-  AUTOMATIONS: "automations",
-  FILES: "files",
   COMMANDS: "commands",
   SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: "plans",
+  THIS_TASK: "this-task",
+  PEOPLE: "people",
+  FILES: "files",
 } as const;
 
 type PaletteFilter = (typeof PALETTE_FILTER)[keyof typeof PALETTE_FILTER];
@@ -263,15 +271,15 @@ const TASKLESS_FILTERS: readonly PaletteFilter[] = PALETTE_FILTERS.filter(
 
 const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
-  [PALETTE_FILTER.TASKS]: "Tasks",
-  [PALETTE_FILTER.THIS_TASK]: "This task",
   [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
-  [PALETTE_FILTER.PEOPLE]: "People",
-  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
-  [PALETTE_FILTER.FILES]: "Files",
   [PALETTE_FILTER.COMMANDS]: "Commands",
   [PALETTE_FILTER.SETTINGS]: "Settings",
+  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
+  [PALETTE_FILTER.TASKS]: "Tasks",
+  [PALETTE_FILTER.THIS_TASK]: "This task",
+  [PALETTE_FILTER.PEOPLE]: "People",
+  [PALETTE_FILTER.FILES]: "Files",
 } as const satisfies Record<PaletteFilter, string>;
 
 function filterPlaceholder(filter: PaletteFilter): string {
@@ -302,6 +310,36 @@ const PAGE_GROUP = {
   MANAGERS: "managers",
   GO_TO: "go-to",
 } as const;
+
+type PaletteSectionId = PaletteKind | (typeof PAGE_GROUP)[keyof typeof PAGE_GROUP];
+
+const PALETTE_FILTER_EVENT = {
+  [PALETTE_FILTER.ALL]: PRODUCT_PALETTE_FILTER.ALL,
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_FILTER.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_FILTER.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_FILTER.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_FILTER.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_FILTER.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_FILTER.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_FILTER.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_FILTER.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_FILTER.FILES,
+} as const satisfies Record<PaletteFilter, ProductPaletteFilter>;
+
+const PALETTE_SECTION_EVENT = {
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_KIND.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_KIND.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_KIND.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_KIND.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_KIND.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_KIND.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_KIND.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_KIND.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_KIND.FILES,
+  [PAGE_GROUP.RECENT]: PRODUCT_PALETTE_KIND.RECENT,
+  [PAGE_GROUP.MANAGERS]: PRODUCT_PALETTE_KIND.MANAGERS,
+  [PAGE_GROUP.GO_TO]: PRODUCT_PALETTE_KIND.GO_TO,
+} as const satisfies Record<PaletteSectionId, ProductPaletteKind>;
 
 const MANAGER_WORD = "Manager";
 
@@ -2003,7 +2041,8 @@ const PaletteBody = memo(function PaletteBody({
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    (filter === PALETTE_FILTER.INBOX || tokens.length > 0 || (pageEmpty && inboxOn));
+    inboxOn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
   const linkNames = usePlainLinkNames();
@@ -2026,7 +2065,9 @@ const PaletteBody = memo(function PaletteBody({
   const now = useMinute();
 
   const agentsAsked =
-    open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
+    open &&
+    tasks.signedIn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
   const managerChoices = useManagerChoices(
     tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
@@ -2322,15 +2363,26 @@ const PaletteBody = memo(function PaletteBody({
 
     let place = 0;
 
-    const items = (rows: readonly PaletteRow[]): CommandItem[] =>
+    const items = (rows: readonly PaletteRow[], sectionId: PaletteSectionId): CommandItem[] =>
       rows.map((row) => {
         place += 1;
+        const item = paletteItem(row, String(place), sought, tokens);
 
-        return paletteItem(row, String(place), sought, tokens);
+        return {
+          ...item,
+          onSelect: () => {
+            appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.COMMAND_PALETTE_PICK, {
+              palette_kind: PALETTE_SECTION_EVENT[sectionId],
+              palette_filter: PALETTE_FILTER_EVENT[filter],
+              had_query: tokens.length > 0,
+            });
+            item.onSelect();
+          },
+        };
       });
 
     return sections
-      .map(({ rows, ...section }) => ({ ...section, items: items(rows) }))
+      .map(({ rows, ...section }) => ({ ...section, items: items(rows, section.id) }))
       .filter((group) => group.items.length > 0 || ("note" in group && group.note !== undefined));
   };
 
