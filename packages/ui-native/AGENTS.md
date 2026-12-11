@@ -1,582 +1,127 @@
 # `@repo/ui-native`
 
-The iOS app's design system, as `@repo/ui` is the DOM's: one rigid set of
-React Native components every screen of `apps/mobile` composes, so no screen
-builds a control of its own.
+The iOS app's design system, as `@repo/ui` is the web's and desktop's: one
+fixed set of React Native components that every screen in `apps/mobile`
+composes, so no screen builds a control of its own.
+
+## Principles
 
 - **SwiftUI first.** A component wraps `@expo/ui`'s SwiftUI (`Host`, `List`,
-  `Section`, swipe actions, `ContextMenu`, `NavigationSplitView`, the
-  system's buttons and `ContentUnavailableView`) in the piece a screen asks
-  for: `Screen`, `RowList` and `ListSection`, `ListRow` and `TaskRow` (a
-  task on one line, its sub-tasks folded under SwiftUI's own disclosure), each
-  row's acts behind a swipe from either edge, a full swipe running the
-  first, and in its long press menu, which lifts the row's preview
-  (`threadPreview`, `taskPreview`, `agentPreview`) and leads with Open,
-  and a row's link, which an iPad drags out of it (`interactions.ts`, the
-  drag and drop modifiers the app's native module registers), a
-  task page's rows (`TaskHead`, `AgentRow`, `RelationRow`, `LinkRow`, and
-  `WordsRow` for its description), `SplitView` (a tab's list
-  and its detail beside the system's tab sidebar, each column under its own
-  `ColumnBar`: its title, large under the list's bar, what leads it such as the workspace
-  switcher, its `lead` glyphs such as compose,
-  a path, a page's main acts as glyphs in the bar's one glass before its ⋯
-  (two or three, dimmed rather than gone with nothing picked, the rest left
-  in ⋯ by `menuWithout`), a
-  `BarMenu` such as the ⋯ menu, an
-  act, a search, and the acts at its foot, the list shown or hidden as its
-  caller says), `EmptyState`, `PageHeader`, `ThreadPage`, `Button`, `Chip` and
-  `ScopePicker` (a list's scopes as the system's segmented control, its menu picker in a split view's narrow list column, or a row of glass chips where they outrun a segmented control), `FieldChip` and `StatusChip`, the ask's cards (`ChoiceList`
-  for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
-  answer's fields, and `AskNote` for what a send that did not go said),
-  `PullRequestCard`, a pull request's page (`PullRequestHead`, `MarkRow`
-  for its checks and reviewers, `WriteNoteRow`, `MergeActRow` for its
-  merge under its heading), `ConfirmAsk` (the question
-  an act asks first: the system's action sheet from the screen's foot in a
-  compact window, its act first, and its alert in a regular one or where
-  words must be typed), `WordsAsk` (the system's alert words are typed in,
-  such as an invitation's address), `AuthPage` and `ProviderButton`, `SettingsForm` and its
-  rows, with `WordsField` (its `SECRET` look the system's secure field, for a key or
-  a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
-  pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
-  (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
-  filled Start, which sends the field's words as Send does, `startAsk`;
-  the words on the page itself in the body's type with no glass,
-  `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
-  so it never covers them, the + and the `MenuChip` capsule menus in their
-  `DOCK` look, the system's glass capsule, each led by the panel's glyph
-  but the model's, which is its words alone, then Dictate and Talk,
-  `DockedTools`), `ConversationStartPage` for New agent, a draft page
-  pushed over its task as the desktop's New agent tab stands in its task, an
-  empty page over the agent page's own pill (`COMPOSER_LOOK.PILL`), Send
-  starting it,
-  `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
-  typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
-  face),
-  `AccountButton`, `PermissionAsk` (a row heading a list, its `RowList`'s
-  `lead`, that asks in place for what the app lacks, as Apple asks: why in
-  one line, the act that raises the system's own prompt or, once refused,
-  opens Settings, never worded "Allow", and Not Now), `FailureNoticeProvider` (the app's one notice that a
-  write did not go: a banner of Liquid Glass in one fixed place, dropping in
-  under the top bar inside the safe area as the system's banners drop in,
-  below an iPad's floating tab bar and a tab's column bars, which the tab
-  in front tells it of (`FailureNoticeBars`), swiped up to let go, with the refusal's words and Try again, said aloud by
-  VoiceOver, faded rather than slid where the reader reduces motion, standing
-  over the app's root view or the sheet on top (`FailureNoticeLayer`; not a
-  `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
-  for a stretch offline, `failure-notice-model.ts`),
-  and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's breath across its 3×3 grid, drawn natively at
-  10 frames a second (`WorkingBreath.swift`) and still under Reduce Motion,
-  off screen, or in the background, wherever an agent is at work, the system's
-  spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
-  or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
-  asset catalog holds). `GlassBar` is a bar of the
-  system's Liquid Glass (`BAR_GLASS`, SwiftUI's `glassEffect`), `GlassDock` the screen that pins one
-  over its foot above the keyboard, and `Composer` the rounded field a
-  thread or a transcript ends with, in one, or `ComposerFoot`, the same
-  field at a SwiftUI column's foot in the system's own glass, where no React
-  Native bar can stand, such as a split view's detail. Every conversation's
-  stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
-  Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
-  reply, and a pull request thread's, 48 pt tall and `BAR_MARGIN` in
-  from the edges, as Messages stands its field: the +, the field, which grows
-  as its words wrap with the presses on its last line, the model chip on an
-  agent's own page alone (`trailing`, whose sheet holds the model, effort,
-  Fast and the permission mode, each once, a popover from the chip in a
-  regular window, `ModelChoicePopover`), Dictate, and
-  its round button, Send, or, with nothing typed, Stop while an agent works,
-  a dictation under way standing its strip in Dictate's and the round's
-  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
-  Transcribing), and a call's presses in the chip's and Dictate's place
-  while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
-  agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, the share
-  page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
-  one line until its words wrap, and under it one row of the + and the
-  capsules saying where the work runs, then the model chip, Dictate, and
-  Send. Either way the field stands on one line of its own (`FieldLine`), so
-  nothing beside it draws it anew;
-  and its head, inside the same glass, holds an agent's
-  `DeniesWaiting` (that a message sent now denies the call waiting, a press
-  scrolling to the call's row, whose Deny and Allow alone answer it), a
-  `HeldCallBanner` only for a call no row draws, such as a subagent's (with
-  Deny and Allow), the `SkillSuggestions` a `/` offers, the `MentionSuggestions` an `@`
-  offers (the panel's groups and words; in a composer given `pills`, such as
-  an agent's page, its field is `PillField`, the `@` read at its caret and a
-  pick standing as its pill, and elsewhere a pick written `@Name` and sent as
-  its link, since the system's field draws no chip), its `QueuedLines` (Steer and
-  Delete), its `AttachedPictures`, an `EditingLine` with Cancel while the field
-  holds a sent message's words to send in its place (the panel's Edit, the field
-  taking the keyboard through `focusAsk`), and an `AskNote`.
-- **`PillField`** is the one field whose words hold pills: each mention and
-  each marker of a held file drawn as the chip it becomes once sent
-  (`pill-look.ts`), selected and deleted as one, copied as its Markdown,
-  in the app's native pill field (`pill-field-native.ts`, UIKit's text view
-  on TextKit 2), its value the wire's Markdown read through
-  `@repo/features/pill-words`. It grows from one line to `maxLines` and then
-  scrolls, tells the `@` word the caret stands in (`onAtWord`), puts a
-  picked pill in that word's place (`pick`), or plain words such as
-  `@people:` as a kind is picked to narrow it (`rewrite`), the word found
-  again by its words where typing moved it, so no pick is dropped, and puts
-  pills at the caret,
-  such as a file's marker as it is attached (`place`); an agent's composer
-  stands its files so, in the words, rather than in a row over them.
-- **React Native views only where SwiftUI has no piece**, such as the
-  transcript's rows, message markdown, a message's `Picture` that opens full
-  screen and zooms, and its `Video` in the system's player through
-  `expo-video`, which says so in its place where the player cannot read the
-  file. A long press on a picture, a recording, a file's chip, or a message
-  opens SwiftUI's own menu over it (`HeldMenu`, hosting the views back inside
-  it): Copy, Save to Photos, and Share… as `keep-model.ts` offers each kind,
-  the picture viewer's share button holding the same, and on a message's
-  words Copy message, Copy link where it has an address, Select text (its
-  words selected in the bubble itself, in the system's text view with its
-  handles and edit menu, as Messages does, `MessageWords`; a message SwiftUI
-  draws offers none) and Share, a
-  sent line's menu headed by its time (`MessageMenu`), as Messages and
-  ChatGPT head one; an agent's finished turn ends on a standing row of the
-  panel's glyphs, Copy, Copy link and Share, with a ⋯ for what else it
-  offers (`TurnActs`), since a phone has no hover to show the panel's; the
-  app answers them through `KeepingProvider`. A
-  mention's chip, which stands inside a line of words where no SwiftUI menu
-  can wrap it, opens UIKit's own context menu instead (`ContextMenu`, from
-  the same tree), Open link and Copy link, as the panel's link menu offers
-  them; UIKit gives a hold to the innermost menu, so the chip's wins over
-  the message's own, as a link held in a Messages bubble does. An agent's transcript is `AgentTranscript`, the app's one React
-  Native list (FlashList's chat list, drawn newest last, opening at its
-  newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
-  rather than timers of ours, with
-  Jump to latest once the reader scrolls back, standing at the end of the
-  row of capsules over the composer (`DockChips`, the row holding it alone
-  where nothing waits), and its older pages read as
-  the reader scrolls up to its oldest row, which holds its place as they
-  land); a call the agent holds for an answer says so under its line with
-  Deny and Allow; once its turn was stopped or failed it ends on `TurnEndLine`, the
-  panel's end line (`@repo/features/agent-end-line`): Stopped, or the failure
-  led by the failed mark, and the one press that goes on from it, Continue in
-  new agent, the API keys, or Try again; its rows
-  are read by `transcript-model.ts` from the panel's own parts, folds, and
-  call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
-  the agent's thinking folded under one line previewing it, as the panel's
-  thought stands, a cut one read whole as it opens, and each call leads with the glyph for its
-  kind, as the rows' glyphs are chosen (`transcript-look.ts`). A pull
-  request an agent opened stands in its call's place as `PullRequestCard`, as the
-  task list holds it now. A page an agent showed is `SealedPage`, the app's
-  one web view a reader sees, handed the page's HTML sealed by `@repo/features/sealed-page`;
-  a description's Mermaid fences are drawn by `DiagramRenderer`, Mermaid
-  run in a hidden sealed web view only while words with a fence stand, each
-  diagram handed back as a picture (`DiagramBlock`). `Pressable`,
-  `TextInput`, and the rest of React Native's controls appear only here. SwiftUI standing inside those views, such as a message's long press
-  menu, a call's glyph, or a pull request card in a transcript, stands in
-  `InlineHost`, which ignores the window's safe area, so a row scrolled
-  under the bar or over the keyboard draws where the row is.
-- **Markdown** is drawn by `Markdown` in React Native views, and a page of
-  it by `MarkdownPage`, which hosts them in SwiftUI's scroller through
-  `RNHostView`. Its words are parsed by `@repo/features/markdown-tree`, the
-  parse the panel's other readers share, and read into blocks by
-  `markdown-model.ts`, which reads each link as the panel's chip does
-  (`linkMention`, `readLink`): a `vespin.dev` place goes to the screen's
-  `onOpenPlace`, any other web address to Safari.
-- **This is the one workspace that imports `@expo/ui`, or builds a control from React Native's pieces.** Everywhere else
-  `vespin/no-raw-press-outside-ui-native` refuses them, and a press prop
-  on a React Native primitive, with no disable comment allowed (root
-  `AGENTS.md`'s Layout). When a screen needs a piece this package lacks, add
-  the component or an `as const` variant here, named for what it does.
-- **Colors come from `@repo/brand`.** `src/tokens/brand-colors.ts` is written
-  by `packages/brand/scripts/generate-surface-shared.mjs` from the brand's one
-  table, in the light theme and the dark; never edit it by hand, and
-  `scripts/repository-checks.sh` fails when it drifts. `useColors()` picks the
-  theme by the window's color scheme, since SwiftUI is handed plain values.
-  The app reads as Vespin beside the desktop, not as iOS's defaults: a
-  screen and a list stand on the brand's `GROUND` and `SIDEBAR`, never the
-  system's grays, and so do a split view's list and detail columns
-  themselves (`containerBackground`) and a sheet or popover to its edge
-  (`presentationBackground`), every sheet and popover, an iPhone's card as
-  much as an iPad's form sheet, lifted in dark onto the panel's dialog fill
-  (`useColors`'s lifted theme, under `ElevatedGround` or `useColors(true)`),
-  every ground in it included, as iOS lifts presented content, so it never
-  stands as black as the page behind it. The one exception is a short route
-  sheet at half height in a compact window, which iOS floats as Liquid Glass
-  and which stands on that glass alone, unlifted (see Grouped forms), unless
-  the reader reduces transparency; a split view's sidebar paints nothing, so it
-  stands clear on the system's floating glass pane, as Mail's does; lists stand plain, as the panel's do, never as
-  inset cards (a page of one thing's sections, such as a task's, stands
-  `LIST_LOOK.DETAIL`, the system's grouped list, so its headers scroll away
-  rather than pin under the bar, its rows still clear on the ground); and the tint is the brand's copper, never the system's blue.
-  Only a control's states and a label's hierarchy are the system's.
-- **Rows carry the panel's facts.** `ListRow` is an Inbox thread in the
-  panel's three lines (the task's status ring and name, then the thread's
-  title and time, then the glyph and words of what it asks; an agent's own
-  thread, with no task, in two), `TaskRow` a task on one line, as the
-  panel's sidebar row draws it in Home's look (`ROW_HEAD_LOOK.HOME`, round
-  4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
-  Slack's channel rows stand; its status ring, or a Manager's or an agent's
-  tile with its `KindBadge`, MANAGER or AGENT, after its name, but
-  without the badge under a heading that already names its kind, such as
-  Managers, on Home's Agents list, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
-  set in bold while it has news with no unread dot; and at its end the
-  stop sign of a blocked task, the count of its threads that need you
-  (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
-  ring and "2/5", one mark for its agents, the face of who is on it where
-  that is someone other than the reader or the dashed mark where no one is,
-  and when it last moved, the agents' mark
-  stepping aside before a long name is cut, as Mail's rows keep the
-  sender's name, SwiftUI's `ViewThatFits` choosing in its own layout,
-  while its sub-tasks' progress stands and the name is cut, as the
-  desktop's row keeps its count; a search's finds end in its key; its priority
-  stands on the task's own Priority chip, not the row; a parent stands as the
-  label of `RowDisclosure`, SwiftUI's own `DisclosureGroup`, whose chevron at
-  the line's trailing edge folds its sub-tasks, as Files and Notes fold a
-  folder; the row's long press menu stands on the label, never on the
-  disclosure, whose modifiers fall on the sub-task rows too), and `AgentRow` an agent
-  on a task's page; an avatar stands only where the panel's row has one.
-- **Every glyph is the panel's own Lucide glyph for the same place** (the
-  developer, Nov 12, 2026), named once in `glyph.ts`'s `GLYPH`, by what it
-  marks: a tab, a row's and a status's mark, a menu's item, a toolbar's
-  button, and a composer's button alike. `@repo/brand`'s generator outlines
-  each, at the `lucide-react` `@repo/ui` pins, into a custom symbol template
-  the app's config writes into the asset catalog as a symbol set, so it
-  sizes with Dynamic Type and weighs with its words as an SF Symbol does. A
-  glyph is a branded `Glyph`, minted only in that table, so no component
-  takes a bare SF Symbol's name; `apps/mobile`'s tab icons and toolbar
-  items, which expo-router types as plain names, take `GLYPH.X` too
-  (`glyphSymbol` where a symbol's name is asked for). SF Symbols stay only
-  where iOS draws the thing its own way (Share, a sheet's close, the chevron
-  at the end of a Settings row that goes on, the small arrow out at the end
-  of one that leaves the app, and the up-and-down chevron at the end of one
-  whose press opens a menu) or where the panel draws a
-  mark of its own rather than a Lucide glyph (a check box, a face, an MCP
-  server, the panel's product mark). A task's status ring is the panel's own
-  mark, cut into the asset catalog from `@repo/brand`'s table
-  (`task-status-marks.mjs`) that `@repo/ui`'s `TaskStatusMark` draws too. A SwiftUI button or menu
-  holding a glyph takes it as its label's icon (`glyph-label.tsx`), since
-  `systemImage` reads an SF Symbol alone, and a React Native view through
-  `expo-symbols`' `SymbolView`, which the app's patch reads from the asset
-  catalog too, so a glyph costs no SwiftUI host of its own.
+  `Section`, swipe actions, `ContextMenu`, `NavigationSplitView`, the system's
+  buttons and glass). Use React Native views only where SwiftUI has no
+  equivalent, such as the transcript, Markdown, pictures and video.
+- **This is the only workspace that imports `@expo/ui` or
+  `expo-glass-effect`, or builds a control from React Native's `Pressable`,
+  `TextInput`, `Switch`, `Button`, or touchables.** Everywhere else
+  `vespin/no-raw-press-outside-ui-native` refuses them, along with a press
+  prop on a React Native primitive, and no disable comment is allowed (root
+  `AGENTS.md`'s Layout).
+- **Match the panel.** Rows, menus, words, glyphs and states carry the same
+  facts, order and wording as the desktop panel (`docs/DESIGN.md`), drawn
+  with iOS's own navigation, tab bar, swipes, menus, sheets and Liquid Glass.
+  Share view models with the panel through `@repo/features` rather than
+  restating them.
+- **No DOM and no Electron.** React here is the `mobile` catalog's, so
+  nothing from `@repo/ui` or `@repo/panel` is imported; a DOM-free view model
+  both need moves to a package both can import.
 
-## Vespin's look
+## Components
 
-Quieter than iOS's defaults, with a muted palette and plain rows (the
-developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
-18, 2026), on iOS's own navigation, tab bar, swipes, menus, sheets and glass.
+| Component or group | Use it for |
+| --- | --- |
+| `Screen`, `SplitView`, `ColumnBar`, `BarMenu` | A screen, an iPad's split columns, and each column's bar |
+| `RowList`, `ListSection`, `EmptyState` | Lists, their group headers, and the empty state that stands as a list's one row |
+| `ListRow`, `TaskRow`, `AgentRow`, `RowFrame` | Inbox threads, tasks and agents as rows, with their swipes, long-press menu, preview and VoiceOver actions |
+| `PageHeader`, `ThreadPage`, `PullRequestCard`, pull request page rows | Detail pages and their headings |
+| `Composer`, `ComposerFoot`, `PillField`, `DockChips` | The conversation composer, its field with mention and file pills, and the capsule row over it |
+| `AgentTranscript`, `Markdown`, `MarkdownPage`, `SealedPage` | An agent's transcript, message Markdown, and a page an agent showed |
+| `ChoiceList`, `StepList`, `AnswerFields`, `AskActs`, `ResolvableAsk`, `AskNote` | An ask's options, steps, fields and presses |
+| `SettingsForm`, `PickRows`, `ToggleRow`, `WordsField`, `ProblemLine` | Grouped forms, choices, switches, text fields, and an inline error |
+| `Button`, `Chip`, `FieldChip`, `StatusChip`, `ScopePicker` | Buttons, capsules, a task field's chip and menu, and a list's scopes |
+| `ConfirmAsk`, `askForWords`, `askForName`, `PermissionAsk` | The system's action sheet and alerts, and an in-place permission request |
+| `FailureNoticeProvider` | The app's one banner for a write that did not go through |
+| `GlassBar`, `GlassDock`, `InlineHost`, `HeldMenu`, `LongPressMenu` | Glass bars, a docked foot over the keyboard, SwiftUI inside React Native views, and long-press menus |
+| `Card` | The one card look, in SwiftUI (`Card`, `cardLook`) and React Native (`useCardStyle`) |
+| `UnreadDot`, `NeedsYouDot`, `WorkingMark`, `TaskStatusMark`, `Avatar`, `AgentTile`, `BrandMark` | Status marks and identity |
 
-- **Type scale** (`tokens/type.ts`'s `TYPE_ROLE`) is iOS's standard text
-  styles, read as Mail, Settings and Messages read at the default Dynamic
-  Type size, each role a text style and never a fixed size: a row's title,
-  a Settings row's words, a message's words and the composer's in the body
-  style (17 pt), semibold while unread and regular once read, over a muted
-  line in the subheadline style (15 pt); a time, a tag and a group header in
-  the footnote style (13 pt); a line that leads a row, such as an Inbox
-  thread's task line, the row's largest words, in the headline style (17 pt
-  semibold) with its time at that line's end, and the title under it in the
-  subheadline style in the ink (`ROW_SUBJECT`) over its muted preview, both
-  flush with its ring, as Mail's sender leads its subject; a pushed
-  screen's title in the headline style, inline in its bar; and a page's heading, a
-  thread's or a task's title, in title 3 (20 pt) semibold. React Native's
-  words, a transcript's and Markdown's, take the same styles' sizes
-  (`PROSE_SIZE`, the body's, and `ROLE_SIZE`), which React Native scales by
-  the reader's setting. A height, an inset, or a mark beside words follows
-  the text rather than assuming a size (`ROW_INSET.VERTICAL` stands a row of
-  one line 44 pt tall, as iOS's rows stand). The navigation bar's words and
-  the tab bar are the system's own (`BAR_TITLE`), as its titles stand.
-- **Large titles on the tab roots, inline titles on pages** (the developer,
-  Nov 20, 2026). A tab's root (Inbox, Tasks, Search) names itself in the
-  stack's large title under its bar, collapsing into the bar as its list
-  scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
-  options staying in the bar above it. Home, the Agents tab's root, names
-  itself in its bar instead, in title 2 bold at the bar's leading edge,
-  a glassless item of its own after the workspace switcher's glass button
-  (`BarLeadTitle`, Dean, Dec 7, 2026), as Slack's Home does. A split view's list stands its title
-  large under its bar too (`toolbarTitleDisplayMode("large")`), never
-  leading it, since its bar also holds the switcher, ⋯ and the sidebar
-  button, which a leading title folds into an overflow, and its search
-  is the system's field in its own column, never a lone button over the
-  detail, whose bar stays the page's alone. A pushed page shows its path (task › agent, repository › key) small
-  and muted in the bar, `PATH_PART` joining it, with the page's own heading
-  under it; on an iPad every pushed page's bar words stand at its leading
-  edge, UIKit's `.editor` style (`TabStack`'s layout), a page with no heading
-  of its own naming itself there, so no page names itself twice; a split view's detail column draws the same path in its bar, but
-  for a thread's, which heads the page over its title (`pathInHead`), so the
-  column's narrow bar holds the thread's acts and the path's words stand uncut.
-  A thread's path opens its task and its agent, as the panel's crumbs do: in a
-  split view the path is a menu of them under a small chevron, as iOS's
-  title menus stand (`PathTitle`'s `actions`), and in a compact window, whose
-  stack's title holds no menu, they lead its ⋯ menu, headed by the path. A
-  compact window's thread names itself in the stack's bar in the ink, as
-  Messages names a conversation, since it opens at its newest message with
-  its heading out of sight, its task (or, on no task, its agent) muted under
-  it as UIKit's own subtitle, and no face, being no one's conversation; a
-  split view's detail keeps the path and title heading the page, as Mail's
-  message stands. An
-  agent's page names the agent in the bar in the ink instead, as Messages
-  names a conversation, since its transcript opens at its newest row, led by
-  who it is (a Manager's face, or an agent's harness mark, as `AgentTile`
-  wears them) and with no line under it (Dean, Nov 28, 2026): the stack's own
-  title (`StackSubtitle`), standing at the bar's leading edge in a regular
-  window, where it stands told by its working line and its model by the
-  composer's model chip. A page opened from a split view's detail, such as a
-  task's agent, its pull request, or a thread's task, is pushed on the
-  tab's own stack over the whole window, as a compact window pushes it,
-  never inside the detail's column.
-- **Glass header buttons.** Back, search, filter and ⋯ are the system's own
-  bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
-  split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
-  button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
-  columns stand one bar each, on one row: the sidebar's holds the system's
-  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
-  around the column is hidden), leads with Show Sidebar in that button's place while the
-  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
-  compact window's stack, a bar's menu, such as View options or a page's ⋯,
-  is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
-  switcher stands, so its choices lead with their own marks (a status's ring
-  in its tone, a person's photo), which UIKit's menu built from a symbol's
-  name drew as gray templates. One button leads every tab's root bar, as
-  Notion's does: the workspace switcher (`WorkspaceSwitcher`, the tile alone
-  at the photo's size in the bar's round glass, `SWITCHER_LOOK.TILE`, so the
-  screen's title keeps its place beside it, as the App Store's photo does), whose menu, the
-  system's own (`Menu` in `Section`s, as Notion's), holds each workspace by
-  its photo, read from a file (`MenuPhoto`), or its letter tile in its hue,
-  the chosen one checked as a `Toggle`, then New workspace, then the chosen
-  workspace's Manage in a section its name heads, and last the account by its
-  photo as Settings, every row one line at the default size, in every window; the account's
-  photo (`AccountButton`) only before the workspaces are read, opening
-  Settings, which the system stands in the same round glass, the photo
-  clipped to a circle inside. Settings opens from the switcher's menu and
-  ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
-  copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice), or a
-  control's own glass button style in a `DockRow`, never inside a bar. A
-  glass that holds buttons takes no press of its own (not `interactive`),
-  so only the button under a finger or the pointer reacts, and no button
-  is handed a hover effect: the system draws its own on each style, where
-  an added highlight drew a second platter on iPadOS 26.
-- **Rows** stand plain and edge to edge on `GROUND`, never as cards, laid
-  out as Mail's Inbox, measured from Apple's own screenshot of it, from the
-  system's layout margin (`useRowInset`: 16 pt in an iPhone's window, 20 pt
-  in a Plus or Pro Max's, on its side, and on an iPad, as UIKit's stand):
-  the unread dot in the leading margin, its trailing edge on it, at 9 pt the
-  strongest mark a row carries as Mail's is, then Mail's 8 pt gutter
-  (`ROW_INSET.GUTTER`), a 16 pt leading mark in a 20 pt column (the status
-  ring, or the ask's glyph on an agent's own thread), the words from
-  `inset.text`, a hairline in `CHIP_EDGE` that starts under the words, and
-  the row's end on the trailing margin; a section's header starts where the
-  marks do. An Inbox thread stands as Mail's message rows do, its three
-  lines in Mail's type 8 pt from its top and bottom
-  (`ROW_INSET.THREAD_VERTICAL`, `THREAD_LINE_GAP` between its lines), while
-  a task's row keeps one line 44 pt tall and draws no dot, its 24 pt mark
-  standing at the layout margin (`LEAD_COLUMN.TASK`), where a section's
-  head over it stands its glyph. A row a
-  split view's list keeps selected stands on a rounded `SELECTED` fill set in
-  from the column's edges (`ROW_INSET.FILL`), its hairlines stepping aside, as
-  Mail's selected message does; its words don't move.
-- **A list with nothing to show** still stands, its `EmptyState` its one
-  row (`RowList`'s `empty`), as iOS stands its content-unavailable view in a
-  list's place: a pull anywhere still reads it again, and the state's own
-  press, such as Try again, still takes a tap. A screen never swaps its list
-  for the state.
-- **Select mode** (`RowList`'s `choosing`) is SwiftUI's own edit mode, as
-  Mail's Select: a round check leads each row, a tap ticks it, two fingers
-  dragged down tick a run, and the swipes step aside. Its screen names the
-  count in the title's place with Done, and stands the acts in the bar at the
-  foot, a compact window's tab bar stepping aside for it.
-- **Group headers** (`ListSection`) are small and muted with a count, or
-  finished of all as `2/5` (`progress`), and in a plain list pin under the
-  bar as the system's do, standing in the list's automatic top scroll edge
-  effect (the opaque edge iOS draws under a pinned header, attached to the
-  bar) on no ground of ours; a `foldable` one folds in place on
-  a press, its chevron on the left, its rows easing away and back; one given a `glyph` leads its title
-  with what the group is, as the panel's sidebar leads a section with its icon and a repository with its
-  owner's picture (`RepositoryPicture`, its glyph standing in until it draws); and one given `add` ends in a muted +,
-  one act or the system's menu of several, as Reminders' groups add, so an
-  empty section stands as its header alone rather than a list of add rows;
-  a long press on one given a `menu` opens it, as the panel's right-click
-  on the sidebar's same header does.
-- **Long press** opens one menu everywhere: SwiftUI's own context menu,
-  its groups in the panel's order and words, set apart by dividers, red
-  where an act takes something away, lifting a preview where the system's
-  apps lift one. A row's is built by the app's native module from data
-  (`RowFrame`, `rowMenu`): the row hands it one JSON tree of its menu
-  (`menuTree`) and its preview (`previewTree`), which SwiftUI reads only as
-  a long press opens the menu, so a list's rows hold no views of menus
-  nobody opened; a press sends back the item's place (`menuPressAt`), its
-  handler staying in JavaScript, and its swipes are SwiftUI's own swipe
-  actions from the same kind of tree (`swipeTree`, `rowSwipes`). A
-  section's header given a `menu` is the system's menu button around it,
-  built natively from the same kind of tree (`headerMenu`), a tap folding
-  the section and a long press opening the menu. Held SwiftUI or React
-  Native views draw `LongPressMenu` through `HeldSwiftMenu` and
-  `HeldMenu`, its menu built natively from the same kind of tree
-  (`rowMenu`), headed by its `title` where it has one, so wherever the
-  panel opens a right-click menu the app opens the same menu on a long
-  press.
-- **Color.** Glyphs stand in the muted ink. Copper is only for what wants
-  you and what you chose, as the panel draws it: the unread dot, an ask's
-  glyph, a count of what needs you, a reminder's time, the selected tab and
-  the Inbox count, a picked option or a switch that is on, and a filled
-  `Button`. Everything else stands in the ink: an ask's words on a row,
-  links, bar buttons, a bordered or plain button, and a row that acts,
-  such as New agent. `Screen` tints in `TEXT`, so a piece asks for copper
-  by name. Status tones stand on the status marks alone: a task's ring,
-  and a pull request's state. A swipe act stands on iOS's own system color
-  for what it means, its glyph in white, as Mail colors its swipes: mark
-  read or unread blue, Remind me and Archive purple, pin orange (Mail's
-  Flag), Resolve and Mark done green, a delete red, and the rest gray
-  (Mail's More). The act's `ROW_ACTION_TONE` names its meaning, and
-  `SWIPE_FILL` in `list-row.tsx` is the one table of each meaning's color,
-  over `SYSTEM_COLOR`'s light, dark and Increase Contrast values.
-- **Scopes and capsules.** A list's scopes are the system's segmented
-  control under its title, as Mail and the App Store switch a list's views;
-  in a split view's 320 pt list column, which cuts the segments' words
-  short, the system's menu picker naming the scope chosen
-  (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
-  Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways and fading out at an edge while more lies past it
-  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
-  developer's pick, Nov 30, 2026). A list with rows stands them as its first row
-  (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
-  categories do; one listing nothing stands them over its empty state
-  (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
-  its scopes in its ⋯ menu instead, the one shown checked over its other
-  acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands its lists, Needs you, Unread,
-  and All, as the segmented control under its title, its ⋯ keeping Mark all
-  as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
-  pull request card's acts; `FieldChip` and `StatusChip` read a task's
-  status, priority and assignee, and where handed a `FieldMenu`, open the
-  system's pull-down menu of the field's values, as Reminders' fields do.
-  `Chip`, a field's chip that opens a menu, and `FollowingChip` are the
-  system's own small bordered capsule; a field's chip that only says stands
-  on `SURFACE` inside a hairline, since a bordered button reads as pressable.
-- **Grouped forms** (`SettingsForm` and the sheets that pick
-  or remind) read as iOS Settings' cards: their rows stand in the panel's
-  raised fill (`RAISED`, the brand's `OVERLAY`) on the form's own ground
-  (`GROUPED`: the chip's hover gray in light, black in dark), and the sheet
-  around them stands on `GROUPED` too; a lifted sheet's form stands on the
-  dialog fill (`SURFACE`) with its rows on the hairline's gray (`CHIP_EDGE`),
-  but for a short sheet at half height, which iOS floats as Liquid Glass:
-  there the glass is its one ground (`Screen` and `SettingsForm` `clear`), as
-  Apple's half sheets stand. A row a press takes somewhere is the
-  system's default button, so it flashes the row's gray while held, as
-  Settings' rows do; a choice among a few is `PickRows`, each a row with
-  what it does under its name where it says and the picked one checked in
-  copper, the one pick look every form uses; a connection leads with its
-  provider's own mark, the desktop's vector (`INTEGRATION_MARK_ASSET`), and
-  its one act is a small bordered capsule at its end; what went wrong is a
-  `ProblemLine`, muted words led by the alert glyph in the attention ink,
-  never red words, wherever a refusal stands under a row or a field, an
-  ask's `AskNote` for a send that did not go among them; what a section means is said in its
-  footer, never in a line under a switch; a row that leaves the app ends in
-  the arrow out; and the Account page heads with the
-  account's photo, name and address centered on the ground, closing with
-  Sign out and Delete account centered in red, as Apple Account's does. A
-  red row never shares a group with the page's other rows: it stands alone
-  at the page's foot, centered, as Leave does, or behind a menu, as a
-  photo's Delete stands under Change photo.
-- **Cards** are kept for what a person acts on: the ask (`ChoiceList`, a
-  row per option checked at its end in copper once picked, as `PickRows`
-  checks one, a "Recommended" tag before the check, and a detail line, its
-  label and detail drawn as Markdown so a link of ours stands as its chip,
-  whose press opens it and picks nothing; `StepList`, a round check per step, as Reminders draws one,
-  with Mark done and Couldn't do it under it, at the system's regular size,
-  Mark done filled as the card's one act and Couldn't do it its words
-  alone, the two stacked past the accessibility sizes; `AnswerFields`, a row per
-  field: a text or number field under its label, the field plain inside the
-  card and prompting "Required" or "Optional" while empty, a number field's
-  pad standing one Done over it for the card, a select's menu picker
-  under its label, reading "None" until a pick, a
-  boolean's toggle, the rows a SwiftUI `Form` holds, drawn in a card because
-  a `Form` scrolls on its own inside the thread's scroll; a card's hairlines
-  start where its rows' words do, as iOS insets a list's separator) and the pull request
-  (`PullRequestCard`: its state's glyph, its title, its lines in green and
-  red, and its acts as pills; a press on it opens its own page). An ask's
-  card and a file's chip stand on `CARD`, the soft gray in light, so they
-  read off the page's white as iOS's own cards do rather than by a faint
-  hairline alone; the pull request card stands on `SURFACE`; each inside a
-  hairline.
-- **A pull request's page** reads as the panel's Pull request tab, from the
-  same model (`@repo/features/pull-request-model`): its state as a chip in
-  GitHub's color, the merge queue's in the attention ink with its place
-  ("Queued #2"), its branches, and GitHub's sentence of whether it merges;
-  its checks and reviewers as rows, each glyph the panel's own
-  (`pull-request-look.ts`); the merge's press under the heading in every
-  window, as the panel's head stands Merge under the title, a large button
-  as wide as its words (`MergeActRow`), and a split button where the
-  repository merges more than one way, its chevron choosing the way as the
-  panel's merge box does; and the rest of its acts in the bar's ⋯, an act
-  that asks first asking in `ConfirmAsk`. The bar holds no press of words,
-  which pushed the page's path out of a compact bar.
-- **The tab bar** is `NativeTabs`: each tab labeled in every window, since a
-  compact window's icons alone read as empty (the developer, Nov 23, 2026),
-  the Inbox count in copper, and Search on the system's own round glass,
-  with no round + for New task, which each tab root's bar offers as its
-  compose instead; a regular window's
-  bar, on an iPhone, is `sidebarAdaptable`, so the unfolded Duo stands it as
-  a sidebar rail. An iPad stands no tabs: the system's own three-column
-  split view stands at the app's root (UISplitViewController, expo-router's
-  `SplitView`), as Mail's does: its sidebar column the app's sidebar
-  (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
-  `PlaceRow` for each place and the tasks), then the list of the place
-  picked (`ListColumn`, reading what the place holds above the split view,
-  as its page does), then the picked
-  row's page with every page pushed over it, standing bare in its screen's
-  host under the screen's own native-stack header, as an iPhone's pushed page
-  stands, since a SwiftUI column around it left its hosted React Native views
-  undrawn there; the system draws
-  the sidebar's glass, selection, toggle and swipe, and the columns' edges a
-  person drags, the list's never folding away. A compact window hides it while a
-  conversation stands in front (a thread, an agent's page, or a pull
-  request it opened), as Messages does, so the composer stands alone at
-  the foot (the developer, Nov 12, 2026).
+`src/index.ts` is the full list. When a screen needs something this package
+lacks, add the component, or an `as const` variant of an existing one, here,
+named for what it does.
+
+## Rules
+
+- **Colors come from `@repo/brand`.** `src/tokens/brand-colors.ts` is
+  generated by `packages/brand/scripts/generate-surface-shared.mjs` in light
+  and dark; never edit it by hand. `[check: scripts/repository-checks.sh]`
+  fails when it drifts. Read colors through `useColors()`, which picks the
+  theme from the window's color scheme (and the lifted theme for sheets and
+  popovers). Screens and lists stand on the brand's grounds, never the
+  system's grays, and the tint is the brand's copper, never the system blue.
+  Copper marks only what needs the reader or what they chose (unread dot,
+  counts that need you, a picked option, a filled `Button`); everything else
+  uses the ink.
+- **Sizes come from the scale.** `[check: vespin/native-size-on-scale]` Every
+  size in a style is a step of `SPACE` or `RADIUS` or a named size in
+  `src/tokens/space.ts`: no numeric literals and no arithmetic over a token.
+  Add a missing size there.
+- **Type uses iOS text styles.** `src/tokens/type.ts`'s `TYPE_ROLE` maps each
+  role to an iOS text style, never a fixed point size, so everything follows
+  Dynamic Type. Heights, insets and marks beside words follow the text
+  (`useScaledSize`, `useRowInset`).
+- **Glyphs are named once.** Every glyph is a branded `Glyph` minted in
+  `src/glyph.ts`'s `GLYPH`; no component takes a bare SF Symbol name. A
+  standard act (more, compose, search, share, copy, delete, and so on) uses
+  the SF Symbol Apple's apps use for it. Vespin's own places and things
+  (Inbox, tasks, agents, Managers, pull requests, skills) use the panel's
+  Lucide glyph, which `@repo/brand` generates into the asset catalog as a
+  custom symbol. `apps/mobile` passes `GLYPH.X` too, through `glyphSymbol`
+  or `glyphIcon`.
+- **Glass is the system's.** Use bar items, `GlassBar`, or a control's glass
+  button style; never draw an imitation of glass, nest one glass in another,
+  or add a hover effect to a button.
+- **Lists stand plain**, edge to edge, never as inset cards. A list with
+  nothing to show keeps its list and shows `EmptyState` as its one row.
+- **Scrolls name their bar.** `[check: vespin/scroll-names-bar]` A vertical
+  SwiftUI scroll draws through `Scroll` with `SCROLL_BAR.FOLLOWS` or
+  `SCROLL_BAR.APART`, and a `List` carries `stackScrollEdge()` (or is a
+  `RowList`), so a tab root's large title collapses as it scrolls.
+- **One long-press menu everywhere.** A row's menu, preview and swipes are
+  built natively from a JSON tree (`menuTree`, `previewTree`, `swipeTree`)
+  that SwiftUI reads only when opened; the handlers stay in JavaScript. Menus
+  follow the panel's groups, order and words, with destructive acts in red.
+- **Cards are reserved** for things a person acts on or reads as a unit: an
+  ask, a call's approval, a tool-call group, a link card, and the pull
+  request. Everything else is a plain row.
+- **Words match the panel's**: times come from `@repo/features/time-format`,
+  status names from the panel.
 
 ## Accessibility
 
-Dynamic Type, VoiceOver, the contrast settings, and Reduce Motion are held
-here once, so a screen gets them by composing these pieces.
+Dynamic Type, VoiceOver, the contrast settings, and Reduce Motion are
+handled here once, so a screen gets them by composing these components.
 
-- **Settings** come from `accessibility.ts`, one store per setting shared by
-  every component: `useReduceMotion` (a custom motion is left out, as Jump to
-  latest's scroll), `useReduceTransparency` (a short sheet's
-  ground; the system's glass on every bar and glass button goes solid on its
-  own), `useIncreaseContrast` (`useColors`
-  gives the quiet inks the body's, the hairline the quiet ink,
-  and danger the words' ink). Bold Text and Button Shapes need nothing of
-  ours: SwiftUI's text styles and React Native's system face take Bold Text,
-  and the system's buttons draw their own shapes.
-- **Dynamic Type.** Past `useAccessibilitySize`, a row stacks its end under
-  its title, a page's chips stand one to a line, and a line's words wrap
-  rather than cut; a mark drawn at a size of its own grows with
-  `useScaledSize`, as `@ScaledMetric` would.
-- **VoiceOver.** A row hands `RowFrame` what it is heard as (`RowHeard`): one
-  element whose label is its title, so Voice Control and the Maestro flows
-  find it by the words on screen, and whose value says its marks in words
-  (unread, needs you, its status, its time by `sinceHeard`). A row holding a
-  button of its own stays apart instead; a row never nests a second press
-  over its own, so `AgentRow`'s pull request opens from its long-press menu.
-  A group header, a page's heading, and a message's writer line are headings;
-  a glyph its words already say is hidden. A message's `Video` that can play
-  is one element, its name, which opens the system's player full screen, as
-  Messages does, since the inline player's own views stood a thread's
-  video in an iPad's split view past the depth XCTest can read. What happens out of the reader's
-  sight is told with `useAnnounced`: an agent's change of state,
-  a held call, and a send refused (`AskNote`). A line of Markdown offers
-  each chip and link it holds as one of its VoiceOver actions ("Open …"),
-  since iOS never lists a view standing in a paragraph as its own element.
-- **Contrast.** Words stand in an ink that holds WCAG's 4.5:1 on the ground
-  they stand on (danger's words in `DANGER_TEXT`, a filled button's in
-  `ON_ACCENT`), checked against `@repo/brand`'s table, which
-  `@repo/ui`'s `brand-contrast.test.ts` holds.
+- **Settings** come from `src/accessibility.ts`: `useReduceMotion`,
+  `useReduceTransparency`, and `useIncreaseContrast`, which `useColors`
+  reads to strengthen quiet inks and hairlines.
+- **Dynamic Type.** Past `useAccessibilitySize`, a row stacks its trailing
+  content under its title, chips stand one per line, and words wrap rather
+  than truncate.
+- **VoiceOver.** A row is one element: its label is its title (so Voice
+  Control and the Maestro flows find it by its on-screen words), its value
+  says its marks in words, and its actions are its long-press menu's acts in
+  menu order. A row never nests a second press inside its own. Group
+  headers, page headings and message writer lines are headings; a glyph its
+  words already say is hidden. Announce changes out of the reader's sight
+  with `useAnnounced`.
+- **Contrast.** Words meet WCAG's 4.5:1 on their ground (danger words in
+  `DANGER_TEXT`, words on a filled button in `ON_ACCENT`), checked against
+  `@repo/brand`'s table by `packages/ui/src/tokens/brand-contrast.test.ts`.
 
-## Words
+## Testing
 
-- **Words match the panel's** (`docs/DESIGN.md`): a row's time is
-  `@repo/features/time-format`'s, a status's name the panel's.
-- **No DOM and no Electron.** React here is the `mobile` catalog's (React
-  19.3, as React Native 0.88 is built against), so nothing from `@repo/ui` or
-  `@repo/panel` is imported; a DOM-free view model both need moves to a
-  package both can import.
-- **Tests** cover the view models alone (`src/**/*.test.ts`, under vitest's
-  `ui-native` project). The components are checked by the app's Maestro flows
-  on the simulators, whose screenshots `apps/mobile/AGENTS.md` says how to
-  read.
+- Tests cover the view models only (`src/**/*.test.ts`, under vitest's
+  `ui-native` project). Keep logic in a `*-model.ts` file so it can be tested
+  without rendering.
+- Components are checked by the app's Maestro flows on the iOS simulators;
+  `apps/mobile/AGENTS.md` describes how to run them and read their
+  screenshots.
