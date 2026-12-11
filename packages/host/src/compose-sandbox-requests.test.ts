@@ -9,6 +9,7 @@ import {
   SANDBOX_FILE_ENCODING,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
+  SANDBOX_SEED,
   SANDBOX_VM_STATE,
   type SandboxOutcome,
   type SandboxRequestKind,
@@ -162,6 +163,7 @@ interface FakeSmolvmOptions {
   readonly drainHeld?: () => void;
   readonly drained?: () => void;
   readonly createAnswerLost?: boolean;
+  readonly createRefused?: boolean;
   readonly createHeld?: (made: () => void) => void;
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
@@ -425,6 +427,13 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
 
           if (machines.has(made) || reserved.has(made)) {
             return answer(409, { error: `machine '${made}' already exists`, code: "CONFLICT" });
+          }
+
+          if (options.createRefused === true) {
+            return answer(400, {
+              error: "no cache disk directory is configured",
+              code: "BAD_REQUEST",
+            });
           }
 
           const registered = () => {
@@ -1122,6 +1131,38 @@ describe("composeSandboxRequests", () => {
       expect(outcome).toEqual({ outcome: SANDBOX_OUTCOME.MISSING });
       expect(machines.size).toBe(0);
     }),
+  );
+
+  it.effect(
+    "answers a seeded create smolvm refuses as missing, so the agent boots from its image",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        const { outcomes } = yield* answeringAll(
+          vm,
+          [
+            {
+              kind: SANDBOX_REQUEST_KIND.CREATE,
+              args: {
+                image: DIGEST,
+                vcpus: 4,
+                memoryMib: 8192,
+                user: "agent",
+                homeFolders: [],
+                tags: {},
+                branchable: false,
+                seed: { base: SANDBOX_SEED.EMPTY_BASE, mountPath: "/seed" },
+              },
+            },
+          ],
+          undefined,
+          { createRefused: true },
+        );
+
+        expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.MISSING }]);
+        expect(vm.machines.size).toBe(0);
+      }),
   );
 
   it.effect("answers a create from a source VM as unsupported", () =>

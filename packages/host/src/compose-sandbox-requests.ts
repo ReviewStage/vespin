@@ -856,6 +856,13 @@ const vmAnswers = (
           answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch, ...sessionOf(machine) },
         }),
       ),
+      Effect.catchIf(
+        (failure) =>
+          args.seed !== undefined &&
+          Predicate.isTagged(failure, "SmolvmRefused") &&
+          !smolvmNameTaken(failure),
+        () => Effect.succeed(MISSING),
+      ),
     );
 
   const standingSeen = (name: string) =>
@@ -1072,16 +1079,25 @@ const vmAnswers = (
       answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
     } satisfies SandboxOutcome);
 
-  const flushedAndStopped = (name: string, machine: SmolvmMachine) => {
-    if (isRunning(machine)) {
-      return ran(name, "flushing the seed to its disk", {
-        command: ["sync"],
-        user: ROOT,
-        timeoutSeconds: STEP_EXEC_SECONDS,
-      }).pipe(Effect.andThen(stoppedNow(name)));
-    }
+  const syncedAndStopped = (name: string) =>
+    ran(name, "flushing the seed to its disk", {
+      command: ["sync"],
+      user: ROOT,
+      timeoutSeconds: STEP_EXEC_SECONDS,
+    }).pipe(Effect.andThen(stoppedNow(name)));
 
-    return isPaused(machine) ? stoppedNow(name) : Effect.void;
+  const flushedAndStopped = (name: string, machine: SmolvmMachine) => {
+    if (isRunning(machine)) return syncedAndStopped(name);
+
+    if (!isPaused(machine)) return Effect.void;
+
+    return Effect.flatMap(smolvmResume(socket, name), (resumed) => {
+      if (resumed.kind === SMOLVM_RESUMED.RESUMED) return syncedAndStopped(name);
+
+      if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+
+      return stoppedNow(name);
+    });
   };
 
   const published = (name: string, base: string) =>
