@@ -23,6 +23,7 @@ import {
   reopenHostSandboxIdleClaim,
   retagHostSandbox,
 } from "@repo/database/models/host-sandboxes";
+import { hostRemoved } from "@repo/database/models/host-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
   queueSandboxRequest,
@@ -124,6 +125,7 @@ const SAID = {
   TOO_BIG: "a file is over a request's size limit",
   CREATING: "the machine may still be making this sandbox",
   NO_VMS: "VMs unavailable on this Mac",
+  REMOVED: "the machine was removed from its account",
 } as const;
 
 export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
@@ -398,6 +400,17 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
     Effect.gen(function* () {
       const machine = yield* stored(call)(hostMachineOf(userId, deviceId));
       const now = yield* Clock.currentTimeMillis;
+
+      if (Option.isNone(machine) && (yield* stored(call)(hostRemoved(userId, deviceId)))) {
+        return yield* Effect.fail(
+          new SandboxUnavailable({
+            call,
+            detail: SAID.REMOVED,
+            retryable: false,
+            hostRemoved: true,
+          }),
+        );
+      }
 
       if (
         Option.isNone(machine) ||

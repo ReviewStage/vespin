@@ -56,6 +56,7 @@ import {
   macSeenNow,
   requestOf,
 } from "../../testing/host-mac-fake.js";
+import { removeAccountHost } from "../hosts-procedures.js";
 import { sandboxFirewall } from "../sandbox-firewall.js";
 import {
   HOST_SANDBOX_IDLE,
@@ -924,6 +925,32 @@ it.layer(getTestDB())("a host sandbox", (it) => {
               : request.kind,
           ),
         [paths],
+      );
+    }),
+  );
+
+  it.effect("refuses for good, asking nothing, once its Mac is removed from its account", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, userId, deviceId } = yield* openHostAgent(true);
+      yield* answeredUntilDone(api.getOrCreate(ask), answering);
+      const asked = mac.seen.length;
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ secretHash: `secret-${randomUUID()}` })
+          .where(eq(device.id, deviceId)),
+      );
+
+      yield* removeAccountHost(userId, deviceId);
+      const refused = yield* Effect.flip(api.getOrCreate(ask));
+
+      assert.ok(refused instanceof SandboxUnavailable);
+      assert.equal(refused.hostRemoved, true);
+      assert.equal(refused.retryable, false);
+      assert.equal(mac.seen.length, asked);
+      assert.deepEqual(
+        Option.map(yield* hostSandboxNamed(ask.name), (row) => row.desiredState),
+        Option.some(HOST_SANDBOX_STATE.DELETED),
       );
     }),
   );
