@@ -13,6 +13,7 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -35,7 +36,7 @@ import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
@@ -47,7 +48,7 @@ import {
   repositoryNotReachable,
 } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
-import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -784,6 +785,64 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.ok(Result.isFailure(standInOnly));
         assert.deepEqual(standInOnly.failure, credentialMissing(MODEL_PROVIDER.ANTHROPIC));
         assert.equal(opened.length, openedBefore, "neither refused Start opens a session");
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac's VM whose only key for the model goes through a gateway only the member's network reaches is placed in the VM, as in the cloud, for its turn to be refused as unreached rather than the Start as having no key",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const db = yield* Database;
+        const { agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.HOST_VMS,
+          on: true,
+          by: owner,
+        });
+        yield* db
+          .update(accountProviderKey)
+          .set({ baseUrl: "http://192.168.1.20:8317" })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.provider, PROVIDER_KEY_PROVIDER.ANTHROPIC),
+            ),
+          );
+
+        const deployed = Layer.succeed(HostedEnvironment, {
+          posthogPersonalApiKey: undefined,
+          posthogProjectId: undefined,
+          posthogApiHost: undefined,
+          posthogProjectApiKey: undefined,
+          posthogIngestHost: undefined,
+          cronSecret: undefined,
+          githubWebhookSecret: undefined,
+          providerKeyEncryptionKeys: AGENT_KEY_RING,
+          titleAnthropicApiKey: undefined,
+          previewApiKeys: {},
+        });
+
+        const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
+          Effect.result(
+            startAgent(agentSessions, owner, {
+              ...ask,
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            }).pipe(Effect.provide(Layer.merge(services, deployed))),
+          ),
+        );
+
+        assert.ok(Result.isSuccess(started));
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.success.agent.id));
+        assert.deepEqual([agent.deviceId, agent.sandboxProvider], [studio, SANDBOX_PROVIDER.HOST]);
       }),
   );
 
