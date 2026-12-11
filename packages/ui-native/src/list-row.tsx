@@ -360,7 +360,6 @@ type TaskRowProps = RowActs &
     readonly at?: number | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
-    readonly foldWords?: FoldWords | undefined;
     readonly depth?: number | undefined;
   };
 
@@ -1475,7 +1474,7 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
-  const folds = foldActions(fold, props.foldWords ?? SUB_TASK_FOLD);
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
   const indent = depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 

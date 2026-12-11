@@ -7,7 +7,6 @@ export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
-  AGENTS_FOLD,
   AgentTree,
   type AgentTreeGroup,
   type AgentTreeTop,
