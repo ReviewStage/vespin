@@ -157,7 +157,7 @@ export function slackManagerTitle(
   return `${shared ? served.name.trim() : firstName}'s ${CHIEF_OF_STAFF_TITLE}`;
 }
 
-export function slackManagerBotName(title: string, memberNames: readonly string[]): string {
+function slackManagerBotName(title: string, memberNames: readonly string[]): string {
   return slackShownName(title.trim(), memberNames, SLACK_MANIFEST_LIMIT.NAME);
 }
 
