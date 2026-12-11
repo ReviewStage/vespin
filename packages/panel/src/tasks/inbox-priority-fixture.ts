@@ -14,7 +14,7 @@ export const PRIORITY_PLACE = {
 
 export type PriorityPlace = (typeof PRIORITY_PLACE)[keyof typeof PRIORITY_PLACE];
 
-export interface PriorityPart {
+interface PriorityPart {
   readonly id: string;
   readonly words: string;
   readonly act: string;
