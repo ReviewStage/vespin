@@ -28,6 +28,7 @@ import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
+import { TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -482,6 +483,36 @@ it.effect(
         drawn(paging),
         firedAts(61, 0),
         "the newest run lands atop and every run drawn stands where it stood",
+      );
+
+      const working = (run: ReturnType<typeof runAt>, turnId: string) => ({
+        ...run.row,
+        agentId: "agent-1",
+        agentCreatedAt: 0,
+        ownKey: true,
+        turnId,
+        turnStatus: TURN_STATUS.RUNNING,
+        cancelRequested: false,
+        turnQueuedAt: run.summary.firedAt,
+      });
+
+      const [newest, behind, ...rest] = firedDown(62, 13);
+
+      if (newest === undefined || behind === undefined) return assert.fail("no runs fired");
+      paging.live.runsLive?.set({
+        runs: [
+          working(newest, "turn-newest"),
+          working(behind, "turn-older"),
+          ...rest.map((run) => run.row),
+        ],
+      });
+      yield* polledAgain;
+      assert.deepEqual(
+        held(paging)
+          ?.slice(0, 2)
+          .map((run) => run.agent?.status),
+        [AGENT_STATUS.RUNNING, AGENT_STATUS.RUNNING],
+        "two runs the live read finds each at work on one agent are both drawn working",
       );
     }),
 );
