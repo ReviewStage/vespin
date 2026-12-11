@@ -73,8 +73,9 @@ export function useComposerPills(
   skills: TasksSkillsParams | undefined,
   keySurface: ProductKeySurface,
   commands?: SkillCommands | undefined,
+  onBlur?: (() => void) | undefined,
 ): ComposerPills {
-  const pillField = usePillField(field.words, field.onWords, field.pictures, field.keptFiles);
+  const pillField = usePillField(field.words, field.onWords, field.pictures, field.keptFiles, onBlur);
 
   const offered = useSkillOffer(
     field.words,

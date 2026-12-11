@@ -1,6 +1,13 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  type InboxDraftPlace,
+  inboxDraftClearedFromCloud,
+  inboxDraftFromCloud,
+  sameInboxCloudContent,
+} from "@repo/features/composer-draft-sync";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
@@ -81,6 +88,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
@@ -316,6 +324,29 @@ function letGoCloses(itemId: string): void {
 
 export function pressFromNotification(press: InboxPushPress): void {
   hold(press.itemId, (was) => ({ ...was, pressed: press }));
+}
+
+export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): void {
+  hold(itemId, (was) => {
+    const next = inboxDraftFromCloud(row, was.draft.attachments);
+
+    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
+  });
+}
+
+export function clearRemoteInboxDraft(itemId: string): void {
+  if (!threads.has(itemId)) return;
+  hold(itemId, (was) => {
+    const next = inboxDraftClearedFromCloud(was.draft.attachments);
+
+    return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
+  });
+}
+
+export function clearInboxDraftsOnSignOut(): void {
+  for (const thread of threads.values()) thread.set(NOTHING_HELD);
+  threads.clear();
+  sends.set(new Map());
 }
 
 function useReader(): InboxReader | undefined {
@@ -595,15 +626,46 @@ export function useThreadAnswer(
   const reading = listed.reading === true;
   const glance = listed.glance === true;
   const workspaceId = holderWorkspaceId(listed.holder);
+  const taskId = holderTask(listed.holder)?.id ?? null;
+
+  const inboxPlace = useMemo(
+    (): InboxDraftPlace => ({
+      kind: COMPOSER_DRAFT_PLACE.INBOX,
+      taskId,
+      agentId: item.agentId,
+      itemId,
+    }),
+    [taskId, item.agentId, itemId],
+  );
+
+  useEffect(() => () => composerDraftSync.flushInboxDraft(itemId), [itemId]);
 
   const onDraft = useCallback(
-    (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) =>
-      hold(itemId, (was) => ({
-        ...was,
-        draft: Predicate.isFunction(next) ? next(was.draft) : next,
-        note: undefined,
-      })),
-    [itemId],
+    (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) => {
+      let prevDraft: InboxDraft | undefined;
+      let nextDraft: InboxDraft | undefined;
+
+      hold(itemId, (was) => {
+        prevDraft = was.draft;
+        nextDraft = Predicate.isFunction(next) ? next(was.draft) : next;
+
+        return {
+          ...was,
+          draft: nextDraft,
+          note: undefined,
+        };
+      });
+
+      if (
+        workspaceId !== undefined &&
+        prevDraft !== undefined &&
+        nextDraft !== undefined &&
+        !sameInboxCloudContent(prevDraft, nextDraft)
+      ) {
+        composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, nextDraft);
+      }
+    },
+    [itemId, workspaceId, inboxPlace],
   );
 
   const refuse = (key: string, sent: InboxDraft, words: string) => {
@@ -723,8 +785,13 @@ export function useThreadAnswer(
     const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
 
-    if (fromBox)
+    if (fromBox) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+
+      if (workspaceId !== undefined)
+        composerDraftSync.clearInboxDraftOnSend(workspaceId, inboxPlace);
+    }
+
     sendReply(sent, key, Date.now());
 
     return true;
@@ -910,11 +977,21 @@ export function useThreadAnswer(
         ? before.key
         : randomUUID();
 
-    hold(itemId, (was) => ({
-      ...was,
-      draft: { ...was.draft, note: "", attachments: [] },
-      asNew: false,
-    }));
+    let clearedDraft: InboxDraft | undefined;
+    hold(itemId, (was) => {
+      clearedDraft = { ...was.draft, note: "", attachments: [] };
+
+      return {
+        ...was,
+        draft: clearedDraft,
+        asNew: false,
+      };
+    });
+
+    if (workspaceId !== undefined && clearedDraft !== undefined) {
+      composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, clearedDraft);
+    }
+
     startUnder(text, attachments, key);
 
     return true;
