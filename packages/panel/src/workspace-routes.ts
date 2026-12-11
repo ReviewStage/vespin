@@ -110,6 +110,31 @@ export function useBoardRoute(): BoardRoute {
   return { open, standingIn, onOpen, onTurn, onPreload };
 }
 
+export interface DraftsRoute {
+  readonly open: boolean;
+  readonly onOpen: (workspace: string) => void;
+}
+
+export function useDraftsRoute(): DraftsRoute {
+  const exits = useRoutedExits();
+  const navigate = useNavigate();
+  const here = useWindowPlace();
+  const open = here.place === ROUTED_PLACE.DRAFTS;
+  const standingIn = open ? here.params.workspace : undefined;
+
+  const onOpen = (workspace: string) => {
+    if (standingIn === workspace) {
+      exits.stay();
+
+      return;
+    }
+
+    void navigate({ to: "/$workspace/drafts", params: { workspace } });
+  };
+
+  return { open, onOpen };
+}
+
 export function usePersonPreload(): PersonRoute["onPreload"] {
   const router = useRouter();
 

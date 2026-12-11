@@ -299,8 +299,23 @@ const CatalogSchema = Schema.Struct({
   ),
 });
 
+const CATALOG_SUCCESSOR = {
+  "gpt-6.3-astra": { BASE: "gpt-6.2-astra", DISPLAY_NAME: "GPT-6.3-Astra" },
+} as const;
+
 function bundledCatalog() {
-  return Schema.decodeUnknownSync(CatalogSchema)(JSON.parse(CODEX_BUNDLED_MODELS_JSON));
+  const catalog = Schema.decodeUnknownSync(CatalogSchema)(JSON.parse(CODEX_BUNDLED_MODELS_JSON));
+  const listed = new Set(catalog.models.map((model) => model.slug));
+
+  const successors = Object.entries(CATALOG_SUCCESSOR).flatMap(([slug, successor]) => {
+    const base = catalog.models.find((model) => model.slug === successor.BASE);
+
+    return listed.has(slug) || base === undefined
+      ? []
+      : [{ ...base, slug, display_name: successor.DISPLAY_NAME }];
+  });
+
+  return { ...catalog, models: [...successors, ...catalog.models] };
 }
 
 function ultrafastCatalog(): string {

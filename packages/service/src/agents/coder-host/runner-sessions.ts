@@ -17,7 +17,6 @@ import {
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
-  AGENT_SANDBOX_HOLD_KIND,
   agentSandboxHeld,
   agentSandboxHolds,
   WORK_BEATS,
@@ -68,7 +67,10 @@ import {
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import type { AgentSandboxBeatKind } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  type AgentSandboxBeatKind,
+} from "@repo/database/schemas/agent-sandbox";
 import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import {
   AGENT_PERMISSION_MODE,
@@ -2772,7 +2774,7 @@ export interface UnheldSandbox {
 }
 
 const STOP_HELD_BY = {
-  ...AGENT_SANDBOX_HOLD_KIND,
+  ...AGENT_SANDBOX_BEAT_KIND,
   TURN_AT_WORK: "turn at work",
   LINE_WAITING: "line waiting",
 } as const;

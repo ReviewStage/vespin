@@ -56,6 +56,7 @@ interface MacOptions {
   readonly lockedFolder?: string;
   readonly presence?: () => Response;
   readonly vmsStillListed?: boolean;
+  readonly outsideApplications?: boolean;
 }
 
 const until = (holds: () => boolean) =>
@@ -200,6 +201,8 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
             launcher: launcherOf(stateRoot),
             runsHost: true,
             registers: options.registers ?? true,
+            appName: "Vespin Preview",
+            inApplications: Effect.succeed(options.outsideApplications !== true),
             machine: Effect.succeed({
               name: "Studio",
               platform: DEVICE_PLATFORM.DARWIN,
@@ -563,6 +566,50 @@ it.effect(
 
         assert.equal(mac.asked.length, 0, "nothing of the other account's host is touched");
         assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), STANDING);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect(
+  "turning the host on from outside Applications is refused before anything is enrolled or registered",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* freshState;
+        const mac = yield* thisMac(stateRoot, { outsideApplications: true });
+        yield* until(() => mac.held() !== undefined);
+
+        assert.deepEqual(yield* mac.turn(true), {
+          failure: "unanswered",
+          outsideApplications: { appName: "Vespin Preview" },
+        });
+        yield* nudged(Duration.seconds(10));
+
+        assert.deepEqual(mac.asked, []);
+        assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect(
+  "an agent from an older version is not registered again while the app runs outside Applications",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* recorded(STANDING);
+
+        const mac = yield* thisMac(stateRoot, {
+          listed: [KEPT_ID],
+          status: THIS_MAC_AGENT_STATUS.ENABLED,
+          registeredHere: false,
+          outsideApplications: true,
+        });
+
+        yield* until(() => mac.attributed.length > 0);
+        yield* nudged(Duration.seconds(10));
+
+        assert.deepEqual(mac.asked, ["unregister"]);
+        assert.equal(mac.attributed[0]?.reason, "outside Applications");
       }).pipe(Effect.provide(FILES)),
     ),
 );

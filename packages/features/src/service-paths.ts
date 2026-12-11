@@ -47,6 +47,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
   LATER: "/api/later",
+  SENT: "/api/sent",
   INBOX_READ: "/api/inbox/read",
   LIVE_INBOX: "/api/live/inbox",
   LIVE_INBOX_ITEMS: "/api/live/inbox-items",

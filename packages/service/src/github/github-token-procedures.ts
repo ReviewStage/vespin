@@ -86,6 +86,17 @@ const tokenAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   } satisfies GitHubTokenAnswer;
 });
 
+const rejectedToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  ring: KeyRing,
+  rejection: GitHubTokenRejection,
+) {
+  yield* Effect.logWarning("a GitHub token was rejected", { rejection });
+  yield* recordServerEvent(SERVER_EVENT.GITHUB_TOKEN_REJECT, { userId }, { rejection });
+
+  return yield* tokenAnswer(userId, ring, rejection);
+});
+
 export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
 
@@ -103,12 +114,12 @@ export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
       const token = Redacted.make(input.token);
 
       if (!(yield* brake.check(userId))) {
-        return yield* tokenAnswer(userId, ring, GITHUB_TOKEN_REJECTION.TOO_MANY_TRIES);
+        return yield* rejectedToken(userId, ring, GITHUB_TOKEN_REJECTION.TOO_MANY_TRIES);
       }
 
       const checked = yield* checkGitHubToken(token);
 
-      if (Result.isFailure(checked)) return yield* tokenAnswer(userId, ring, checked.failure);
+      if (Result.isFailure(checked)) return yield* rejectedToken(userId, ring, checked.failure);
       const now = yield* DateTime.nowAsDate;
       const facts = { hint: tokenHint(token), ...checked.success };
       yield* hostedStoreOrUnavailable(

@@ -275,7 +275,12 @@ describe("a host's daemon", () => {
         device: DEVICE,
         version: VERSION,
         platform: platformOn(FRA_01, stateRoot),
-        vms: Effect.succeed({ socket: places.socket, restarted: false, serve: Stream.empty }),
+        vms: Effect.succeed({
+          socket: places.socket,
+          seeds: places.cacheDisks,
+          restarted: false,
+          serve: Stream.empty,
+        }),
       }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
       yield* elapsed(Duration.minutes(1));

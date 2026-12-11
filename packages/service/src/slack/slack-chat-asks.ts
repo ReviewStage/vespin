@@ -20,10 +20,17 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  type InboxSetupAsk,
   inboxWaitsOn,
   knownAsk,
+  SETUP_CARD,
+  type SetupCard,
 } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SETUP_CARD_WORDS, setupAskCard, setupThreadCard } from "@repo/features/setup-card-model";
+import { settingPlaceOf } from "@repo/settings/setting-tiers";
+import { settingsViewNamed } from "@repo/settings/settings-views";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -106,12 +113,49 @@ export interface ChatAsk {
   readonly item: InboxItem;
 }
 
+export interface ChatAskPlace {
+  readonly link: string | undefined;
+  readonly workspace: string | undefined;
+}
+
 interface AskControls {
   readonly blocks: readonly SlackBlock[];
   readonly buttons: readonly SlackBlock[];
 }
 
 const NO_CONTROLS: AskControls = { blocks: [], buttons: [] };
+
+const SETUP_BUTTON_WORDS: Partial<Record<SetupCard, (ask: InboxSetupAsk) => string>> = {
+  [SETUP_CARD.CONNECT]: (ask) => ask.title,
+  [SETUP_CARD.HAND_OFF]: () => SETUP_CARD_WORDS.SETTINGS,
+};
+
+function setupSettingsLink(key: string, workspace: string): string | undefined {
+  const place = settingPlaceOf(key)?.link;
+  const page = place?.page ?? settingsViewNamed(key);
+
+  if (page === undefined) return undefined;
+  const sub = place?.sub === undefined ? undefined : { sub: place.sub };
+
+  return linkOf({ kind: LINK_DESTINATION.SETTINGS, page, ...sub }, workspace);
+}
+
+function setupControls(ask: InboxSetupAsk, workspace: string | undefined): AskControls {
+  const words = SETUP_BUTTON_WORDS[ask.card];
+  const url = workspace === undefined ? undefined : setupSettingsLink(ask.key, workspace);
+
+  if (words === undefined || url === undefined) return NO_CONTROLS;
+
+  const button = {
+    type: "button",
+    text: { type: "plain_text", text: slackClipped(words(ask), SLACK_TEXT_BOUND.BUTTON) },
+    action_id: randomUUID(),
+    url,
+    style: "primary",
+  };
+
+  return { blocks: [], buttons: [button] };
+}
 
 function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   const groups = Array.from(
@@ -162,12 +206,15 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
 function askControls(
   itemId: string,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
+  workspace: string | undefined,
 ): AskControls {
   if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
     return NO_CONTROLS;
   }
 
   const ask = knownAsk(message.ask);
+
+  if (ask?.type === INBOX_ASK.SETUP) return setupControls(ask, workspace);
 
   if (ask?.type === INBOX_ASK.DO) return doControls(itemId, message.id, ask.steps);
 
@@ -584,8 +631,19 @@ export function answeredAhead(askId: string): (chatAsk: ChatAsk) => ChatAsk {
   });
 }
 
-export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): readonly SlackBlock[] {
+function answeredLine(item: InboxItem): string {
+  const setup = setupThreadCard(item.thread ?? []);
+
+  if (setup?.reply === undefined || SETUP_BUTTON_WORDS[setup.ask.card] === undefined) {
+    return ANSWERED_LINE;
+  }
+
+  return setupAskCard(setup.ask, setup.reply).title;
+}
+
+export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly SlackBlock[] {
   const { item } = chatAsk;
+  const { link, workspace } = place;
   const asked = askMessageOf(item);
 
   if (asked?.ask === undefined) return [];
@@ -593,13 +651,13 @@ export function chatAskBlocks(chatAsk: ChatAsk, link: string | undefined): reado
   const lines = askDetailLines(asked.ask);
   const details = lines.length === 0 ? [] : [slackMarkdownBlock(lines.join("\n"), DETAIL_CHARS)];
 
-  if (status === INBOX_ASK_STATUS.ANSWERED) return contextBlock(ANSWERED_LINE, link);
+  if (status === INBOX_ASK_STATUS.ANSWERED) return contextBlock(answeredLine(item), link);
 
   if (status !== INBOX_ASK_STATUS.OPEN) {
     return [...details, ...contextBlock(settledLine(status), link)];
   }
 
-  const controls = askControls(item.id, asked);
+  const controls = askControls(item.id, asked, workspace);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];

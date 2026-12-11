@@ -120,6 +120,26 @@ test.each([
   },
 );
 
+test("a form sends only the yes or no its member picked, never a No for a question left unanswered", () => {
+  const ask = {
+    type: INBOX_ASK.ANSWER,
+    fields: [
+      { type: "boolean", label: "Count it?", required: true },
+      { type: "boolean", label: "Replace it?", required: true },
+    ],
+    status: INBOX_ASK_STATUS.OPEN,
+  } satisfies InboxReadAsk;
+
+  const thread = [{ ...said(1), id: ASK_ID, ask }];
+  const draft = { ...EMPTY_INBOX_DRAFT, values: [{ label: "Count it?", value: true }] };
+
+  assert.deepEqual(inboxThreadSend(thread, draft)?.answers, {
+    ask: ASK_ID,
+    reply: INBOX_REPLY.SUBMITTED,
+    values: [{ label: "Count it?", value: true }],
+  });
+});
+
 test("words on a setup ask stay a message, even from the member it waits on", () => {
   const ask = {
     type: INBOX_ASK.SETUP,

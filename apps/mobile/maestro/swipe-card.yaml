@@ -52,3 +52,24 @@ appId: dev.vespin.ios
 - tapOn: "Undo"
 - assertVisible: "Back"
 - takeScreenshot: swipe-card-back
+- tapOn: "Wait for the fix"
+- assertVisible: "Picked Wait for the fix"
+- swipe:
+    from:
+      text: "Cut it now, Recommended.*"
+    direction: LEFT
+- assertVisible: "Gone left off"
+- tapOn: "Undo"
+- assertVisible: "Back"
+- assertVisible: "Picked Wait for the fix"
+- swipe:
+    from:
+      text: "Cut it now"
+    direction: RIGHT
+- assertVisible: "Gone right off"
+- tapOn: "Undo"
+- assertVisible: "Back"
+- assertVisible: "Picked Wait for the fix"
+- tapOn: "Cut it now"
+- assertVisible: "Picked Cut it now"
+- takeScreenshot: swipe-card-picked

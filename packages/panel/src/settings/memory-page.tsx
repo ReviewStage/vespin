@@ -82,7 +82,7 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -335,7 +335,11 @@ function MemoryRow({
       {...(menu.heading === undefined ? undefined : { heading: menu.heading })}
       row={{
         leading: <Checkbox label={`Select: ${words}`} checked={chosen} onChange={onChoose} />,
-        label: <MemoryWords text={memory.text} found={found} />,
+        label: (
+          <ReplayPrivate>
+            <MemoryWords text={memory.text} found={found} />
+          </ReplayPrivate>
+        ),
         description: <SavedLine shown={shown} workspaceStep={workspaceStep} />,
         control: <MemoryUse memory={memory} />,
         controls: SETTINGS_ROW_CONTROLS.BESIDE,

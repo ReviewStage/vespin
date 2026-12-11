@@ -74,6 +74,7 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
+import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 
 const SAVE_BRAKE = {
   windowMs: Duration.toMillis(Duration.hours(1)),
@@ -275,6 +276,15 @@ const keptBaseUrl = /* @__PURE__ */ Effect.fnUntraced(function* (
   return kept?.baseUrl ?? null;
 });
 
+const rejectedKey = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reader: KeysReader,
+  rejected: KeyRejection & { readonly rejection: ProviderKeyRejection },
+) {
+  yield* providerKeyRejected(reader.userId, rejected);
+
+  return yield* keysAnswer(reader, rejected.rejection);
+});
+
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
   const pollBrake = createRateBrake(DEVICE_POLL_BRAKE);
@@ -308,13 +318,20 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       }
 
       if (!(yield* brake.check(userId))) {
-        return yield* keysAnswer(context, PROVIDER_KEY_REJECTION.TOO_MANY_TRIES);
+        return yield* rejectedKey(context, {
+          provider,
+          kind,
+          rejection: PROVIDER_KEY_REJECTION.TOO_MANY_TRIES,
+        });
       }
 
       if (kind !== PROVIDER_KEY_KIND.API_KEY) {
         const refused = subscriptionRefusalOf(provider, kind, key);
 
-        if (refused !== undefined) return yield* keysAnswer(context, refused);
+        if (refused !== undefined) {
+          return yield* rejectedKey(context, { provider, kind, rejection: refused });
+        }
+
         const now = yield* DateTime.nowAsDate;
         const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
 
@@ -355,9 +372,17 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               ],
               { concurrency: "unbounded" },
             )
-          : [PROVIDER_KEY_CHECK.ACCEPTED, undefined];
+          : [{ check: PROVIDER_KEY_CHECK.ACCEPTED }, undefined];
 
-      if (checked !== PROVIDER_KEY_CHECK.ACCEPTED) return yield* keysAnswer(context, checked);
+      if (checked.check !== PROVIDER_KEY_CHECK.ACCEPTED) {
+        return yield* rejectedKey(context, {
+          provider,
+          kind,
+          rejection: checked.check,
+          upstreamStatus: checked.upstreamStatus,
+        });
+      }
+
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
       yield* hostedStoreOrUnavailable(

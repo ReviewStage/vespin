@@ -37,7 +37,7 @@ export function CaptionChips({
       <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
         {glyph}
       </GlyphSlot>
-      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
+      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap *:my-0 *:h-caption-leading">
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {lead}
         </Text>

@@ -34,7 +34,6 @@ import {
   INBOX_FEED_WORDS,
   inboxFeedEntries,
   limitGroupedEntries,
-  moreRepliesWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -74,8 +73,16 @@ import {
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
-import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
+import {
+  isChatPinned,
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+} from "@repo/features/manager-chat-live";
+import {
+  cardThreadOf,
+  threadMessagesOf,
+  withThreadReplies,
+} from "@repo/features/manager-chat-thread-read";
 import {
   CHAT_PINS_TAB_WORDS,
   type ChatRunMark,
@@ -99,6 +106,7 @@ import {
   newLineHolds,
   splittingReadThrough,
 } from "@repo/features/new-line-model";
+import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -107,6 +115,7 @@ import { SURFACE_KIND } from "@repo/features/surface-open";
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -137,8 +146,6 @@ import {
   SkeletonRegion,
   STATUS_TONE,
   StandingMark,
-  TEXT_BUTTON_TONE,
-  TextButton,
   Tooltip,
   useChangedAround,
   useMinute,
@@ -197,7 +204,6 @@ import {
   managerChatLoaded,
 } from "../desktop/pages-on-demand.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { chatSlackAuthor } from "../member-directory.js";
@@ -221,6 +227,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
 import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
 import { useChatRowActions } from "./chat-row-actions.js";
+import { EarlierFold } from "./earlier-fold.js";
 import {
   AskResolvedMessage,
   ChatThreadMessage,
@@ -281,6 +288,7 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { PlaceMark } from "./place-mark.js";
 import { SetupAskCard } from "./setup-card.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
@@ -297,7 +305,6 @@ import { useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useItemThread } from "./use-item-thread.js";
-import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
@@ -542,18 +549,6 @@ function readEntry(
   readSeen(entry, READ_BY.HAND, acts, drafted);
 }
 
-function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): ReactNode {
-  if (count <= 0) return null;
-
-  return (
-    <div className="ps-channel-text text-caption">
-      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={onOpen}>
-        {moreRepliesWords(count)}
-      </TextButton>
-    </div>
-  );
-}
-
 function ThreadOlderLine({ older }: { older: ThreadOlder }): ReactNode {
   const [place, { near }] = useNearView();
   const { load } = older;
@@ -655,12 +650,6 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
-}
-
-function PlaceMark({ entity, name }: { entity: Entity; name: string }): ReactNode {
-  const known = useKnownNames();
-
-  return entityMark(entity, { name, known, workspace: "", tiles: undefined, standing: undefined });
 }
 
 function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
@@ -1275,7 +1264,11 @@ function TaskThreadBody({
     true,
   );
 
-  const skipped = unfolded ? 0 : replies.length - latest.length;
+  const asking = openAskOf(thread);
+  const askedAt = replies.findIndex((each) => each.id === asking?.message.id);
+  const folded = replies.length - latest.length;
+  const askFloor = askedAt < 0 ? folded : askedAt;
+  const skipped = unfolded ? 0 : Math.min(folded, askFloor);
   const shown = replies.slice(skipped);
 
   const keys = useMemo(() => {
@@ -1335,9 +1328,7 @@ function TaskThreadBody({
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
-  const asking = openAskOf(thread);
-
-  const askedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
+  const otherAskedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
 
   const askUnder =
     ask?.kind === CHAT_ASK.OTHER ? (
@@ -1355,7 +1346,7 @@ function TaskThreadBody({
       return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
     }
 
-    if (message.id === askedAt) return askUnder;
+    if (message.id === otherAskedAt) return askUnder;
     const held = setAsideAsks.get(message.id);
 
     return held === undefined ? undefined : (
@@ -1834,6 +1825,42 @@ export function FeedManagerThreadTab({
   );
 }
 
+function openedEarlierOf(
+  held: readonly ManagerChatLiveMessage[],
+  thread: ManagerThreadView,
+  recent: readonly ManagerThreadMessage[],
+  latest: readonly ManagerThreadMessage[],
+): readonly ManagerThreadMessage[] {
+  const drawn = new Set(latest.map((reply) => reply.id));
+  const oldest = Math.min(...recent.map((reply) => reply.seq));
+
+  return held
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
+    )
+    .toSorted((one, other) => one.seq - other.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
+}
+
+function heldRepliesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
+  return [...thread.askedEarlier, ...thread.replies].toSorted((one, other) => one.seq - other.seq);
+}
+
+function openAskOnward(
+  replies: readonly ManagerThreadMessage[],
+  asks: ManagerAsks | undefined,
+  readerId: string | undefined,
+): readonly ManagerThreadMessage[] {
+  const opened = replies.findIndex((reply) => {
+    const item = asks?.byMessage.get(reply.id);
+
+    return item !== undefined && chatAskOf(item, readerId) !== undefined;
+  });
+
+  return opened < 0 ? [] : replies.slice(opened);
+}
+
 interface CardPinned {
   readonly onUnpin: () => void;
 }
@@ -1855,11 +1882,15 @@ function ManagerThreadCard({
   const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
 
-  const { chat, threadPage } = useManagerChatReads(
+  const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,
     near,
     near ? entry.thread.rootId : undefined,
   );
+
+  const [earlierOpen, openEarlier] = useEarlierOpen(entry.key, false);
+  const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
+  const threadOlder = threadOnDevice ? pooledThread.older : heldThreadOlder;
 
   const read = useMemo(
     () => cardThreadOf(entry.thread, chat?.messages, threadPage, readerId),
@@ -1874,12 +1905,17 @@ function ManagerThreadCard({
     [boardAsks, threadAsks, read.agentId],
   );
 
+  const held = heldRepliesOf(read);
+  const asking = openAskOnward(held, asks, readerId);
+  const askingIds = new Set(asking.map((reply) => reply.id));
+  const drawable = held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply));
+
   const { line: newLine } = useNewLine(
     entry.key,
     near,
     cardNewLineOf({
       root: threadLineMessage(read.root, readerId),
-      replies: read.replies.map((each) => threadLineMessage(each, readerId)),
+      replies: drawable.map((each) => threadLineMessage(each, readerId)),
       replyCount: read.replyCount,
       unread: read.unread,
       readThrough: read.readThrough,
@@ -1897,21 +1933,37 @@ function ManagerThreadCard({
   const from = newFrom ?? read.replies.length;
 
   const kept = useShownReplies(entry.key, near, read.replies.slice(Math.max(0, from - 1)), true);
-  const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
+  const newest = new Map(held.map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
 
   const pinnedEarlier =
-    pinned === undefined
-      ? []
-      : read.replies.filter((reply) => isChatPinned(reply) && !keptIds.has(reply.id));
+    pinned === undefined ? [] : read.replies.filter((reply) => isChatPinned(reply));
 
-  const shown = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
+  const unfolded = new Set([...pinnedEarlier, ...asking].map((reply) => reply.id));
+
+  const latest = [
+    ...held.filter((reply) => unfolded.has(reply.id) && !keptIds.has(reply.id)),
+    ...kept.map((reply) => newest.get(reply.id) ?? reply),
+  ].toSorted((one, other) => one.seq - other.seq);
+
+  const shown = earlierOpen
+    ? [
+        ...openedEarlierOf(
+          withThreadReplies(chat?.messages, threadMessagesOf(threadPage)),
+          read,
+          kept,
+          latest,
+        ),
+        ...latest,
+      ].toSorted((one, other) => one.seq - other.seq)
+    : latest;
+
   const shownIds = new Set(shown.map((reply) => reply.id));
 
   const thread: ManagerThreadView = {
     ...read,
     replies: shown,
-    askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
+    askedEarlier: held.filter((reply) => !shownIds.has(reply.id)),
   };
 
   const managerName =
@@ -1982,6 +2034,48 @@ function ManagerThreadCard({
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
+  const earlierFailed = threadOnDevice
+    ? pooledThread.failed
+    : threadRead.standing === HELD_STANDING.NEVER_FAILED;
+
+  const earlierReading = earlierOpen && threadPage === undefined && !earlierFailed;
+  const earlierBefore = threadPage?.gaps?.[0]?.above ?? threadPage?.before;
+
+  const earlierAsk =
+    earlierBefore === undefined
+      ? undefined
+      : { agentId: thread.agentId, root: thread.rootId, before: earlierBefore };
+
+  const earlierOlderFailed =
+    olderAskedHere(
+      {
+        pending: threadOlder.isPending,
+        threw: threadOlder.isError,
+        answer: threadOlder.data,
+        of: threadOlder.variables,
+      },
+      earlierAsk,
+    ) === OLDER_READ.FAILED;
+
+  const readEarlier = () => {
+    if (!earlierOpen) {
+      openEarlier();
+
+      return;
+    }
+
+    if (earlierFailed) {
+      viewThread();
+
+      return;
+    }
+
+    if (earlierAsk !== undefined) threadOlder.mutate(earlierAsk);
+  };
+
+  const earlierFolded =
+    earlierOpen && threadPage !== undefined && earlierBefore === undefined ? 0 : earlier;
+
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
     (message) => message.id,
   );
@@ -2016,7 +2110,7 @@ function ManagerThreadCard({
   const cardRun = cardLines.flatMap((each) => {
     if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
     const at = replyAt.get(each.message.id);
-    const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+    const broken = (at === 0 && earlierFolded > 0) || (at !== undefined && at === newAt);
 
     return [
       ...(broken ? [RUN_BREAK] : []),
@@ -2082,7 +2176,14 @@ function ManagerThreadCard({
 
             return (
               <div key={each.message.id} className="contents">
-                {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
+                {at === 0 ? (
+                  <EarlierFold
+                    count={earlierFolded}
+                    onOpen={readEarlier}
+                    busy={earlierReading || threadOlder.isPending}
+                    failed={earlierOlderFailed}
+                  />
+                ) : null}
                 {(at !== undefined && at === newAt) ||
                 (newFrom === 0 && each.message.id === thread.root.id) ? (
                   <NewRule unread={thread.unread} />

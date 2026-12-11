@@ -267,6 +267,7 @@ const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
   fromMessage: _fromMessage,
+  priority: _priority,
   ...liveItemFields
 } = inboxItemSchema.fields;
 

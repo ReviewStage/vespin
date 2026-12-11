@@ -2,6 +2,7 @@ import {
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
+  ChoiceList,
   GLYPH,
   InlineHost,
   Markdown,
@@ -31,6 +32,13 @@ const LINES = [
 
 const THREAD_LENGTH = 40;
 
+const OPTIONS = [
+  { label: "Cut it now", detail: "Ship what is merged today." },
+  { label: "Wait for the fix", detail: "Hold until the rounding fix lands." },
+] as const;
+
+const RECOMMENDED = [OPTIONS[0].label];
+
 const THREAD = Array.from(
   { length: THREAD_LENGTH },
   (_, index) =>
@@ -49,6 +57,8 @@ const WORDS = {
   UNBLOCK: "Allow Send",
   ASK: "Cut the release?",
   RESTING: "Swipe the card",
+  PICKED: "Picked",
+  UNPICKED: "Picked none",
 } as const;
 
 const styles = StyleSheet.create({
@@ -56,6 +66,7 @@ const styles = StyleSheet.create({
   card: { flex: 1 },
   body: { flex: 1, borderRadius: RADIUS_OFF_GRID.CARD, overflow: "hidden" },
   thread: { padding: SPACE.S4, gap: SPACE.S4 },
+  options: { padding: SPACE.S2 },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2, justifyContent: "center" },
 });
 
@@ -70,6 +81,7 @@ export function SwipeCardScreen() {
   const card = useRef<SwipeCardHandle>(null);
   const [blocked, setBlocked] = useState(false);
   const [status, setStatus] = useState<string>(WORDS.RESTING);
+  const [picked, setPicked] = useState<readonly string[]>([]);
 
   const committed = (side: SwipeSide, by: SwipeWay) => setStatus(told("Committed", side, by));
 
@@ -95,6 +107,9 @@ export function SwipeCardScreen() {
       <Text style={{ color: colors.TEXT_MUTED, textAlign: "center" }} testID="swipe-card-status">
         {status}
       </Text>
+      <Text style={{ color: colors.TEXT_MUTED, textAlign: "center" }} testID="swipe-card-picked">
+        {picked.length === 0 ? WORDS.UNPICKED : `${WORDS.PICKED} ${picked.join(", ")}`}
+      </Text>
       <SwipeCard
         ref={card}
         label={WORDS.ASK}
@@ -114,6 +129,16 @@ export function SwipeCardScreen() {
             ))}
             <Markdown words={`**${WORDS.ASK}**`} onOpenLink={openLink} />
           </ScrollView>
+          <InlineHost matchContents={{ vertical: true }} style={styles.options}>
+            <ChoiceList
+              choices={OPTIONS}
+              recommended={RECOMMENDED}
+              picked={picked}
+              onChange={setPicked}
+              repository={null}
+              onOpenLink={openLink}
+            />
+          </InlineHost>
         </View>
       </SwipeCard>
       <View style={styles.acts}>

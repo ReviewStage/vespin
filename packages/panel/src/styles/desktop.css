@@ -1151,6 +1151,14 @@ body,
   display: none;
 }
 
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-toggle="true"]
+  > .desktop-main
+  .side-panel[data-holder="inbox"]
+  > .side-panel-bar {
+  padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+}
+
 .person-top ~ * {
   margin-top: var(--ui-page-section-gap);
 }

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { QUOTE_CLASS } from "../../quote-face.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { useClipped } from "../../use-clipped.js";
 import { LINE_BUTTON_LOOK, LineButton } from "../line-button/line-button.js";
 import { WordsFold } from "../show-more-row/words-fold.js";
@@ -9,7 +10,7 @@ const FRAME = "ui-comment-quote mb-control-gap flex flex-col items-start gap-tig
 
 const QUOTE = `${QUOTE_CLASS} self-stretch data-[struck=true]:line-through data-[struck=true]:decoration-quote-strike`;
 
-const WORDS = "ui-comment-quote-words block data-[folded=true]:line-clamp-3";
+const WORDS = `ui-comment-quote-words ${REPLAY_PRIVATE} block data-[folded=true]:line-clamp-3`;
 
 export function CommentQuote({
   words,

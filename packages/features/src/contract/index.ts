@@ -31,6 +31,7 @@ import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
 import { repositoryPinsContract } from "./repository-pins.js";
+import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
 import { supportAccessContract } from "./support-access.js";
@@ -105,6 +106,7 @@ export type HostedContract = {
   taskFollowers: typeof taskFollowersContract;
   taskSections: typeof taskSectionsContract;
   later: typeof laterContract;
+  sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
   workspaceSandboxSetup: typeof workspaceSandboxSetupContract;
@@ -157,6 +159,7 @@ export const hostedContract: HostedContract = {
   taskFollowers: taskFollowersContract,
   taskSections: taskSectionsContract,
   later: laterContract,
+  sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,
   workspaceSandboxSetup: workspaceSandboxSetupContract,

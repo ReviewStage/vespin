@@ -9,7 +9,6 @@ import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppInstallUrlAnswerSchema,
   slackManagerAppListAnswerSchema,
-  slackManagerAppRequestSchema,
 } from "../slack-manager-app-wire.js";
 import { workspaceIdSchema } from "../task-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -41,6 +40,6 @@ export const slackManagerAppContract = {
         path: HOSTED_SERVICE_PATH.SLACK_MANAGER_APP_INSTALL_URL,
       }),
     )
-    .input(exactInput(slackManagerAppRequestSchema))
+    .input(exactInput(slackManagerAppCreateRequestSchema))
     .output(EffectSchema.flip(slackManagerAppInstallUrlAnswerSchema)),
 };
