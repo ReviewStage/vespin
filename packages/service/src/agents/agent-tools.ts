@@ -76,7 +76,10 @@ import {
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
-import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_VMS_UNAVAILABLE_WHY,
+  deviceAgentRegisterRequestSchema,
+} from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
@@ -471,8 +474,13 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
   [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.VMS_UNREPORTED]: `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.TAKEOVER_INTO_VM]: `Not started: continuing or forking that agent into a VM on a Mac isn't available yet, since its work waits in its stopped cloud sandbox. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
-  Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
+  Exclude<
+    LocalAgentRefusal,
+    typeof LOCAL_AGENT_REFUSAL.NOT_OWNER | typeof LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE
+  >,
   string
 >;
 
@@ -481,6 +489,17 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const who = device?.owner ?? "its owner";
 
   return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+}
+
+function vmsUnavailableWords(device: RefusedDevice | undefined): string {
+  const where = device === undefined ? "the device it would run on" : device.name;
+
+  const why =
+    device?.vmsUnavailable === undefined
+      ? ""
+      : `: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}`;
+
+  return `Not started: VMs unavailable on ${where}${why}. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or on another machine.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
@@ -1603,6 +1622,10 @@ function withReset(words: string, refusal: HostedRefusal): string {
 export function startRefusalWords(refusal: HostedRefusal): string {
   if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER) {
     return notOwnerWords(refusal.refusedDevice);
+  }
+
+  if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE) {
+    return vmsUnavailableWords(refusal.refusedDevice);
   }
 
   if (refusal.localAgentRefusal !== undefined) {

@@ -2,11 +2,12 @@ import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
-import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
+import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
 import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
+import { takesPreviews, takesWorkspaceSetup } from "./machine/in-sandbox.js";
 import { PREVIEW_ORIGIN_VARIABLE } from "./terminal/preview-relay.js";
 
 const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
@@ -40,10 +41,15 @@ function previewEnvironmentOf(agent: Agent) {
 
 export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return NO_ENVIRONMENT;
+    if (!takesWorkspaceSetup(agent, machine)) return NO_ENVIRONMENT;
 
     const [sealed, preview] = yield* Effect.all(
-      [sealedEnvironmentOf(agent), previewEnvironmentOf(agent)],
+      [
+        sealedEnvironmentOf(agent),
+        takesPreviews(agent, machine)
+          ? previewEnvironmentOf(agent)
+          : Effect.succeed(NO_ENVIRONMENT),
+      ],
       { concurrency: "unbounded" },
     );
 

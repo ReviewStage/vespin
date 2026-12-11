@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { Database } from "../../core/query.js";
+import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { getTestDB, hostSandboxOn, openAccounts, openHost } from "../../testing/index.js";
 import {
@@ -48,6 +51,30 @@ it.layer(getTestDB())("host sandboxes", (it) => {
       assert.ok(Option.isSome(yield* hostMachineOf(owner, host.deviceId)));
       assert.deepEqual(yield* hostMachineOf(other, host.deviceId), Option.none());
     }),
+  );
+
+  it.effect(
+    "have a machine whose VMs stand unavailable for a reason this build does not know read as refusing with no reason",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const host = yield* openHost(owner);
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ vmsUnavailable: sql`'no-nested-virtualization'` })
+            .where(eq(device.id, host.deviceId)),
+        );
+
+        const { refusesVms, vmsUnavailable } = Option.getOrThrow(
+          yield* hostMachineOf(owner, host.deviceId),
+        );
+
+        assert.deepEqual(
+          { refusesVms, vmsUnavailable },
+          { refusesVms: true, vmsUnavailable: null },
+        );
+      }),
   );
 
   it.effect("are claimed stopped only while idle, and handed back only in the same run", () =>

@@ -7,6 +7,7 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
+  HOST_VMS: "host-vms",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -74,6 +75,15 @@ export const EXPERIMENTS = [
       "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
     owner: "Charles",
     since: "2026-12-08",
+  },
+  {
+    key: EXPERIMENT.HOST_VMS,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: false,
+    name: "Agents in VMs on a machine",
+    detail: "An agent started on a machine that can run VMs runs in a VM there.",
+    owner: "Charles",
+    since: "2026-12-07",
   },
   {
     key: EXPERIMENT.TURN_CHANGES,

@@ -5,7 +5,6 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
-  AGENT_MACHINE,
   type AgentBrief,
   type AgentRunsOnRequest,
   type ManagerRole,
@@ -18,6 +17,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -453,7 +453,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     agent.githubAccess === GITHUB_ACCESS.TOKEN,
     context.harness,
     {
-      local: agent.machine === AGENT_MACHINE.DEVICE,
+      local: !runsInSandbox(agent),
       checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
@@ -473,7 +473,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
       instructions: agent.instructions,
-      inSandbox: agent.machine !== AGENT_MACHINE.DEVICE,
+      inSandbox: runsInSandbox(agent),
     },
     asksInChat(context.standing),
   )}`;

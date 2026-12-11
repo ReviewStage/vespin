@@ -13,6 +13,7 @@ import {
 } from "@repo/sandbox";
 import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
+import { SandboxCredentialsInBox } from "../sandbox-firewall.js";
 import { HostSandbox } from "./host-sandbox.js";
 
 export type SandboxProviderRegistry = Readonly<Record<SandboxProviderKey, SandboxService>>;
@@ -59,19 +60,24 @@ function providerOfName(context: Context.Context<DatabaseServices>) {
   return { of, forget };
 }
 
+type ProviderOfName = ReturnType<typeof providerOfName>;
+
 export function providedSandbox(
   providers: SandboxProviderRegistry,
   context: Context.Context<DatabaseServices>,
+  providerOf: ProviderOfName = providerOfName(context),
 ): SandboxService {
-  const providerOf = providerOfName(context);
-
   const via = <A>(
     call: SandboxCall,
     name: string,
     use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
   ) => Effect.flatMap(providerOf.of(call, name), (key) => use(providers[key]));
 
-  const creating = (ask: SandboxCreate) => providers[ask.provider ?? DEFAULT_SANDBOX_PROVIDER];
+  const creating = <A>(
+    call: SandboxCall,
+    ask: SandboxCreate,
+    use: (provider: SandboxService) => Effect.Effect<A, SandboxError>,
+  ) => (ask.provider === undefined ? via(call, ask.name, use) : use(providers[ask.provider]));
 
   return {
     listTagged: (tag, value) =>
@@ -86,8 +92,9 @@ export function providedSandbox(
     ownDriveStands: (name) =>
       via(SANDBOX_CALL.DRIVE, name, (provider) => provider.ownDriveStands(name)),
     resume: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.resume(name)),
-    create: (ask) => creating(ask).create(ask),
-    getOrCreate: (ask, onCreate) => creating(ask).getOrCreate(ask, onCreate),
+    create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
+    getOrCreate: (ask, onCreate) =>
+      creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask, onCreate)),
     delete: (name) => via(SANDBOX_CALL.DELETE, name, (provider) => provider.delete(name)),
     deleteDrive: (name) =>
       via(SANDBOX_CALL.DRIVE, name, (provider) => provider.deleteDrive(name)).pipe(
@@ -134,9 +141,17 @@ export function providedSandbox(
   };
 }
 
+class SandboxNames extends Context.Service<SandboxNames, ProviderOfName>()(
+  "@repo/service/SandboxNames",
+) {}
+
 export function providedSandboxLayer<E, R>(
   vercel: Layer.Layer<Sandbox, E, R>,
-): Layer.Layer<Sandbox | SandboxProviders, E, R | HostSandbox | DatabaseServices> {
+): Layer.Layer<
+  Sandbox | SandboxProviders | SandboxCredentialsInBox,
+  E,
+  R | HostSandbox | DatabaseServices
+> {
   const providers = Layer.effect(
     SandboxProviders,
     Effect.gen(function* () {
@@ -147,12 +162,35 @@ export function providedSandboxLayer<E, R>(
     }),
   ).pipe(Layer.provide(vercel));
 
+  const names = Layer.effect(
+    SandboxNames,
+    Effect.map(Effect.context<DatabaseServices>(), providerOfName),
+  );
+
   const facade = Layer.effect(
     Sandbox,
     Effect.gen(function* () {
-      return providedSandbox(yield* SandboxProviders, yield* Effect.context<DatabaseServices>());
+      return providedSandbox(
+        yield* SandboxProviders,
+        yield* Effect.context<DatabaseServices>(),
+        yield* SandboxNames,
+      );
     }),
   );
 
-  return Layer.provideMerge(facade, providers);
+  const inBox = Layer.effect(
+    SandboxCredentialsInBox,
+    Effect.gen(function* () {
+      const host = yield* HostSandbox;
+      const providerOf = yield* SandboxNames;
+
+      return {
+        providerOf: (name) => providerOf.of(SANDBOX_CALL.NETWORK_POLICY, name),
+        github: host.inBox.github,
+        clones: host.inBox.clones,
+      };
+    }),
+  );
+
+  return Layer.mergeAll(facade, inBox).pipe(Layer.provideMerge(providers), Layer.provide(names));
 }

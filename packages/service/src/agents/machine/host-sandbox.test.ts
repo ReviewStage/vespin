@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
   claimAgentRunnerLease,
@@ -8,29 +9,16 @@ import {
 } from "@repo/database/models/agent-runner-lease";
 import { claimIdleHostSandbox, hostSandboxNamed } from "@repo/database/models/host-sandboxes";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import {
-  answerSandboxRequest,
-  claimSandboxRequest,
-  sandboxRequestsWaiting,
-} from "@repo/database/models/sandbox-request-store";
+import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
+import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
-import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import {
-  DEVICE_ARCH,
-  DEVICE_VMS_UNAVAILABLE,
-  type DeviceAgentObject,
-} from "@repo/features/device-agent-wire";
-import {
-  SANDBOX_OUTCOME,
-  SANDBOX_REQUEST_KIND,
-  SANDBOX_VM_STATE,
-  type SandboxOutcome,
-  sandboxRequestSchema,
-} from "@repo/features/sandbox-request-wire";
+import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -40,11 +28,38 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
+import { eq, sql } from "drizzle-orm";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+  Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
-import { HOST_SANDBOX_IDLE, hostSandboxOf, stopIdleHostSandboxes } from "./host-sandbox.js";
+import {
+  answeredUntilDone,
+  DEVICE_POLL,
+  fakeMac,
+  macAnswered,
+  macSeenNow,
+  requestOf,
+} from "../../testing/host-mac-fake.js";
+import { sandboxFirewall } from "../sandbox-firewall.js";
+import {
+  HOST_SANDBOX_IDLE,
+  HostSandbox,
+  hostSandboxOf,
+  stopIdleHostSandboxes,
+} from "./host-sandbox.js";
+import { providedSandboxLayer } from "./sandbox-providers.js";
 
 const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
 
@@ -58,133 +73,15 @@ const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(6
 
 const SECRET = "fixture-secret-7c41e9";
 
-const DEVICE_POLL = Duration.millis(250);
+const GITHUB_TOKEN = "ghs_fixtureInstallationToken7c41e9";
 
-interface Seen {
-  readonly sandboxName: string;
-  readonly kind: string;
-  readonly args: DeviceAgentObject;
-  readonly sealed: string;
-}
+const CLONE_TOKEN = "ghs_fixtureCloneToken41e97c0d2b";
 
-interface FakeMac {
-  readonly vms: Map<string, typeof SANDBOX_VM_STATE.RUNNING | typeof SANDBOX_VM_STATE.STOPPED>;
-  readonly seen: Seen[];
-  readonly refuses: Set<string>;
-  readonly silentOn: Set<string>;
-}
+const GITCONFIG = "/home/agent/.config/vespin/github.gitconfig";
 
-function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
-  const DONE = SANDBOX_OUTCOME.DONE;
-  const KIND = SANDBOX_REQUEST_KIND;
+const CLONES_GITCONFIG = "/home/agent/.config/vespin/clones.gitconfig";
 
-  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
-
-  if (kind === KIND.CREATE) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
-
-    return { outcome: DONE, answer: { kind: KIND.CREATE, arch: DEVICE_ARCH.ARM64 } };
-  }
-
-  if (kind === KIND.GET) {
-    const state = mac.vms.get(name) ?? SANDBOX_VM_STATE.MISSING;
-
-    return { outcome: DONE, answer: { kind: KIND.GET, state } };
-  }
-
-  if (!mac.vms.has(name)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
-
-  if (kind === KIND.DELETE) {
-    mac.vms.delete(name);
-
-    return { outcome: DONE, answer: { kind: KIND.DELETE } };
-  }
-
-  if (kind === KIND.STOP) {
-    mac.vms.set(name, SANDBOX_VM_STATE.STOPPED);
-
-    return { outcome: DONE, answer: { kind: KIND.STOP } };
-  }
-
-  if (kind === KIND.START) {
-    mac.vms.set(name, SANDBOX_VM_STATE.RUNNING);
-
-    return { outcome: DONE, answer: { kind: KIND.START } };
-  }
-
-  if (kind === KIND.START_COMMAND) return { outcome: DONE, answer: { kind: KIND.START_COMMAND } };
-
-  if (kind === KIND.WRITE_STDIN) return { outcome: DONE, answer: { kind: KIND.WRITE_STDIN } };
-
-  if (kind === KIND.WRITE_FILES) return { outcome: DONE, answer: { kind: KIND.WRITE_FILES } };
-
-  return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
-}
-
-const requestOf = (seen: Seen) =>
-  Schema.decodeUnknownSync(sandboxRequestSchema)({ kind: seen.kind, args: seen.args });
-
-const sealedOf = (id: string) =>
-  Effect.map(
-    Database.use((db) =>
-      db
-        .select({ sealed: sandboxRequest.sealedArgs })
-        .from(sandboxRequest)
-        .where(eq(sandboxRequest.id, id)),
-    ),
-    (rows) => rows[0]?.sealed ?? "",
-  );
-
-const macAnswered = (userId: string, deviceId: string, mac: FakeMac) =>
-  Effect.gen(function* () {
-    for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
-      if (mac.silentOn.has(waiting.kind)) continue;
-      const sealed = yield* sealedOf(waiting.id);
-      const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
-
-      if (Option.isNone(claimed)) continue;
-      mac.seen.push({
-        sandboxName: waiting.sandboxName,
-        kind: waiting.kind,
-        args: claimed.value.args,
-        sealed,
-      });
-
-      yield* answerSandboxRequest(
-        RING,
-        userId,
-        deviceId,
-        waiting.id,
-        answerOf(mac, waiting.sandboxName, waiting.kind),
-      );
-    }
-  });
-
-const answeredUntilDone = <A, E, R>(
-  asked: Effect.Effect<A, E, R>,
-  answering: Effect.Effect<void, unknown, DatabaseServices>,
-  step: Duration.Duration = DEVICE_POLL,
-) =>
-  Effect.gen(function* () {
-    const fiber = yield* Effect.forkChild(asked);
-
-    while (fiber.pollUnsafe() === undefined) {
-      yield* Effect.orDie(answering);
-      yield* TestClock.adjust(step);
-    }
-
-    return yield* Fiber.join(fiber);
-  });
-
-const macSeenNow = (deviceId: string) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ lastSeenAt: new Date(now) })
-        .where(eq(device.id, deviceId)),
-    ),
-  );
+const GITHUB_TOKEN_FILE = "/home/agent/.config/vespin/github-token";
 
 const openHostAgent = (onHost: boolean) =>
   Effect.gen(function* () {
@@ -203,10 +100,10 @@ const openHostAgent = (onHost: boolean) =>
         .where(eq(agentTable.id, agentId)),
     );
 
-    const mac: FakeMac = { vms: new Map(), seen: [], refuses: new Set(), silentOn: new Set() };
+    const mac = fakeMac();
     const context = yield* Effect.context<DatabaseServices>();
     const image = Effect.succeed(PINNED_IMAGE);
-    const api: SandboxService = hostSandboxOf({ context, keys: KEYS, image });
+    const api = hostSandboxOf({ context, keys: KEYS, image });
     const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
 
     const pinnedTo = (pinned: string): SandboxService =>
@@ -221,19 +118,26 @@ const openHostAgent = (onHost: boolean) =>
       env: {},
     };
 
-    const answering = macAnswered(userId, host.deviceId, mac);
+    const answering = macAnswered(RING, userId, host.deviceId, mac);
 
     return { ...host, agentId, mac, api, unsealed, pinnedTo, ask, answering };
   });
 
 it.layer(getTestDB())("a host sandbox", (it) => {
   it.effect(
-    "makes a host agent's VM on its own Mac from the pinned digest, its secrets only sealed",
+    "makes a host agent's VM on its own Mac from the pinned digest, with the create's own env and its secrets only sealed",
     () =>
       Effect.gen(function* () {
-        const { api, ask, mac, answering, userId, deviceId } = yield* openHostAgent(true);
+        const host = yield* openHostAgent(true);
+        const { api, mac, answering, userId, deviceId } = host;
+        const ask = { ...host.ask, env: { NO_COLOR: "1" } };
 
         const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+
+        yield* answeredUntilDone(
+          api.run(opened, { command: "true", args: [], env: { WORKSPACE_VARIABLE: "set" } }),
+          answering,
+        );
 
         const commandId = yield* answeredUntilDone(
           api.start(opened, {
@@ -253,7 +157,10 @@ it.layer(getTestDB())("a host sandbox", (it) => {
 
         assert.equal(create?.args["image"], DIGEST);
         assert.equal(create?.args["user"], "agent");
-        assert.deepEqual(started?.args["env"], { MODEL_KEY: SECRET });
+        assert.deepEqual(create?.args["env"], { NO_COLOR: "1" });
+        const ran = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.RUN);
+        assert.deepEqual(ran?.args["env"], { HOME: "/home/agent", WORKSPACE_VARIABLE: "set" });
+        assert.deepEqual(started?.args["env"], { HOME: "/home/agent", MODEL_KEY: SECRET });
         assert.ok(mac.seen.every((each) => !each.sealed.includes(SECRET)));
         assert.deepEqual(
           Option.map(row, (each) => [each.userId, each.deviceId]),
@@ -313,21 +220,40 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("runs a command as the VM's own user unless it asks for root", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, answering } = yield* openHostAgent(true);
+  it.effect(
+    "runs a command as the VM's own user unless it asks for root, in that user's home",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
 
-      const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
-      const asked = { command: "true", args: [] };
-      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
-      yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const asked = { command: "true", args: [] };
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, user: "agent" }), answering);
+        yield* answeredUntilDone(
+          api.start(opened, { ...asked, sudo: false, env: { HOME: "/workspace" } }),
+          answering,
+        );
+        yield* answeredUntilDone(api.run(opened, asked), answering);
 
-      const users = mac.seen
-        .filter((each) => each.kind === SANDBOX_REQUEST_KIND.START_COMMAND)
-        .map((each) => each.args["user"]);
+        const commands = mac.seen
+          .map(requestOf)
+          .flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.START_COMMAND ||
+            request.kind === SANDBOX_REQUEST_KIND.RUN
+              ? [[request.args.user, request.args.env?.["HOME"]]]
+              : [],
+          );
 
-      assert.deepEqual(users, ["agent", "root"]);
-    }),
+        assert.deepEqual(commands, [
+          ["agent", "/home/agent"],
+          ["root", "/root"],
+          ["agent", "/home/agent"],
+          ["agent", "/workspace"],
+          ["agent", "/home/agent"],
+        ]);
+      }),
   );
 
   it.effect("leaves no VM behind when its set-up fails or no key ring can seal its create", () =>
@@ -698,24 +624,26 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
-  it.effect("refuses for good, asking nothing, on an online Mac that says it cannot run VMs", () =>
-    Effect.gen(function* () {
-      const { api, ask, mac, deviceId } = yield* openHostAgent(true);
+  it.effect.each([
+    { why: "a reason it knows", stored: sql`${DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED}` },
+    { why: "a reason this build does not know", stored: sql`'no-nested-virtualization'` },
+  ])(
+    "refuses for good, asking nothing, on an online Mac that says it cannot run VMs for $why",
+    ({ stored }) =>
+      Effect.gen(function* () {
+        const { api, ask, mac, deviceId } = yield* openHostAgent(true);
 
-      yield* Database.use((db) =>
-        db
-          .update(device)
-          .set({ vmsUnavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED })
-          .where(eq(device.id, deviceId)),
-      );
+        yield* Database.use((db) =>
+          db.update(device).set({ vmsUnavailable: stored }).where(eq(device.id, deviceId)),
+        );
 
-      const refused = yield* Effect.flip(api.create(ask));
+        const refused = yield* Effect.flip(api.create(ask));
 
-      assert.ok(refused instanceof SandboxUnavailable);
-      assert.equal(refused.retryable, false);
-      assert.match(refused.detail ?? "", /^VMs unavailable on this Mac: /u);
-      assert.deepEqual(mac.seen, []);
-    }),
+        assert.ok(refused instanceof SandboxUnavailable);
+        assert.equal(refused.retryable, false);
+        assert.match(refused.detail ?? "", /^VMs unavailable on this Mac/u);
+        assert.deepEqual(mac.seen, []);
+      }),
   );
 
   it.effect("hands a VM's many files to its Mac in one write rather than one a file", () =>
@@ -753,6 +681,154 @@ it.layer(getTestDB())("a host sandbox", (it) => {
     }),
   );
 
+  it.effect(
+    "hands GitHub's tokens to the VM's own user as 0600 git and gh config through the provided layer, and keeps the cloud's policy as it was",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* openHostAgent(true);
+        const { api, ask, mac, answering, userId } = host;
+        const cloud = memorySandbox();
+        const logged: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
+
+        const database = Layer.succeedContext(yield* Effect.context<DatabaseServices>());
+
+        const provided = providedSandboxLayer(Layer.succeed(Sandbox, cloud.service)).pipe(
+          Layer.provide(Layer.succeed(HostSandbox, api)),
+          Layer.provideMerge(database),
+        );
+
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const session = { name: ask.name, userId, sandboxSessionId: opened.running };
+        const app = { kind: GITHUB_ACCESS.APP } as const;
+        const github = { token: Redacted.make(GITHUB_TOKEN), fullName: "acme/shop", access: app };
+        const clone = { token: Redacted.make(CLONE_TOKEN), fullName: "acme/tools", access: app };
+
+        const through = <A, E>(
+          firewall: (api: SandboxService) => Effect.Effect<A, E, DatabaseServices>,
+        ) =>
+          answeredUntilDone(
+            Effect.flatMap(Sandbox, firewall).pipe(Effect.provide(provided)),
+            answering,
+          ).pipe(Effect.provide(logger), Effect.withTracer(tracer));
+
+        yield* through((sandbox) => sandboxFirewall(sandbox).write(session, { github }));
+        yield* through((sandbox) =>
+          sandboxFirewall(sandbox).keepClones(session, host.agentId, [clone]),
+        );
+        const written = mac.seen.length;
+        yield* through((sandbox) => sandboxFirewall(sandbox).write(session, {}));
+
+        const inCloud = cloud.stand({ name: "agent-sandbox-cloud" });
+        yield* through((sandbox) =>
+          sandboxFirewall(sandbox).write(
+            { name: inCloud.name, userId, sandboxSessionId: inCloud.running ?? "" },
+            { github },
+          ),
+        );
+
+        const requests = mac.seen.map((each) => requestOf(each));
+        const writtenRequests = requests.slice(0, written);
+        const create = requests.find((request) => request.kind === SANDBOX_REQUEST_KIND.CREATE);
+
+        const files = new Map(
+          writtenRequests.flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map(
+                  (file) =>
+                    [
+                      file.path,
+                      {
+                        text: new TextDecoder().decode(file.contents),
+                        mode: file.mode,
+                        owner: file.owner,
+                      },
+                    ] as const,
+                )
+              : [],
+          ),
+        );
+
+        const commands = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.RUN ? [request.args.command.join(" ")] : [],
+        );
+
+        const spanned = spans.flatMap((span) =>
+          [span.name, ...span.attributes.values()].map(String),
+        );
+
+        const basic = `Basic ${Buffer.from(`x-access-token:${GITHUB_TOKEN}`).toString("base64")}`;
+        const cloneBasic = `Basic ${Buffer.from(`x-access-token:${CLONE_TOKEN}`).toString("base64")}`;
+
+        assert.ok(create !== undefined && create.kind === SANDBOX_REQUEST_KIND.CREATE);
+        assert.match(files.get(GITCONFIG)?.text ?? "", /\[http "https:\/\/github\.com\/"\]/u);
+        assert.ok(files.get(GITCONFIG)?.text.includes(`authorization: ${basic}`));
+        assert.ok(files.get(GITCONFIG)?.text.includes("path = clones.gitconfig"));
+        assert.match(
+          files.get(CLONES_GITCONFIG)?.text ?? "",
+          /\[http "https:\/\/github\.com\/acme\/tools\.git"\]/u,
+        );
+        assert.ok(files.get(CLONES_GITCONFIG)?.text.includes(`authorization: ${cloneBasic}`));
+        assert.equal(files.get(GITHUB_TOKEN_FILE)?.text, GITHUB_TOKEN);
+        assert.deepEqual(
+          requests.flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map((file) => file.path).filter((path) => path.includes("/gh/"))
+              : [],
+          ),
+          [],
+        );
+        assert.ok(commands.includes(`rm -f ${GITHUB_TOKEN_FILE}`), commands.join("\n"));
+        assert.deepEqual(
+          [...files.values()].map(({ mode, owner }) => [mode, owner]),
+          [
+            [0o600, create.args.user],
+            [0o600, create.args.user],
+            [0o600, create.args.user],
+          ],
+        );
+        assert.equal(create.args.user, AGENT_USER);
+        assert.equal(yield* readFirewallClones(session), undefined);
+        assert.deepEqual(
+          cloud.state.policies.map((each) => each.policy),
+          [
+            {
+              hosts: {
+                "github.com": [{ set: { authorization: basic } }],
+                "api.github.com": [{ set: { authorization: basic } }],
+              },
+            },
+          ],
+        );
+
+        for (const said of [
+          ...commands,
+          ...logged,
+          ...spanned,
+          ...mac.seen.map((each) => each.sealed),
+        ]) {
+          for (const secret of [GITHUB_TOKEN, CLONE_TOKEN, basic, cloneBasic]) {
+            assert.ok(!said.includes(secret), said);
+          }
+        }
+      }),
+  );
+
   it.effect("refuses what a VM on a Mac cannot do as unsupported, before asking the Mac", () =>
     Effect.gen(function* () {
       const { api, ask, mac, answering } = yield* openHostAgent(true);
@@ -769,6 +845,24 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         yield* capabilityOf(
           api.create({ ...ask, drive: { fork: { base: "workspace" }, at: "/workspace" } }),
         ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.name, running: "unopened" },
+            {
+              hosts: {
+                "api.anthropic.com": [
+                  { headers: { "x-api-key": "placeholder" }, set: { "x-api-key": "real" } },
+                ],
+              },
+            },
+          ),
+        ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.name, running: "unopened" },
+            { hosts: { "github.com": [{ set: { authorization: "Basic eDp5" } }] } },
+          ),
+        ),
       ];
 
       assert.deepEqual(refusals, [
@@ -776,6 +870,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         SANDBOX_CAPABILITY.INTERACTIVE,
         SANDBOX_CAPABILITY.SNAPSHOT,
         SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
       ]);
       assert.deepEqual(mac.seen, []);
     }),

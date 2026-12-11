@@ -14,6 +14,7 @@ import {
 import {
   type KeyRing,
   openProviderKey,
+  PROVIDER_KEY_UNREADABLE,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
 import {
@@ -58,20 +59,29 @@ import {
   planStanding,
   SUBSCRIPTION_KIND_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { previewKeysOf } from "../../accounts/own-api-key.js";
+import {
+  type AccountKeyEnvironment,
+  keyEnvironmentOn,
+  ownApiKeyOf,
+  previewKeysOf,
+} from "../../accounts/own-api-key.js";
 import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
+import { runsInSandbox, runsOnHostVm, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import type { NativeRuntime } from "./native-runtime.js";
 
 export class AgentCredentialMissing extends Data.TaggedError("AgentCredentialMissing")<{
   readonly provider: ModelProvider;
 }> {}
+
+export class AgentApiKeyUnreadable extends Data.TaggedError("AgentApiKeyUnreadable")<{}> {}
 
 export class LocalAgentRefused extends Data.TaggedError("LocalAgentRefused")<{
   readonly reason: LocalAgentRefusal;
@@ -84,11 +94,13 @@ export const THIS_MAC = {
 export interface AgentMachineChoice {
   readonly machine: AgentMachineKind;
   readonly deviceId: string | undefined;
+  readonly sandboxProvider: SandboxProviderKey | null;
 }
 
 const IN_A_SANDBOX: AgentMachineChoice = {
   machine: AGENT_MACHINE.VERCEL,
   deviceId: undefined,
+  sandboxProvider: null,
 };
 
 export interface AgentRuntimeChoice {
@@ -186,7 +198,7 @@ const keepsApiKey = (
   userId: string,
   provider: ModelProvider,
   rows: AccountKeyRows,
-  environment: HostedEnvironmentValues | undefined,
+  environment: AccountKeyEnvironment | undefined,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> => {
   if (rows.some((row) => row.kind === PROVIDER_KEY_KIND.API_KEY && row.provider === provider)) {
     return Effect.succeed(true);
@@ -199,6 +211,22 @@ const keepsApiKey = (
     (standIns) => standIns[provider] !== undefined,
   );
 };
+
+const apiKeyOnHostVm = Effect.fnUntraced(function* (
+  userId: string,
+  provider: ModelProvider,
+  environment: AccountKeyEnvironment,
+): Effect.fn.Return<
+  void,
+  StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable,
+  DatabaseServices
+> {
+  const key = yield* ownApiKeyOf(userId, provider, environment);
+
+  if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
+
+  if (key === PROVIDER_KEY_UNREADABLE) return yield* Effect.fail(new AgentApiKeyUnreadable());
+});
 
 const providerOfModel = (model: string): Effect.Effect<ModelProvider> => {
   const named = providerModelOf(model);
@@ -213,15 +241,25 @@ const deploymentEnvironment = Effect.map(
   Option.getOrUndefined,
 );
 
+type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
+
 const providerRuntimeChoice = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
   rows: AccountKeyRows,
-): Effect.fn.Return<AgentRuntimeChoice, StoreFailure | AgentCredentialMissing, DatabaseServices> {
-  const environment = yield* deploymentEnvironment;
+  place: SandboxedAgent,
+): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
+  const deployment = yield* deploymentEnvironment;
+  const environment = deployment === undefined ? undefined : keyEnvironmentOn(place, deployment);
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   if (plans.length > 0) return onPlan(provider);
+
+  if (runsOnHostVm(place) && environment !== undefined) {
+    yield* apiKeyOnHostVm(userId, provider, environment);
+
+    return onApiKey(provider);
+  }
 
   if (!(yield* keepsApiKey(userId, provider, rows, environment)))
     return yield* Effect.fail(new AgentCredentialMissing({ provider }));
@@ -229,15 +267,25 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
   return onApiKey(provider);
 });
 
-export const agentRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const placedRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  model: string,
+  rows: AccountKeyRows | undefined,
+  place: SandboxedAgent,
+): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
+  const provider = yield* providerOfModel(model);
+
+  return yield* providerRuntimeChoice(userId, provider, yield* keyRowsOf(userId, rows), place);
+});
+
+export const agentRuntimeChoice = (
   userId: string,
   model: string,
   rows?: AccountKeyRows,
-): Effect.fn.Return<AgentRuntimeChoice, StoreFailure | AgentCredentialMissing, DatabaseServices> {
-  const provider = yield* providerOfModel(model);
-
-  return yield* providerRuntimeChoice(userId, provider, yield* keyRowsOf(userId, rows));
-});
+): Effect.Effect<AgentRuntimeChoice, StoreFailure | AgentCredentialMissing, DatabaseServices> =>
+  Effect.catchTag(placedRuntimeChoice(userId, model, rows, {}), "AgentApiKeyUnreadable", (unread) =>
+    Effect.die(unread),
+  );
 
 export const modelRuntimeOf = (model: string): Effect.Effect<NativeRuntime> =>
   Effect.map(providerOfModel(model), harnessOfProvider);
@@ -358,6 +406,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   asked: {
     readonly machine?: AgentMachineKind | undefined;
     readonly deviceId?: string | undefined;
+    readonly sandboxProvider?: SandboxProviderKey | null | undefined;
   },
   runtime: NativeRuntime,
   inRepository: boolean,
@@ -371,6 +420,14 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!runsAgentsWhenPicked(device)) {
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.PAUSED });
+  }
+
+  if (asked.sandboxProvider === SANDBOX_PROVIDER.HOST) {
+    return {
+      machine: AGENT_MACHINE.DEVICE,
+      deviceId: device.id,
+      sandboxProvider: SANDBOX_PROVIDER.HOST,
+    };
   }
 
   const offer = offerOf(device);
@@ -387,7 +444,7 @@ export const agentMachineChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* new LocalAgentRefused({ reason: LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN });
   }
 
-  return { machine: AGENT_MACHINE.DEVICE, deviceId: offer.deviceId };
+  return { machine: AGENT_MACHINE.DEVICE, deviceId: offer.deviceId, sandboxProvider: null };
 });
 
 export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -553,10 +610,10 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
 
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "machine" | "deviceId">,
+  agent: Pick<Agent, "id" | "deviceId"> & SandboxedAgent,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  if (agent.machine !== AGENT_MACHINE.DEVICE) return yield* turnPayerOf(userId, agent.id, provider);
+  if (runsInSandbox(agent)) return yield* turnPayerOf(userId, agent.id, provider);
   const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
   yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
 
@@ -751,12 +808,12 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "machine">,
+  agent: Pick<Agent, "id"> & SandboxedAgent,
   provider: ModelProvider,
   standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
 ): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
   Effect.gen(function* () {
-    if (agent.machine === AGENT_MACHINE.DEVICE) return;
+    if (!runsInSandbox(agent)) return;
     const recorded = yield* recordedPayer(userId, agent.id);
 
     if (recorded.payer === AGENT_PAYER.API_KEY) return;
@@ -770,10 +827,10 @@ export const planStandsAhead = <E, R>(
   });
 
 export const messageCredentialMissing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: Pick<Agent, "userId" | "model" | "machine">,
+  agent: Pick<Agent, "userId" | "model"> & SandboxedAgent,
   routing: { readonly payer: AgentPayer | null },
 ): Effect.fn.Return<ModelProvider | undefined, StoreFailure, DatabaseServices> {
-  if (routing.payer !== AGENT_PAYER.API_KEY || agent.machine === AGENT_MACHINE.DEVICE) {
+  if (routing.payer !== AGENT_PAYER.API_KEY || !runsInSandbox(agent)) {
     return undefined;
   }
 
@@ -790,9 +847,12 @@ export const unconnectedProviders = /* @__PURE__ */ Effect.fnUntraced(function* 
   const missing = new Set<ModelProvider>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const paid = yield* providerRuntimeChoice(userId, provider, rows).pipe(
+    const paid = yield* providerRuntimeChoice(userId, provider, rows, {}).pipe(
       Effect.as(true),
-      Effect.catchTag("AgentCredentialMissing", () => Effect.succeed(false)),
+      Effect.catchTags({
+        AgentCredentialMissing: () => Effect.succeed(false),
+        AgentApiKeyUnreadable: () => Effect.succeed(false),
+      }),
     );
 
     if (!paid) missing.add(provider);

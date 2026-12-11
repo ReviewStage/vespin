@@ -32,10 +32,7 @@ import {
 import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { TOPIC } from "@repo/database/sync/notification";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
-import {
-  DEVICE_VMS_UNAVAILABLE,
-  type DeviceVmsUnavailable,
-} from "@repo/features/device-agent-wire";
+import { DEVICE_VMS_UNAVAILABLE_WHY } from "@repo/features/device-agent-wire";
 import {
   SANDBOX_FILE_ENCODING,
   SANDBOX_IMAGE_REPOSITORY,
@@ -81,7 +78,7 @@ import {
   Layer,
   Option,
   Predicate,
-  type Redacted,
+  Redacted,
   Result,
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
@@ -89,6 +86,13 @@ import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentTag } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+import {
+  type CredentialsInBox,
+  GITHUB_HOST,
+  type GithubInBox,
+  gitBasic,
+  type RepositoryCredential,
+} from "../sandbox-firewall.js";
 
 const HOST_SANDBOX = {
   POLL: Duration.millis(250),
@@ -121,12 +125,6 @@ const SAID = {
   NO_VMS: "VMs unavailable on this Mac",
 } as const;
 
-const VMS_UNAVAILABLE_WHY: Readonly<Record<DeviceVmsUnavailable, string>> = {
-  [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
-  [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
-  [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
-};
-
 export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
@@ -142,6 +140,16 @@ const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
+
+const GITHUB_CONFIG = {
+  FOLDER: `/home/${AGENT_USER}/.config/vespin`,
+  GITCONFIG: `/home/${AGENT_USER}/.config/vespin/github.gitconfig`,
+  CLONES_GITCONFIG: `/home/${AGENT_USER}/.config/vespin/clones.gitconfig`,
+  CLONES_INCLUDE: "clones.gitconfig",
+  TOKEN: `/home/${AGENT_USER}/.config/vespin/github-token`,
+  FOLDER_MODE: "0700",
+  FILE_MODE: 0o600,
+} as const;
 
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
@@ -159,7 +167,11 @@ export interface HostSandboxNeeds {
   readonly image: Effect.Effect<string, unknown>;
 }
 
-export class HostSandbox extends Context.Service<HostSandbox, SandboxService>()(
+export interface HostSandboxService extends SandboxService {
+  readonly inBox: Pick<CredentialsInBox, "github" | "clones">;
+}
+
+export class HostSandbox extends Context.Service<HostSandbox, HostSandboxService>()(
   "@repo/service/HostSandbox",
 ) {}
 
@@ -295,8 +307,50 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     : said;
 }
 
+function envAs(user: string, env: Readonly<Record<string, string>> | undefined) {
+  const home = user === HOST_SANDBOX.ROOT ? "/root" : `/home/${user}`;
+
+  return { HOME: home, ...env };
+}
+
 function shellLine(command: string, args: readonly string[]): readonly [string, ...string[]] {
   return [command, ...args];
+}
+
+type GitSection = readonly [path: string, credential: RepositoryCredential];
+
+function gitSectionsOf(sections: readonly GitSection[]): string {
+  const byPath = new Map<string, RepositoryCredential>();
+
+  for (const [path, credential] of sections) {
+    if (!byPath.has(path)) byPath.set(path, credential);
+  }
+
+  return [...byPath]
+    .sort(([left], [right]) => left.length - right.length)
+    .map(([path, { token, access }]) => {
+      const header = JSON.stringify(`authorization: ${gitBasic(token, access)}`);
+
+      return `[http "https://${GITHUB_HOST.GIT}${path}"]\n\textraheader =\n\textraheader = ${header}\n`;
+    })
+    .join("");
+}
+
+function repositorySectionOf(credential: RepositoryCredential): GitSection {
+  return [`/${credential.fullName}.git`, credential];
+}
+
+function gitConfigOf({ workspace, repositories }: GithubInBox): string {
+  const sections = gitSectionsOf([
+    ...repositories.map(repositorySectionOf),
+    ...(workspace === undefined ? [] : [["/", workspace] as const]),
+  ]);
+
+  return `${sections}[include]\n\tpath = ${GITHUB_CONFIG.CLONES_INCLUDE}\n`;
+}
+
+function configFileOf(path: string, text: string): SandboxFile {
+  return { path, contents: new TextEncoder().encode(text), mode: GITHUB_CONFIG.FILE_MODE };
 }
 
 function hostChannel({ context, keys }: HostSandboxNeeds) {
@@ -334,11 +388,16 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
       }
 
-      const { vmsUnavailable } = machine.value;
+      const { refusesVms, vmsUnavailable } = machine.value;
 
-      if (vmsUnavailable !== null) {
+      if (refusesVms) {
         return yield* Effect.fail(
-          unavailable(call, `${SAID.NO_VMS}: ${VMS_UNAVAILABLE_WHY[vmsUnavailable]}`),
+          unavailable(
+            call,
+            vmsUnavailable === null
+              ? SAID.NO_VMS
+              : `${SAID.NO_VMS}: ${DEVICE_VMS_UNAVAILABLE_WHY[vmsUnavailable]}`,
+          ),
         );
       }
 
@@ -453,7 +512,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
   return { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow };
 }
 
-export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
+export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
     hostChannel(needs);
 
@@ -624,6 +683,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
             homeFolders: [...user.homeFolders],
             tags: { ...ask.tags },
             branchable: false,
+            env: { ...ask.env },
           },
         },
         HOST_SANDBOX.CREATE_WAIT,
@@ -705,20 +765,22 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       readonly cwd?: string;
       readonly env?: Readonly<Record<string, string>>;
     },
+    call: SandboxCall = SANDBOX_CALL.RUN,
+    user: string = DEFAULT_USER.name,
   ) =>
     Effect.gen(function* () {
-      const row = yield* targetRow(SANDBOX_CALL.RUN, target);
+      const row = yield* targetRow(call, target);
       const limit = HOST_SANDBOX.RUN_LIMIT;
 
       const read = yield* asked(
-        SANDBOX_CALL.RUN,
+        call,
         row,
         {
           kind: SANDBOX_REQUEST_KIND.RUN,
           args: {
             command: [...shellLine(ask.command, ask.args)],
-            user: DEFAULT_USER.name,
-            env: { ...ask.env },
+            user,
+            env: envAs(user, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Duration.toMillis(limit),
           },
@@ -729,9 +791,13 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return { exitCode: read.exitCode, stdout: read.stdout, stderr: read.stderr };
     });
 
-  const written = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+  const written = (
+    target: SandboxTarget,
+    files: readonly SandboxFile[],
+    call: SandboxCall = SANDBOX_CALL.FS_WRITE,
+    owner: string = HOST_SANDBOX.ROOT,
+  ) =>
     Effect.gen(function* () {
-      const call = SANDBOX_CALL.FS_WRITE;
       const row = yield* targetRow(call, target);
       const sent: SentFile[] = [];
 
@@ -747,7 +813,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
         }
 
         sent.push({
-          file: { path: file.path, ...contents, mode: file.mode, owner: HOST_SANDBOX.ROOT },
+          file: { path: file.path, ...contents, mode: file.mode, owner },
           decodedBytes: file.contents.byteLength,
         });
       }
@@ -758,6 +824,59 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
           args: { files: batch },
         });
       }
+    });
+
+  const ranAsRoot = (target: SandboxTarget, command: string, args: readonly string[]) =>
+    Effect.flatMap(
+      ran(target, { command, args }, SANDBOX_CALL.NETWORK_POLICY, HOST_SANDBOX.ROOT),
+      (read) =>
+        read.exitCode === 0
+          ? Effect.void
+          : Effect.fail(unavailable(SANDBOX_CALL.NETWORK_POLICY, SAID.FAILED)),
+    );
+
+  const agentFolder = (target: SandboxTarget) =>
+    ranAsRoot(target, "install", [
+      "-d",
+      "-o",
+      DEFAULT_USER.name,
+      "-g",
+      DEFAULT_USER.name,
+      "-m",
+      GITHUB_CONFIG.FOLDER_MODE,
+      GITHUB_CONFIG.FOLDER,
+    ]);
+
+  const agentFiles = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+    written(target, files, SANDBOX_CALL.NETWORK_POLICY, DEFAULT_USER.name);
+
+  const githubInBox = (target: SandboxTarget, github: GithubInBox) =>
+    Effect.gen(function* () {
+      yield* agentFolder(target);
+      yield* agentFiles(target, [
+        configFileOf(GITHUB_CONFIG.GITCONFIG, gitConfigOf(github)),
+        ...(github.workspace === undefined
+          ? []
+          : [configFileOf(GITHUB_CONFIG.TOKEN, Redacted.value(github.workspace.token))]),
+      ]);
+
+      if (github.workspace === undefined)
+        yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.TOKEN]);
+    });
+
+  const clonesInBox = (target: SandboxTarget, clones: readonly RepositoryCredential[]) =>
+    Effect.gen(function* () {
+      if (clones.length === 0) {
+        return yield* ranAsRoot(target, "rm", ["-f", GITHUB_CONFIG.CLONES_GITCONFIG]);
+      }
+
+      yield* agentFolder(target);
+      yield* agentFiles(target, [
+        configFileOf(
+          GITHUB_CONFIG.CLONES_GITCONFIG,
+          gitSectionsOf(clones.map(repositorySectionOf)),
+        ),
+      ]);
     });
 
   const exited = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
@@ -797,7 +916,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       return yield* stored(call)(markHostSandboxUsed(name, new Date(usedAt)));
     });
 
-  const service: SandboxService = {
+  const service: HostSandboxService = {
     listTagged: (tag, value) =>
       Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
         rows.map((row) => listedOf(row, row.desiredState === HOST_SANDBOX_STATE.RUNNING)),
@@ -828,7 +947,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
             commandId,
             command: [...shellLine(ask.command, ask.args)],
             user,
-            env: { ...ask.env },
+            env: envAs(user, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
           },
         });
@@ -872,9 +991,13 @@ export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
     connectPty: () =>
       Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
-    updateNetworkPolicy: () => Effect.void,
+    updateNetworkPolicy: (_target, policy) =>
+      Object.keys(policy.hosts).length === 0
+        ? Effect.void
+        : Effect.fail(unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP)),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
+    inBox: { github: githubInBox, clones: clonesInBox },
   };
 
   return service;
