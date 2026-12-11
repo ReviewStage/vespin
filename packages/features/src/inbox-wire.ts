@@ -203,6 +203,7 @@ export const INBOX_SETTLED_REASON = {
   TASK_DONE: "Its task is done.",
   TASK_CANCELED: "Its task was canceled.",
   AGENT_ARCHIVED: "Its agent was archived.",
+  WITH_CHIEF_OF_STAFF: "With Chief of Staff.",
 } as const;
 
 export type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
@@ -1153,6 +1154,11 @@ export const inboxTakeBackRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
+
+export const inboxHandOffRequestSchema = EffectSchema.Struct({
+  revision: countedNumber,
+  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
+});
 
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",

@@ -53,6 +53,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import { handOffAsMember } from "./hand-off.js";
 import { inboxRankedNow } from "./inbox-rerank.js";
 import {
   acknowledgeInboxItem,
@@ -881,6 +882,11 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       const itemId = yield* pathUuid(input.params.id);
 
       return yield* takeBackAsMember(context.userId, itemId, input.body.clientKey);
+    }),
+    handOff: signedIn.handOff.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* handOffAsMember(writer, context.userId, itemId, input.body);
     }),
     home: signedIn.home.effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.id);

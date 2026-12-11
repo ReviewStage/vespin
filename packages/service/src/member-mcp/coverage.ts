@@ -322,6 +322,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     denyPairing: INTERNAL,
   },
   inbox: {
+    handOff: NOT_YET_BUILT,
     home: SCREEN_ONLY,
     markItemReadMark: NOT_YET_BUILT,
     rankNow: NOT_YET_BUILT,

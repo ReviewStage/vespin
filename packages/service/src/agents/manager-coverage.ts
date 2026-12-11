@@ -313,6 +313,7 @@ export const MANAGER_EXCLUSIONS = {
     answer: MEMBER_ONLY,
     close: MEMBER_ONLY,
     takeBack: MEMBER_ONLY,
+    handOff: MEMBER_ONLY,
     message: MEMBER_ONLY,
     start: MEMBER_ONLY,
     markItemRead: MEMBER_ONLY,
