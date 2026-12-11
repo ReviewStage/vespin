@@ -412,6 +412,7 @@ const MANAGER_ASKED = {
   DIGEST: "3f6a1c84",
   DOCS: "4a7b2d95",
   FLAKE: "5b8c3ea6",
+  SWEEP: "6c9d4fb7",
 } as const;
 
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
@@ -578,7 +579,26 @@ const RECORDED_SCREENSHOT_ADDRESS = inboxAttachmentAddress(
   FIXTURE_WORKSPACE_SLUG,
 );
 
+const SWEEP_ASKS = [
+  "Stop unattended Terminals after 5m or 1h?",
+  "Keep the legacy invite table for a release?",
+  "Which logo sizes should the edge cache keep?",
+  "Merge #14322 before the release cut?",
+] as const;
+
+const SWEEP_ITEMS: readonly InboxItem[] = SWEEP_ASKS.map((title, index) =>
+  item(
+    900 + index,
+    AGENT.INVITES,
+    `sweep-${index}`,
+    title,
+    [agentSaid(9_000 + index, 30 * MINUTE - index * MINUTE, title)],
+    { fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP) },
+  ),
+);
+
 const INVITES_ITEMS: readonly InboxItem[] = [
+  ...SWEEP_ITEMS,
   item(
     1,
     AGENT.INVITES,
@@ -1603,6 +1623,60 @@ const FLAKE_CHECK_AGENT: AgentSummary = {
   fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
 };
 
+const SWEEP_TASK_NAMES = [
+  "Stop unattended Terminals after 5m or 1h",
+  "Audit log export",
+  "Webhook retries",
+] as const;
+
+function sweepId(n: number): string {
+  return `81e2a425-6d9f-4ab7-92df-5eee${n.toString(16).padStart(8, "0")}`;
+}
+
+const SWEEP_AGENT_TITLES = [
+  "Stop unattended Terminals after 1h",
+  "Paginate the audit log export",
+  "Retry webhook deliveries on 5xx",
+  "Trim AGENTS.md and PRIVACY.md",
+  "Fix the flaky rounding test",
+  "Drop the legacy invite table",
+  "Cache workspace logos at the edge",
+] as const;
+
+const SWEEP_AGENTS: readonly AgentSummary[] = SWEEP_AGENT_TITLES.map((title, index) => ({
+  ...agentOn(
+    sweepId(index),
+    "",
+    title,
+    index < 3 ? AGENT_STATUS.RUNNING : AGENT_STATUS.COMPLETED,
+    40 * MINUTE - index * MINUTE,
+  ),
+  taskId: index < SWEEP_TASK_NAMES.length ? sweepId(100 + index) : null,
+  startedByAgentId: AGENT.MANAGER,
+  fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
+}));
+
+const SWEEP_PULL_REQUESTS = SWEEP_AGENTS.flatMap((agent, index) =>
+  agent.taskId === null
+    ? []
+    : [
+        {
+          agentId: agent.id,
+          taskId: agent.taskId,
+          pullRequest: {
+            number: 318 + index * 2,
+            title: agent.title ?? "",
+            url: `https://github.com/ada/relay/pull/${318 + index * 2}`,
+            state: PULL_REQUEST_STATE.OPEN,
+            checks: CHECK_SUMMARY.PASSING,
+            additions: 120 + index * 31,
+            deletions: 12 + index * 7,
+            changedFiles: 4 + index,
+          },
+        },
+      ],
+);
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
@@ -1649,8 +1723,28 @@ const DIGEST_TASK: TaskSummary = {
   ...agentsLine(TASK.DIGEST),
 };
 
+const SWEEP_TASKS: readonly TaskSummary[] = SWEEP_TASK_NAMES.map((name, index) => {
+  const { pinnedAt: _pinned, ...digest } = DIGEST_TASK;
+
+  return {
+    ...digest,
+    id: sweepId(100 + index),
+    name,
+    number: 60 + index,
+    agents: {
+      total: 1,
+      working: 1,
+      activityAt: LANDED - 30 * MINUTE,
+      pullRequestTotal: 1,
+    },
+    createdAt: LANDED - 45 * MINUTE + index * MINUTE,
+    fromMessage: fromManagerChat(MANAGER_ASKED.SWEEP),
+  };
+});
+
 const OWN_TASKS: readonly TaskSummary[] = [
   DIGEST_TASK,
+  ...SWEEP_TASKS,
   {
     id: TASK.ROUNDING,
     workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -2434,6 +2528,11 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...placedManagers,
       failedAgent,
       flakeCheckAgent,
+      ...SWEEP_AGENTS.map((agent) => ({
+        ...agent,
+        workspaceId: FIXTURE_IDS.WORKSPACE,
+        repository: "ada/relay",
+      })),
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
@@ -2448,9 +2547,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     taskPullRequests: [
       ...(list.taskPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
       { taskId: TASK.INVITES, pullRequests: [{ ...INVITES_PULL_REQUEST, agentId: AGENT.INVITES }] },
+      ...SWEEP_PULL_REQUESTS.map(({ agentId, taskId, pullRequest }) => ({
+        taskId,
+        pullRequests: [{ ...pullRequest, agentId }],
+      })),
     ],
     agentPullRequests: [
       ...(list.agentPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
+      ...SWEEP_PULL_REQUESTS,
       ...(invitesAgent === undefined
         ? []
         : [
@@ -2620,6 +2724,9 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
     ...held,
     [TASK.INVITES]: { rows: { task: invitesDocument(ownInvites(INVITES_TASK)) } },
     [TASK.DIGEST]: { rows: { task: blankDocument(DIGEST_TASK) } },
+    ...Object.fromEntries(
+      SWEEP_TASKS.map((task) => [task.id, { rows: { task: blankDocument(task) } }]),
+    ),
   };
 
   STAGED_DOCUMENTS.set(held, laid);
@@ -2953,6 +3060,22 @@ const MANAGER_LATER_TURN = "fixture-manager-turn-later";
 
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: MANAGER_ASKED.SWEEP,
+      clientKey: "fixture-manager-chat-6c9d4fb7",
+      seq: 12,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 23 * MINUTE,
+      editedAt: null,
+    },
     {
       id: MANAGER_ASKED.FLAKE,
       clientKey: "fixture-manager-chat-5b8c3ea6",
@@ -4900,6 +5023,7 @@ function stagedAgents(): readonly AgentSummary[] {
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
     FLAKE_CHECK_AGENT,
+    ...SWEEP_AGENTS,
   ];
 }
 
