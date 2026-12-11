@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
@@ -10,6 +10,7 @@ import {
   listPublishedAgents,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
+import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
@@ -40,7 +41,12 @@ import {
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
-import { agentWakeOf, wakeAgents } from "./agent-wakes.js";
+import {
+  agentWakeOf,
+  checksCompletedWakeOf,
+  isCiCheckWakeupPrompt,
+  wakeAgents,
+} from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
@@ -67,6 +73,7 @@ interface PullRequestFixture {
   merged: boolean;
   conclusion: string;
   queued?: boolean;
+  autoMerge?: boolean;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string) {
@@ -90,8 +97,11 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
 
     if (url.pathname === "/graphql" && sent.method === "POST") {
       const mergeQueueEntry = pull.queued === true ? { position: 1 } : null;
+      const autoMergeRequest = pull.autoMerge === true ? { mergeMethod: "SQUASH" } : null;
 
-      return Response.json({ data: { repository: { pullRequest: { mergeQueueEntry } } } });
+      return Response.json({
+        data: { repository: { pullRequest: { mergeQueueEntry, autoMergeRequest } } },
+      });
     }
 
     if (!url.pathname.startsWith(base)) return undefined;
@@ -554,6 +564,211 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* openRunningTurn(agent, []);
 
         assert.equal(yield* reviewed(5_002), 0);
+      }),
+  );
+  it("classifies CI and PR-check wakeup prompts conservatively", () => {
+    for (const prompt of [
+      "Read the checks on pull request #41",
+      "Read the checks.",
+      "Check CI status on PR #41",
+      "Poll GitHub Actions on branch agent/fix",
+      "Wait for check runs to finish",
+      "Verify status checks on #41",
+      "Run gh pr checks on #41",
+      "Check if all checks are green",
+    ]) {
+      expect(isCiCheckWakeupPrompt(prompt)).toBe(true);
+    }
+
+    for (const prompt of [
+      "Remind the developer about the deploy window",
+      "Follow up on Slack if Dean has not replied",
+      "Check if PR #41 was reviewed by @alice",
+      "Check if PR #41 has been merged",
+      "Run health checks on staging",
+      "Check Vercel deployment logs",
+      "Check if the production migration finished",
+    ]) {
+      expect(isCiCheckWakeupPrompt(prompt)).toBe(false);
+    }
+  });
+  it.effect(
+    "skips green checks-completed wakes only when auto-merge is armed, and cancels CI wakeups while preserving unrelated timers",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        const due = new Date(now + 300_000);
+        const dueSince = new Date(now);
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const suitePayload = (conclusion: string) => ({
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_suite: {
+            head_branch: ref,
+            head_sha: HEAD_SHA,
+            conclusion,
+            updated_at: "2026-11-13T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [{ number: 41 }],
+          },
+        });
+
+        const wakeCompleted = (conclusion: string) => {
+          const wake = checksCompletedWakeOf("check_suite", suitePayload(conclusion), now);
+
+          if (wake === undefined) throw new Error("expected checks-completed wake");
+
+          return wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Read the checks on pull request #41",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(0);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Follow up on Slack about the deploy window",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(0);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(true);
+
+        pull.autoMerge = false;
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI status on PR #41",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        pull.autoMerge = true;
+        pull.conclusion = "failure";
+        expect(yield* wakeCompleted("failure")).toBe(1);
+      }),
+  );
+  it.effect(
+    "cancels only CI wakeups on check-failed and cancels all pending wakeups on merged or closed without skipping wakes",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "failure",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        const due = new Date(now + 300_000);
+        const dueSince = new Date(now);
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-11-13T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI on PR #41",
+        });
+
+        expect(
+          yield* wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Remind the developer about the deploy window",
+        });
+
+        expect(
+          yield* wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(true);
+
+        const endWake = (merged: boolean) =>
+          agentWakeOf(
+            "pull_request",
+            {
+              action: "closed",
+              repository,
+              sender: { login: "octo-member", id: 4242 },
+              pull_request: {
+                number: 41,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41`,
+                state: "closed",
+                merged,
+                closed_at: "2026-11-13T12:05:00Z",
+                head: { ref },
+              },
+            },
+            now,
+          );
+
+        const mergedWake = endWake(true);
+
+        if (mergedWake === undefined) throw new Error("expected merged wake");
+        expect(
+          yield* wakeAgents(routedSessions, mergedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Follow up on Slack if Dean has not replied",
+        });
+
+        const closedWake = endWake(false);
+
+        if (closedWake === undefined) throw new Error("expected closed wake");
+        expect(
+          yield* wakeAgents(routedSessions, closedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
       }),
   );
 });
