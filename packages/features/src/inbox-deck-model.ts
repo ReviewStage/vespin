@@ -1,0 +1,274 @@
+import type { InboxRow } from "./inbox-digest.js";
+import {
+  FEED_ENTRY,
+  FEED_NEED,
+  type FeedAgent,
+  type FeedEntry,
+  type FeedManagerThread,
+  type FeedTaskThread,
+} from "./inbox-feed-model.js";
+import { inboxItemPutOff, isUnread } from "./inbox-list-model.js";
+import { INBOX_STATUS } from "./inbox-wire.js";
+import type { ManagerThreadView } from "./manager-threads-live.js";
+
+export type DeckCard<Holder, Item extends InboxRow> =
+  | FeedTaskThread<Holder, Item>
+  | FeedManagerThread<Holder, Item>;
+
+interface DeckStanding {
+  readonly ask: string | undefined;
+  readonly open: boolean;
+}
+
+export interface InboxDeck {
+  readonly order: readonly string[];
+  readonly admitted: ReadonlyMap<string, DeckStanding>;
+  readonly handled: ReadonlyMap<string, string | undefined>;
+}
+
+export const EMPTY_INBOX_DECK: InboxDeck = {
+  order: [],
+  admitted: new Map(),
+  handled: new Map(),
+};
+
+export interface DeckPlace {
+  readonly key: string | undefined;
+  readonly index: number;
+}
+
+export const DECK_START: DeckPlace = { key: undefined, index: 0 };
+
+export const DECK_DONE = {
+  RESOLVE: "resolve",
+  READ: "read",
+} as const;
+
+export type DeckDone<Item extends InboxRow> =
+  | { readonly kind: typeof DECK_DONE.RESOLVE; readonly items: readonly Item[] }
+  | {
+      readonly kind: typeof DECK_DONE.READ;
+      readonly items: readonly Item[];
+      readonly thread: ManagerThreadView | undefined;
+    };
+
+export interface DeckView<Holder, Item extends InboxRow> {
+  readonly deck: InboxDeck;
+  readonly remaining: readonly DeckCard<Holder, Item>[];
+  readonly at: number;
+  readonly current: DeckCard<Holder, Item> | undefined;
+  readonly settled: number;
+  readonly whole: number;
+}
+
+export function deckCards<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+): readonly DeckCard<Holder, Item>[] {
+  return entries.flatMap((entry) => {
+    const card = deckCardOf(entry);
+
+    return card === undefined ? [] : [card];
+  });
+}
+
+function deckCardOf<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+): DeckCard<Holder, Item> | undefined {
+  return entry.kind === FEED_ENTRY.AGENT_FAILED ? undefined : entry;
+}
+
+function deckCardItems<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+): readonly Item[] {
+  return card.kind === FEED_ENTRY.TASK_THREAD ? [card.item] : card.asks.map(({ item }) => item);
+}
+
+function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item[] {
+  return items.filter((item) => item.status === INBOX_STATUS.OPEN);
+}
+
+function deckCardAsk<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+): string | undefined {
+  const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);
+
+  return asks.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.id;
+}
+
+function cardOpen<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): boolean {
+  return openItems(deckCardItems(card)).length > 0;
+}
+
+function threadReminderAhead(thread: ManagerThreadView, now: number): boolean {
+  const { remindAt, remindThrough, lastActivityAt } = thread;
+
+  return (
+    remindAt !== null &&
+    remindAt > now &&
+    (remindThrough === null || lastActivityAt <= remindThrough)
+  );
+}
+
+function cardPutOff<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  now: number,
+): boolean {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) return inboxItemPutOff(card.item, now);
+
+  if (threadReminderAhead(card.thread, now)) return true;
+
+  return card.thread.setAside === true && card.need !== FEED_NEED.ASK;
+}
+
+function standingOf<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): DeckStanding {
+  return { ask: deckCardAsk(card), open: cardOpen(card) };
+}
+
+function handledNow<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): boolean {
+  return deck.handled.has(card.key) && deck.handled.get(card.key) === deckCardAsk(card);
+}
+
+function actionable<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+  now: number,
+): boolean {
+  if (cardPutOff(card, now)) return false;
+
+  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+}
+
+function settledSinceAdmitted<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): boolean {
+  const standing = deck.admitted.get(card.key);
+
+  if (standing === undefined) return false;
+
+  if (standing.open && !cardOpen(card)) return true;
+
+  return standing.ask !== undefined && deckCardAsk(card) === undefined;
+}
+
+function deckGrown<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  ordered: readonly DeckCard<Holder, Item>[],
+  now: number,
+): InboxDeck {
+  const fresh = ordered.filter(
+    (card) => !deck.admitted.has(card.key) && !handledNow(deck, card) && actionable(card, now),
+  );
+
+  const asking = ordered.filter((card) => {
+    const standing = deck.admitted.get(card.key);
+    const ask = deckCardAsk(card);
+
+    return standing !== undefined && ask !== undefined && ask !== standing.ask;
+  });
+
+  if (fresh.length === 0 && asking.length === 0) return deck;
+  const admitted = new Map(deck.admitted);
+
+  for (const card of [...fresh, ...asking]) admitted.set(card.key, standingOf(card));
+
+  return { ...deck, order: [...deck.order, ...fresh.map((card) => card.key)], admitted };
+}
+
+function deckRemaining<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  cards: readonly DeckCard<Holder, Item>[],
+  now: number,
+): readonly DeckCard<Holder, Item>[] {
+  const byKey = new Map(cards.map((card) => [card.key, card] as const));
+
+  return deck.order.flatMap((key) => {
+    const card = byKey.get(key);
+
+    if (card === undefined || handledNow(deck, card) || settledSinceAdmitted(deck, card)) return [];
+
+    return cardPutOff(card, now) ? [] : [card];
+  });
+}
+
+function deckPlaceAt<Holder, Item extends InboxRow>(
+  remaining: readonly DeckCard<Holder, Item>[],
+  place: DeckPlace,
+): number {
+  const pinned = remaining.findIndex((card) => card.key === place.key);
+
+  return pinned === -1 ? Math.min(place.index, Math.max(0, remaining.length - 1)) : pinned;
+}
+
+export function deckView<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  ordered: readonly DeckCard<Holder, Item>[],
+  place: DeckPlace,
+  now: number,
+): DeckView<Holder, Item> {
+  const grown = deckGrown(deck, ordered, now);
+  const remaining = deckRemaining(grown, ordered, now);
+  const at = deckPlaceAt(remaining, place);
+
+  return {
+    deck: grown,
+    remaining,
+    at,
+    current: remaining[at],
+    settled: grown.order.length - remaining.length,
+    whole: grown.order.length,
+  };
+}
+
+export function deckStep<Holder, Item extends InboxRow>(
+  remaining: readonly DeckCard<Holder, Item>[],
+  at: number,
+  by: 1 | -1,
+): DeckPlace | undefined {
+  if (remaining.length === 0) return undefined;
+
+  return deckPlaceOf(remaining, (at + by + remaining.length) % remaining.length);
+}
+
+export function deckPlaceOf<Holder, Item extends InboxRow>(
+  remaining: readonly DeckCard<Holder, Item>[],
+  index: number,
+): DeckPlace | undefined {
+  const card = remaining[index];
+
+  return card === undefined ? undefined : { key: card.key, index };
+}
+
+export function deckDone<Holder, Item extends InboxRow>(
+  card: DeckCard<Holder, Item>,
+): DeckDone<Item> {
+  const open = openItems(deckCardItems(card));
+
+  if (open.length > 0) return { kind: DECK_DONE.RESOLVE, items: open };
+
+  return {
+    kind: DECK_DONE.READ,
+    items: deckCardItems(card).filter(isUnread),
+    thread: card.kind === FEED_ENTRY.MANAGER_THREAD && card.thread.unread ? card.thread : undefined,
+  };
+}
+
+export function deckHandled<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): InboxDeck {
+  return { ...deck, handled: new Map(deck.handled).set(card.key, deckCardAsk(card)) };
+}
+
+export function deckUnhandled<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): InboxDeck {
+  if (!deck.handled.has(card.key)) return deck;
+  const handled = new Map(deck.handled);
+  handled.delete(card.key);
+
+  return { ...deck, handled };
+}
