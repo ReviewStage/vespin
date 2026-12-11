@@ -76,7 +76,23 @@ env:
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
-- assertNotVisible: "Docs manager"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          text: "Docs manager"
+          below:
+            text: "Pinned, 3"
+      - assertVisible:
+          text: "Alerts manager"
+          below:
+            text: "Weekly digest email"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertNotVisible: "Docs manager"
 - assertNotVisible: "Managers"
 - runFlow:
     file: subflows/tab.yaml
