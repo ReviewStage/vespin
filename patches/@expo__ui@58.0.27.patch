@@ -1110,6 +1110,26 @@ index 07a856574df36a69b802bd483caf4e33ae05a976..8954a4e52da3a47852d08bb9942c702e
      case "foregroundColor":
        guard let modifier = try? ForegroundColorModifier(from: params, appContext: appContext),
              let color = modifier.color else { return text }
+diff --git a/ios/RNHostView.swift b/ios/RNHostView.swift
+index f2d5a184732bc9027e801f76d97654d4b83501af..5584bcaab842d140b0f000ef9cefb5b56f7d030f 100644
+--- a/ios/RNHostView.swift
++++ b/ios/RNHostView.swift
+@@ -247,6 +247,7 @@ private struct ApplySizeFromYogaNode<Content: SwiftUI.View>: SwiftUI.View {
+       size = view.bounds.size
+       kvoToken = view.observe(\.bounds) { [weak self] view, _ in
+         MainActor.assumeIsolated {
++          NSLog("[Vespin] trace host bounds %.1f x %.1f", view.bounds.size.width, view.bounds.size.height)
+           self?.size = view.bounds.size
+         }
+       }
+@@ -266,6 +267,7 @@ private struct ReportSizeToYogaNodeModifier: ViewModifier {
+   var reportHeight = true
+ 
+   private func handleSizeChange(_ size: CGSize) {
++    NSLog("[Vespin] trace host report %.1f x %.1f", reportWidth ? size.width : -1, reportHeight ? size.height : -1)
+     shadowNodeProxy.setViewSize?(
+       CGSize(width: reportWidth ? size.width : .nan, height: reportHeight ? size.height : .nan)
+     )
 diff --git a/ios/TextView.swift b/ios/TextView.swift
 index 7dfe0a9dc9fafb625067dbb29f80d82f767d63e1..9eb20278d5d7a09e450879a3044bbe8d76a0b4b2 100644
 --- a/ios/TextView.swift
