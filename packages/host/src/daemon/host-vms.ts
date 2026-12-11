@@ -27,6 +27,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
+  SMOLVM_TRANSPORT,
   type SmolvmEgressRule,
   type SmolvmFailure,
   type SmolvmMachine,
@@ -42,6 +43,11 @@ import {
   smolvmMachineNames,
   smolvmStart,
 } from "../node/smolvm/smolvm-client.js";
+import {
+  type GatewayDecider,
+  gatewayDecider,
+  HOST_VM_GATEWAY_STAND_IN,
+} from "./gateway-decider.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
@@ -115,9 +121,15 @@ const HOST_VM_DENIED_RANGES = [
   "255.255.255.255/32",
 ] as const;
 
-export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = HOST_VM_DENIED_RANGES.map(
-  (cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY }),
-);
+export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = [
+  {
+    transport: SMOLVM_TRANSPORT.TCP,
+    cidr: `${HOST_VM_GATEWAY_STAND_IN}/32`,
+    action: SMOLVM_EGRESS_ACTION.REDIRECT,
+  },
+  ...HOST_VM_DENIED_RANGES.map((cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY })),
+  { action: SMOLVM_EGRESS_ACTION.ALLOW },
+];
 
 export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
   const rules = machine.egressRules ?? [];
@@ -131,7 +143,7 @@ export const hostVmEgressRulesKept = (machine: SmolvmMachine) => {
         rule !== undefined &&
         rule.cidr === kept.cidr &&
         rule.action === kept.action &&
-        rule.transport === undefined &&
+        rule.transport === kept.transport &&
         rule.ports === undefined
       );
     })
@@ -187,6 +199,7 @@ export type HostVms =
     }
   | {
       readonly socket: string;
+      readonly decider: GatewayDecider;
       readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
@@ -385,7 +398,7 @@ const smolvmSaid = (failure: SmolvmFailure) =>
 const bootStep = (step: string) => (failure: SmolvmFailure) =>
   new VmBootFailed({ reason: `the test VM's ${step} failed: ${smolvmSaid(failure)}` });
 
-const testVmRan = Effect.fnUntraced(function* (socket: string) {
+const testVmRan = Effect.fnUntraced(function* (socket: string, decider: GatewayDecider) {
   yield* smolvmCreate(socket, {
     name: BOOT_PROOF.NAME,
     cpus: BOOT_PROOF.VCPUS,
@@ -413,7 +426,9 @@ const testVmRan = Effect.fnUntraced(function* (socket: string) {
     });
   }
 
-  const started = yield* smolvmStart(socket, BOOT_PROOF.NAME).pipe(
+  const interceptor = yield* decider.interceptorFor(BOOT_PROOF.NAME);
+
+  const started = yield* smolvmStart(socket, BOOT_PROOF.NAME, interceptor).pipe(
     Effect.mapError(bootStep("start")),
   );
 
@@ -443,7 +458,7 @@ const sameProof = (kept: string, proven: BootProven) =>
       was.deniedRanges.every((cidr, index) => cidr === proven.deniedRanges[index]),
   );
 
-const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
+const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces, decider: GatewayDecider) {
   const fileSystem = yield* FileSystem.FileSystem;
   const record = path.join(places.state, SMOLVM_STATE.BOOT_PROVEN);
   const stamp = path.join(places.state, SMOLVM_STATE.ROOTFS_STAMP);
@@ -459,7 +474,7 @@ const bootProven = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   if (sameProof(kept, proven)) return;
 
   const ran = yield* smolvmDelete(places.socket, BOOT_PROOF.NAME).pipe(
-    Effect.andThen(testVmRan(places.socket)),
+    Effect.andThen(testVmRan(places.socket, decider)),
     Effect.timeoutOrElse({
       duration: BOOT_PROOF_WITHIN,
       orElse: () =>
@@ -563,21 +578,22 @@ export const hostVms = Effect.fnUntraced(function* (
       Effect.flatMap((again) => kept(places, again.exited, serve)),
     );
 
-  return yield* served(options).pipe(
+  return yield* Effect.all([served(options), gatewayDecider]).pipe(
     Effect.timeoutOrElse({
       duration: SERVE_UP_WITHIN,
       orElse: () =>
         Effect.fail(`smolvm serve did not answer in ${Duration.format(SERVE_UP_WITHIN)}`),
     }),
     Scope.provide(server),
-    Effect.tap(({ places }) => bootProven(places)),
-    Effect.flatMap(({ places, restarted, exited }) =>
+    Effect.tap(([{ places }, decider]) => bootProven(places, decider)),
+    Effect.flatMap(([{ places, restarted, exited }, decider]) =>
       Effect.gen(function* () {
         const serve = yield* SubscriptionRef.make(answering(restarted));
         yield* Effect.forkIn(kept(places, exited, serve), server);
 
         return {
           socket: places.socket,
+          decider,
           restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;

@@ -35,6 +35,7 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import type { GatewayDecider } from "./daemon/gateway-decider.js";
 import {
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
@@ -163,6 +164,7 @@ interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
+  readonly decider: GatewayDecider;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
@@ -470,7 +472,7 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
-const commandAnswers = (socket: string, following: CommandFollowing) => {
+const commandAnswers = (socket: string, decider: GatewayDecider, following: CommandFollowing) => {
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
       smolvmExec(socket, name, {
@@ -585,13 +587,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
         const { args } = request;
 
         return Effect.map(
-          smolvmExec(socket, name, {
-            command: args.command,
-            user: args.user,
-            env: args.env,
-            cwd: args.cwd,
-            timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
-          }),
+          Effect.flatMap(decider.envFor(name, args.env), (env) =>
+            smolvmExec(socket, name, {
+              command: args.command,
+              user: args.user,
+              env,
+              cwd: args.cwd,
+              timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
+            }),
+          ),
           (exec) =>
             done({
               kind: SANDBOX_REQUEST_KIND.RUN,
@@ -605,13 +609,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       case SANDBOX_REQUEST_KIND.START_COMMAND: {
         const { args } = request;
 
-        return smolvmExecSessionStart(socket, name, {
-          execId: args.commandId,
-          command: args.command,
-          user: args.user,
-          env: args.env,
-          cwd: args.cwd,
-        }).pipe(
+        return Effect.flatMap(decider.envFor(name, args.env), (env) =>
+          smolvmExecSessionStart(socket, name, {
+            execId: args.commandId,
+            command: args.command,
+            user: args.user,
+            env,
+            cwd: args.cwd,
+          }),
+        ).pipe(
           Effect.andThen(following.followed(name, args.commandId)),
           Effect.as(done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND })),
         );
@@ -682,6 +688,7 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
 
 const vmAnswers = (
   socket: string,
+  decider: GatewayDecider,
   arch: DeviceArch,
   capacity: HostCapacity,
   following: CommandFollowing,
@@ -735,8 +742,11 @@ const vmAnswers = (
   const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
 
   const startedNow = (name: string) =>
-    Effect.flatMap(smolvmStart(socket, name), (machine) =>
-      machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
+    Effect.flatMap(
+      Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
+        smolvmStart(socket, name, interceptor),
+      ),
+      (machine) => (machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine)),
     );
 
   const leftoverDeleted = (name: string) =>
@@ -876,17 +886,22 @@ const vmAnswers = (
   const resumedNatively = (name: string) =>
     Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
       const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
-        Effect.flatMap(smolvmResume(socket, name), (resumed) => {
-          if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
-            return resumedClean(name, leftAcrossPause, resumed.machine);
-          }
+        Effect.flatMap(
+          Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
+            smolvmResume(socket, name, interceptor),
+          ),
+          (resumed) => {
+            if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
+              return resumedClean(name, leftAcrossPause, resumed.machine);
+            }
 
-          if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+            if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
 
-          return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
-            gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
-          );
-        });
+            return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
+              gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
+            );
+          },
+        );
 
       const settledAfterConflict = (tries: number) =>
         Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
@@ -1023,7 +1038,7 @@ const vmAnswers = (
       }),
     );
 
-  const commandAnswered = commandAnswers(socket, following);
+  const commandAnswered = commandAnswers(socket, decider, following);
 
   const stepAnswered = (
     name: string,
@@ -1062,7 +1077,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, capacity, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, decider, arch, capacity, serve, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
@@ -1171,7 +1186,15 @@ export function composeSandboxRequests(
       yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, capacity, commandFollowing(socket, followers));
+
+      const outcomeOf = vmAnswers(
+        socket,
+        decider,
+        arch,
+        capacity,
+        commandFollowing(socket, followers),
+      );
+
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

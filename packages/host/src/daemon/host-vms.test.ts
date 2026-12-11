@@ -23,6 +23,7 @@ import {
   isSmolvmCreate,
   SMOLVM_BOOT_REFUSED,
   SMOLVM_DELETE_ANSWER,
+  SMOLVM_INTERCEPTOR,
   SMOLVM_MACHINES,
   SMOLVM_REFUSES,
   type SmolvmAsked,
@@ -801,7 +802,7 @@ describe("hostVms", () => {
       const asked: SmolvmAsked[] = [];
 
       yield* smolvmAnswering(socket, asked);
-      yield* smolvmStart(socket, "agent-b");
+      yield* smolvmStart(socket, "agent-b", SMOLVM_INTERCEPTOR);
 
       const read = yield* Effect.forkChild(
         hostVmsWorking(socket).pipe(Stream.take(3), Stream.runCollect),

@@ -134,6 +134,8 @@ const MACHINE_LOGIN = {
 
 const GATEWAY_HOST_FLOOR = "0.23.0";
 
+const HOST_VM_GATEWAY_HOST_FLOOR = "0.24.0";
+
 const ON_MACHINE_LOGIN: TurnPayer = { payer: AGENT_PAYER.MAC_SIGN_IN, subscriptionId: undefined };
 
 const HANDED_TO_MACHINE: ReadonlySet<ProviderKeyKind> = new Set([
@@ -470,25 +472,31 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
+const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
+  if (deviceId === null || deviceId === undefined) return Effect.succeed(false);
+
+  return Effect.map(deviceLayout(userId, deviceId), (standing) => {
+    const version = Option.getOrUndefined(standing)?.version;
+
+    return version !== null && version !== undefined && hostVersionMeets(version, floor);
+  });
+};
+
 export const keyReachOf = (
   userId: string,
   agent: Pick<Agent, "deviceId"> & SandboxedAgent,
 ): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
-  if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
-
-  if (agent.deviceId === null || agent.deviceId === undefined) {
-    return Effect.succeed(KEY_REACH.NO_GATEWAY);
+  if (runsOnHostVm(agent)) {
+    return Effect.map(hostMeets(userId, agent.deviceId, HOST_VM_GATEWAY_HOST_FLOOR), (meets) =>
+      meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD,
+    );
   }
 
-  return Effect.map(deviceLayout(userId, agent.deviceId), (standing) => {
-    const version = Option.getOrUndefined(standing)?.version;
+  if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
 
-    return version !== null &&
-      version !== undefined &&
-      hostVersionMeets(version, GATEWAY_HOST_FLOOR)
-      ? KEY_REACH.MACHINE
-      : KEY_REACH.NO_GATEWAY;
-  });
+  return Effect.map(hostMeets(userId, agent.deviceId, GATEWAY_HOST_FLOOR), (meets) =>
+    meets ? KEY_REACH.MACHINE : KEY_REACH.NO_GATEWAY,
+  );
 };
 
 const signsInOwnGithub = (userId: string, deviceId: string) =>

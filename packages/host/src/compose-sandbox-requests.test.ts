@@ -32,6 +32,7 @@ import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
 import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm/smolvm-client.js";
+import { ENV_KEPT_DECIDER, SMOLVM_INTERCEPTOR } from "./testing/smolvm-answering.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
@@ -89,20 +90,24 @@ const decodeMade = Schema.decodeUnknownSync(
   Schema.Struct({ name: Schema.String, egressRules: Schema.Array(Schema.Unknown) }),
 );
 
-const HOST_VM_DENIED = [
-  "127.0.0.0/8",
-  "::1/128",
-  "10.0.0.0/8",
-  "172.16.0.0/12",
-  "192.168.0.0/16",
-  "fc00::/7",
-  "169.254.0.0/16",
-  "fe80::/10",
-  "100.64.0.0/10",
-  "224.0.0.0/4",
-  "ff00::/8",
-  "255.255.255.255/32",
-].map((cidr) => ({ cidr, action: "deny" }));
+const HOST_VM_RULES = [
+  { transport: "tcp", cidr: "192.0.2.1/32", action: "redirect" },
+  ...[
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+    "169.254.0.0/16",
+    "fe80::/10",
+    "100.64.0.0/10",
+    "224.0.0.0/4",
+    "ff00::/8",
+    "255.255.255.255/32",
+  ].map((cidr) => ({ cidr, action: "deny" })),
+  { action: "allow" },
+];
 
 interface FakeMachine {
   readonly name: string;
@@ -293,7 +298,7 @@ const sessionAnswer = (
 };
 
 const egressOf = (vm: FakeVm, name: string) => {
-  const rules = vm.rules.get(name) ?? HOST_VM_DENIED;
+  const rules = vm.rules.get(name) ?? HOST_VM_RULES;
 
   return Array.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
 };
@@ -643,6 +648,7 @@ const answeringAll = (
       deviceId: DEVICE_ID,
       client,
       socket,
+      decider: ENV_KEPT_DECIDER,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -802,6 +808,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       deviceId: DEVICE_ID,
       client,
       socket,
+      decider: ENV_KEPT_DECIDER,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -884,7 +891,7 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         env: { NO_COLOR: "1" },
-        egressRules: HOST_VM_DENIED,
+        egressRules: HOST_VM_RULES,
         storageGb: 50,
         overlayGb: 10,
         diskVolumes: ["/var/lib/docker"],
@@ -1049,6 +1056,14 @@ describe("composeSandboxRequests", () => {
       expect(outcome).toEqual(done(answer));
       expect(touched(calls)).toEqual(sent);
       expect(machines.get(SANDBOX)).toBe(after);
+
+      expect(
+        calls.filter((call) => /\/(start|resume)$/u.test(call.path)).map((call) => call.body),
+      ).toEqual(
+        sent
+          .filter((each) => /\/(start|resume)$/u.test(each))
+          .map(() => ({ egressInterceptor: { ...SMOLVM_INTERCEPTOR, mediated: true } })),
+      );
     }),
   );
 

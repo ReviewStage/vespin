@@ -1,9 +1,17 @@
 import { createServer } from "node:http";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { Effect } from "effect";
+import type { GatewayDecider } from "../daemon/gateway-decider.js";
 import { HOST_VM_EGRESS_RULES } from "../daemon/host-vms.js";
 
 export const SMOLVM_MACHINES = "/api/v1/machines";
+
+export const SMOLVM_INTERCEPTOR = { address: "127.0.0.1:9", token: "0".repeat(64) } as const;
+
+export const ENV_KEPT_DECIDER: GatewayDecider = {
+  interceptorFor: () => Effect.succeed(SMOLVM_INTERCEPTOR),
+  envFor: (_name, env) => Effect.succeed(env),
+};
 
 export interface SmolvmAsked {
   readonly method: string;
