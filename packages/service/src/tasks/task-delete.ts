@@ -13,6 +13,18 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { taskThreadMembers } from "../inbox/inbox-store.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+
+const threadMembersBeforeDelete = (taskId: string) =>
+  taskThreadMembers(taskId).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a deleted task's thread members were not read: ${failure._tag}`),
+        [],
+      ),
+    ),
+  );
 
 export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -34,6 +46,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
     retiredBeforeDelete(retiring)(agents.map(({ conversationId }) => conversationId)),
   );
   const stopped = new Set(agents.map(({ id }) => id));
+  const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
     deleteTaskCommitted(userId, taskId, { stoppedAgentIds: stopped }).pipe(
@@ -44,6 +57,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse(members);
 
   return deleted.value;
 });
@@ -74,6 +88,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
   );
 
   if (!stopped) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
     deleteTaskCommitted(userId, taskId, {
@@ -85,6 +100,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse(members);
 
   return deleted.value;
 });
