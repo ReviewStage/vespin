@@ -636,6 +636,7 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
     },
   ],
   log: LOG.EVERY,
+  logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
 export const attachmentSync = defineSyncTable(attachment, {

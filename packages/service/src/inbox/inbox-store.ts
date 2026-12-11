@@ -1863,19 +1863,40 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
   return accountItemsOf(reader, sql`true`, gte(inboxItem.updatedAt, since));
 }
 
+export const UNREAD_CARRIED = {
+  NONE: "none",
+  WAITING_ON_READER: "waiting-on-reader",
+  ANY: "any",
+} as const;
+
+type UnreadCarried = (typeof UNREAD_CARRIED)[keyof typeof UNREAD_CARRIED];
+
 export interface AccountItemsReader extends InboxReader {
   readonly settledSince: Date;
+  readonly unreadCarried: UnreadCarried;
 }
 
-export function accountItemsCarried({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), withinWindow(userId, settledSince)) ?? sql`true`;
+function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefined {
+  switch (carried) {
+    case UNREAD_CARRIED.NONE:
+      return undefined;
+    case UNREAD_CARRIED.WAITING_ON_READER:
+      return sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})`;
+    case UNREAD_CARRIED.ANY:
+      return unreadFor(userId);
+  }
 }
 
-function withinWindow(userId: string, settledSince: Date): SQL {
+export function accountItemsCarried(reader: AccountItemsReader): SQL {
+  return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
+}
+
+function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
   return (
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
       sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
+      unreadCarriedFor(userId, unreadCarried),
     ) ?? sql`true`
   );
 }
@@ -1885,8 +1906,8 @@ export interface OlderItemsPast {
   readonly id: string;
 }
 
-function accountOlderItems({ userId, settledSince }: AccountItemsReader): SQL {
-  return and(itemVisibleTo(userId), not(withinWindow(userId, settledSince))) ?? sql`false`;
+function accountOlderItems(reader: AccountItemsReader): SQL {
+  return and(itemVisibleTo(reader.userId), not(withinWindow(reader))) ?? sql`false`;
 }
 
 function olderItemsPast(reader: AccountItemsReader, past: OlderItemsPast | undefined): SQL {
@@ -2062,13 +2083,21 @@ function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefin
   );
 }
 
+function movesReader(reader: AccountItemsReader): AccountItemsReader {
+  return reader.unreadCarried === UNREAD_CARRIED.NONE
+    ? reader
+    : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+}
+
 export function accountItemsDeltaStatements(
   reader: AccountItemsReader,
   moved: SyncMoved,
   paged: boolean,
 ) {
-  if (!paged) return accountItemsOf(reader, movedItems(moved), sql`true`);
-  const carried = and(accountItemsCarried(reader), movedItems(moved));
+  const moves = movesReader(reader);
+
+  if (!paged) return accountItemsOf(moves, movedItems(moved), sql`true`);
+  const carried = and(accountItemsCarried(moves), movedItems(moved));
 
   return {
     stamps: stampsAndItemsOf(reader, carried).stamps,
@@ -2094,7 +2123,7 @@ export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMo
   const carried = queryBuilder
     .select({ one: inboxItem.id })
     .from(inboxItem)
-    .where(and(accountItemsCarried(reader), reached));
+    .where(and(accountItemsCarried(movesReader(reader)), reached));
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
