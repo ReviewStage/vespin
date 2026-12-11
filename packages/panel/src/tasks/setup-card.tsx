@@ -7,6 +7,7 @@ import {
   type InboxReplyKind,
   type SetupDestination,
 } from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_REFUSED,
   INTEGRATION_ROW_WORDS,
@@ -39,7 +40,7 @@ import {
   settingValueLabel,
   setupPlaceOf,
 } from "@repo/settings/setting-tiers";
-import { settingsViewNamed } from "@repo/settings/settings-views";
+import { SETTINGS_VIEW, type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
 import { appSettingsView } from "@repo/settings/wire";
 import {
   BUTTON_SIZE,
@@ -57,6 +58,7 @@ import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
+import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
 import {
@@ -74,6 +76,12 @@ const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.CONNECTED,
   SETUP_STANDING.APPLIED,
   SETUP_STANDING.DONE,
+]);
+
+const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
+  [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETTINGS_VIEW.SKILLS],
+  [SKILL_SETUP_KEY.INSTALL_WORKSPACE, SETTINGS_VIEW.SKILLS],
+  [SKILL_SETUP_KEY.REMOVE, SETTINGS_VIEW.SKILLS],
 ]);
 
 interface SetupDestined {
@@ -116,12 +124,18 @@ function rowDrawn(anchor: string | undefined, view: SettingsRowsInput | undefine
   return view !== undefined && settingIdVisible(anchor, view);
 }
 
+function setupPageOf(asked: SetupDestined): SettingsView | undefined {
+  return (
+    setupPlaceOf(asked)?.link.page ?? settingsViewNamed(asked.key) ?? SETUP_KEY_PAGE.get(asked.key)
+  );
+}
+
 function useGear(asked: SetupDestined): (() => void) | undefined {
   const openSettings = useOpenSettings();
   const view = useAppStateSlice(selectSettingsVisibility);
   const workspaces = useAppStateSlice(selectWorkspaces);
   const place = setupPlaceOf(asked);
-  const page = settingsViewNamed(asked.key);
+  const page = setupPageOf(asked);
   const workspaceId = place?.link.workspaceId;
 
   if (workspaceId !== undefined && !workspaces?.some((each) => each.id === workspaceId)) {
@@ -142,18 +156,18 @@ function useGear(asked: SetupDestined): (() => void) | undefined {
   return page === undefined ? undefined : () => openSettings({ page });
 }
 
-function leadingOf(card: SetupCardView): ReactNode {
+function leadingOf(card: SetupCardView, destination: SetupDestination | undefined): ReactNode {
   if (card.provider !== undefined) return <ProviderMark provider={card.provider} />;
 
   if (card.standing === SETUP_STANDING.CANT) return <GLYPH.FAILED />;
 
   if (card.act === SETUP_ACT.DOWNLOAD) return <GLYPH.DESKTOP />;
 
-  if (SETTLED.has(card.standing)) return <GLYPH.DONE />;
-
   if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
 
-  return <GLYPH.SETTINGS />;
+  const page = setupPageOf({ key: card.key, destination });
+
+  return page === undefined ? <GLYPH.SETTINGS /> : settingsPageOf(page).icon;
 }
 
 function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
@@ -191,7 +205,7 @@ function SetupCardDrawn({
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
       <SetupCard
         label={SETUP_CARD_WORDS.LABEL}
-        leading={leadingOf(card)}
+        leading={leadingOf(card, destination)}
         title={
           card.account === undefined ? (
             card.title
@@ -203,6 +217,7 @@ function SetupCardDrawn({
         }
         description={card.detail}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
+        done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}
         onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}

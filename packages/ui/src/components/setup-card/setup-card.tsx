@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
-import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
+import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { LIST_ROW_META, LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 
 export const SETUP_CARD_WORDS = {
   SETTINGS: "Open in Settings",
   DISMISS: "Not now",
+  DONE: "Done",
 } as const;
 
 export function SetupCard({
@@ -16,6 +18,7 @@ export function SetupCard({
   description,
   actions,
   muted = false,
+  done = false,
   onSettings,
   onDismiss,
 }: {
@@ -26,6 +29,7 @@ export function SetupCard({
   description?: ReactNode;
   actions?: ReactNode;
   muted?: boolean | undefined;
+  done?: boolean | undefined;
   onSettings?: (() => void) | undefined;
   onDismiss?: (() => void) | undefined;
 }): React.JSX.Element {
@@ -37,6 +41,14 @@ export function SetupCard({
         titleReplayMasked={titleReplayMasked}
         description={description}
         muted={muted}
+        meta={
+          done ? (
+            <GlyphSlot ink={GLYPH_INK.COMPLETE} label={SETUP_CARD_WORDS.DONE}>
+              <GLYPH.DONE />
+            </GlyphSlot>
+          ) : undefined
+        }
+        metaAt={LIST_ROW_META.TITLE}
         actions={
           <>
             {actions}
