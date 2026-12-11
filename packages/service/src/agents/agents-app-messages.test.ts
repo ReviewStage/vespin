@@ -1263,7 +1263,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const threadReminder = (userId: string) =>
           Effect.gen(function* () {
             const statements = Option.getOrThrow(
-              managerThreadsRead.statements({ userId, before: "" }),
+              managerThreadsRead.statements({ userId, before: "", claims: "" }),
             );
 
             const sqlClient = yield* SqlClient.SqlClient;

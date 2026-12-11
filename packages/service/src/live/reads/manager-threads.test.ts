@@ -31,6 +31,7 @@ import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/in
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_READ,
   managerChatPinsOf,
   managerThreadsPageOf,
@@ -135,10 +136,28 @@ const askKeyedBy = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
+const threadsAsked = (reader: string, claims: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerThreadsRead.statements({ userId: reader, before: "", claims }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      messages: yield* runLive(statements.messages),
+    });
+
+    return managerThreadsPageOf(rows);
+  });
+
 const threadsOf = (reader: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
-      managerThreadsRead.statements({ userId: reader, before: "" }),
+      managerThreadsRead.statements({
+        userId: reader,
+        before: "",
+        claims: MANAGER_THREADS_CLAIMS.LOADED,
+      }),
     );
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
@@ -165,7 +184,11 @@ const pinnedOf = (reader: string, agentId: string) =>
 
 const topicsOf = (reader: string) =>
   Effect.gen(function* () {
-    const looked = managerThreadsRead.topics({ userId: reader, before: "" });
+    const looked = managerThreadsRead.topics({
+      userId: reader,
+      before: "",
+      claims: MANAGER_THREADS_CLAIMS.LOADED,
+    });
 
     return Effect.isEffect(looked) ? yield* looked : looked;
   });
@@ -344,6 +367,35 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         [["thumbsup", 1]],
       );
     }),
+  );
+
+  it.effect(
+    "loads a thread that mentions a member past the first page to a current client, and leaves it to a released one's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+        const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
+        yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
+
+        for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
+          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
+        const released = yield* threadsAsked(reader, "");
+
+        assert.equal(current.threads.length, 51);
+        assert.equal(current.threads.at(-1)?.root.id, mentioned);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.equal(released.threads.length, 50);
+        assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
+      }),
   );
 
   it.effect(
