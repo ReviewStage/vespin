@@ -630,31 +630,36 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
-  it.effect("takes no snapshot while its session's claim is held, leaving the sandbox up", () =>
-    Effect.gen(function* () {
-      const { sessionId, name } = yield* openRecordedSandbox;
-      const sandboxes = memorySandbox();
-      sandboxes.stand({ name });
-      yield* Database.use((db) =>
-        db
-          .insert(sessionClaimTable)
-          .values({ sessionId, holder: randomUUID(), heldUntil: CLAIM_HELD_UNTIL }),
-      );
+  it.effect.each([
+    { provider: "one that snapshots", hooks: {} },
+    { provider: "one that pauses", hooks: { pauses: true } },
+  ])(
+    "on $provider, takes no snapshot and no pause while its session's claim is held, leaving the sandbox up",
+    ({ hooks }) =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox(hooks);
+        sandboxes.stand({ name });
+        yield* Database.use((db) =>
+          db
+            .insert(sessionClaimTable)
+            .values({ sessionId, holder: randomUUID(), heldUntil: CLAIM_HELD_UNTIL }),
+        );
 
-      const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
+        const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
 
-      while (putting.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
-      const ended = yield* Fiber.join(putting);
+        while (putting.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+        const ended = yield* Fiber.join(putting);
 
-      assert.deepEqual(
-        {
-          failed: Exit.isFailure(ended),
-          snapshots: sandboxes.state.snapshots.length,
-          standing: sandboxes.state.sandboxes.has(name),
-        },
-        { failed: false, snapshots: 0, standing: true },
-      );
-    }),
+        assert.deepEqual(
+          {
+            failed: Exit.isFailure(ended),
+            snapshots: sandboxes.state.snapshots.length,
+            status: sandboxes.state.sandboxes.get(name)?.status,
+          },
+          { failed: false, snapshots: 0, status: SANDBOX_STATUS.RUNNING },
+        );
+      }),
   );
 
   it.effect(
@@ -1136,6 +1141,34 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             from: sandboxes.state.sandboxes.get(sandbox.name)?.from,
           },
           { markedWhileHeld: "Some", marked: "None", from: { snapshotId: taken } },
+        );
+      }),
+  );
+
+  it.effect(
+    "an open on a pausing provider settles a put-away's snapshot taken before it, never resuming around it",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true, snapshotKeepsSource: true });
+        sandboxes.stand({ name });
+        const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
+        assert.ok(standing !== undefined);
+        const of = yield* inProduction(reopenedOf(sessionId, standing));
+        const taken = yield* takenUnrecorded(sandboxes, sessionId, name);
+
+        const { sandbox } = yield* openAgentSandbox(of).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        assert.deepEqual(
+          {
+            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
+            taking: (yield* sessionSnapshotTakingOf(sessionId, homeOf(sandboxes.service)))._tag,
+            standing: sandboxes.state.sandboxes.has(sandbox.name),
+          },
+          { savedAs: taken, taking: "None", standing: true },
         );
       }),
   );

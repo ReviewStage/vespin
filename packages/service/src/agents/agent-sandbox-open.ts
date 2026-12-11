@@ -568,6 +568,8 @@ const pausedResumed = (api: SandboxService, sessionId: string) =>
     sessionId,
     Effect.gen(function* () {
       if (!(yield* isPausing(api))) return undefined;
+
+      if (yield* snapshotTakingStands(api, sessionId)) return undefined;
       const recorded = yield* recordedIn(homeOf(api), sessionId);
 
       if (recorded === undefined || recorded.savedAs !== undefined) return undefined;
@@ -942,14 +944,28 @@ const keptUpForChat = (api: SandboxService, sandboxName: string) =>
     ),
   );
 
-const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
-  Effect.gen(function* () {
-    if (yield* keptUpForChat(api, place.name)) {
-      return yield* Effect.logInfo("a put-away kept its sandbox up: a chat beat landed before it");
-    }
+const pausedForLater = (
+  api: SandboxService,
+  place: SandboxRunning & { readonly session: string },
+) =>
+  withSessionClaim(
+    place.session,
+    Effect.gen(function* () {
+      if (yield* keptUpForChat(api, place.name)) {
+        return yield* Effect.logInfo(
+          "a put-away kept its sandbox up: a chat beat landed before it",
+        );
+      }
 
-    yield* api.pause(place);
-  });
+      yield* api.pause(place);
+    }),
+    Duration.zero,
+  ).pipe(
+    Effect.catchTag("SessionClaimBusy", () =>
+      Effect.logInfo("a put-away kept its sandbox up: an open holds its session"),
+    ),
+    Effect.mapError(sandboxErrorOfClaimed),
+  );
 
 const replacedReleased = (api: SandboxService, saved: SessionSnapshotRecord, savedAs: string) =>
   saved.kept && saved.replaced !== undefined && saved.replaced !== savedAs
