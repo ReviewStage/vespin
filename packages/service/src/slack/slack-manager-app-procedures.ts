@@ -244,7 +244,14 @@ const syncManagerSlackApp = Effect.fn("web/syncManagerSlackApp")(function* (
   origin: string,
 ) {
   const { agent, app } = reached;
-  const token = yield* memberConfigToken(ring, agent.organizationId, userId);
+  const actingToken = memberConfigToken(ring, agent.organizationId, userId);
+
+  const token = yield* app.createdByUserId === null
+    ? actingToken
+    : memberConfigToken(ring, agent.organizationId, app.createdByUserId).pipe(
+        Effect.catchTag("SlackManagerAppRefused", () => actingToken),
+      );
+
   const manifest = yield* managerManifest(agent, app.handle, origin);
 
   yield* manifestCall(SLACK_MANIFEST_UPDATE_URL, token, {
