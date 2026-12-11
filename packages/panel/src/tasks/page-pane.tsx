@@ -125,6 +125,7 @@ import {
   withQuote,
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
+import { useFrameKeys } from "./page-keys.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -448,6 +449,7 @@ function PageFrame({
 }): React.JSX.Element {
   const [framedSrc, setFramedSrc] = useState<string>();
   const found = useFrameFind(frame);
+  useFrameKeys(frame);
   useFrameLinks(frame);
   usePageTheme(frame, PAGE_ROOM.OWN);
   useFrameFocus(frame);

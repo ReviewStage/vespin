@@ -462,6 +462,7 @@
     "./browser-agent-actions": "./src/browser-agent-actions.js",
     "./page-policy": "./src/page-policy.js",
     "./page-find": "./src/page-find.js",
+    "./page-keys": "./src/page-keys.js",
     "./page-link": "./src/page-link.js",
     "./parsed-url": "./src/parsed-url.js",
     "./page-pick": "./src/page-pick.js",
