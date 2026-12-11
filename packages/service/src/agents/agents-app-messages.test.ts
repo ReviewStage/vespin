@@ -139,6 +139,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         });
 
         yield* joinWorkspace(task.workspaceId, other);
+
+        const unavailable = () =>
+          Effect.map(ask(request(AGENT, owner, { id: agent.id })), (answered) => {
+            const read = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).agent;
+
+            return [read.portsUnavailable, read.interactiveUnavailable, read.takeoverUnavailable];
+          });
+
+        const onCloud = yield* unavailable();
+
         yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
 
         const stored = Option.getOrThrow(yield* readAgent(owner, agent.id));
@@ -162,6 +172,13 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [
             [AGENT_FAILURE.SANDBOX, { host: "Studio Mac" }, undefined],
             [AGENT_FAILURE.SANDBOX, {}, undefined],
+          ],
+        );
+        assert.deepEqual(
+          [onCloud, yield* unavailable()],
+          [
+            [undefined, undefined, undefined],
+            [true, true, true],
           ],
         );
       }),

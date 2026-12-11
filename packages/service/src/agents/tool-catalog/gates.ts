@@ -7,11 +7,12 @@ import {
   readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import { slackBotHeld } from "@repo/database/models/slack-installation-store";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   EXPERIMENT_OFF_REFUSAL,
@@ -60,7 +61,7 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal: CODER_REFUSAL.NO_REPOSITORY,
   },
   [TOOL_GATE.SANDBOX]: {
-    opens: (agent) => agent.machine !== AGENT_MACHINE.DEVICE,
+    opens: (agent) => runsInSandbox(agent),
     refusal:
       "Not run: you run on the developer's own machine, where this tool is not offered; do it from your shell instead.",
   },
