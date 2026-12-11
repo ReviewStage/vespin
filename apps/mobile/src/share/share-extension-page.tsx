@@ -165,7 +165,7 @@ export function ShareExtensionPage() {
     const answer = await sendFromExtension(sends, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => ({ failed: sends.map(({ to: place }) => place), signedOut: false }));
+    }).catch(() => ({ failed: sends.map(({ to: place }) => place), noToken: false }));
 
     const { failed } = answer;
 
