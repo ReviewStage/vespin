@@ -43,7 +43,22 @@ export const BUNDLED_HOST = {
   launcherPath: "MacOS/vespin-host",
   nodePath: "Helpers/node",
   libPath: "host/lib",
+  smolvm: {
+    path: "host/smolvm",
+    binary: "smolvm-bin",
+    data: [".tar", ".zst"],
+  },
   plistPath: "Library/LaunchAgents/dev.vespin.host.plist",
+  smolvmService: {
+    label: "dev.vespin.host.smolvm",
+    launcher: {
+      source: "SmolvmLauncher.swift",
+      binary: "vespin-host-smolvm",
+      frameworks: ["Foundation"],
+    },
+    launcherPath: "MacOS/vespin-host-smolvm",
+    plistPath: "Library/LaunchAgents/dev.vespin.host.smolvm.plist",
+  },
 };
 
 export const LIQUID_GLASS_ADDON = {

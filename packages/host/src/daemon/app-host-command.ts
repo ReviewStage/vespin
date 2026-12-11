@@ -5,11 +5,20 @@ import * as FileSystem from "effect/FileSystem";
 
 const APP_HOST_FOLDER = /\.app\/Contents\/Resources\/host\/?$/u;
 
+export const HOST_VMS_COMMAND = {
+  STOP: "stop-vms",
+  DELETE: "delete-vms",
+} as const;
+
+export type HostVmsCommand = (typeof HOST_VMS_COMMAND)[keyof typeof HOST_VMS_COMMAND];
+
 const APP_COMMANDS: ReadonlySet<string | undefined> = new Set([
   "run",
   "version",
   "status",
   "cursor-login",
+  HOST_VMS_COMMAND.STOP,
+  HOST_VMS_COMMAND.DELETE,
 ]);
 
 export const COMMAND_LINK_OUTCOME = {
