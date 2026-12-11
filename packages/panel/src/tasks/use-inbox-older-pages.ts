@@ -14,18 +14,29 @@ export function useInboxOlderPages(readerId: string | undefined, shown: boolean)
   const [failed, setFailed] = useState(false);
   const [landed, setLanded] = useState(0);
 
-  const [paging] = useState(() => {
+  const [{ paging, onAtEnd }] = useState(() => {
     const ask = inboxOlderPageAsk((page) => askAct(ACT_KIND.AGENTS_INBOX_OLDER_PAGE, page));
+    let refused = false;
 
-    return settledPaging<string>(
+    const paged = settledPaging<string>(
       (scope, before) =>
         ask(scope, before).then((answer) => {
           if (!("failure" in answer)) setLanded((count) => count + 1);
 
           return answer;
         }),
-      setFailed,
+      (failure) => {
+        refused = failure;
+        setFailed(failure);
+      },
     );
+
+    const atEnd = (reached: boolean) => {
+      if (reached && refused) return;
+      paged.onRunEnd(reached);
+    };
+
+    return { paging: paged, onAtEnd: atEnd };
   });
 
   useEffect(() => {
@@ -34,5 +45,5 @@ export function useInboxOlderPages(readerId: string | undefined, shown: boolean)
 
   useEffect(() => () => paging.show(undefined), [paging]);
 
-  return { onAtEnd: paging.onRunEnd, onRetry: failed ? paging.retry : undefined, landed };
+  return { onAtEnd, onRetry: failed ? paging.retry : undefined, landed };
 }

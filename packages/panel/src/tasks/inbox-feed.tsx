@@ -317,6 +317,7 @@ const FEED_WORDS = {
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
+  HANDLED_NOT_READ: readFailedWords("your earlier handled items"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
@@ -3252,15 +3253,15 @@ function OpenedFeed({
     [],
   );
 
-  const handledReachable =
-    pagesOlder && (sectionsOpen[FEED_SECTION.HANDLED] || laidOut.handled.length === 0);
-
+  const handledOpen = pagesOlder && sectionsOpen[FEED_SECTION.HANDLED];
+  const handledReachable = handledOpen || (pagesOlder && laidOut.handled.length === 0);
   const [olderReached, setOlderReached] = useState(false);
 
-  if (handledReachable && shown && !olderReached) setOlderReached(true);
+  if (landed && handledReachable && shown && !olderReached) setOlderReached(true);
 
   const pagingOlder = olderReached && shown;
   const inboxOlder = useInboxOlderPages(readerId, pagingOlder);
+  const handledChained = handledOpen || (handledReachable && inboxOlder.landed === 0);
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
@@ -3509,9 +3510,9 @@ function OpenedFeed({
   const olderNear = useCallback(
     (near: boolean) => {
       if (near && pagingThreads) olderThreads?.();
-      olderItemsAtEnd(near && handledReachable);
+      olderItemsAtEnd(near && handledChained);
     },
-    [pagingThreads, olderThreads, olderItemsAtEnd, handledReachable],
+    [pagingThreads, olderThreads, olderItemsAtEnd, handledChained],
   );
 
   const olderReach =
@@ -3612,7 +3613,7 @@ function OpenedFeed({
                   onRetry={inboxOlder.onRetry}
                   placement={ERROR_STATE_PLACEMENT.ROWS}
                 >
-                  {FEED_WORDS.OLDER_NOT_READ}
+                  {FEED_WORDS.HANDLED_NOT_READ}
                 </ErrorState>
               </ReplayUnmask>
             )}

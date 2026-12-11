@@ -210,7 +210,11 @@ function drawnTitles(): readonly string[] {
   );
 }
 
-function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadView[] = []): void {
+function handInbox(
+  items: readonly InboxItem[],
+  threads: readonly ManagerThreadView[] = [],
+  landed = true,
+): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
   handState(
@@ -229,7 +233,7 @@ function handInbox(items: readonly InboxItem[], threads: readonly ManagerThreadV
         ],
         failedRuns: [],
       },
-      [LIVE_READ.INBOX_ITEMS]: itemsRead(items),
+      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
       [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
     },
   );
@@ -552,6 +556,28 @@ test("opening Handled reads the inbox's older page and draws its items there", a
   act(() => handled.click());
   await settleWindow();
   assert.deepEqual(asked, [undefined], "folding and reopening Handled keeps its place");
+});
+
+test("an inbox landing after the window draws, with Handled folded, reads nothing older", async () => {
+  handInbox([SUBJECT, SHIPPED], [], false);
+  const asked: (string | undefined)[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
+      asked.push(before);
+
+      return {};
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await layAppState(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, SHIPPED]) }));
+  await settleWindow();
+
+  cardTitled(SUBJECT.title);
+  assert.deepEqual(asked, []);
 });
 
 test("an inbox with nothing handled yet reads its older page with no Handled to open", async () => {
