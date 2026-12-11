@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -22,10 +24,17 @@ import {
   agentCopyStarted,
   agentRepositoryCopyStarted,
 } from "./agent-repository-copy.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
 import { recordedSandboxOpen } from "./sandbox-use.js";
 
 const SESSION = "sbs_copy_fixture";
+
+const SANDBOX_NAME = "agent-sandbox-copy-fixture";
+
+const recordedSandbox = (agentId: string) =>
+  adoptedSessionSandbox(
+    { sessionId: SESSION, agentId, recordedAt: new Date(0) },
+    { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+  );
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
   it.effect(
@@ -62,7 +71,8 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           },
         });
 
-        const place = sandbox.stand({ name: agentSandboxName(SESSION) });
+        yield* recordedSandbox(manager.id);
+        const place = sandbox.stand({ name: SANDBOX_NAME });
 
         const services = Layer.mergeAll(
           sandbox.layer,
@@ -136,7 +146,8 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       const coder = Option.getOrThrow(started).agent;
       const sandbox = memorySandbox({ run: () => undefined });
-      sandbox.stand({ name: agentSandboxName(SESSION) });
+      yield* recordedSandbox(coder.id);
+      sandbox.stand({ name: SANDBOX_NAME });
 
       const copy = yield* agentCopyStarted(coder.id, owner, SESSION, "run-1").pipe(
         Effect.provide(

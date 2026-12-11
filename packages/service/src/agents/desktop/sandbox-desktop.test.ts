@@ -1,35 +1,51 @@
-import { describe, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import type { DatabaseServices } from "@repo/database/core/query";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import type { CommandRun } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect } from "effect";
 import { FAKE_IMAGE } from "../../testing/agent-browser-fake.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
 import { DESKTOP_REFUSAL, DESKTOP_UNREACHABLE, sandboxDesktopOver } from "./sandbox-desktop.js";
 
 const SESSION = "wrun_desktop_fixture";
 
+const SANDBOX_NAME = "agent-sandbox-desktop-fixture";
+
 const BUS = "unix:path=/tmp/dbus-fixture,guid=0123456789abcdef";
 
-function desktopAnswering(answer: CommandRun) {
-  const sandbox = memorySandbox({ run: () => answer });
-  sandbox.stand({ name: agentSandboxName(SESSION) });
+const desktopAnswering = (answer: CommandRun) =>
+  Effect.gen(function* () {
+    const owner = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+    yield* adoptedSessionSandbox(
+      { sessionId: SESSION, agentId, recordedAt: new Date(0) },
+      { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+    );
+    const sandbox = memorySandbox({ run: () => answer });
+    sandbox.stand({ name: SANDBOX_NAME });
 
-  return {
-    desktop: sandboxDesktopOver(sandbox.service, FAKE_IMAGE),
-    lastArg: () => sandbox.state.commands.at(-1)?.ask.args.at(-1),
-    ranCount: () => sandbox.state.commands.length,
-  };
-}
+    return {
+      desktop: sandboxDesktopOver(
+        sandbox.service,
+        FAKE_IMAGE,
+        yield* Effect.context<DatabaseServices>(),
+      ),
+      lastArg: () => sandbox.state.commands.at(-1)?.ask.args.at(-1),
+      ranCount: () => sandbox.state.commands.length,
+    };
+  });
 
 const ok = (stdout: string): CommandRun => ({ exitCode: 0, stdout, stderr: "" });
 
-describe("sandbox desktop", () => {
+it.layer(getTestDB())("sandbox desktop", (it) => {
   it.effect.each([
     ["started", true],
     ["attached", false],
   ] as const)("answers %s with the display's environment", ([word, started]) =>
     Effect.gen(function* () {
-      const { desktop } = desktopAnswering(ok(`${word}\n${BUS}\n`));
+      const { desktop } = yield* desktopAnswering(ok(`${word}\n${BUS}\n`));
 
       const standing = yield* desktop.ensure(SESSION);
 
@@ -44,7 +60,7 @@ describe("sandbox desktop", () => {
 
   it.effect("says the window manager did not start", () =>
     Effect.gen(function* () {
-      const { desktop } = desktopAnswering({ exitCode: 5, stdout: "", stderr: "" });
+      const { desktop } = yield* desktopAnswering({ exitCode: 5, stdout: "", stderr: "" });
 
       const failure = yield* Effect.flip(desktop.ensure(SESSION));
 
@@ -59,7 +75,7 @@ describe("sandbox desktop", () => {
     ["control+;", "ctrl+semicolon"],
   ] as const)("presses %s as the keysym chord %s", ([key, chord]) =>
     Effect.gen(function* () {
-      const { desktop, lastArg } = desktopAnswering(ok(""));
+      const { desktop, lastArg } = yield* desktopAnswering(ok(""));
 
       yield* desktop.pressKey(SESSION, key);
 
@@ -69,7 +85,7 @@ describe("sandbox desktop", () => {
 
   it.effect("refuses a key it does not know without running anything", () =>
     Effect.gen(function* () {
-      const { desktop, ranCount } = desktopAnswering(ok(""));
+      const { desktop, ranCount } = yield* desktopAnswering(ok(""));
 
       const failure = yield* Effect.flip(desktop.pressKey(SESSION, "hyper+x"));
 
@@ -80,7 +96,7 @@ describe("sandbox desktop", () => {
 
   it.effect("lists windows with titles that hold spaces or nothing", () =>
     Effect.gen(function* () {
-      const { desktop } = desktopAnswering(
+      const { desktop } = yield* desktopAnswering(
         ok(
           "0x0040000c  0 3487   electron.Electron     sandbox Vespin — Task one\n" +
             "0x00600003  0 0      N/A                   N/A\n",

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
@@ -59,7 +60,6 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
   type AgentSessions,
@@ -748,7 +748,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const sessionId = recorded ?? `wrun_${randomUUID()}`;
 
         assert.ok(yield* claimRuntimeSession(target, sessionId, new Date()));
-        const name = agentSandboxName(sessionId);
+        const name = `agent-sandbox-${sessionId}`;
+        yield* adoptedSessionSandbox(
+          { sessionId, agentId: source.id, recordedAt: new Date(0) },
+          { provider: SANDBOX_PROVIDER.VERCEL, instanceId: name },
+        );
         sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
         sandboxes.state.drives.set(`${name}-drive`, {
           name: `${name}-drive`,

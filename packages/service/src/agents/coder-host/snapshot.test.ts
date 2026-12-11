@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, recordedSessionSandbox } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { commandRunStreamed, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -59,6 +59,7 @@ function copyOver(
         .values({ id: SOURCE_OWNER, name: "Test User", email: `${SOURCE_OWNER}@app.test` })
         .onConflictDoNothing(),
     );
+    yield* recordedSessionSandbox(SOURCE_OWNER, SESSION, SOURCE_SANDBOX.NAME);
 
     return yield* snapshotSource({
       userId: SOURCE_OWNER,
