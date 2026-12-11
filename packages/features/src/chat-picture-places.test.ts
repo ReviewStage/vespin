@@ -7,7 +7,7 @@ function piecesOf(written: string) {
   const names = [...written.matchAll(/\]\(([^ )]+)/gu)].map((match) => match[1] ?? "");
 
   return chatPieces(cut.text, names, (name) => cut.places.get(name)).map((piece) =>
-    piece.kind === CHAT_PIECE.WORDS ? piece.text.trim() : piece.pictures,
+    piece.kind === CHAT_PIECE.WORDS ? piece.text : piece.pictures,
   );
 }
 
@@ -25,9 +25,16 @@ describe("chatPieces", () => {
       pieces: ["First.", ["a.png"], ["b.png"], "Then words."],
     },
     {
-      case: "a picture written inside a line after the words, keeping the line whole",
-      written: "Look at *this ![one](a.png) part* here.",
-      pieces: ["Look at *this  part* here.", ["a.png"]],
+      case: "pictures written beside words on their line, in the order written",
+      written:
+        "iPhone light: ![Before](a.png) ![After](b.png)\niPhone dark: ![Before](c.png) ![After](d.png)\nThat's all.",
+      pieces: [
+        "iPhone light:",
+        ["a.png", "b.png"],
+        "iPhone dark:",
+        ["c.png", "d.png"],
+        "That's all.",
+      ],
     },
   ])("places $case", ({ written, pieces }) => {
     expect(piecesOf(written)).toEqual(pieces);

@@ -41,9 +41,9 @@ export function chatPieces<T>(
   let run: T[] = [];
 
   const words = (until: number) => {
-    const said = text.slice(from, until);
+    const said = text.slice(from, until).trim();
 
-    if (said.trim() !== "") pieces.push({ kind: CHAT_PIECE.WORDS, text: said });
+    if (said !== "") pieces.push({ kind: CHAT_PIECE.WORDS, text: said });
     from = until;
   };
 
