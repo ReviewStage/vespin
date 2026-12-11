@@ -5,6 +5,7 @@ import {
   automationReadableBy,
   readAutomation,
 } from "@repo/database/models/automation-store";
+import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { automation, automationRun } from "@repo/database/schemas/automation";
@@ -36,6 +37,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   ne,
   or,
   type SQL,
@@ -91,27 +93,38 @@ function latestTurnIdIn(name: string, conversationId: SQLWrapper) {
     .limit(1);
 }
 
-function runTurnOf(runId: SQLWrapper, name: string) {
+function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
   const runLine = and(
     eq(messages.conversationId, agentTable.conversationId),
     eq(messages.clientId, sentLineIdOf(runId)),
   );
 
-  const lineTurn = queryBuilder.select({ id: messages.turnId }).from(messages).where(runLine);
-
-  const lineTaken = queryBuilder
-    .select({ one: sql`1` })
+  const lineTurn = queryBuilder
+    .select({ id: sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})` })
     .from(messages)
-    .where(and(runLine, isNotNull(messages.turnId)));
+    .where(runLine);
+
+  const visibleAgents = queryBuilder
+    .select({ id: agentTable.id })
+    .from(agentTable)
+    .where(agentVisibleTo(userId));
 
   const childTurns = queryBuilder
     .select({ id: sql`(${latestTurnIdIn("child_turn", runChild.conversationId)})` })
     .from(origin)
     .innerJoin(originLink, eq(originLink.originId, origin.id))
     .innerJoin(runChild, eq(runChild.id, originLink.agentId))
-    .where(and(eq(origin.automationRunId, sql`${runId}`), ne(runChild.id, agentTable.id)));
+    .where(
+      and(
+        eq(origin.automationRunId, sql`${runId}`),
+        ne(runChild.id, agentTable.id),
+        inArray(runChild.id, visibleAgents),
+      ),
+    );
 
+  const ownTurn = sql`coalesce((${lineTurn}), (${latestTurnIdIn("agent_turn", agentTable.conversationId)}))`;
   const ownConversation = eq(turns.conversationId, agentTable.conversationId);
+  const working = sql`(${openTurn(turns.status)} and ${isNull(turns.cancelRequestedAt)})`;
 
   return queryBuilder
     .select({
@@ -128,21 +141,12 @@ function runTurnOf(runId: SQLWrapper, name: string) {
     })
     .from(turns)
     .where(
-      or(
-        and(inArray(turns.id, lineTurn), ownConversation),
-        and(
-          sql`not exists (${lineTaken})`,
-          inArray(turns.id, latestTurnIdIn("agent_turn", agentTable.conversationId)),
-        ),
-        and(inArray(turns.id, childTurns), openTurn(turns.status)),
+      and(
+        sql`${turns.id} = any(array_append(array(${childTurns}), ${ownTurn}))`,
+        or(and(ownConversation, eq(turns.id, ownTurn)), working),
       ),
     )
-    .orderBy(
-      desc(openTurn(turns.status)),
-      desc(ownConversation),
-      desc(turns.queuedAt),
-      desc(turns.id),
-    )
+    .orderBy(desc(working), desc(ownConversation), desc(turns.queuedAt), desc(turns.id))
     .limit(1)
     .as(name);
 }
@@ -209,7 +213,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       .limit(1)
       .as("last_run");
 
-    const latest = runTurnOf(lastRun.id, "run_turn");
+    const latest = runTurnOf(userId, lastRun.id, "run_turn");
     const { nextRunAt, createdAt, updatedAt, ...columns } = AUTOMATION_COLUMNS;
 
     const own = {
@@ -274,7 +278,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
       .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
       .limit(AUTOMATION_WORKSPACE_RUNS_HELD);
 
-    const latest = runTurnOf(automationRun.id, "run_turn");
+    const latest = runTurnOf(userId, automationRun.id, "run_turn");
 
     const own = {
       columns: {
@@ -325,7 +329,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
       .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
       .limit(AUTOMATION_RUNS_HELD);
 
-    const latest = runTurnOf(automationRun.id, "run_turn");
+    const latest = runTurnOf(userId, automationRun.id, "run_turn");
 
     const own = {
       columns: {
