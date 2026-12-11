@@ -37,6 +37,7 @@ import {
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
+  useKeptShownNow,
   useMenu,
   useSideSplit,
   whileKeptShown,
@@ -636,8 +637,13 @@ function OwnAgentPage({
     openPanelTab(threadTab(root, agent.id)),
   );
 
+  const pageShown = useKeptShownNow();
+  const shown = tasks.shown && pageShown;
+
   const besideThread = useSelector(held.besideThread);
   const reopened = useRef(held.besideThread.state);
+
+  if (!shown) reopened.current = besideThread;
 
   const setBesideThread = useCallback(
     (root: string | undefined) => {
@@ -793,6 +799,7 @@ function OwnAgentPage({
               root={tab.thread}
               onOpenTarget={openTarget}
               cards={cards.agent(agent.id)}
+              takesFocus={sidePanel.fullScreen || asksThread || (sideFocused && shown)}
             />
           </OptionKeysContext.Provider>
         );
