@@ -1,0 +1,455 @@
+import {
+  DEVICE_ARCH,
+  DEVICE_CAPABILITY,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceArch,
+} from "@repo/features/device-agent-wire";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { Effect, type Option, Schema } from "effect";
+import { SqlSchema } from "effect/sql";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { device } from "../schemas/device.js";
+import {
+  HOST_SANDBOX_KIND,
+  HOST_SANDBOX_STATE,
+  type HostSandboxState,
+  hostSandboxTable,
+} from "../schemas/host-sandbox.js";
+
+type HostSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+const HostSandboxSchema = Schema.Struct({
+  name: Schema.String,
+  userId: Schema.String,
+  deviceId: Schema.String,
+  organizationId: Schema.NullOr(Schema.String),
+  kind: Schema.Literals(Object.values(HOST_SANDBOX_KIND)),
+  tags: Schema.Record(Schema.String, Schema.String),
+  imageDigest: Schema.String,
+  arch: Schema.Literals(Object.values(DEVICE_ARCH)),
+  desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  lastUsedAt: Schema.Date,
+  startedAt: Schema.Date,
+});
+
+export type HostSandbox = typeof HostSandboxSchema.Type;
+
+const HOST_SANDBOX_COLUMNS = {
+  name: hostSandboxTable.name,
+  userId: hostSandboxTable.userId,
+  deviceId: hostSandboxTable.deviceId,
+  organizationId: hostSandboxTable.organizationId,
+  kind: hostSandboxTable.kind,
+  tags: hostSandboxTable.tags,
+  imageDigest: hostSandboxTable.imageDigest,
+  arch: hostSandboxTable.arch,
+  desiredState: hostSandboxTable.desiredState,
+  lastUsedAt: hostSandboxTable.lastUsedAt,
+  startedAt: hostSandboxTable.startedAt,
+};
+
+const notDeleted = ne(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED);
+
+const insertHostSandbox = SqlSchema.findAll({
+  Request: HostSandboxSchema,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .insert(hostSandboxTable)
+        .values(row)
+        .onConflictDoUpdate({
+          target: hostSandboxTable.name,
+          set: row,
+          setWhere: eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED),
+        })
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const NamedSchema = Schema.Struct({ name: Schema.String });
+
+const setWanted = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    state: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  }),
+  Result: NamedSchema,
+  execute: ({ name, state }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: state })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setStarted = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setRunning = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: HOST_SANDBOX_STATE.RUNNING, lastUsedAt: at })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setArch = SqlSchema.void({
+  Request: Schema.Struct({
+    name: Schema.String,
+    arch: Schema.Literals(Object.values(DEVICE_ARCH)),
+  }),
+  execute: ({ name, arch }) =>
+    Database.use((db) =>
+      db.update(hostSandboxTable).set({ arch }).where(eq(hostSandboxTable.name, name)),
+    ),
+});
+
+const HostMachineSchema = Schema.Struct({
+  arch: Schema.Literals(Object.values(DEVICE_ARCH)),
+  runsVms: Schema.Boolean,
+  vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
+  lastSeenAt: Schema.Date,
+});
+
+type HostMachine = typeof HostMachineSchema.Type;
+
+const findMachine = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Result: HostMachineSchema,
+  execute: ({ userId, deviceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          arch: device.arch,
+          runsVms: sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`,
+          vmsUnavailable: device.vmsUnavailable,
+          lastSeenAt: device.lastSeenAt,
+        })
+        .from(device)
+        .where(and(eq(device.id, deviceId), eq(device.userId, userId), isNull(device.removedAt))),
+    ),
+});
+
+const findNamed = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: HostSandboxSchema,
+  execute: (name) =>
+    Database.use((db) =>
+      db.select(HOST_SANDBOX_COLUMNS).from(hostSandboxTable).where(eq(hostSandboxTable.name, name)),
+    ),
+});
+
+const findOnDevice = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, deviceId: Schema.String }),
+  Result: HostSandboxSchema,
+  execute: ({ userId, deviceId }) =>
+    Database.use((db) =>
+      db
+        .select(HOST_SANDBOX_COLUMNS)
+        .from(hostSandboxTable)
+        .where(and(eq(hostSandboxTable.userId, userId), eq(hostSandboxTable.deviceId, deviceId)))
+        .orderBy(hostSandboxTable.name),
+    ),
+});
+
+const findTagged = SqlSchema.findAll({
+  Request: Schema.Struct({ tag: Schema.String, value: Schema.String }),
+  Result: HostSandboxSchema,
+  execute: ({ tag, value }) =>
+    Database.use((db) =>
+      db
+        .select(HOST_SANDBOX_COLUMNS)
+        .from(hostSandboxTable)
+        .where(
+          and(
+            sql`${hostSandboxTable.tags} @> ${JSON.stringify({ [tag]: value })}::jsonb`,
+            notDeleted,
+          ),
+        ),
+    ),
+});
+
+const setUsed = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({
+          lastUsedAt: sql`greatest(${hostSandboxTable.lastUsedAt}, ${at.toISOString()}::timestamptz)`,
+        })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const findIdle = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Number }),
+  Result: HostSandboxSchema,
+  execute: ({ before, limit }) =>
+    Database.use((db) =>
+      db
+        .select(HOST_SANDBOX_COLUMNS)
+        .from(hostSandboxTable)
+        .where(
+          and(
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+            lt(hostSandboxTable.lastUsedAt, before),
+          ),
+        )
+        .orderBy(hostSandboxTable.lastUsedAt)
+        .limit(limit),
+    ),
+});
+
+const claimIdle = SqlSchema.findAll({
+  Request: Schema.Struct({ name: Schema.String, before: Schema.Date }),
+  Result: NamedSchema,
+  execute: ({ name, before }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: HOST_SANDBOX_STATE.STOPPED })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.RUNNING),
+            lt(hostSandboxTable.lastUsedAt, before),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const setInRun = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    startedAt: Schema.Date,
+    from: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+    to: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  }),
+  Result: NamedSchema,
+  execute: ({ name, startedAt, from, to }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ desiredState: to })
+        .where(
+          and(
+            eq(hostSandboxTable.name, name),
+            eq(hostSandboxTable.desiredState, from),
+            eq(hostSandboxTable.startedAt, startedAt),
+          ),
+        )
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const RunSchema = Schema.Struct({
+  desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+  startedAt: Schema.Date,
+});
+
+const findRunLocked = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: RunSchema,
+  execute: (name) =>
+    Database.use((db) =>
+      db
+        .select({
+          desiredState: hostSandboxTable.desiredState,
+          startedAt: hostSandboxTable.startedAt,
+        })
+        .from(hostSandboxTable)
+        .where(eq(hostSandboxTable.name, name))
+        .for("update"),
+    ),
+});
+
+const setRunBegun = SqlSchema.void({
+  Request: Schema.Struct({ name: Schema.String, at: Schema.Date }),
+  execute: ({ name, at }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ startedAt: at })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted)),
+    ),
+});
+
+const setTags = SqlSchema.findAll({
+  Request: Schema.Struct({
+    name: Schema.String,
+    tags: Schema.Record(Schema.String, Schema.String),
+  }),
+  Result: NamedSchema,
+  execute: ({ name, tags }) =>
+    Database.use((db) =>
+      db
+        .update(hostSandboxTable)
+        .set({ tags })
+        .where(and(eq(hostSandboxTable.name, name), notDeleted))
+        .returning({ name: hostSandboxTable.name }),
+    ),
+});
+
+const HostAgentSchema = Schema.Struct({
+  userId: Schema.String,
+  deviceId: Schema.String,
+  organizationId: Schema.NullOr(Schema.String),
+});
+
+type HostAgent = typeof HostAgentSchema.Type;
+
+const findHostAgent = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: HostAgentSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({
+          userId: agentTable.userId,
+          deviceId: sql<string>`${agentTable.deviceId}`,
+          organizationId: agentTable.organizationId,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
+            isNotNull(agentTable.deviceId),
+            isNull(agentTable.archivedAt),
+          ),
+        ),
+    ),
+});
+
+export function recordHostSandbox(row: HostSandbox): HostSandboxEffect<boolean> {
+  return Effect.map(insertHostSandbox(row), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxWanted(
+  name: string,
+  state: HostSandboxState,
+): HostSandboxEffect<boolean> {
+  return Effect.map(setWanted({ name, state }), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxStarted(name: string, at: Date): HostSandboxEffect<boolean> {
+  return Effect.map(setStarted({ name, at }), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxRunning(name: string, at: Date): HostSandboxEffect<boolean> {
+  return Effect.map(setRunning({ name, at }), (rows) => rows.length > 0);
+}
+
+export function recordHostSandboxArch(name: string, arch: DeviceArch): HostSandboxEffect<void> {
+  return setArch({ name, arch });
+}
+
+export function hostMachineOf(
+  userId: string,
+  deviceId: string,
+): HostSandboxEffect<Option.Option<HostMachine>> {
+  return findMachine({ userId, deviceId });
+}
+
+export function hostSandboxNamed(name: string): HostSandboxEffect<Option.Option<HostSandbox>> {
+  return findNamed(name);
+}
+
+export function hostAgentOf(agentId: string): HostSandboxEffect<Option.Option<HostAgent>> {
+  return findHostAgent(agentId);
+}
+
+export function hostSandboxesTagged(
+  tag: string,
+  value: string,
+): HostSandboxEffect<readonly HostSandbox[]> {
+  return findTagged({ tag, value });
+}
+
+export function markHostSandboxUsed(name: string, at: Date): HostSandboxEffect<boolean> {
+  return Effect.map(setUsed({ name, at }), (rows) => rows.length > 0);
+}
+
+export function claimIdleHostSandbox(name: string, before: Date): HostSandboxEffect<boolean> {
+  return Effect.map(claimIdle({ name, before }), (rows) => rows.length > 0);
+}
+
+export function markHostSandboxStoppedInRun(
+  name: string,
+  startedAt: Date,
+): HostSandboxEffect<boolean> {
+  return Effect.map(
+    setInRun({ name, startedAt, from: HOST_SANDBOX_STATE.RUNNING, to: HOST_SANDBOX_STATE.STOPPED }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function reopenHostSandboxIdleClaim(
+  name: string,
+  startedAt: Date,
+): HostSandboxEffect<boolean> {
+  return Effect.map(
+    setInRun({ name, startedAt, from: HOST_SANDBOX_STATE.STOPPED, to: HOST_SANDBOX_STATE.RUNNING }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function lockedHostSandboxRun(
+  name: string,
+): HostSandboxEffect<Option.Option<typeof RunSchema.Type>> {
+  return findRunLocked(name);
+}
+
+export function beginHostSandboxRun(name: string, at: Date): HostSandboxEffect<void> {
+  return setRunBegun({ name, at });
+}
+
+export function idleHostSandboxes(
+  before: Date,
+  limit: number,
+): HostSandboxEffect<readonly HostSandbox[]> {
+  return findIdle({ before, limit });
+}
+
+export function retagHostSandbox(
+  name: string,
+  tags: Readonly<Record<string, string>>,
+): HostSandboxEffect<boolean> {
+  return Effect.map(setTags({ name, tags }), (rows) => rows.length > 0);
+}
+
+export function hostSandboxesOnDevice(
+  userId: string,
+  deviceId: string,
+): HostSandboxEffect<readonly HostSandbox[]> {
+  return findOnDevice({ userId, deviceId });
+}

@@ -1,0 +1,950 @@
+import { randomUUID } from "node:crypto";
+import { zstdCompressSync } from "node:zlib";
+import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
+import { type DatabaseServices, inTransaction, type StoreFailure } from "@repo/database/core/query";
+import {
+  beginHostSandboxRun,
+  claimIdleHostSandbox,
+  type HostSandbox as HostSandboxRow,
+  hostAgentOf,
+  hostMachineOf,
+  hostSandboxesTagged,
+  hostSandboxNamed,
+  idleHostSandboxes,
+  lockedHostSandboxRun,
+  markHostSandboxRunning,
+  markHostSandboxStarted,
+  markHostSandboxStoppedInRun,
+  markHostSandboxUsed,
+  markHostSandboxWanted,
+  recordHostSandbox,
+  recordHostSandboxArch,
+  reopenHostSandboxIdleClaim,
+  retagHostSandbox,
+} from "@repo/database/models/host-sandboxes";
+import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  queueSandboxRequest,
+  takeSandboxRequestOutcome,
+  withdrawSandboxRequest,
+  withdrawWaitingSandboxRequests,
+} from "@repo/database/models/sandbox-request-store";
+import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
+import { TOPIC } from "@repo/database/sync/notification";
+import { MAC_PRESENCE } from "@repo/features/agent-wire";
+import {
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceVmsUnavailable,
+} from "@repo/features/device-agent-wire";
+import {
+  SANDBOX_FILE_ENCODING,
+  SANDBOX_IMAGE_REPOSITORY,
+  SANDBOX_OUTCOME,
+  SANDBOX_REQUEST_BOUNDS,
+  SANDBOX_REQUEST_KIND,
+  SANDBOX_VM_STATE,
+  type SandboxAnswer,
+  type SandboxRequest,
+  type SandboxFile as SandboxRequestFile,
+  type SandboxRequestKind,
+} from "@repo/features/sandbox-request-wire";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import {
+  COMMAND_GONE,
+  type CommandExit,
+  type CreatedSandbox,
+  type ListedSandbox,
+  type OpenedSandbox,
+  SANDBOX_CALL,
+  SANDBOX_CAPABILITY,
+  SANDBOX_LEASE_TTL,
+  SANDBOX_STATUS,
+  Sandbox,
+  type SandboxCall,
+  type SandboxCapability,
+  type SandboxCreate,
+  type SandboxFile,
+  SandboxGone,
+  SandboxNameTaken,
+  type SandboxService,
+  type SandboxTarget,
+  SandboxUnavailable,
+  SandboxUnsupported,
+  type TouchBound,
+} from "@repo/sandbox";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  type Redacted,
+  Result,
+} from "effect";
+import { HostedEnvironment } from "../../environment.js";
+import { heldUntil } from "../../http/held-read.js";
+import { logStoreFailure } from "../../http/store-failure.js";
+import { agentTag } from "../agent-sandbox-open.js";
+import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
+
+const HOST_SANDBOX = {
+  POLL: Duration.millis(250),
+  ANSWER_WAIT: Duration.seconds(30),
+  CREATE_WAIT: Duration.sum(
+    Duration.millis(SANDBOX_REQUEST_BOUNDS.CREATE_DEADLINE_MS),
+    Duration.minutes(1),
+  ),
+  RUN_LIMIT: Duration.minutes(10),
+  EXIT_WAIT: Duration.seconds(2),
+  DEFAULT_VCPUS: SANDBOX_SIZE.VCPUS,
+  MIB_PER_VCPU: SANDBOX_SIZE.MEMORY_GB_PER_VCPU * 1024,
+  ROOT: "root",
+  STDERR_BYTES: 64 * 1024,
+  STDERR_TAIL_CHARS: 600,
+} as const;
+
+const SAID = {
+  OFFLINE: "the machine is offline",
+  NO_ANSWER: "the machine did not answer in time",
+  NOT_YET: "the machine cannot do this yet",
+  FAILED: "the machine could not do it",
+  AMISS: "the machine answered amiss",
+  STORE: "the host sandboxes could not be read",
+  NO_RING: "the deployment has no key ring to seal a host request under",
+  NO_IMAGE: "the deployment has no pinned host image",
+  NO_AGENT: "a host sandbox is made only for a live host agent",
+  TOO_BIG: "a file is over a request's size limit",
+  CREATING: "the machine may still be making this sandbox",
+  NO_VMS: "VMs unavailable on this Mac",
+} as const;
+
+const VMS_UNAVAILABLE_WHY: Readonly<Record<DeviceVmsUnavailable, string>> = {
+  [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
+  [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
+  [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
+};
+
+export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
+
+const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
+
+const QUEUED = { WAITING: "waiting", OFFLINE: "offline", SUPERSEDED: "superseded" } as const;
+
+const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [SANDBOX_REQUEST_KIND.STOP];
+
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
+
+const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
+
+const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+const DEFAULT_USER = { name: AGENT_USER, homeFolders: [CODEX_PIN.HOME] } as const;
+
+const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
+
+const REDACTED_DETAIL = "[redacted]";
+
+type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
+
+type RequestOf<K extends SandboxRequestKind> = Extract<SandboxRequest, { readonly kind: K }>;
+
+type RequestRow = Pick<HostSandboxRow, "name" | "userId" | "deviceId">;
+
+export interface HostSandboxNeeds {
+  readonly context: Context.Context<DatabaseServices>;
+  readonly keys: Redacted.Redacted | undefined;
+  readonly image: Effect.Effect<string, unknown>;
+}
+
+export class HostSandbox extends Context.Service<HostSandbox, SandboxService>()(
+  "@repo/service/HostSandbox",
+) {}
+
+function unavailable(call: SandboxCall, detail: string, retryable = false): SandboxUnavailable {
+  return new SandboxUnavailable({ call, detail, retryable });
+}
+
+function unsupported(call: SandboxCall, capability: SandboxCapability): SandboxUnsupported {
+  return new SandboxUnsupported({ call, capability, provider: SANDBOX_PROVIDER.HOST });
+}
+
+function nameOf(target: SandboxTarget): string {
+  return Predicate.isString(target) ? target : target.name;
+}
+
+function answered<K extends SandboxRequestKind>(
+  answer: SandboxAnswer,
+  kind: K,
+): answer is AnswerOf<K> {
+  return answer.kind === kind;
+}
+
+function pinnedDigestOf(pinned: string): string | undefined {
+  const at = pinned.lastIndexOf("@");
+
+  if (pinned.slice(0, at) !== SANDBOX_IMAGE_REPOSITORY) return undefined;
+
+  return pinned.slice(at + 1);
+}
+
+function runningOf(row: HostSandboxRow): string {
+  return String(row.startedAt.getTime());
+}
+
+function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
+  return {
+    name: row.name,
+    status: running ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STOPPED,
+    running: running ? runningOf(row) : undefined,
+    tags: row.tags,
+  };
+}
+
+function openedOf(row: HostSandboxRow): OpenedSandbox {
+  return {
+    name: row.name,
+    status: SANDBOX_STATUS.RUNNING,
+    running: runningOf(row),
+    tags: row.tags,
+  };
+}
+
+function sentContents(contents: Uint8Array) {
+  return contents.byteLength <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES
+    ? { contents }
+    : {
+        contents: new Uint8Array(zstdCompressSync(contents)),
+        encoding: SANDBOX_FILE_ENCODING.ZSTD,
+      };
+}
+
+const CLAIM_TEXT = new TextEncoder();
+
+interface SentFile {
+  readonly file: SandboxRequestFile;
+  readonly decodedBytes: number;
+}
+
+interface WriteBatch {
+  readonly files: readonly SandboxRequestFile[];
+  readonly sentBytes: number;
+  readonly decodedBytes: number;
+  readonly claimBytes: number;
+}
+
+const EMPTY_BATCH: WriteBatch = { files: [], sentBytes: 0, decodedBytes: 0, claimBytes: 2 };
+
+function claimBytesOfSent(file: SandboxRequestFile): number {
+  const { contents, ...rest } = file;
+
+  return (
+    CLAIM_TEXT.encode(JSON.stringify({ ...rest, contents: "" })).length +
+    4 * Math.ceil(contents.byteLength / 3) +
+    1
+  );
+}
+
+function batchWith(batch: WriteBatch, { file, decodedBytes }: SentFile): WriteBatch {
+  return {
+    files: [...batch.files, file],
+    sentBytes: batch.sentBytes + file.contents.byteLength,
+    decodedBytes: batch.decodedBytes + decodedBytes,
+    claimBytes: batch.claimBytes + claimBytesOfSent(file),
+  };
+}
+
+function batchFits(batch: WriteBatch): boolean {
+  return (
+    batch.files.length <= SANDBOX_REQUEST_BOUNDS.MAX_LISTED &&
+    batch.sentBytes <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES &&
+    batch.decodedBytes <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES &&
+    batch.claimBytes <= SANDBOX_REQUEST_BOUNDS.CLAIM_ARGS_BYTES
+  );
+}
+
+function writeBatchesOf(sent: readonly SentFile[]): readonly (readonly SandboxRequestFile[])[] {
+  const batches: WriteBatch[] = [];
+  let open = EMPTY_BATCH;
+
+  for (const each of sent) {
+    const grown = batchWith(open, each);
+
+    if (batchFits(grown) || open.files.length === 0) {
+      open = grown;
+    } else {
+      batches.push(open);
+      open = batchWith(EMPTY_BATCH, each);
+    }
+  }
+
+  return [...batches, open].flatMap((batch) => (batch.files.length > 0 ? [batch.files] : []));
+}
+
+function stderrTail(stderr: string, secrets: readonly string[]): string {
+  const named = secrets
+    .filter((secret) => secret.length > 0)
+    .reduce((said, secret) => said.split(secret).join(REDACTED_DETAIL), stderr);
+
+  const said = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
+
+  return said.length > HOST_SANDBOX.STDERR_TAIL_CHARS
+    ? `…${said.slice(-HOST_SANDBOX.STDERR_TAIL_CHARS)}`
+    : said;
+}
+
+function shellLine(command: string, args: readonly string[]): readonly [string, ...string[]] {
+  return [command, ...args];
+}
+
+function hostChannel({ context, keys }: HostSandboxNeeds) {
+  const stored =
+    (call: SandboxCall) =>
+    <A, E>(effect: Effect.Effect<A, E, DatabaseServices>) =>
+      effect.pipe(
+        Effect.provideContext(context),
+        Effect.catch(() =>
+          Effect.andThen(
+            Effect.logWarning(SAID.STORE),
+            Effect.fail(unavailable(call, SAID.STORE, true)),
+          ),
+        ),
+      );
+
+  const ring = (call: SandboxCall): Effect.Effect<KeyRing, SandboxUnavailable> =>
+    Effect.suspend(() => {
+      const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+
+      return parsed === undefined || Result.isFailure(parsed)
+        ? Effect.fail(unavailable(call, SAID.NO_RING))
+        : Effect.succeed(parsed.success);
+    });
+
+  const standing = (call: SandboxCall, userId: string, deviceId: string) =>
+    Effect.gen(function* () {
+      const machine = yield* stored(call)(hostMachineOf(userId, deviceId));
+      const now = yield* Clock.currentTimeMillis;
+
+      if (
+        Option.isNone(machine) ||
+        now - machine.value.lastSeenAt.getTime() > MAC_PRESENCE.FRESH_MS
+      ) {
+        return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+      }
+
+      const { vmsUnavailable } = machine.value;
+
+      if (vmsUnavailable !== null) {
+        return yield* Effect.fail(
+          unavailable(call, `${SAID.NO_VMS}: ${VMS_UNAVAILABLE_WHY[vmsUnavailable]}`),
+        );
+      }
+
+      if (!machine.value.runsVms) return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+
+      return machine.value;
+    });
+
+  const askedWhen = <K extends SandboxRequestKind>(
+    call: SandboxCall,
+    row: RequestRow,
+    request: RequestOf<K>,
+    stillWanted: Effect.Effect<boolean, StoreFailure, DatabaseServices>,
+    wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
+  ): Effect.Effect<Option.Option<AnswerOf<K>>, SandboxUnavailable> => {
+    const kind: K = request.kind;
+    const store = stored(call);
+
+    return Effect.gen(function* () {
+      const sealing = yield* ring(call);
+      yield* standing(call, row.userId, row.deviceId);
+      const id = randomUUID();
+
+      const enqueued = Effect.gen(function* () {
+        if (!(yield* stillWanted)) return QUEUED.SUPERSEDED;
+
+        const queued = yield* queueSandboxRequest(sealing, row.userId, {
+          id,
+          deviceId: row.deviceId,
+          sandboxName: row.name,
+          request,
+        });
+
+        return queued ? QUEUED.WAITING : QUEUED.OFFLINE;
+      });
+
+      const outcome = yield* Effect.gen(function* () {
+        const queued = yield* store(inTransaction(enqueued));
+
+        if (queued === QUEUED.SUPERSEDED) return Option.none();
+
+        if (queued === QUEUED.OFFLINE) {
+          return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+        }
+
+        const held = yield* heldUntil(
+          store(takeSandboxRequestOutcome(sealing, row.userId, id)),
+          Option.isSome,
+          [[TOPIC.ACCOUNT, row.userId]],
+          HOST_SANDBOX.POLL,
+          wait,
+        );
+
+        return Option.some(Option.flatMap(held, ({ read }) => read));
+      }).pipe(Effect.ensuring(Effect.ignore(store(withdrawSandboxRequest(row.userId, id)))));
+
+      if (Option.isNone(outcome)) return Option.none();
+
+      if (Option.isNone(outcome.value)) {
+        return yield* Effect.fail(unavailable(call, SAID.NO_ANSWER, true));
+      }
+
+      const read = outcome.value.value;
+
+      if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) {
+        return yield* Effect.fail(unavailable(call, SAID.NOT_YET));
+      }
+
+      if (read.outcome === SANDBOX_OUTCOME.FAILED) {
+        return yield* Effect.fail(unavailable(call, SAID.FAILED));
+      }
+
+      if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
+
+      return Option.some(read.answer);
+    }).pipe(Effect.withSpan("web/hostSandboxRequest", { attributes: { kind } }));
+  };
+
+  const asked = <K extends SandboxRequestKind>(
+    call: SandboxCall,
+    row: RequestRow,
+    request: RequestOf<K>,
+    wait: Duration.Duration = HOST_SANDBOX.ANSWER_WAIT,
+  ): Effect.Effect<AnswerOf<K>, SandboxUnavailable> =>
+    Effect.flatMap(askedWhen(call, row, request, Effect.succeed(true), wait), (answer) =>
+      Option.isSome(answer)
+        ? Effect.succeed(answer.value)
+        : Effect.die("an unconditional host request was superseded"),
+    );
+
+  const found = (call: SandboxCall, name: string) =>
+    Effect.map(stored(call)(hostSandboxNamed(name)), (row) =>
+      Option.filter(row, (each) => each.desiredState !== HOST_SANDBOX_STATE.DELETED),
+    );
+
+  const rowOf = (call: SandboxCall, name: string) =>
+    Effect.flatMap(found(call, name), (row) =>
+      Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
+    );
+
+  const held = (target: SandboxTarget) => (row: HostSandboxRow) =>
+    Predicate.isString(target) || target.running === runningOf(row);
+
+  const foundTarget = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.map(found(call, nameOf(target)), Option.filter(held(target)));
+
+  const targetRow = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.flatMap(foundTarget(call, target), (row) =>
+      Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
+    );
+
+  return { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow };
+}
+
+export function hostSandboxOf(needs: HostSandboxNeeds): SandboxService {
+  const { stored, ring, standing, asked, askedWhen, found, rowOf, foundTarget, targetRow } =
+    hostChannel(needs);
+
+  const started = (call: SandboxCall, row: HostSandboxRow) =>
+    Effect.gen(function* () {
+      const at = new Date(yield* Clock.currentTimeMillis);
+
+      const superseding = Effect.gen(function* () {
+        yield* lockedHostSandboxRun(row.name);
+        yield* withdrawWaitingSandboxRequests(
+          row.userId,
+          row.deviceId,
+          row.name,
+          SUPERSEDED_BY_WAKE,
+        );
+        yield* beginHostSandboxRun(row.name, at);
+
+        return true;
+      });
+
+      yield* askedWhen(call, row, { kind: SANDBOX_REQUEST_KIND.START, args: {} }, superseding);
+      yield* stored(call)(markHostSandboxStarted(row.name, at));
+
+      return { ...row, desiredState: HOST_SANDBOX_STATE.RUNNING, startedAt: at, lastUsedAt: at };
+    });
+
+  const stopped = (call: SandboxCall, target: SandboxTarget) =>
+    Effect.gen(function* () {
+      const row = yield* foundTarget(call, target);
+
+      if (Option.isNone(row) || row.value.desiredState === HOST_SANDBOX_STATE.CREATING) return;
+      const read = row.value;
+
+      const sameRun = Effect.map(
+        lockedHostSandboxRun(read.name),
+        Option.exists(
+          (now) =>
+            now.desiredState === read.desiredState &&
+            now.startedAt.getTime() === read.startedAt.getTime(),
+        ),
+      );
+
+      const stopping = yield* askedWhen(
+        call,
+        read,
+        { kind: SANDBOX_REQUEST_KIND.STOP, args: {} },
+        sameRun,
+      );
+
+      if (Option.isNone(stopping)) return;
+
+      if (read.desiredState === HOST_SANDBOX_STATE.RUNNING) {
+        yield* stored(call)(markHostSandboxStoppedInRun(row.value.name, row.value.startedAt));
+      }
+    });
+
+  const discarded = (call: SandboxCall, row: RequestRow) =>
+    Effect.ignore(
+      Effect.andThen(
+        asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }),
+        stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)),
+      ),
+    );
+
+  const settledCreate = (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable) =>
+    failure.detail === SAID.NO_ANSWER
+      ? Effect.void
+      : Effect.ignore(stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)));
+
+  const deleted = (call: SandboxCall, name: string) =>
+    Effect.gen(function* () {
+      const row = yield* found(call, name);
+
+      if (Option.isNone(row)) return;
+      yield* asked(call, row.value, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} });
+      yield* stored(call)(markHostSandboxWanted(name, HOST_SANDBOX_STATE.DELETED));
+    });
+
+  const listed = (name: string) =>
+    Effect.gen(function* () {
+      const row = yield* found(SANDBOX_CALL.GET, name);
+
+      if (Option.isNone(row) || row.value.desiredState === HOST_SANDBOX_STATE.CREATING) {
+        return undefined;
+      }
+
+      if (row.value.desiredState === HOST_SANDBOX_STATE.STOPPED) return listedOf(row.value, false);
+
+      const read = yield* asked(SANDBOX_CALL.GET, row.value, {
+        kind: SANDBOX_REQUEST_KIND.GET,
+        args: {},
+      });
+
+      if (read.state === SANDBOX_VM_STATE.MISSING) return undefined;
+
+      return listedOf(row.value, read.state === SANDBOX_VM_STATE.RUNNING);
+    });
+
+  const resumed = (call: SandboxCall, name: string) =>
+    Effect.gen(function* () {
+      const row = yield* rowOf(call, name);
+
+      return openedOf(yield* started(call, row));
+    });
+
+  const created = (call: SandboxCall, ask: SandboxCreate) =>
+    Effect.gen(function* () {
+      if ("snapshotId" in ask.from) {
+        return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT));
+      }
+
+      if (ask.drive !== undefined && !("own" in ask.drive)) {
+        return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.DRIVE_FORK));
+      }
+
+      const agentId = agentTag(ask.tags);
+
+      if (agentId === undefined || !AGENT_ID.test(agentId)) {
+        return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
+      }
+
+      const agent = yield* stored(call)(hostAgentOf(agentId));
+
+      if (Option.isNone(agent)) return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
+
+      const pinned = yield* Effect.mapError(needs.image, () => unavailable(call, SAID.NO_IMAGE));
+      const image = pinnedDigestOf(pinned.trim());
+
+      if (image === undefined || !IMAGE_DIGEST.test(image) || image === PLACEHOLDER_DIGEST) {
+        return yield* Effect.fail(unavailable(call, SAID.NO_IMAGE));
+      }
+
+      const { userId, deviceId, organizationId } = agent.value;
+      yield* ring(call);
+      const machine = yield* standing(call, userId, deviceId);
+      const vcpus = ask.vcpus ?? HOST_SANDBOX.DEFAULT_VCPUS;
+      const now = new Date(yield* Clock.currentTimeMillis);
+      const user = ask.user ?? DEFAULT_USER;
+
+      const row: HostSandboxRow = {
+        name: ask.name,
+        userId,
+        deviceId,
+        organizationId,
+        kind: HOST_SANDBOX_KIND.AGENT,
+        tags: { ...ask.tags },
+        imageDigest: image,
+        arch: machine.arch,
+        desiredState: HOST_SANDBOX_STATE.CREATING,
+        lastUsedAt: now,
+        startedAt: now,
+      };
+
+      if (!(yield* stored(call)(recordHostSandbox(row)))) {
+        return yield* Effect.fail(new SandboxNameTaken({ call }));
+      }
+
+      const made = yield* asked(
+        call,
+        row,
+        {
+          kind: SANDBOX_REQUEST_KIND.CREATE,
+          args: {
+            image,
+            vcpus,
+            memoryMib: vcpus * HOST_SANDBOX.MIB_PER_VCPU,
+            user: user.name,
+            homeFolders: [...user.homeFolders],
+            tags: { ...ask.tags },
+            branchable: false,
+          },
+        },
+        HOST_SANDBOX.CREATE_WAIT,
+      ).pipe(Effect.tapError(settledCreate(call, row)));
+
+      const madeAt = new Date(yield* Clock.currentTimeMillis);
+      yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
+      yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
+
+      return {
+        ...row,
+        arch: made.arch,
+        desiredState: HOST_SANDBOX_STATE.RUNNING,
+        lastUsedAt: madeAt,
+      };
+    });
+
+  const stillCreating = (row: HostSandboxRow) =>
+    Effect.map(
+      Clock.currentTimeMillis,
+      (now) =>
+        row.desiredState === HOST_SANDBOX_STATE.CREATING &&
+        now - row.startedAt.getTime() < Duration.toMillis(HOST_SANDBOX.CREATE_WAIT),
+    );
+
+  const openedOrCreated = (
+    ask: SandboxCreate,
+    onCreate: ((created: CreatedSandbox) => Promise<void>) | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const call = SANDBOX_CALL.GET_OR_CREATE;
+      const standingRow = yield* found(call, ask.name);
+
+      if (Option.isSome(standingRow)) {
+        const row = standingRow.value;
+
+        if (row.desiredState === HOST_SANDBOX_STATE.STOPPED) {
+          return openedOf(yield* started(call, row));
+        }
+
+        if (yield* stillCreating(row)) {
+          return yield* Effect.fail(unavailable(call, SAID.CREATING, true));
+        }
+
+        const read = yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+        const unsettled = row.desiredState === HOST_SANDBOX_STATE.CREATING;
+
+        if (!unsettled && read.state === SANDBOX_VM_STATE.RUNNING) return openedOf(row);
+
+        if (!unsettled && read.state === SANDBOX_VM_STATE.STOPPED) {
+          return openedOf(yield* started(call, row));
+        }
+
+        if (read.state !== SANDBOX_VM_STATE.MISSING) {
+          yield* asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} });
+        }
+
+        yield* stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED));
+      }
+
+      const row = yield* created(call, ask);
+      const opened = openedOf(row);
+
+      if (onCreate !== undefined) {
+        yield* Effect.tryPromise({
+          try: () => onCreate({ ...opened, driveKept: false }),
+          catch: () => unavailable(call, SAID.FAILED),
+        }).pipe(Effect.tapError(() => discarded(call, row)));
+      }
+
+      return opened;
+    });
+
+  const ran = (
+    target: SandboxTarget,
+    ask: {
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly cwd?: string;
+      readonly env?: Readonly<Record<string, string>>;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const row = yield* targetRow(SANDBOX_CALL.RUN, target);
+      const limit = HOST_SANDBOX.RUN_LIMIT;
+
+      const read = yield* asked(
+        SANDBOX_CALL.RUN,
+        row,
+        {
+          kind: SANDBOX_REQUEST_KIND.RUN,
+          args: {
+            command: [...shellLine(ask.command, ask.args)],
+            user: DEFAULT_USER.name,
+            env: { ...ask.env },
+            ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+            timeoutMs: Duration.toMillis(limit),
+          },
+        },
+        Duration.sum(limit, HOST_SANDBOX.ANSWER_WAIT),
+      );
+
+      return { exitCode: read.exitCode, stdout: read.stdout, stderr: read.stderr };
+    });
+
+  const written = (target: SandboxTarget, files: readonly SandboxFile[]) =>
+    Effect.gen(function* () {
+      const call = SANDBOX_CALL.FS_WRITE;
+      const row = yield* targetRow(call, target);
+      const sent: SentFile[] = [];
+
+      for (const file of files) {
+        if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES) {
+          return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
+        }
+
+        const contents = sentContents(file.contents);
+
+        if (contents.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES) {
+          return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
+        }
+
+        sent.push({
+          file: { path: file.path, ...contents, mode: file.mode, owner: HOST_SANDBOX.ROOT },
+          decodedBytes: file.contents.byteLength,
+        });
+      }
+
+      for (const batch of writeBatchesOf(sent)) {
+        yield* asked(call, row, {
+          kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+          args: { files: batch },
+        });
+      }
+    });
+
+  const exited = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
+    Effect.gen(function* () {
+      const row = yield* foundTarget(SANDBOX_CALL.CMD, target);
+
+      if (Option.isNone(row)) return COMMAND_GONE;
+
+      const read = yield* asked(
+        SANDBOX_CALL.CMD,
+        row.value,
+        {
+          kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+          args: { commandId, waitMs: Duration.toMillis(within) },
+        },
+        Duration.sum(within, HOST_SANDBOX.ANSWER_WAIT),
+      );
+
+      return read.exitCode satisfies CommandExit;
+    });
+
+  const touched = (name: string, bound: TouchBound) =>
+    Effect.gen(function* () {
+      const call = SANDBOX_CALL.TOUCH;
+      const row = yield* found(call, name);
+
+      if (Option.isNone(row) || row.value.desiredState !== HOST_SANDBOX_STATE.RUNNING) return false;
+
+      const now = yield* Clock.currentTimeMillis;
+      const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
+      const endsAt = row.value.lastUsedAt.getTime() + idle;
+
+      if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
+
+      const usedAt = Math.max(now, (bound.until ?? now) - idle);
+
+      return yield* stored(call)(markHostSandboxUsed(name, new Date(usedAt)));
+    });
+
+  const service: SandboxService = {
+    listTagged: (tag, value) =>
+      Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
+        rows.map((row) => listedOf(row, row.desiredState === HOST_SANDBOX_STATE.RUNNING)),
+      ),
+    sessionsOf: () => Effect.succeed([]),
+    get: (name) => listed(name),
+    driveStands: (name) => Effect.map(found(SANDBOX_CALL.DRIVE, name), Option.isSome),
+    ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.DRIVE, name), Option.isSome),
+    resume: (name) => resumed(SANDBOX_CALL.GET, name),
+    create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
+    getOrCreate: (ask, onCreate) => openedOrCreated(ask, onCreate),
+    delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
+    deleteDrive: (name) => deleted(SANDBOX_CALL.DRIVE, name),
+    stop: (target) => stopped(SANDBOX_CALL.STOP, target),
+    updateTags: (name, tags) =>
+      Effect.asVoid(stored(SANDBOX_CALL.TAGS)(retagHostSandbox(name, tags))),
+    updatePorts: () => Effect.fail(unsupported(SANDBOX_CALL.PORTS, SANDBOX_CAPABILITY.PORTS)),
+    run: (target, ask) => ran(target, ask),
+    start: (target, ask) =>
+      Effect.gen(function* () {
+        const row = yield* targetRow(SANDBOX_CALL.CMD, target);
+        const commandId = randomUUID();
+        const user = "user" in ask ? ask.user : ask.sudo ? HOST_SANDBOX.ROOT : DEFAULT_USER.name;
+
+        yield* asked(SANDBOX_CALL.CMD, row, {
+          kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+          args: {
+            commandId,
+            command: [...shellLine(ask.command, ask.args)],
+            user,
+            env: { ...ask.env },
+            ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+          },
+        });
+
+        return commandId;
+      }),
+    writeStdin: (target, commandId, text) =>
+      Effect.gen(function* () {
+        const row = yield* targetRow(SANDBOX_CALL.STDIN, target);
+
+        yield* asked(SANDBOX_CALL.STDIN, row, {
+          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+          args: { commandId, writeId: randomUUID(), data: new TextEncoder().encode(text) },
+        });
+      }),
+    commandExit: (target, commandId, within = HOST_SANDBOX.EXIT_WAIT) =>
+      exited(target, commandId, within),
+    commandStderrTail: (target, commandId, secrets = []) =>
+      Effect.gen(function* () {
+        const row = yield* targetRow(SANDBOX_CALL.LOGS, target);
+
+        const read = yield* asked(SANDBOX_CALL.LOGS, row, {
+          kind: SANDBOX_REQUEST_KIND.STDERR_TAIL,
+          args: { commandId, maxBytes: HOST_SANDBOX.STDERR_BYTES },
+        });
+
+        return read.stderr === "" ? undefined : stderrTail(read.stderr, secrets);
+      }),
+    kill: (target, commandId) =>
+      Effect.gen(function* () {
+        const row = yield* foundTarget(SANDBOX_CALL.KILL, target);
+
+        if (Option.isNone(row)) return;
+        yield* asked(SANDBOX_CALL.KILL, row.value, {
+          kind: SANDBOX_REQUEST_KIND.KILL,
+          args: { commandId },
+        });
+      }),
+    writeFiles: (target, files) => written(target, files),
+    openInteractive: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
+    connectPty: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
+    updateNetworkPolicy: () => Effect.void,
+    snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+    touch: (name, bound = {}) => touched(name, bound),
+  };
+
+  return service;
+}
+
+const claimedIdle = (row: HostSandboxRow, before: Date) => {
+  const claimed = claimIdleHostSandbox(row.name, before);
+  const agentId = row.tags["agentId"];
+
+  return agentId === undefined
+    ? claimed
+    : Effect.map(
+        holdingRunnerIfFree(agentId, claimed),
+        Option.getOrElse(() => false),
+      );
+};
+
+const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before: Date) =>
+  Effect.gen(function* () {
+    if (!(yield* claimedIdle(row, before))) return 0;
+    yield* sandbox
+      .stop({ name: row.name, running: runningOf(row) })
+      .pipe(
+        Effect.onError(() =>
+          Effect.ignore(
+            reopenHostSandboxIdleClaim(row.name, row.startedAt).pipe(
+              Effect.tapError(logStoreFailure),
+            ),
+          ),
+        ),
+      );
+
+    return 1;
+  });
+
+export const stopIdleHostSandboxes = (
+  now: number,
+): Effect.Effect<number, unknown, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    const before = new Date(now - Duration.toMillis(HOST_SANDBOX_IDLE));
+    const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
+
+    const stopped = yield* Effect.forEach(
+      idle,
+      (row) =>
+        stoppedIfStillIdle(sandbox, row, before).pipe(
+          Effect.catch((failure) =>
+            Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), 0),
+          ),
+        ),
+      { concurrency: IDLE_SWEEP.CONCURRENCY },
+    );
+
+    return stopped.reduce((total, each) => total + each, 0);
+  });
+
+export const hostSandboxLayer = (
+  image: Effect.Effect<string, unknown>,
+): Layer.Layer<HostSandbox, never, DatabaseServices> =>
+  Layer.effect(
+    HostSandbox,
+    Effect.gen(function* () {
+      const context = yield* Effect.context<DatabaseServices>();
+      const environment = yield* Effect.serviceOption(HostedEnvironment);
+
+      return hostSandboxOf({
+        context,
+        keys: Option.getOrUndefined(environment)?.providerKeyEncryptionKeys,
+        image,
+      });
+    }),
+  );
