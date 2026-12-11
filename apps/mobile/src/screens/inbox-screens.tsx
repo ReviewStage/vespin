@@ -77,7 +77,7 @@ import {
 } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
@@ -132,6 +132,7 @@ import {
   glyphSymbol,
   HeldAsk,
   type ListScopes,
+  type LongPressGroup,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
@@ -648,11 +649,17 @@ export function olderLine(
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
+export interface ThreadDrawnExtra {
+  readonly messageMenu?: readonly LongPressGroup[] | undefined;
+  readonly onLater?: ((subject: LaterSubject) => void) | undefined;
+}
+
 export function useThreadDrawn(
   listed: InboxThreadHeld,
   readerId: string | undefined,
   answer: ThreadAnswer,
   seen?: AskSeen,
+  extra?: ThreadDrawnExtra,
 ) {
   const { holder, item: carriedItem } = listed;
   const workspaceId = holderWorkspaceId(holder);
@@ -830,7 +837,11 @@ export function useThreadDrawn(
     const offered = reacting.offersOf(id);
 
     return {
-      menu: [...offered.groups, later.messageGroup(subject)],
+      menu: [
+        ...offered.groups,
+        ...(extra?.messageMenu ?? []),
+        later.messageGroup(subject, extra?.onLater),
+      ],
       reminded: later.marked(subject),
       reactions: offered.reactions,
     };
@@ -976,6 +987,7 @@ export function useThreadDrawn(
     workspaceStep,
     openOnWeb,
     later,
+    laterMenu: later.threadMenu(item, extra?.onLater),
     reacting,
     replies,
     opening: eventsOf(-1),
