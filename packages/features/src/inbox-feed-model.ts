@@ -105,7 +105,7 @@ export function moreRepliesWords(count: number): string {
   return countWords(count, { one: "more reply", many: "more replies" });
 }
 
-interface FeedStanding {
+export interface FeedStanding {
   readonly key: string;
   readonly activityAt: number;
   readonly unread: boolean;
