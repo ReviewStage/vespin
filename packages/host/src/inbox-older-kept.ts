@@ -209,12 +209,19 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
   const page: InboxOlderKeep["page"] = (userId, workspaceId, before, read, drawHolders) =>
     Effect.gen(function* () {
       if (holding?.userId !== userId || holding.workspaceId !== workspaceId) {
+        const left = holding?.userId === userId ? holding : undefined;
+
+        const carried =
+          left === undefined
+            ? []
+            : rowsJoined(rowsJoined(left.window?.rows ?? [], left.unverified), left.apart);
+
         holding = {
           userId,
           workspaceId,
           window: undefined,
           holders: { tasks: [], agents: [] },
-          unverified: [],
+          unverified: carried,
           apart: [],
         };
       }

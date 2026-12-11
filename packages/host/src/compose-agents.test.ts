@@ -2315,6 +2315,36 @@ it.effect(
     }),
 );
 
+it.effect(
+  "older items a workspace's pages drew wait on its next pages once the feed comes back to it, so one gone from the service meanwhile is let go",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([STANDUP_ITEM, DEMO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-2" });
+
+      harness.answerOlder(undefined, olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-design" });
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([STANDUP_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-2" });
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        STANDUP_ITEM.id,
+      ]);
+    }),
+);
+
 function olderLaunch(stateRoot: string) {
   return Effect.gen(function* () {
     const store = yield* localStore(stateRoot);
