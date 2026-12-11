@@ -8,9 +8,8 @@ import {
 import { descriptionSections } from "@repo/features/description-sections";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { sectionAnchors } from "@repo/features/mention-link";
+import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import type { PagePlace } from "@repo/features/page-wire";
-import { namedPlainLinks } from "@repo/features/place-chip-model";
-import { plainWords } from "@repo/features/plain-words";
 import { sentMessageWords } from "@repo/features/transcript-copy";
 import { countWords, TERM } from "@repo/features/words";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
@@ -53,12 +52,14 @@ import {
 } from "../member-directory.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
+import { chatFileChips } from "./chat-message-body.js";
 import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { PageCard } from "./page-card.js";
+import { SentMessageWords } from "./skill-chip.js";
 import { useTaskMentions } from "./task-mentions.js";
+import { TranscriptWords } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
-import { usePlainLinkNames } from "./use-link-standing.js";
 
 interface ChipCardsPlace {
   readonly taskCard: (
@@ -339,6 +340,8 @@ interface FoundMessage {
   readonly sender: Actor;
   readonly at: number | undefined;
   readonly text: string;
+  readonly typed: boolean;
+  readonly files: readonly MessageFileChip[];
   readonly inThread: boolean;
   readonly replies: number;
 }
@@ -386,6 +389,8 @@ function chatFound(message: ManagerChatLiveMessage, seat: MessageSeat): FoundMes
     sender,
     at: message.createdAt,
     text: message.text,
+    typed: message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT,
+    files: chatFileChips(message),
     inThread: message.threadRoot !== null && !message.broadcast,
     replies: message.thread?.count ?? 0,
   };
@@ -409,6 +414,8 @@ function transcriptFound(message: AgentTranscriptMessage, seat: MessageSeat): Fo
     sender: transcriptSender(message, seat),
     at: message.sentAt ?? message.finishedAt ?? message.startedAt,
     text: message.role === MESSAGE_ROLE.USER ? sentMessageWords(message) : messageWords(message),
+    typed: message.role === MESSAGE_ROLE.USER,
+    files: messageFileChips(message),
     inThread: false,
     replies: 0,
   };
@@ -463,8 +470,6 @@ function MessageCard({
   agentName: string;
 }): React.JSX.Element {
   const now = useMinute();
-  const links = usePlainLinkNames();
-  const excerpt = namedPlainLinks(plainWords(found.text), links);
   const lead = found.inThread ? MESSAGE_PLACE_WORDS.IN_THREAD : MESSAGE_PLACE_WORDS.IN;
 
   return (
@@ -473,9 +478,15 @@ function MessageCard({
         actor={found.sender}
         corner={found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />}
       />
-      {excerpt === "" ? null : (
-        <HoverCardNote>
-          <ReplayMask>{excerpt}</ReplayMask>
+      {found.text.trim() === "" ? null : (
+        <HoverCardNote blocks>
+          <ReplayMask>
+            {found.typed ? (
+              <SentMessageWords files={found.files} words={found.text} />
+            ) : (
+              <TranscriptWords text={found.text} />
+            )}
+          </ReplayMask>
         </HoverCardNote>
       )}
       <HoverCardRule />

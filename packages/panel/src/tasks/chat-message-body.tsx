@@ -96,6 +96,10 @@ function fileChipsOf(
   });
 }
 
+export function chatFileChips(message: ManagerChatLiveMessage): readonly MessageFileChip[] {
+  return fileChipsOf(message, NONE_SHOWN);
+}
+
 export function ChatMessageBody({
   message,
   children,

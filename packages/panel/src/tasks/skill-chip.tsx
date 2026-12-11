@@ -263,6 +263,24 @@ export function SentWords({
   );
 }
 
+export function SentMessageWords({
+  files,
+  words,
+  line = false,
+}: {
+  files: readonly MessageFileChip[];
+  words: string;
+  line?: boolean | undefined;
+}): ReactNode {
+  const marked = useMemo(() => markedPictureFiles(words, files), [words, files]);
+
+  return (
+    <WordFilesOf files={marked.files} words={marked.words}>
+      <SentWords text={marked.words} line={line} />
+    </WordFilesOf>
+  );
+}
+
 export interface SentMessageBody {
   readonly files: ReactNode;
   readonly words: ReactNode;

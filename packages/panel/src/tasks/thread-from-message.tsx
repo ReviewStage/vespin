@@ -1,7 +1,7 @@
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { clippedWords } from "@repo/features/markdown-plain-text";
+import { clippedMarkdownLine, clippedWords } from "@repo/features/markdown-plain-text";
 import { plainWords } from "@repo/features/plain-words";
 import { heldValue } from "@repo/host/held-read";
 import { CAPTION_CHIPS_PLACE, CaptionChips } from "@repo/ui";
@@ -10,7 +10,9 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { linkChip } from "./mention-chip.js";
+import { chatFileChips } from "./chat-message-body.js";
+import { drawnLinkChip } from "./mention-chip.js";
+import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
@@ -61,7 +63,16 @@ function FromOwnMessage({
   const words =
     message === undefined ? href : clippedWords(plainWords(message.text), SNIPPET_CHARS);
 
-  const chip = linkChip(href, words, doors);
+  const drawn =
+    message === undefined ? undefined : (
+      <SentMessageWords
+        files={chatFileChips(message)}
+        words={clippedMarkdownLine(message.text, SNIPPET_CHARS)}
+        line
+      />
+    );
+
+  const chip = drawnLinkChip(href, words, drawn, doors);
 
   if (chip === undefined) return null;
 

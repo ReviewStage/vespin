@@ -1,9 +1,20 @@
 import type { List, Nodes, PhrasingContent, RootContent } from "mdast";
+import { fileMarkers } from "./file-marker.js";
 import { markdownTree } from "./markdown-tree.js";
 
 const BULLET = "• ";
 
 const CLIP_TRAIL = /[\s.,;:!?…]+$/u;
+
+const MARKDOWN_LINK = /!?\[([^\]\n]*)\]\([^)\s]*(?:\s"[^"]*")?\)/gu;
+
+const BLANK = /\s/u;
+
+interface ShownSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly shown: number;
+}
 
 function phrasingWords(node: PhrasingContent): string {
   switch (node.type) {
@@ -81,4 +92,45 @@ export function clippedWords(words: string, bound: number): string {
   const kept = (whole.trim() === "" ? cut : whole).replace(CLIP_TRAIL, "");
 
   return `${kept}…`;
+}
+
+function shownSpans(text: string): ReadonlyMap<number, ShownSpan> {
+  const links = [...text.matchAll(MARKDOWN_LINK)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    shown: (match[1] ?? "").length,
+  }));
+
+  const markers = fileMarkers(text)
+    .filter(
+      (marker) => !links.some((link) => marker.start >= link.start && marker.start < link.end),
+    )
+    .map((marker) => ({ start: marker.start, end: marker.end, shown: marker.name.length }));
+
+  return new Map([...links, ...markers].map((span) => [span.start, span]));
+}
+
+function clipAt(text: string, cut: number | undefined): string {
+  return cut === undefined ? text : `${text.slice(0, cut).replace(CLIP_TRAIL, "")}…`;
+}
+
+export function clippedMarkdownLine(text: string, bound: number): string {
+  const spans = shownSpans(text);
+  let shown = 0;
+  let cut: number | undefined;
+  let at = 0;
+
+  while (at < text.length) {
+    const span = spans.get(at);
+
+    if (span === undefined && BLANK.test(text.charAt(at))) {
+      if (shown > bound) return clipAt(text, cut ?? at);
+      cut = at;
+    }
+
+    shown += span === undefined ? 1 : span.shown;
+    at = span === undefined ? at + 1 : span.end;
+  }
+
+  return shown > bound ? clipAt(text, cut) : text;
 }
