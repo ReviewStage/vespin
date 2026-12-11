@@ -188,13 +188,22 @@ it.effect.each([
 );
 
 it.effect.each([
-  { case: "keeps no snapshots", keepsNoSnapshots: true },
-  { case: "keeps snapshots too", keepsNoSnapshots: false },
+  { case: "keeps no snapshots", keepsNoSnapshots: true, reportsSuspended: false },
+  { case: "keeps snapshots too", keepsNoSnapshots: false, reportsSuspended: false },
+  {
+    case: "reads a paused sandbox as up while ComputeSDK reports it stopped",
+    keepsNoSnapshots: false,
+    reportsSuspended: true,
+  },
 ])(
   "a paused sandbox on a provider that $case is resumed in place as a new session of the sandbox it was, never replaced",
-  ({ keepsNoSnapshots }) =>
+  ({ keepsNoSnapshots, reportsSuspended }) =>
     Effect.gen(function* () {
-      const memory = memorySandbox({ keepsNoSnapshots, pauses: true });
+      const memory = memorySandbox({
+        keepsNoSnapshots,
+        pauses: true,
+        wakesOnUse: reportsSuspended,
+      });
       const opened = yield* memory.service.create(CREATE_ASK);
       yield* memory.service.pause(opened);
 

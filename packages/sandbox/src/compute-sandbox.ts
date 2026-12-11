@@ -96,6 +96,8 @@ const STATUS_OF_INSTANCE = {
 
 const INSTANCE_FAILED = "error" satisfies InstanceInfo["status"];
 
+const INSTANCE_STOPPED = "stopped" satisfies InstanceInfo["status"];
+
 const SIZE_UNSUPPORTED: ReadonlySet<string> = new Set(["unknown", "unsupported"]);
 
 const UNKNOWN_EXIT = -1;
@@ -591,10 +593,19 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
-    info.status === INSTANCE_FAILED
-      ? SANDBOX_STATUS.FAILED
-      : (config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status]);
+  const readStatusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus =>
+    config.stateOf?.(instance, info) ?? STATUS_OF_INSTANCE[info.status];
+
+  const pausedUnder = (info: InstanceInfo, read: SandboxStatus) =>
+    putAway === PUT_AWAY.PAUSE && info.status === INSTANCE_STOPPED && UP_STATUSES.has(read);
+
+  const statusOf = (instance: ProviderInstance, info: InstanceInfo): SandboxStatus => {
+    if (info.status === INSTANCE_FAILED) return SANDBOX_STATUS.FAILED;
+
+    const read = readStatusOf(instance, info);
+
+    return pausedUnder(info, read) ? SANDBOX_STATUS.STOPPED : read;
+  };
 
   const runningOf = (instance: ProviderInstance, info: InstanceInfo): string =>
     config.sessionOf?.(instance, info) ?? String(info.createdAt.getTime());
