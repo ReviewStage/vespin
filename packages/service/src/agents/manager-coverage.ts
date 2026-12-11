@@ -454,6 +454,7 @@ export const MANAGER_EXCLUSIONS = {
     action: CODING_AGENT,
     viewed: CODING_AGENT,
     reviewOptions: SCREEN_ONLY,
+    editHistory: SCREEN_ONLY,
     overviewPullRequest: CODING_AGENT,
     overviewChecks: CODING_AGENT,
     overviewConversation: CODING_AGENT,

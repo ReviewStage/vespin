@@ -1,3 +1,4 @@
+import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
 import {
   AVATAR_OUTLINE,
   Badge,
@@ -7,6 +8,7 @@ import {
   Comment,
   CommentPin,
   CommentQuote,
+  EditedMark,
   GAP,
   LAYOUT_ELEMENT,
   MoreButton,
@@ -132,6 +134,49 @@ function Comments(): React.JSX.Element {
             />
             <CommentQuote words="The invite expires after seven days." struck />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="comment-edited"
+        title="An edited comment: its (edited) mark follows the time and lists each version's editor, a deleted version included"
+      >
+        <div className="catalog-frame">
+          <Comment
+            author={{ name: "Grace Hopper", id: "user-grace" }}
+            at={now - 20 * MINUTE}
+            now={now}
+            edited={
+              <EditedMark
+                history={{
+                  by: "Grace Hopper",
+                  current: {
+                    text: "Reusing memberships keeps removal simple. Ship it.",
+                    writtenAt: now - 5 * MINUTE,
+                    by: "grace",
+                  },
+                  onOpen: () => {},
+                  read: {
+                    state: EDIT_HISTORY_READ.READ,
+                    versions: [
+                      {
+                        text: "",
+                        writtenAt: now - 10 * MINUTE,
+                        by: "review-bot[bot]",
+                        deleted: { by: "grace" },
+                      },
+                      {
+                        text: "Reusing memberships keeps removal simple.",
+                        writtenAt: now - 20 * MINUTE,
+                        by: "grace",
+                      },
+                    ],
+                  },
+                }}
+              />
+            }
+          >
+            Reusing memberships keeps removal simple. Ship it.
+          </Comment>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-draft" title="A pending comment, with no time">
