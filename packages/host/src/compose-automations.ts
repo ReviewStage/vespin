@@ -127,6 +127,8 @@ interface Held {
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
   readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
+  readonly runsLive: Map<string, ReadonlySet<string>>;
+  readonly workspaceLive: Map<string, ReadonlySet<string>>;
 }
 
 interface AutomationFollows {
@@ -304,21 +306,16 @@ const NONE_DROPPED: ReadonlySet<string> = new Set();
 
 function handedOnAcross<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
+  live: ReadonlySet<string> | undefined,
 ): readonly Run[] {
-  const newestOn = new Map<string, NonNullable<AutomationRunSummary["agent"]>>();
+  const taken = new Set<string>();
 
   return newestFirst.map((run) => {
     const { agent } = run;
 
     if (agent === null) return run;
-    const newest = newestOn.get(agent.id);
-
-    const handedOn =
-      newest !== undefined &&
-      newest.status === agent.status &&
-      newest.failureReason === agent.failureReason;
-
-    if (newest === undefined) newestOn.set(agent.id, agent);
+    const handedOn = taken.has(agent.id) && live?.has(run.id) !== true;
+    taken.add(agent.id);
 
     if (
       !handedOn ||
@@ -376,13 +373,23 @@ function automationFollows(
     windows,
     paged,
     runsOut,
+    runsLive,
     workspaceWindows,
     workspaceResets,
-  }: Pick<Held, "windows" | "paged" | "runsOut" | "workspaceWindows" | "workspaceResets">,
+    workspaceLive,
+  }: Pick<
+    Held,
+    | "windows"
+    | "paged"
+    | "runsOut"
+    | "runsLive"
+    | "workspaceWindows"
+    | "workspaceResets"
+    | "workspaceLive"
+  >,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
-  const workspaceLive = new Map<string, ReadonlySet<string>>();
   const workspaceListed = new Map<string, ReadonlySet<string>>();
 
   const pagedAgain = (workspaceId: string) => {
@@ -394,7 +401,7 @@ function automationFollows(
     const standing = livePageWindow(window, live);
     workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
     workspaceWindows.set(workspaceId, standing);
-    answers.answered(handedOnAcross(standing.rows.toReversed()));
+    answers.answered(handedOnAcross(standing.rows.toReversed(), live));
   };
 
   const readsOtherwise = (workspaceId: string, rows: AutomationsLiveRows) => {
@@ -472,6 +479,7 @@ function automationFollows(
 
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
+        runsLive.set(automationId, new Set(runs.map((run) => run.id)));
 
         if (!paged.has(automationId)) {
           windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
@@ -485,7 +493,10 @@ function automationFollows(
         const joined = withNewestPage(windows.get(automationId), page, NEWEST_RUNS);
         windows.set(automationId, joined);
         answers.answered(
-          withRunsOut(handedOnAcross(joined.rows.toReversed()), runsOut.get(automationId)),
+          withRunsOut(
+            handedOnAcross(joined.rows.toReversed(), runsLive.get(automationId)),
+            runsOut.get(automationId),
+          ),
           () => runs,
         );
       };
@@ -497,6 +508,7 @@ function automationFollows(
               Effect.sync(() => {
                 windows.delete(automationId);
                 paged.delete(automationId);
+                runsLive.delete(automationId);
               }),
             ),
             historyAtEdges(automationRunsOfLiveRows, automationRunsGraceEdge, draw),
@@ -555,7 +567,7 @@ function automationFollows(
 
         workspaceLive.set(workspaceId, live);
         workspaceWindows.set(workspaceId, window);
-        answers.answered(handedOnAcross(window.rows.toReversed()));
+        answers.answered(handedOnAcross(window.rows.toReversed(), live));
       };
 
       return Effect.scoped(
@@ -627,15 +639,19 @@ export function composeAutomations(
     const windows: Held["windows"] = new Map();
     const paged: Held["paged"] = new Set();
     const runsOut: Held["runsOut"] = new Map();
+    const runsLive: Held["runsLive"] = new Map();
     const workspaceWindows: Held["workspaceWindows"] = new Map();
     const workspaceResets: Held["workspaceResets"] = new Map();
+    const workspaceLive: Held["workspaceLive"] = new Map();
 
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
       windows,
       paged,
       runsOut,
+      runsLive,
       workspaceWindows,
       workspaceResets,
+      workspaceLive,
     });
 
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
@@ -687,6 +703,8 @@ export function composeAutomations(
       lists,
       refusedHere,
       runsOut,
+      runsLive,
+      workspaceLive,
     });
   });
 }
@@ -707,6 +725,8 @@ function composed(
     lists,
     refusedHere,
     runsOut,
+    runsLive,
+    workspaceLive,
   }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
@@ -735,7 +755,7 @@ function composed(
 
       windows.set(automationId, laid);
       paged.add(automationId);
-      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed()));
+      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed(), runsLive.get(automationId)));
 
       return { more: laid.before !== undefined };
     });
@@ -771,7 +791,9 @@ function composed(
       const placed =
         laid !== undefined &&
         workspaceRunRows.paged(workspaceId, (rows) =>
-          rows === undefined ? undefined : handedOnAcross(laidUnder(rows, answer.runs)),
+          rows === undefined
+            ? undefined
+            : handedOnAcross(laidUnder(rows, answer.runs), workspaceLive.get(workspaceId)),
         );
 
       if (laid === undefined || !placed) return { more: standing.before !== undefined };
@@ -992,8 +1014,10 @@ function composed(
       windows.clear();
       paged.clear();
       runsOut.clear();
+      runsLive.clear();
       workspaceWindows.clear();
       workspaceResets.clear();
+      workspaceLive.clear();
     }),
   );
 
