@@ -7,6 +7,7 @@ import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   claimIdleHostSandbox,
   hostSandboxNamed,
@@ -34,6 +35,7 @@ import {
 } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
 import {
   Clock,
@@ -48,6 +50,8 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
   answeredUntilDone,
   DEVICE_POLL,
@@ -508,6 +512,84 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.equal(mac.vms.get(ask.name), SANDBOX_VM_STATE.PAUSED);
       assert.equal(yield* api.touch(ask.name), false);
     }),
+  );
+
+  it.effect(
+    "puts away an idle VM through its due check with no sweep, re-armed past a touch and a held runner",
+    () => {
+      const armed: DueCheck[] = [];
+
+      return Effect.gen(function* () {
+        const {
+          api,
+          ask,
+          mac,
+          answering: answered,
+          deviceId,
+          agentId,
+        } = yield* openHostAgent(true);
+
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+        const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
+        const idleCheck = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.HOST_VM_IDLE];
+
+        const deliveredAt = (dueAt: number) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust(Duration.millis(dueAt - (yield* Clock.currentTimeMillis)));
+
+            return yield* answeredUntilDone(
+              Effect.provideService(idleCheck.handle(ask.name, dueAt), Sandbox, api),
+              answering,
+            );
+          });
+
+        yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const made = yield* hostSandboxNamed(ask.name);
+        const first = Option.getOrThrow(made).lastUsedAt.getTime() + idle;
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        const touchedAt = yield* Clock.currentTimeMillis;
+        yield* api.touch(ask.name);
+        const pastTouch = yield* deliveredAt(first);
+
+        yield* TestClock.adjust(
+          Duration.millis(touchedAt + idle - (yield* Clock.currentTimeMillis)),
+        );
+
+        const heldAt = yield* Clock.currentTimeMillis;
+        const holder = randomUUID();
+        yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
+
+        const whileHeld = yield* Effect.provideService(
+          idleCheck.handle(ask.name, heldAt),
+          Sandbox,
+          api,
+        );
+
+        const stateWhileHeld = mac.vms.get(ask.name);
+        yield* releaseAgentRunnerLease(agentId, holder);
+        const afterRelease = yield* deliveredAt(heldAt + idle);
+
+        assert.deepEqual(
+          armed.filter((check) => check.kind === DUE_CHECK_KIND.HOST_VM_IDLE),
+          [{ kind: DUE_CHECK_KIND.HOST_VM_IDLE, id: ask.name, dueAt: first }],
+        );
+        assert.deepEqual(pastTouch, dueCheckMoved(touchedAt + idle));
+        assert.deepEqual(
+          [whileHeld, stateWhileHeld],
+          [dueCheckMoved(heldAt + idle), SANDBOX_VM_STATE.RUNNING],
+        );
+        assert.deepEqual(
+          [afterRelease, mac.vms.get(ask.name)],
+          [DUE_CHECK_ACTED, SANDBOX_VM_STATE.PAUSED],
+        );
+      }).pipe(
+        Effect.provideService(DueCheckListener, {
+          heard: (check) => Effect.sync(() => void armed.push(check)),
+        }),
+        Effect.provide(noNetwork),
+      );
+    },
   );
 
   it.effect("keeps a VM up when the sweep comes right after its wake or a slow create", () =>

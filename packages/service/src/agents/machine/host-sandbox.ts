@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
 import { type DatabaseServices, inTransaction, type StoreFailure } from "@repo/database/core/query";
+import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
   beginHostSandboxRun,
   claimIdleHostSandbox,
@@ -83,6 +84,13 @@ import {
   Redacted,
   Result,
 } from "effect";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckAnswer,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../../due-checks/due-check-handler.js";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -129,6 +137,8 @@ const SAID = {
 } as const;
 
 export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
+
+const IDLE_MS = Duration.toMillis(HOST_SANDBOX_IDLE);
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
 
@@ -374,6 +384,13 @@ function surely<A, E, R>(answer: Effect.Effect<Option.Option<A>, E, R>): Effect.
   );
 }
 
+function idleDueAt(usedAt: Date): number {
+  return usedAt.getTime() + IDLE_MS;
+}
+
+const idleCheckArmed = (name: string, usedAt: Date) =>
+  armDueCheck({ kind: DUE_CHECK_KIND.HOST_VM_IDLE, id: name, dueAt: idleDueAt(usedAt) });
+
 function hostChannel({ context, keys }: HostSandboxNeeds) {
   const stored =
     (call: SandboxCall) =>
@@ -553,7 +570,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   ) =>
     Effect.gen(function* () {
       const now = session ?? null;
-      yield* stored(call)(markHostSandboxStarted(row.name, at, now));
+
+      if (yield* stored(call)(markHostSandboxStarted(row.name, at, now))) {
+        yield* stored(call)(idleCheckArmed(row.name, at));
+      }
 
       return {
         ...row,
@@ -803,7 +823,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       const madeAt = new Date(yield* Clock.currentTimeMillis);
       yield* stored(call)(recordHostSandboxArch(row.name, made.arch));
-      yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
+      const running = yield* stored(call)(markHostSandboxRunning(row.name, madeAt));
 
       const madeRow = {
         ...row,
@@ -812,9 +832,11 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         lastUsedAt: madeAt,
       };
 
-      return made.session === undefined
-        ? madeRow
-        : yield* startedAs(call, madeRow, madeAt, made.session);
+      if (made.session !== undefined) return yield* startedAs(call, madeRow, madeAt, made.session);
+
+      if (running) yield* stored(call)(idleCheckArmed(row.name, madeAt));
+
+      return madeRow;
     });
 
   const stillCreating = (row: HostSandboxRow) =>
@@ -1042,14 +1064,16 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       if (Option.isNone(row) || row.value.desiredState !== HOST_SANDBOX_STATE.RUNNING) return false;
 
       const now = yield* Clock.currentTimeMillis;
-      const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
-      const endsAt = row.value.lastUsedAt.getTime() + idle;
+      const endsAt = idleDueAt(row.value.lastUsedAt);
 
       if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
 
-      const usedAt = Math.max(now, (bound.until ?? now) - idle);
+      const usedAt = new Date(Math.max(now, (bound.until ?? now) - IDLE_MS));
+      const used = yield* stored(call)(markHostSandboxUsed(name, usedAt));
 
-      return yield* stored(call)(markHostSandboxUsed(name, new Date(usedAt)));
+      if (used && endsAt <= now) yield* stored(call)(idleCheckArmed(name, usedAt));
+
+      return used;
     });
 
   const service: HostSandboxService = {
@@ -1153,7 +1177,7 @@ const claimedIdle = (row: HostSandboxRow, before: Date) => {
 
 const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before: Date) =>
   Effect.gen(function* () {
-    if (!(yield* claimedIdle(row, before))) return 0;
+    if (!(yield* claimedIdle(row, before))) return false;
     yield* sandbox
       .stop({ name: row.name, running: runningOf(row) })
       .pipe(
@@ -1166,7 +1190,7 @@ const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before
         ),
       );
 
-    return 1;
+    return true;
   });
 
 export const stopIdleHostSandboxes = (
@@ -1174,7 +1198,7 @@ export const stopIdleHostSandboxes = (
 ): Effect.Effect<number, unknown, DatabaseServices | Sandbox> =>
   Effect.gen(function* () {
     const sandbox = yield* Sandbox;
-    const before = new Date(now - Duration.toMillis(HOST_SANDBOX_IDLE));
+    const before = new Date(now - IDLE_MS);
     const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
 
     const stopped = yield* Effect.forEach(
@@ -1182,14 +1206,51 @@ export const stopIdleHostSandboxes = (
       (row) =>
         stoppedIfStillIdle(sandbox, row, before).pipe(
           Effect.catch((failure) =>
-            Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), 0),
+            Effect.as(Effect.logWarning(`an idle host VM was not stopped: ${failure._tag}`), false),
           ),
         ),
       { concurrency: IDLE_SWEEP.CONCURRENCY },
     );
 
-    return stopped.reduce((total, each) => total + each, 0);
+    return stopped.filter(Boolean).length;
   });
+
+const idleRowOf = (name: string, now: number) =>
+  Effect.map(hostSandboxNamed(name), (row) => {
+    if (Option.isNone(row) || row.value.desiredState !== HOST_SANDBOX_STATE.RUNNING) {
+      return Result.fail(DUE_CHECK_SETTLED);
+    }
+
+    const dueAt = idleDueAt(row.value.lastUsedAt);
+
+    return dueAt > now ? Result.fail(dueCheckMoved(dueAt)) : Result.succeed(row.value);
+  });
+
+function heldPastIdle(now: number): DueCheckAnswer {
+  return dueCheckMoved(now + IDLE_MS);
+}
+
+export const HOST_VM_IDLE_CHECK: DueCheckHandler = {
+  handle: (name) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const read = yield* idleRowOf(name, now);
+
+      if (Result.isFailure(read)) return read.failure;
+
+      if (yield* stoppedIfStillIdle(yield* Sandbox, read.success, new Date(now - IDLE_MS))) {
+        return DUE_CHECK_ACTED;
+      }
+
+      const after = yield* idleRowOf(name, now);
+
+      return Result.isFailure(after) ? after.failure : heldPastIdle(now);
+    }),
+  overdue: (now, graceMs, limit) =>
+    Effect.map(idleHostSandboxes(new Date(now - IDLE_MS - graceMs), limit), (rows) =>
+      rows.map((row) => ({ id: row.name, dueAt: idleDueAt(row.lastUsedAt) })),
+    ),
+};
 
 export const hostSandboxLayer = (
   image: Effect.Effect<string, unknown>,
