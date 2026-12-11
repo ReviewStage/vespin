@@ -95,13 +95,12 @@ env:
           direction: DOWN
       - longPressOn: "Release manager"
       - extendedWaitUntil:
-          visible: "Hide agents"
+          visible: "Copy link"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: managers-menu-pin
       - tapOn:
           text: "Pin"
-          below: "Hide agents"
           above: "Copy link"
       - runFlow:
           when:

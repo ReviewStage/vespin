@@ -148,7 +148,6 @@ import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
-  AGENTS_FOLD,
   AgentRow,
   type AgentRowState,
   agentPreview,
@@ -2682,14 +2681,12 @@ export function ManagerTaskRow({
   among = MANAGER_ROW_AMONG.OTHERS,
   needsYou,
   unread = managerChatUnread(agent),
-  fold,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly needsYou?: number | undefined;
   readonly unread?: boolean | undefined;
-  readonly fold?: RowFold | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2715,8 +2712,6 @@ export function ManagerTaskRow({
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
-      fold={fold}
-      foldWords={AGENTS_FOLD}
       {...acts}
       preview={managerPreview({ ...preview, face })}
     />
@@ -2740,7 +2735,6 @@ export type AgentListLine = {
   readonly agent: ListedAgent;
   readonly unread: boolean;
   readonly needsYou: number;
-  readonly fold: RowFold | undefined;
 };
 
 export function AgentListRow({
@@ -2761,7 +2755,6 @@ export function AgentListRow({
       among={MANAGER_ROW_AMONG.MANAGERS}
       needsYou={line.needsYou}
       unread={line.unread}
-      fold={line.fold}
     />
   ) : (
     <AgentLineRow line={line} asking={asking} />

@@ -69,7 +69,6 @@ import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
   FoldChevron,
   type FoldWords,
-  foldActions,
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
@@ -541,10 +540,7 @@ export function AgentRow(props: AgentRowProps) {
       indent={(depth + (fold === undefined ? 0 : 1)) * column}
       trailingActions={props.trailingActions}
       leadingActions={props.leadingActions}
-      menu={[
-        [...foldActions(fold, folding), ...pullRequestActions(pullRequest)],
-        ...(props.menu ?? []),
-      ]}
+      menu={[pullRequestActions(pullRequest), ...(props.menu ?? [])]}
       preview={props.preview}
       question={props.question}
       heard={agentHeard(props)}
