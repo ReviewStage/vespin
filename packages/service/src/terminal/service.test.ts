@@ -60,6 +60,7 @@ function agents() {
     share: unused,
     unshare: unused,
     preview: unused,
+    revivePreview: unused,
     shared: unused,
     start: unused,
     rename: unused,

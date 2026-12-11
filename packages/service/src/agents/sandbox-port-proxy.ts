@@ -13,8 +13,16 @@ import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
+export const SANDBOX_SERVICE_PORT = {
+  PROXY: 9400,
+  TUNNEL_BRIDGE: 9401,
+  PREVIEW_RELAY: 9402,
+} as const;
+
+const SERVICE_PORTS: ReadonlySet<number> = new Set(Object.values(SANDBOX_SERVICE_PORT));
+
 export const PORT_PROXY = {
-  PORT: 9400,
+  PORT: SANDBOX_SERVICE_PORT.PROXY,
   TARGET_HEADER: "x-vespin-port",
   MARK_HEADER: "x-vespin-port-proxy",
   AUTH_HEADER: "x-vespin-proxy-auth",
@@ -174,12 +182,28 @@ function portProxyBearerOf(run: CommandRun): Redacted.Redacted<string> | undefin
   return MINTED_BEARER.test(bearer) ? Redacted.make(bearer) : undefined;
 }
 
-export function isProxyRoute(route: SandboxRoute): boolean {
+export function isSandboxServicePort(port: number): boolean {
+  return SERVICE_PORTS.has(port);
+}
+
+function isProxyRoute(route: SandboxRoute): boolean {
   return route.port === PORT_PROXY.PORT;
 }
 
-export function routedBeside(ports: readonly number[]): readonly number[] {
+function routedBeside(ports: readonly number[]): readonly number[] {
   return [...ports.filter((port) => port !== PORT_PROXY.PORT), PORT_PROXY.PORT];
+}
+
+export function onlyProxyRouted(
+  api: SandboxService,
+  name: string,
+): Effect.Effect<void, SandboxError> {
+  return Effect.gen(function* () {
+    const routes = (yield* api.get(name))?.routes ?? [];
+
+    if (routes.every(isProxyRoute)) return;
+    yield* api.updatePorts(name, routedBeside([]));
+  });
 }
 
 const proxyRouteOf = (api: SandboxService, name: string) =>
@@ -213,7 +237,7 @@ export function openPortProxy(
   });
 }
 
-function proxyHeaders(proxy: PortProxy, port: number) {
+export function portProxyHeaders(proxy: PortProxy, port: number) {
   return {
     [PORT_PROXY.AUTH_HEADER]: Redacted.value(proxy.bearer),
     [PORT_PROXY.TARGET_HEADER]: String(port),
@@ -236,7 +260,7 @@ export function proxyFetch(
   return Effect.tryPromise({
     try: (signal) =>
       fetch(proxyAddress(proxy, path, "http"), {
-        headers: proxyHeaders(proxy, port),
+        headers: portProxyHeaders(proxy, port),
         redirect: "manual",
         signal,
       }),
@@ -251,7 +275,7 @@ function openedSocket(
 ): Effect.Effect<WebSocket, PortProxyRefused> {
   return Effect.callback<WebSocket, PortProxyRefused>((resume) => {
     const socket = new WebSocket(proxyAddress(proxy, path, "ws"), {
-      headers: proxyHeaders(proxy, port),
+      headers: portProxyHeaders(proxy, port),
       handshakeTimeout: Duration.toMillis(PORT_PROXY.OPEN_TIMEOUT),
     });
 
@@ -286,4 +310,29 @@ export function proxySocket(
   return Effect.acquireRelease(openedSocket(proxy, port, path), (open) =>
     Effect.sync(() => open.close()),
   );
+}
+
+export function proxyRequest(
+  proxy: PortProxy,
+  port: number,
+  path: string,
+  init: RequestInit & { readonly duplex?: "half" },
+): Effect.Effect<Response, PortProxyRefused> {
+  return Effect.suspend(() => {
+    const address = proxyAddress(proxy, path, "http");
+
+    if (address.origin !== new URL(proxy.url).origin) {
+      return Effect.fail(new PortProxyRefused({ detail: "the path left the proxy's origin" }));
+    }
+
+    const headers = new Headers(init.headers);
+
+    for (const [name, value] of Object.entries(portProxyHeaders(proxy, port)))
+      headers.set(name, value);
+
+    return Effect.tryPromise({
+      try: (signal) => fetch(address, { ...init, headers, redirect: "manual", signal }),
+      catch: () => new PortProxyRefused({ detail: "the request failed" }),
+    });
+  });
 }
