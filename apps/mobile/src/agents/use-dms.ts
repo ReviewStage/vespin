@@ -156,20 +156,6 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     [agents, shown],
   );
 
-  const dms = useMemo(
-    () =>
-      dmsOf({
-        agents,
-        managers,
-        chief: chief.agent,
-        readerId,
-        needsYou: byAgent,
-        taskById: new Map(tasks.map((task) => [task.id, unreadTaskOf(task)])),
-        place: { watched, staged: false },
-      }),
-    [agents, managers, chief.agent, readerId, byAgent, tasks, watched],
-  );
-
   const rowUnread = useMemo(
     () => (agent: ListedAgent) => {
       const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
@@ -195,6 +181,21 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       readerId,
     });
   }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
+
+  const dms = useMemo(
+    () =>
+      dmsOf({
+        agents,
+        managers,
+        chief: chief.agent,
+        byManager: list.byManager,
+        readerId,
+        needsYou: byAgent,
+        taskById: new Map(tasks.map((task) => [task.id, unreadTaskOf(task)])),
+        place: { watched, staged: false },
+      }),
+    [agents, managers, chief.agent, list.byManager, readerId, byAgent, tasks, watched],
+  );
 
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
 

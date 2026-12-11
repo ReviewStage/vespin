@@ -24,6 +24,24 @@ env:
       - assertNotVisible: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd
       - takeScreenshot: dms-list
+      - assertVisible:
+          text: "Send the weekly digest"
+          below:
+            text: "Release manager"
+      - tapOn:
+          text: "Hide agents"
+          leftOf: "Release manager"
+      - extendedWaitUntil:
+          notVisible: "Send the weekly digest"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-folded
+      - tapOn:
+          text: "Show agents"
+          leftOf: "Release manager"
+      - extendedWaitUntil:
+          visible: "Send the weekly digest"
+          timeout: 10000
       - scrollUntilVisible:
           element: "Docs manager"
           direction: DOWN

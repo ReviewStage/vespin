@@ -105,8 +105,6 @@ type DmsShow = (typeof DMS_SHOW)[keyof typeof DMS_SHOW];
 
 const NO_AGENTS: readonly ListedAgent[] = [];
 
-const NO_DMS: readonly DmRow[] = [];
-
 type HeadActs = {
   readonly newManager: RowAction;
   readonly newSection: RowAction | undefined;
@@ -366,8 +364,15 @@ export function AgentListSections() {
   );
 }
 
-function DmsConversations({ rows }: { readonly rows: readonly DmRow[] }) {
+function DmsConversations({
+  rows,
+  folds,
+}: {
+  readonly rows: readonly DmRow[];
+  readonly folds: DmsShown["folds"];
+}) {
   const asking: AgentAsking = useAgentRowAsk();
+  const nestedIds = new Set(rows.flatMap((row) => row.nested.map((nested) => nested.agent.id)));
 
   return (
     <AgentTree
@@ -378,18 +383,18 @@ function DmsConversations({ rows }: { readonly rows: readonly DmRow[] }) {
           onFold: () => undefined,
           tops: rows.map((row) => ({
             agent: row,
-            nested: NO_DMS,
-            open: false,
-            onOpenChange: () => undefined,
+            nested: row.nested,
+            open: !folds.group(row.agent.id),
+            onOpenChange: (open) => folds.onGroup(row.agent.id, !open),
           })),
         },
       ]}
       keyOf={(row) => row.agent.id}
-      row={(row) => (
+      row={(row, fold) => (
         <AgentListRow
-          line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou, fold: undefined }}
+          line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou, fold }}
           asking={asking}
-          among={MANAGER_ROW_AMONG.DMS}
+          among={nestedIds.has(row.agent.id) ? MANAGER_ROW_AMONG.MANAGERS : MANAGER_ROW_AMONG.DMS}
         />
       )}
     />
@@ -448,7 +453,7 @@ function useAgentsListReady(shows: ListShows): void {
 }
 
 function DmsRows({ show }: { readonly show: DmsShow }) {
-  const { dms, read } = useDms();
+  const { dms, read, folds } = useDms();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
@@ -467,7 +472,7 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
       onRefresh={refreshTasks}
       empty={agentsEmpty(shows, show, refreshTasks)}
     >
-      {shows === LIST_SHOWS.ROWS ? <DmsConversations rows={rows} /> : null}
+      {shows === LIST_SHOWS.ROWS ? <DmsConversations rows={rows} folds={folds} /> : null}
     </RowList>
   );
 }

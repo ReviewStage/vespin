@@ -7,7 +7,10 @@ export interface DmRow {
   readonly agent: ListedAgent;
   readonly needsYou: number;
   readonly unread: boolean;
+  readonly nested: readonly DmRow[];
 }
+
+const NO_ROWS: readonly DmRow[] = [];
 
 export interface Dms {
   readonly chief: DmRow | undefined;
@@ -35,34 +38,65 @@ export function dmsOf(input: {
   readonly agents: readonly ListedAgent[];
   readonly managers: readonly ListedAgent[];
   readonly chief: ListedAgent | undefined;
+  readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
   readonly readerId: string | undefined;
   readonly needsYou: ReadonlyMap<string, number>;
   readonly taskById: ReadonlyMap<string, UnreadTask>;
   readonly place: UnreadPlace;
 }): Dms {
-  const { readerId, needsYou, taskById, place } = input;
+  const { byManager, readerId, needsYou, taskById, place } = input;
 
-  const rowOf = (agent: ListedAgent): DmRow => {
+  const rowOf = (agent: ListedAgent, nested: readonly DmRow[]): DmRow => {
     const waiting = needsYou.get(agent.id) ?? 0;
     const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+    const unread = waiting > 0 || agentRowUnread(agent, task, place);
 
-    return { agent, needsYou: waiting, unread: waiting > 0 || agentRowUnread(agent, task, place) };
+    return { agent, needsYou: waiting, unread, nested };
   };
 
-  const byId = new Map([...input.agents, ...input.managers].map((agent) => [agent.id, agent]));
+  const topOf = (agent: ListedAgent): DmRow =>
+    rowOf(
+      agent,
+      (byManager.get(agent.id) ?? []).map((nested) => rowOf(nested, NO_ROWS)),
+    );
 
-  const rows = [...byId.values()]
-    .flatMap((agent) => (dmListed(agent, readerId) ? [rowOf(agent)] : []))
+  const byId = new Map([...input.agents, ...input.managers].map((agent) => [agent.id, agent]));
+  const listed = [...byId.values()].filter((agent) => dmListed(agent, readerId));
+  const heads = [...listed.filter(isManager), ...(input.chief === undefined ? [] : [input.chief])];
+
+  const nestedIds = new Set(
+    heads.flatMap((head) => (byManager.get(head.id) ?? []).map((agent) => agent.id)),
+  );
+
+  const rows = listed
+    .flatMap((agent) => (nestedIds.has(agent.id) ? [] : [topOf(agent)]))
     .sort(newestSaidFirst);
 
-  const chief = input.chief === undefined ? undefined : rowOf(input.chief);
-  const unreadRows = rows.filter((row) => row.unread).length;
+  const chief = input.chief === undefined ? undefined : topOf(input.chief);
 
-  return { chief, rows, unreadCount: unreadRows + (chief?.unread === true ? 1 : 0) };
+  const drawn = [...(chief === undefined ? [] : [chief]), ...rows];
+
+  const unreadCount = drawn
+    .flatMap((row) => [row, ...row.nested])
+    .filter((row) => row.unread).length;
+
+  return { chief, rows, unreadCount };
+}
+
+function unreadShown(row: DmRow): readonly DmRow[] {
+  const nested = row.nested.filter((agent) => agent.unread);
+
+  return row.unread || nested.length > 0 ? [{ ...row, nested }] : [];
 }
 
 export function dmsShown(dms: Dms, unreadOnly: boolean): readonly DmRow[] {
-  const rows = unreadOnly ? dms.rows.filter((row) => row.unread) : dms.rows;
+  const rows = unreadOnly ? dms.rows.flatMap(unreadShown) : dms.rows;
 
-  return dms.chief === undefined ? rows : [dms.chief, ...rows];
+  if (dms.chief === undefined) return rows;
+
+  const chief = unreadOnly
+    ? { ...dms.chief, nested: dms.chief.nested.filter((row) => row.unread) }
+    : dms.chief;
+
+  return [chief, ...rows];
 }
