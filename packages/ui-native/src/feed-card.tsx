@@ -46,7 +46,14 @@ import {
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
-import { Button as ActButton, BUTTON_LOOK, BUTTON_SIZE, CHIP_LOOK, CHIP_SIZE } from "./button.js";
+import {
+  Button as ActButton,
+  BUTTON_LOOK,
+  BUTTON_SIZE,
+  CHIP_LOOK,
+  CHIP_SIZE,
+  type ListScopes,
+} from "./button.js";
 import { rowsHoldingField } from "./feed-card-model.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
@@ -63,7 +70,7 @@ import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { RunEnd, type SectionFold, SectionHeadRow } from "./row-list.js";
+import { RunEnd, ScopeRow, type SectionFold, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -274,9 +281,11 @@ export function FeedList<Entry>({
   failure,
   onAtEnd,
   scope,
+  scopes,
   testId,
 }: {
   readonly sections: readonly FeedListSection<Entry>[];
+  readonly scopes?: ListScopes | undefined;
   readonly lead?: ReactNode | undefined;
   readonly leadShown?: boolean | undefined;
   readonly failure?: FeedReadFailure | undefined;
@@ -311,9 +320,11 @@ export function FeedList<Entry>({
     [rows],
   );
 
+  const chosenScope = scopes?.scopes.find((each) => each.selected)?.label;
+
   const folds: ListNarrowing = useMemo(
-    () => sections.map((section) => section.fold?.folded),
-    [sections],
+    () => [chosenScope, ...sections.map((section) => section.fold?.folded)],
+    [chosenScope, sections],
   );
 
   const lastKey = rowKeys.at(-1);
@@ -374,7 +385,10 @@ export function FeedList<Entry>({
               shown
                 ? {
                     keys: rowKeys,
-                    lead: (leadShown === true ? 1 : 0) + (failed === undefined ? 0 : 1),
+                    lead:
+                      (scopes === undefined ? 0 : 1) +
+                      (leadShown === true ? 1 : 0) +
+                      (failed === undefined ? 0 : 1),
                   }
                 : undefined,
             ),
@@ -384,6 +398,7 @@ export function FeedList<Entry>({
             ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
           ]}
         >
+          {scopes === undefined ? null : <ScopeRow scopes={scopes} />}
           {lead === undefined ? null : lead}
           {failed === undefined ? null : <FeedFailedRow failure={failed} />}
           {!shown ? (

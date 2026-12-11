@@ -60,7 +60,12 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
-import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import {
+  ACTIVITY_SCOPE,
+  ACTIVITY_SCOPE_ORDER,
+  ACTIVITY_SCOPE_WORDS,
+  IOS_PLACE_WORDS,
+} from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
@@ -72,6 +77,7 @@ import {
   threadRootOf,
 } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -98,7 +104,6 @@ import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
-  type BarAction,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -108,6 +113,7 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
+  type ListScopes,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
@@ -154,7 +160,13 @@ import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
+import {
+  type ActivityChoice,
+  useActivityScope,
+  useInboxPinnedFirst,
+  useInboxScope,
+  useInboxWhose,
+} from "../inbox/inbox-view-choices.js";
 import {
   carriedSize,
   messageFiles,
@@ -183,7 +195,6 @@ import {
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
-import { useLaterBarAct } from "../later/later-route.js";
 import { type Later, useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -195,7 +206,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { StackColumnBar, stackAct } from "../stack-column-bar.js";
+import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -218,10 +229,13 @@ import {
 } from "./inbox-ask.js";
 import { InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
+import { LaterList } from "./later-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
-const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
+const INBOX_TITLE = IOS_PLACE_WORDS.ACTIVITY;
+
+const AGENT_INBOX_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX];
 
 const READING_THREAD = loadingWords("the thread");
 
@@ -1105,7 +1119,19 @@ type InboxHeld = {
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
-function useInboxFeedScreen(held: InboxHeld) {
+function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
+  return {
+    label: ACTIVITY_SCOPE_WORDS.LABEL,
+    scopes: ACTIVITY_SCOPE_ORDER.map((each) => ({
+      label: ACTIVITY_SCOPE_WORDS[each],
+      count: each === ACTIVITY_SCOPE.NEEDS_YOU ? needing : undefined,
+      selected: each === choice.scope,
+      onPress: () => choice.choose(each),
+    })),
+  };
+}
+
+function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
@@ -1122,7 +1148,13 @@ function useInboxFeedScreen(held: InboxHeld) {
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
   });
 
-  return { shown, foldOf, refresh: acts.refresh };
+  return {
+    shown,
+    foldOf,
+    refresh: acts.refresh,
+    scope: choice?.scope ?? ACTIVITY_SCOPE.ALL,
+    scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
+  };
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
@@ -1190,6 +1222,10 @@ function feedSections(
   screen: ReturnType<typeof useInboxFeedScreen>,
 ): readonly FeedListSection<PhoneFeedEntry>[] {
   const { shown, foldOf } = screen;
+
+  if (screen.scope === ACTIVITY_SCOPE.NEEDS_YOU)
+    return [{ key: FEED_SECTION.NEEDS_YOU, entries: shown.needsYou }];
+
   const needsFold = foldOf(FEED_SECTION.NEEDS_YOU);
   const earlierFold = foldOf(FEED_SECTION.EARLIER);
 
@@ -1239,12 +1275,18 @@ function feedView(
   held: InboxHeld,
   onOpenItem: (id: string) => void,
 ) {
-  const { shown } = screen;
-  const listing = shown.entries.length > 0;
+  const { shown, scopes } = screen;
+
+  if (screen.scope === ACTIVITY_SCOPE.LATER && scopes !== undefined)
+    return <LaterList later={held.later} scopes={scopes} />;
+
+  const sections = feedSections(screen);
+  const listing = sections.some((section) => section.entries.length > 0);
 
   return (
     <InboxFeedList
-      sections={feedSections(screen)}
+      sections={sections}
+      scopes={scopes}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
@@ -1257,7 +1299,7 @@ function feedView(
           : undefined
       }
       empty={listing ? undefined : <FeedEmpty screen={screen} />}
-      onAtEnd={shown.onAtEnd}
+      onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
     />
   );
 }
@@ -1266,12 +1308,11 @@ function inboxFeedColumn(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
   select: (id: string) => void,
-  later: BarAction,
 ) {
   return {
     chosen: false,
     view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE, action: later },
+    bar: { title: INBOX_TITLE },
   };
 }
 
@@ -1301,25 +1342,25 @@ function useFeedPush(
 const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
 
 const InboxFeedBar = memo(function InboxFeedBar() {
-  const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const later = useLaterBarAct();
 
   return (
     <>
       <Stack.Screen options={INBOX_BAR} />
       <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {stackAct(later, colors.TEXT)}
-        {railSwitcher}
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
     </>
   );
 });
 
-function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held);
+type ActivityLayoutProps = {
+  readonly held: InboxHeld;
+  readonly choice: ActivityChoice;
+};
+
+function InboxFeedStack({ held, choice }: ActivityLayoutProps) {
+  const screen = useInboxFeedScreen(held, choice);
   const open = useFeedPush(screen);
 
   return (
@@ -1330,16 +1371,15 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   );
 }
 
-function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held);
+function InboxFeedPage({ held, choice }: ActivityLayoutProps) {
+  const screen = useInboxFeedScreen(held, choice);
   const open = useFeedPush(screen);
   const showSidebar = useShowSidebarAct();
   const lead = showSidebar === undefined ? [] : [showSidebar];
-  const later = useLaterBarAct();
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, lead, action: later }} />
+      <StackColumnBar bar={{ title: INBOX_TITLE, lead }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1349,17 +1389,16 @@ function InboxFeedSplitScreen({
   selected,
   select,
   held,
-}: {
+  choice,
+}: ActivityLayoutProps & {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
-  readonly held: InboxHeld;
 }) {
-  const screen = useInboxFeedScreen(held);
+  const screen = useInboxFeedScreen(held, choice);
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
 
-  const later = useLaterBarAct();
-  const list = inboxFeedColumn(screen, held, select, later);
+  const list = inboxFeedColumn(screen, held, select);
 
   const detail =
     selected === undefined ? (
@@ -1427,14 +1466,15 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
   const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
+  const choice = useActivityScope();
 
-  if (feedAlone) return <InboxFeedPage held={held} />;
+  if (feedAlone) return <InboxFeedPage held={held} choice={choice} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    return <InboxFeedSplitScreen selected={selected} select={select} held={held} />;
+    return <InboxFeedSplitScreen selected={selected} select={select} held={held} choice={choice} />;
   }
 
-  return <InboxFeedStack held={held} />;
+  return <InboxFeedStack held={held} choice={choice} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
@@ -1481,7 +1521,7 @@ const AgentFeedBar = memo(function AgentFeedBar({
     <>
       <Stack.Screen options={options} />
       <StackSubtitle
-        words={INBOX_TITLE}
+        words={AGENT_INBOX_TITLE}
         leading={regular}
         face={{ title: name, face, harness, working: false }}
       />

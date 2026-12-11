@@ -60,6 +60,7 @@ import {
   type FeedSwipes,
   GLYPH,
   type LaterKnownSubject,
+  type ListScopes,
   type MessageReminded,
   ROW_ACTION_TONE,
   type RowAction,
@@ -747,8 +748,10 @@ export function InboxFeedList({
   removeDue,
   failure,
   onAtEnd,
+  scopes,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
+  readonly scopes?: ListScopes | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -812,6 +815,7 @@ export function InboxFeedList({
       failure={failure}
       onAtEnd={onAtEnd}
       scope={workspaceId}
+      scopes={scopes}
       testId={INBOX_FEED_ID}
     />
   );
