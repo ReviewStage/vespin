@@ -26,6 +26,7 @@ import {
   foregroundStyle,
   frame,
   id,
+  labelStyle,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -178,6 +179,7 @@ export function Button(props: ButtonProps) {
       {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
         ...lookModifiers(look, colors, accent, filled),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         controlSize(size),
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
@@ -437,6 +439,7 @@ function OptionChip({ label, symbol, onPress, look }: ChipProps) {
         buttonStyle(
           recommended ? BUTTON_LOOK.PROMINENT : quiet ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED,
         ),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize(BUTTON_SIZE.REGULAR),
         tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
@@ -475,6 +478,7 @@ export function Chip(props: ChipProps) {
       onPress={onPress}
       modifiers={[
         buttonStyle("bordered"),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize("small"),
         tint(colors.TEXT),
