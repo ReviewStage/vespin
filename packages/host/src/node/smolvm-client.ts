@@ -172,7 +172,7 @@ export interface SmolvmEgressRule {
 
 export interface SmolvmCreate {
   readonly name: string;
-  readonly image: string;
+  readonly image?: string;
   readonly cpus: number;
   readonly memoryMb: number;
   readonly network: boolean;
