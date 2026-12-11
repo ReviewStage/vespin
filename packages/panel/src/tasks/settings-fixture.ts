@@ -32,9 +32,11 @@ import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   type InstalledSkillDraft,
+  type InstalledSkillPreview,
   type InstalledSkillSummary,
   SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -492,6 +494,30 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
       instructions: found.instructions,
     },
     leftOut: found.leftOut,
+  };
+}
+
+function skillPreview(text: string): InstalledSkillPreview {
+  const paste = parseSkillPaste(text);
+
+  if (paste.kind !== SKILL_PASTE_KIND.SOURCE) return UNSUPPORTED_PREVIEW;
+
+  return {
+    kind: SKILL_PASTE_KIND.SOURCE,
+    owner: "acme",
+    repo: "agent-skills",
+    ref: "main",
+    sha: "4f1c9e2b7d3a8f6e5c4b3a29180716253443e2d1",
+    skills: SOURCE_SKILLS.map(({ name, description, path, leftOut }) => ({
+      name,
+      description,
+      path,
+      bytes: 2048,
+      selected: paste.skills.includes(name),
+      fileCount: leftOut + 1,
+      problems: [],
+    })),
+    missing: [],
   };
 }
 
@@ -1420,6 +1446,7 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreview(text),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: ({ skills: named = [], scope }) => ({
     skills: SOURCE_SKILLS.flatMap((found, at) => {
       const written = named.includes(found.name)
