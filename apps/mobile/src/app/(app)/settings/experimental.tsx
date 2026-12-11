@@ -4,10 +4,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   selectAppSettingsView,
   selectExperimentSwitch,
+  selectInboxView,
+  selectStoredExperimentChoices,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { CLIENT_GAP, type ClientGap, iosExperimentGap } from "@repo/host/contract";
-import { type ExperimentEntry, LISTED_EXPERIMENTS } from "@repo/settings";
+import { EXPERIMENT, type ExperimentEntry, LISTED_EXPERIMENTS } from "@repo/settings";
 import {
   type AccountExperimentEntry,
   EXPERIMENTAL_WORDS,
@@ -17,11 +19,18 @@ import {
   type WorkspaceExperimentEntry,
 } from "@repo/settings/experimental-page";
 import {
+  INBOX_VIEW_LABEL,
+  INBOX_VIEW_LIST,
+  inboxViewWrites,
+  isInboxView,
+} from "@repo/settings/inbox-view";
+import {
   ConfirmAsk,
   EmptyState,
   GLYPH,
   ListSection,
   LoadingRow,
+  PickRows,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -41,6 +50,15 @@ import { useWrite } from "../../../use-write.js";
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const GROUPS = experimentGroups(LISTED_EXPERIMENTS);
+
+const SWITCHED = GROUPS.account.filter((entry) => entry.key !== EXPERIMENT.INBOX_VIEWS);
+
+const INBOX_VIEW_ENTRY = GROUPS.account.find((entry) => entry.key === EXPERIMENT.INBOX_VIEWS);
+
+const INBOX_VIEW_OPTIONS = INBOX_VIEW_LIST.map((view) => ({
+  id: view,
+  label: INBOX_VIEW_LABEL[view],
+}));
 
 const GAP_WORDS = {
   [CLIENT_GAP.BY_DESIGN]: "Only on the desktop and the web.",
@@ -129,6 +147,31 @@ function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntr
   );
 }
 
+function InboxViewSection({ entry }: { readonly entry: AccountExperimentEntry }) {
+  const acts = useHostActs();
+  const write = useWrite();
+  const { data: chosen } = useQuery({ ...appStateQuery, select: selectInboxView });
+  const { data: choices } = useQuery({ ...appStateQuery, select: selectStoredExperimentChoices });
+
+  const pick = async (id: string) => {
+    if (!isInboxView(id) || choices === undefined) return;
+
+    for (const each of inboxViewWrites(choices, id)) {
+      const went = await write(() => acts[ACT_KIND.EXPERIMENT_SET]({ ...each }), {
+        refused: actionRefused,
+      });
+
+      if (!went) return;
+    }
+  };
+
+  return (
+    <ListSection title={entry.name} footer={detailOf(entry, undefined)}>
+      <PickRows options={INBOX_VIEW_OPTIONS} picked={chosen} onPick={(id) => void pick(id)} />
+    </ListSection>
+  );
+}
+
 export default function ExperimentalScreen() {
   const acts = useHostActs();
   const write = useWrite();
@@ -187,16 +230,17 @@ export default function ExperimentalScreen() {
               ))}
             </ListSection>
           )}
-          {GROUPS.account.length === 0 ? null : (
+          {SWITCHED.length === 0 ? null : (
             <ListSection title={EXPERIMENTAL_WORDS.ACCOUNT_TITLE}>
               {settings === undefined ? (
                 <LoadingRow words={loadingWords("your settings")} />
               ) : (
-                GROUPS.account.map((entry) => (
-                  <AccountExperimentRow key={entry.key} entry={entry} />
-                ))
+                SWITCHED.map((entry) => <AccountExperimentRow key={entry.key} entry={entry} />)
               )}
             </ListSection>
+          )}
+          {INBOX_VIEW_ENTRY === undefined || settings === undefined ? null : (
+            <InboxViewSection entry={INBOX_VIEW_ENTRY} />
           )}
         </SettingsForm>
       </Screen>

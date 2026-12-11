@@ -167,6 +167,17 @@ export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
   );
 }
 
+export function stackBarWordsMenu(menu: BarMenu): ReactElement {
+  const item = nativeMenu(menu);
+
+  return (
+    <Stack.Toolbar.Menu accessibilityLabel={item.label} disabled={item.disabled === true}>
+      <Stack.Toolbar.Label>{item.label}</Stack.Toolbar.Label>
+      {item.menu.items.map(toolbarItem)}
+    </Stack.Toolbar.Menu>
+  );
+}
+
 type Switcher = ComponentProps<typeof WorkspaceSwitcher>;
 
 function photoIcon(photo: MenuPhotoFile, size: number) {
