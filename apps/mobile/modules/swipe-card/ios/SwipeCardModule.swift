@@ -196,6 +196,7 @@ final class AxisPan: UIGestureRecognizer {
     }
     guard hypot(across, down) >= AxisPan.decideDistance else { return }
     moved = abs(across) > abs(down)
+    if moved { claim(touch) }
     state = moved ? .began : .failed
   }
 
@@ -226,12 +227,28 @@ final class AxisPan: UIGestureRecognizer {
   }
 
   override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
-    guard let mine = view, let theirs = other.view, other is UIPanGestureRecognizer else { return false }
-    return theirs.isDescendant(of: mine) && theirs !== mine
+    other is UIPanGestureRecognizer && inside(other)
+  }
+
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool {
+    !inside(other)
   }
 
   override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
     other is UIScreenEdgePanGestureRecognizer
+  }
+
+  private func inside(_ other: UIGestureRecognizer) -> Bool {
+    guard let mine = view, let theirs = other.view else { return false }
+    return theirs.isDescendant(of: mine) && theirs !== mine
+  }
+
+  private func claim(_ touch: UITouch) {
+    for other in touch.gestureRecognizers ?? [] where inside(other) && !(other is UIPanGestureRecognizer) {
+      guard other.isEnabled else { continue }
+      other.isEnabled = false
+      other.isEnabled = true
+    }
   }
 
   private func note(_ time: TimeInterval, _ x: CGFloat) {
