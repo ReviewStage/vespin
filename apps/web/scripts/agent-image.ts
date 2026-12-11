@@ -18,6 +18,7 @@ const WEB = join(import.meta.dirname, "..");
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
   COMMITTED: ["Dockerfile", "tmux.conf"],
+  PROVISION: { name: "provision.sh", source: "cloud-provision.sh" },
   HOST_PIN: join(WEB, "agent-image", "host-image.json"),
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
@@ -85,6 +86,10 @@ function generatedFiles(): readonly ContextFile[] {
 export async function agentImageContext(): Promise<readonly ContextFile[]> {
   return [
     ...(await committedFiles(SOURCE.COMMITTED)),
+    {
+      name: SOURCE.PROVISION.name,
+      contents: await readFile(join(SOURCE.DIRECTORY, SOURCE.PROVISION.source)),
+    },
     ...(await runnerFiles(RUNNER_FILES)),
     ...generatedFiles(),
   ];
