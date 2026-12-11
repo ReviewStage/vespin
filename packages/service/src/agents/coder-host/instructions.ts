@@ -205,11 +205,12 @@ function githubLine(wakesOff: readonly GitHubWake[]): string {
 }
 
 const CODER_WORKING_STYLE_LINE = {
-  [WORKING_STYLE.CHECK_WITH_ME]: "Leave the merge to your Manager: never arm auto-merge.",
+  [WORKING_STYLE.CHECK_WITH_ME]:
+    "Leave the merge to the developer or your Manager: never merge or arm auto-merge unless they or the repository's instructions (`AGENTS.md`) say to.",
   [WORKING_STYLE.BALANCED]:
-    "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change; for a visible one, send your Manager the before and after and leave the merge to it.",
+    "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change; for a visible change, share before and after pictures and leave the merge to the developer or your Manager. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
   [WORKING_STYLE.AUTONOMOUS]:
-    "Arm auto-merge with `gh pr merge --auto` once it is ready, unless it is a risky change; send your Manager the before and after of any visible change.",
+    "Arm auto-merge with `gh pr merge --auto` once a pull request is ready, unless it is a risky change; share before and after pictures of any visible change. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
 } as const satisfies Record<WorkingStyle, string>;
 
 const MANAGER_WORKING_STYLE_LINE = {
@@ -222,7 +223,7 @@ const MANAGER_WORKING_STYLE_LINE = {
 } as const satisfies Record<WorkingStyle, string>;
 
 const WORKING_STYLE_SAFETY_LINE =
-  "Whatever your working style, a product decision, a new design direction, or a risky change (a migration that drops data, a breaking wire change, security, billing or spend, a release) is always an ask. Where the member's instructions or memory say otherwise, they win.";
+  "Whatever your working style, a product decision, a new design direction, or a risky change (a migration that drops data, a breaking wire change, security, billing or spend, a release) is always an ask. Where the member's instructions, memory, or the repository's instructions (`AGENTS.md`) say otherwise, they win.";
 
 function publishLines(
   authorship: CommitAuthorship | undefined,

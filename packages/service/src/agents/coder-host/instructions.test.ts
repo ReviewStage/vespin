@@ -168,30 +168,10 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(yield* renderFor(customizedTemplate)).toContain(
           "<instructions>\nOwn billing APIs.\n</instructions>",
         );
-=======
-    "managerInstructions includes the resolved working style and safety line only when asks are on",
-    () =>
-      Effect.sync(() => {
-        const place = { name: "Product", repositories: ["acme/app"] };
-        const checkWithMe = managerInstructions(place, true, WORKING_STYLE.CHECK_WITH_ME);
-        const balanced = managerInstructions(place, true, WORKING_STYLE.BALANCED);
-        const autonomous = managerInstructions(place, true, WORKING_STYLE.AUTONOMOUS);
-        const noAsks = managerInstructions(place, false, WORKING_STYLE.AUTONOMOUS);
-
-        expect(checkWithMe).toContain("Your working style is Check with me.");
-        expect(checkWithMe).toContain("Whatever your working style");
-        expect(balanced).toContain("Your working style is Balanced.");
-        expect(balanced).toContain("Whatever your working style");
-        expect(autonomous).toContain("Your working style is Autonomous.");
-        expect(autonomous).toContain("Whatever your working style");
-        expect(noAsks).not.toContain("Your working style is");
-        expect(noAsks).not.toContain("Whatever your working style");
->>>>>>> 48a02bb898 (feat(settings,service,panel,mobile): add Working style autonomy preference for Managers)
       }),
   );
 
   it.effect(
-<<<<<<< HEAD
     "Managers skip coder-only publish/intro/screenshot lines and duplicated tool-parameter prose while keeping behavioral rules",
     () =>
       Effect.gen(function* () {
@@ -300,11 +280,11 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         const noAsks = managerInstructions(place, false, WORKING_STYLE.AUTONOMOUS);
 
         expect(checkWithMe).toContain("Your working style is Check with me.");
-        expect(checkWithMe).toContain("Whatever your working style");
+        expect(checkWithMe).toContain("repository's instructions (`AGENTS.md`) say otherwise");
         expect(balanced).toContain("Your working style is Balanced.");
-        expect(balanced).toContain("Whatever your working style");
+        expect(balanced).toContain("repository's instructions (`AGENTS.md`) say otherwise");
         expect(autonomous).toContain("Your working style is Autonomous.");
-        expect(autonomous).toContain("Whatever your working style");
+        expect(autonomous).toContain("repository's instructions (`AGENTS.md`) say otherwise");
         expect(noAsks).not.toContain("Your working style is");
         expect(noAsks).not.toContain("Whatever your working style");
       }),
@@ -344,17 +324,17 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         };
 
         expect(agentCoderInstructions(agent, base)).toContain(
-          "Leave the merge to your Manager: never arm auto-merge.",
+          "Leave the merge to the developer or your Manager: never merge or arm auto-merge unless they or the repository's instructions (`AGENTS.md`) say to.",
         );
         expect(
           agentCoderInstructions(agent, { ...base, workingStyle: WORKING_STYLE.BALANCED }),
         ).toContain(
-          "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change",
+          "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change; for a visible change, share before and after pictures and leave the merge to the developer or your Manager.",
         );
         expect(
           agentCoderInstructions(agent, { ...base, workingStyle: WORKING_STYLE.AUTONOMOUS }),
         ).toContain(
-          "Arm auto-merge with `gh pr merge --auto` once it is ready, unless it is a risky change",
+          "Arm auto-merge with `gh pr merge --auto` once a pull request is ready, unless it is a risky change; share before and after pictures of any visible change.",
         );
 
         const managerAgent = { ...agent, kind: AGENT_KIND.MANAGER, title: "Product" };
