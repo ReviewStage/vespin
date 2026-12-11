@@ -809,11 +809,21 @@ function quotedWords(text: string): ReactNode {
 
 function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
   const inside = useContext(InsideMessageCard);
+  const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
   if (inside) return null;
 
-  return <MessageLinkCard target={target} drawing={{ face: authorFace, words: quotedWords }} />;
+  return (
+    <MessageLinkCard
+      target={target}
+      drawing={{
+        face: authorFace,
+        chip: (href, label) => linkChip(href, label, doors) ?? label,
+        words: quotedWords,
+      }}
+    />
+  );
 }
 
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {

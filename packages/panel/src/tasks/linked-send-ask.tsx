@@ -7,7 +7,7 @@ import { confirmFailure } from "../failure-report.js";
 
 const LINKED_SEND_WORDS = {
   TITLE: "Show the linked message?",
-  BODY: "It comes from a chat or thread some readers here may not be able to open. Show message copies its author, time, and words into this message for everyone who reads it.",
+  BODY: "Everyone here will see a copy of it, even if they can't open where it came from.",
   SHOW: "Show message",
   SHOWING: "Sending…",
   LINK_ONLY: "Only show link",

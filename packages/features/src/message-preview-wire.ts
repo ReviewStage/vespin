@@ -88,6 +88,14 @@ export const messagePreviewSchema = EffectSchema.Struct({
     MESSAGE_PREVIEW_SOURCE.CHAT,
   ),
   sourceName: EffectSchema.String,
+  agentName: EffectSchema.optionalKey(EffectSchema.String),
+  itemId: EffectSchema.optionalKey(EffectSchema.String),
+  task: EffectSchema.optionalKey(
+    EffectSchema.Struct({ id: EffectSchema.String, name: EffectSchema.String }),
+  ),
+  addressee: EffectSchema.optionalKey(
+    EffectSchema.Struct({ userId: EffectSchema.String, name: EffectSchema.String }),
+  ),
   text: EffectSchema.String,
   cut: EffectSchema.optionalKey(EffectSchema.Boolean),
 });

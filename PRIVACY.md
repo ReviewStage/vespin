@@ -44,9 +44,9 @@ key and is never stored. We keep a text transcript of the call in the agent's
 conversation and the call's length.
 
 When you send a message that links to another Vespin chat or thread message,
-we copy that message's author, time, source name, and words when it is sent,
-and anyone who can read your message sees that copy, unless you chose Only
-show link.
+we copy that message's author, time, words, and where it stands (its chat or
+thread, agent, task, and addressee) when it is sent, and anyone who can read
+your message sees that copy, unless you chose Only show link.
 
 ### Repository and GitHub data
 
