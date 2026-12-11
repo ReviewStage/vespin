@@ -20,10 +20,9 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { NativeAgentSessions } from "../agents/coder-host/runtime-sessions.js";
 import { DUE_CHECK_ACTED, DUE_CHECK_SETTLED } from "../due-checks/due-check-handler.js";
 import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
-import { recordingSessions } from "../testing/recording-sessions.js";
+import { recordingHarness } from "../testing/native-harness-fake.js";
 import { inboxRankedNow, inboxRerankArmed } from "./inbox-rerank.js";
 
 const T0 = Date.UTC(2026, 11, 11, 15);
@@ -40,16 +39,11 @@ const CHOICE = {
 const withArmed = <A, E, R>(test: (armed: DueCheck[]) => Effect.Effect<A, E, R>) => {
   const armed: DueCheck[] = [];
 
-  const { sessions } = recordingSessions();
-
   return test(armed).pipe(
     Effect.provideService(DueCheckListener, {
       heard: (check) => Effect.sync(() => void armed.push(check)),
     }),
-    Effect.provideService(NativeAgentSessions, {
-      sessions: () => Option.some(Effect.succeed(sessions)),
-    }),
-    Effect.provide(Layer.merge(noNetwork, memorySandbox().layer)),
+    Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer, recordingHarness().layer)),
   );
 };
 
@@ -65,8 +59,9 @@ const openMember = Effect.gen(function* () {
 const rankChecks = (armed: readonly DueCheck[]) =>
   armed.filter((check) => check.kind === DUE_CHECK_KIND.INBOX_RANK);
 
-const deliveredAt = (check: DueCheck, at: number) =>
+const deliveredAt = (check: DueCheck | undefined, at: number | undefined) =>
   Effect.gen(function* () {
+    if (check === undefined || at === undefined) return yield* Effect.die("no check was armed");
     yield* TestClock.setTime(at);
 
     return yield* DUE_CHECK_HANDLERS[check.kind].handle(check.id, check.dueAt);
@@ -132,7 +127,7 @@ it.layer(getTestDB())("a member's Inbox re-rank", (it) => {
         yield* inboxRerankArmed({ userId, workspaceId });
         const [first] = rankChecks(armed);
 
-        expect(yield* deliveredAt(first, first.dueAt)).toEqual(DUE_CHECK_ACTED);
+        expect(yield* deliveredAt(first, first?.dueAt)).toEqual(DUE_CHECK_ACTED);
         expect(yield* toldOf(userId, chiefId)).toBe(1);
 
         yield* keepInboxRanking(userId, chiefId, [
@@ -141,15 +136,15 @@ it.layer(getTestDB())("a member's Inbox re-rank", (it) => {
         yield* inboxRerankArmed({ userId, workspaceId });
         const [, second] = rankChecks(armed);
 
-        expect(yield* deliveredAt(second, second.dueAt)).toEqual(DUE_CHECK_SETTLED);
+        expect(yield* deliveredAt(second, second?.dueAt)).toEqual(DUE_CHECK_SETTLED);
         expect(yield* toldOf(userId, chiefId)).toBe(1);
 
-        yield* TestClock.setTime(second.dueAt + MINUTE);
+        yield* TestClock.setTime((second?.dueAt ?? T0) + MINUTE);
         yield* openInboxItem(userId, workspaceId, null, askerId, true);
         yield* inboxRerankArmed({ userId, workspaceId });
         const [, , third] = rankChecks(armed);
 
-        expect(yield* deliveredAt(third, third.dueAt)).toEqual(DUE_CHECK_ACTED);
+        expect(yield* deliveredAt(third, third?.dueAt)).toEqual(DUE_CHECK_ACTED);
         expect(yield* toldOf(userId, chiefId)).toBe(2);
       }),
     ),
