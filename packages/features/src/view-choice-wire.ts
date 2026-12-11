@@ -41,6 +41,7 @@ export const VIEW_CHOICE_KEY = {
   SIDEBAR_MANAGERS_FOLDED: "sidebarManagersFolded",
   SIDEBAR_FOLDED_SECTIONS: "sidebarFoldedSections",
   SIDEBAR_OPENED_TASKS: "sidebarOpenedTasks",
+  SIDEBAR_OPENED_MANAGERS: "sidebarOpenedManagers",
   INBOX_SHOW: "inboxShow",
   INBOX_WHOSE: "inboxWhose",
   INBOX_PINNED_FIRST: "inboxPinnedFirst",
@@ -80,16 +81,16 @@ function viewChoice<S extends ViewChoiceSchema>(
   return { key, scope, schema };
 }
 
-const MAX_OPENED_TASKS = 200;
+const MAX_OPENED = 200;
 
-export function openedTasksBounded(opened: readonly string[]): readonly string[] {
-  return opened.length > MAX_OPENED_TASKS ? opened.slice(-MAX_OPENED_TASKS) : opened;
+export function openedBounded(opened: readonly string[]): readonly string[] {
+  return opened.length > MAX_OPENED ? opened.slice(-MAX_OPENED) : opened;
 }
 
-export function openedTasksToggled(opened: readonly string[], taskId: string): readonly string[] {
-  return opened.includes(taskId)
-    ? opened.filter((each) => each !== taskId)
-    : openedTasksBounded([...opened, taskId]);
+export function openedToggled(opened: readonly string[], id: string): readonly string[] {
+  return opened.includes(id)
+    ? opened.filter((each) => each !== id)
+    : openedBounded([...opened, id]);
 }
 
 const assignedToSchema = Schema.Union([
@@ -205,7 +206,12 @@ export const VIEW_CHOICE = {
   [VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS]: viewChoice(
     VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS,
     VIEW_CHOICE_SCOPE.ACCOUNT,
-    idsSchema.check(Schema.isMaxLength(MAX_OPENED_TASKS)),
+    idsSchema.check(Schema.isMaxLength(MAX_OPENED)),
+  ),
+  [VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS]: viewChoice(
+    VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS,
+    VIEW_CHOICE_SCOPE.ACCOUNT,
+    idsSchema.check(Schema.isMaxLength(MAX_OPENED)),
   ),
   [VIEW_CHOICE_KEY.INBOX_SHOW]: viewChoice(
     VIEW_CHOICE_KEY.INBOX_SHOW,
