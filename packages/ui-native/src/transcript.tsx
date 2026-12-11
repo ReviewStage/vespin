@@ -112,7 +112,7 @@ import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
@@ -612,6 +612,7 @@ function ChannelSaid({
       mark={slackMarkOf(item.slack, drawing)}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
+      onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
@@ -707,7 +708,9 @@ function ChannelSaid({
             ),
           )}
       {chatAsk === undefined || chatAsk === null ? null : (
-        <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        <OwnPresses>
+          <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
@@ -1627,11 +1630,11 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
   if (line === undefined) return null;
 
   return (
-    <View style={styles.undelivered}>
+    <OwnPresses style={styles.undelivered}>
       <InlineHost matchContents>
         <UndeliveredMark line={line} />
       </InlineHost>
-    </View>
+    </OwnPresses>
   );
 }
 
