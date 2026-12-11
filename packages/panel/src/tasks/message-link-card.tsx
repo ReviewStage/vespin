@@ -29,9 +29,6 @@ const MESSAGE_SOURCE_WORDS = {
   CHAT: (manager: string) => `Chat with ${manager}`,
   THREAD: (thread: string) => `Thread: ${thread}`,
   CHAT_WITH: "Chat with",
-  THREAD_FROM: "from",
-  THREAD_TO: "to",
-  THREAD_IN: "in",
 } as const;
 
 const LINKED_PREVIEW = {
@@ -127,32 +124,6 @@ function sourceWords(preview: MessagePreview): string {
     : MESSAGE_SOURCE_WORDS.CHAT(preview.sourceName);
 }
 
-function threadChips(
-  preview: MessagePreview,
-  agent: ReactNode,
-  chipOf: (place: LinkDestination, label: string) => ReactNode,
-  itemId: string,
-  agentId: string,
-): ReactNode {
-  const { task, addressee } = preview;
-
-  return (
-    <>
-      {chipOf({ kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }, preview.sourceName)}
-      {MESSAGE_SOURCE_WORDS.THREAD_FROM}
-      {agent}
-      {addressee === undefined ? null : MESSAGE_SOURCE_WORDS.THREAD_TO}
-      {addressee === undefined
-        ? null
-        : chipOf({ kind: LINK_DESTINATION.PERSON, userId: addressee.userId }, addressee.name)}
-      {task === undefined ? null : MESSAGE_SOURCE_WORDS.THREAD_IN}
-      {task === undefined
-        ? null
-        : chipOf({ kind: LINK_DESTINATION.TASK, taskId: task.id }, task.name)}
-    </>
-  );
-}
-
 function sourceLine(
   target: string,
   linked: LinkedMessageKey,
@@ -164,20 +135,22 @@ function sourceLine(
 
   if (workspace === undefined || agentName === undefined) return sourceWords(preview);
   const chipOf = (place: LinkDestination, label: string) => chip(linkOf(place, workspace), label);
-  const agent = chipOf({ kind: LINK_DESTINATION.AGENT, agentId: linked.agentId }, agentName);
 
   if (preview.sourceKind !== MESSAGE_PREVIEW_SOURCE.THREAD) {
     return (
       <>
         {MESSAGE_SOURCE_WORDS.CHAT_WITH}
-        {agent}
+        {chipOf({ kind: LINK_DESTINATION.AGENT, agentId: linked.agentId }, agentName)}
       </>
     );
   }
 
   return preview.itemId === undefined
     ? sourceWords(preview)
-    : threadChips(preview, agent, chipOf, preview.itemId, linked.agentId);
+    : chipOf(
+        { kind: LINK_DESTINATION.INBOX_ITEM, agentId: linked.agentId, itemId: preview.itemId },
+        preview.sourceName,
+      );
 }
 
 export function MessageLinkCard({

@@ -1,7 +1,6 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { and, eq, or, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -9,11 +8,8 @@ import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
-import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentReachableBy, itemVisibleTo } from "./workspace-store.js";
-
-const addressee = alias(user, "addressee");
 
 const LinkedMessageSchema = Schema.Struct({
   author: Schema.Literals(Object.values(INBOX_MESSAGE_AUTHOR)),
@@ -24,10 +20,6 @@ const LinkedMessageSchema = Schema.Struct({
   threadTitle: Schema.NullOr(Schema.String),
   itemId: Schema.NullOr(Schema.String),
   chatId: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  taskName: Schema.NullOr(Schema.String),
-  addresseeId: Schema.NullOr(Schema.String),
-  addresseeName: Schema.NullOr(Schema.String),
 });
 
 export type LinkedMessage = typeof LinkedMessageSchema.Type;
@@ -71,17 +63,11 @@ const findLinkedMessage = SqlSchema.findAll({
           threadTitle: inboxItem.title,
           itemId: inboxMessage.itemId,
           chatId: inboxMessage.chatId,
-          taskId: inboxItem.taskId,
-          taskName: task.name,
-          addresseeId: inboxItem.addresseeId,
-          addresseeName: addressee.name,
         })
         .from(inboxMessage)
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
         .leftJoin(user, eq(user.id, inboxMessage.userId))
-        .leftJoin(task, eq(task.id, inboxItem.taskId))
-        .leftJoin(addressee, eq(addressee.id, inboxItem.addresseeId))
         .where(
           or(
             ofChat(userId, agentId, chatId),

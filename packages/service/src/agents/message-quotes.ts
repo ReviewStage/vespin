@@ -42,12 +42,6 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
     sourceName: linked.threadTitle ?? agentName(agent),
     agentName: agentName(agent),
     ...(linked.itemId === null ? undefined : { itemId: linked.itemId }),
-    ...(linked.taskId === null || linked.taskName === null
-      ? undefined
-      : { task: { id: linked.taskId, name: linked.taskName } }),
-    ...(linked.addresseeId === null || linked.addresseeName === null
-      ? undefined
-      : { addressee: { userId: linked.addresseeId, name: linked.addresseeName } }),
     text,
     ...(text.length < linked.text.length ? { cut: true } : undefined),
   };
