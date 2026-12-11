@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "5929b286-856e-4fea-ad8b-56351e18bdf4",
-  "prevIds": ["df1af6c1-de40-453e-a0c8-513134df0535"],
+  "id": "f5aac626-c919-43b9-90b7-4dc61d47e370",
+  "prevIds": ["7648d379-1495-4214-b749-7b6028a4e944"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -79,6 +79,12 @@
     {
       "isRlsEnabled": false,
       "name": "agent_follower",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "agent_message_reaction",
       "entityType": "tables",
       "schema": "public"
     },
@@ -288,12 +294,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "claude_session_blob_backfill",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "claude_session_entries",
       "entityType": "tables",
       "schema": "public"
@@ -463,6 +463,12 @@
     {
       "isRlsEnabled": false,
       "name": "inbox_message_alias",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "inbox_message_version",
       "entityType": "tables",
       "schema": "public"
     },
@@ -654,6 +660,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "slack_config_token",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "slack_agent_thread",
       "entityType": "tables",
       "schema": "public"
@@ -666,6 +678,18 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "slack_chat_message",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "slack_heard_message",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "slack_installation",
       "entityType": "tables",
       "schema": "public"
@@ -673,6 +697,12 @@
     {
       "isRlsEnabled": false,
       "name": "slack_member",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "slack_manager_app",
       "entityType": "tables",
       "schema": "public"
     },
@@ -774,6 +804,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "task_stall",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "thread_read",
       "entityType": "tables",
       "schema": "public"
@@ -823,6 +859,12 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_former_slug",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "workspace_preference",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2604,6 +2646,19 @@
       "table": "agent_boot"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "step",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_boot"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -2901,6 +2956,84 @@
       "entityType": "columns",
       "schema": "public",
       "table": "agent_follower"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sender_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "line_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "reactor_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "emoji",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent_message_reaction"
     },
     {
       "type": "text",
@@ -6897,71 +7030,6 @@
       "table": "claude_session_blob"
     },
     {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "1",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "0",
-      "generated": null,
-      "identity": null,
-      "name": "after",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "1",
-      "generated": null,
-      "identity": null,
-      "name": "pass",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 1,
-      "default": "'{}'",
-      "generated": null,
-      "identity": null,
-      "name": "passed",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "leased_until",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
-    },
-    {
       "type": "bigserial",
       "typeSchema": null,
       "notNull": true,
@@ -8166,6 +8234,19 @@
       "generated": null,
       "identity": null,
       "name": "cursor_sdk",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "device"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agy_executable",
       "entityType": "columns",
       "schema": "public",
       "table": "device"
@@ -10468,19 +10549,6 @@
       "table": "inbox_message"
     },
     {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "slack_dm",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "inbox_message"
-    },
-    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": false,
@@ -10537,6 +10605,19 @@
       "generated": null,
       "identity": null,
       "name": "author_name",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "slack_author",
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"
@@ -10683,6 +10764,71 @@
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message_alias"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "written_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "replaced_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_version"
     },
     {
       "type": "uuid",
@@ -11694,6 +11840,32 @@
       "generated": null,
       "identity": null,
       "name": "seen_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "machine_command_device_listener"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cpu_percent",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "machine_command_device_listener"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "memory_percent",
       "entityType": "columns",
       "schema": "public",
       "table": "machine_command_device_listener"
@@ -14123,6 +14295,110 @@
       "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "team_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_access_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_refresh_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "access_token_expires_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
       "table": "slack_agent_thread"
     },
     {
@@ -14319,6 +14595,214 @@
       "entityType": "columns",
       "schema": "public",
       "table": "slack_channel_repository"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "chat_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "channel_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "manager_app",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "direct",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "channel_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "chat_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "manager_app",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_heard_message"
     },
     {
       "type": "text",
@@ -14579,6 +15063,214 @@
       "entityType": "columns",
       "schema": "public",
       "table": "slack_member"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "team_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "app_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "client_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "handle",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_client_secret",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_signing_secret",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sealed_bot_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "bot_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "bot_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "bot_scopes",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_by_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "slack_manager_app"
     },
     {
       "type": "uuid",
@@ -16592,6 +17284,58 @@
       "table": "task_section_entry"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "nudged_agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "escalated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -17422,6 +18166,58 @@
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_former_slug"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "true",
+      "generated": null,
+      "identity": null,
+      "name": "pull_request_footer",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "changed_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_preference"
     },
     {
       "type": "text",
@@ -18616,6 +19412,27 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "agent_follower"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "reactor_agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_message_reaction_reactor",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent_message_reaction"
     },
     {
       "nameExplicit": true,
@@ -20847,6 +21664,34 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "replaced_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "inbox_message_version_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "owner_user_id",
           "isExpression": false,
           "asc": true,
@@ -22333,6 +23178,69 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "slack_agent_thread"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "slack_heard_message_agent_id",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "app_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "slack_manager_app_app_id",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "slack_manager_app_organization",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "slack_manager_app"
     },
     {
       "nameExplicit": true,
@@ -23871,6 +24779,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["sender_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_message_reaction_sender_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["reactor_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_message_reaction_reactor_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -25249,6 +26183,19 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["message_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "inbox_message_version_message_id_inbox_message_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "inbox_message_version"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -26126,6 +27073,32 @@
       "columnsTo": ["organization_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "slack_config_token_QjsUmPU6ZApJ_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_config_token_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "slack_installation",
+      "columnsTo": ["organization_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "slack_agent_thread_4whamlU1R9aX_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -26169,6 +27142,71 @@
       "entityType": "fks",
       "schema": "public",
       "table": "slack_channel_repository"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "slack_installation",
+      "columnsTo": ["organization_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_chat_message_PgbIwOiNv8nz_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "nameExplicit": true,
+      "columns": ["agent_id", "chat_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["agent_id", "chat_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_chat_message_chat",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "slack_installation",
+      "columnsTo": ["organization_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_heard_message_OMKtcrpxfc97_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_heard_message_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_heard_message"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_heard_message_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_heard_message"
     },
     {
       "nameExplicit": false,
@@ -26221,6 +27259,45 @@
       "entityType": "fks",
       "schema": "public",
       "table": "slack_member"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_manager_app_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "slack_manager_app_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["created_by_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "slack_manager_app_created_by_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "slack_manager_app"
     },
     {
       "nameExplicit": false,
@@ -26705,6 +27782,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "task_stall_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["nudged_agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "task_stall_nudged_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "task_stall"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -26893,6 +27996,32 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "workspace_preference_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["changed_by"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_preference_changed_by_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "workspace_install_script_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -27043,6 +28172,14 @@
       "entityType": "pks",
       "schema": "public",
       "table": "agent_follower"
+    },
+    {
+      "columns": ["sender_agent_id", "line_id", "reactor_agent_id", "kind"],
+      "nameExplicit": true,
+      "name": "agent_message_reaction_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "agent_message_reaction"
     },
     {
       "columns": ["user_id", "agent_id"],
@@ -27197,6 +28334,14 @@
       "table": "sandbox_firewall_clone"
     },
     {
+      "columns": ["organization_id", "user_id"],
+      "nameExplicit": false,
+      "name": "slack_config_token_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "slack_config_token"
+    },
+    {
       "columns": ["organization_id", "channel_id", "thread_ts"],
       "nameExplicit": false,
       "name": "slack_agent_thread_pkey",
@@ -27211,6 +28356,22 @@
       "entityType": "pks",
       "schema": "public",
       "table": "slack_channel_repository"
+    },
+    {
+      "columns": ["agent_id", "chat_id"],
+      "nameExplicit": false,
+      "name": "slack_chat_message_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "slack_chat_message"
+    },
+    {
+      "columns": ["organization_id", "channel_id", "ts", "agent_id"],
+      "nameExplicit": false,
+      "name": "slack_heard_message_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "slack_heard_message"
     },
     {
       "columns": ["organization_id", "user_id"],
@@ -27615,14 +28776,6 @@
     {
       "columns": ["id"],
       "nameExplicit": false,
-      "name": "claude_session_blob_backfill_pkey",
-      "schema": "public",
-      "table": "claude_session_blob_backfill",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
       "name": "claude_session_entries_pkey",
       "schema": "public",
       "table": "claude_session_entries",
@@ -27810,6 +28963,14 @@
       "name": "inbox_message_alias_pkey",
       "schema": "public",
       "table": "inbox_message_alias",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "inbox_message_version_pkey",
+      "schema": "public",
+      "table": "inbox_message_version",
       "entityType": "pks"
     },
     {
@@ -28013,6 +29174,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["agent_id"],
+      "nameExplicit": false,
+      "name": "slack_manager_app_pkey",
+      "schema": "public",
+      "table": "slack_manager_app",
+      "entityType": "pks"
+    },
+    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "conversations_pkey",
@@ -28077,6 +29246,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["task_id"],
+      "nameExplicit": false,
+      "name": "task_stall_pkey",
+      "schema": "public",
+      "table": "task_stall",
+      "entityType": "pks"
+    },
+    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "usage_charge_pkey",
@@ -28114,6 +29291,14 @@
       "name": "workspace_former_slug_pkey",
       "schema": "public",
       "table": "workspace_former_slug",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["organization_id"],
+      "nameExplicit": false,
+      "name": "workspace_preference_pkey",
+      "schema": "public",
+      "table": "workspace_preference",
       "entityType": "pks"
     },
     {
@@ -28372,6 +29557,13 @@
       "table": "account_sound_choice"
     },
     {
+      "value": "\"kind\" <> '' and \"emoji\" <> ''",
+      "name": "agent_message_reaction_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "agent_message_reaction"
+    },
+    {
       "value": "(num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 1 or (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0)) and (\"inbox_message_id\" is null or \"inbox_item_id\" is not null)",
       "name": "attachment_one_owner",
       "entityType": "checks",
@@ -28379,7 +29571,7 @@
       "table": "attachment"
     },
     {
-      "value": "(\"conversation_id\" is null or \"byte_count\" <= 4000000) and (not (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0) or \"byte_count\" <= 1500000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 4000000) or (\"content_type\" = 'application/pdf' and \"byte_count\" <= 3000000))",
+      "value": "(\"conversation_id\" is null or \"byte_count\" <= 4000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000)) and (not (\"task_id\" is not null and num_nonnulls(\"inbox_item_id\", \"conversation_id\", \"description_comment_id\") = 0) or \"byte_count\" <= 1500000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000) or (\"content_type\" = 'application/pdf' and \"byte_count\" <= 3000000))",
       "name": "attachment_bytes_bound",
       "entityType": "checks",
       "schema": "public",
@@ -28393,7 +29585,7 @@
       "table": "attachment"
     },
     {
-      "value": "(\"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 4000000)",
+      "value": "(\"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 100000000)",
       "name": "attachment_phone_copy",
       "entityType": "checks",
       "schema": "public",
@@ -28414,7 +29606,7 @@
       "table": "attachment"
     },
     {
-      "value": "(\"inbox_item_id\" is null and \"kind\" is null) or (\"inbox_item_id\" is not null and ((\"kind\" = 'image' and \"byte_count\" <= 1500000 and \"name\" is null and \"position\" is null and \"inbox_message_id\" is null) or (\"kind\" = 'answer' and \"byte_count\" <= 3000000 and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is null) or (\"kind\" = 'message' and (\"byte_count\" <= 3000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 4000000)) and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is not null)))",
+      "value": "(\"inbox_item_id\" is null and \"kind\" is null) or (\"inbox_item_id\" is not null and ((\"kind\" = 'image' and \"byte_count\" <= 1500000 and \"name\" is null and \"position\" is null and \"inbox_message_id\" is null) or (\"kind\" = 'answer' and \"byte_count\" <= 3000000 and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is null) or (\"kind\" = 'message' and (\"byte_count\" <= 3000000 or (\"content_type\" in ('video/webm', 'video/mp4', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg') and \"byte_count\" <= 100000000)) and \"name\" is not null and \"position\" is not null and \"inbox_message_id\" is not null)))",
       "name": "attachment_inbox_kind",
       "entityType": "checks",
       "schema": "public",
@@ -28426,13 +29618,6 @@
       "entityType": "checks",
       "schema": "public",
       "table": "claude_session_blob"
-    },
-    {
-      "value": "\"id\" = 1",
-      "name": "claude_session_blob_backfill_one",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "claude_session_blob_backfill"
     },
     {
       "value": "(\"page_id\" is null) = (\"page_version\" is null) and (\"page_element\" is null or \"page_id\" is not null)",
@@ -28540,6 +29725,13 @@
       "table": "machine_command"
     },
     {
+      "value": "(\"cpu_percent\" is null and \"memory_percent\" is null) or (\"cpu_percent\" is not null and \"memory_percent\" is not null and \"cpu_percent\" between 0 and 100 and \"memory_percent\" between 0 and 100)",
+      "name": "machine_command_device_listener_usage_bound",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "machine_command_device_listener"
+    },
+    {
       "value": "\"message_id\" is not null or \"inbox_message_id\" is not null",
       "name": "manager_chat_pin_target",
       "entityType": "checks",
@@ -28622,6 +29814,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "slack_installation"
+    },
+    {
+      "value": "\"state\" in ('created', 'installed')",
+      "name": "slack_manager_app_state",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "slack_manager_app"
+    },
+    {
+      "value": "num_nonnulls(\"sealed_bot_token\", \"bot_user_id\", \"bot_id\", \"bot_scopes\") = case when \"state\" = 'installed' then 4 else 0 end",
+      "name": "slack_manager_app_install_whole",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "slack_manager_app"
     },
     {
       "value": "\"parent_task_id\" <> \"id\"",
