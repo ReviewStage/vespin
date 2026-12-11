@@ -2023,10 +2023,17 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const asked: string[] = [];
 
         const copies = Layer.succeed(AgentRepositoryCopies, {
-          started: (agentId) => Effect.sync(() => void asked.push(agentId)),
+          started: (agentId) => Effect.sync(() => asked.push(agentId) > 0),
         });
 
-        const { agent, sessions } = yield* repositoryAgent(api, copies);
+        const { agent, sessions } = yield* repositoryAgent(
+          api,
+          relayInstallation(),
+          false,
+          savePlan,
+          copies,
+        );
+
         const failing = new WeakSet<readonly string[]>();
 
         api.hooks.onRun = async (env, _command, args) => {

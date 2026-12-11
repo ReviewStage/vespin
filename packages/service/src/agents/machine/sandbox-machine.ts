@@ -1035,6 +1035,7 @@ export function sandboxMachine(
         launchStepTimed(LAUNCH_STEP.CHECKOUT),
         Effect.tapError(() => setUpFailedDeleted(opened.name)),
         Effect.andThen(recordedOpen),
+        Effect.provideService(Sandbox, api),
         Effect.provideContext(context),
       );
 
@@ -1217,9 +1218,12 @@ export function sandboxMachine(
             { concurrency: "unbounded" },
           );
 
+          const copyContext = yield* Effect.context<DatabaseServices | Sandbox>();
+
           const copyStarted = created
             ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
                 launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+                Effect.provideContext(copyContext),
               )
             : Effect.void;
 
