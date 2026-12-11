@@ -658,7 +658,7 @@ function windowNamed(windows: readonly DesktopWindow[], app: string): DesktopWin
   );
 }
 
-function sceneOf(
+function unfocusedSceneOf(
   desktop: SandboxDesktopService,
   sessionId: string,
   app: string,
@@ -672,10 +672,20 @@ function sceneOf(
       );
     }
 
-    yield* desktop.activate(sessionId, window.id);
-
     return { desktop, sessionId, window };
   });
+}
+
+function focused(scene: DesktopScene): Effect.Effect<DesktopScene, DesktopFailure> {
+  return Effect.as(scene.desktop.activate(scene.sessionId, scene.window.id), scene);
+}
+
+function sceneOf(
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  app: string,
+): Effect.Effect<DesktopScene, DesktopFailure> {
+  return Effect.flatMap(unfocusedSceneOf(desktop, sessionId, app), focused);
 }
 
 function windowBox(scene: DesktopScene): Effect.Effect<DesktopBox, DesktopFailure> {
@@ -909,6 +919,7 @@ function desktopRecord(
     }
 
     if (started.running) return recordingNotRun(RECORDING_WORDS[RECORDING_FAILURE.RUNNING]);
+    yield* focused(scene);
 
     return {
       status: MACHINE_COMMAND_STATUS.RAN,
@@ -996,16 +1007,15 @@ function runDesktopComputer(
       return yield* desktopStopRecording(transcript, desktop, sessionId, input.caption);
     }
 
+    if (action.op === COMPUTER_ACTION.RECORD) {
+      return yield* desktopRecord(yield* unfocusedSceneOf(desktop, sessionId, action.app));
+    }
+
     const scene = yield* sceneOf(desktop, sessionId, action.app);
 
-    switch (action.op) {
-      case COMPUTER_ACTION.GET_APP_STATE:
-        return yield* desktopState(transcript, scene);
-      case COMPUTER_ACTION.RECORD:
-        return yield* desktopRecord(scene);
-      default:
-        return yield* desktopDone(transcript, scene, action);
-    }
+    return action.op === COMPUTER_ACTION.GET_APP_STATE
+      ? yield* desktopState(transcript, scene)
+      : yield* desktopDone(transcript, scene, action);
   }).pipe(Effect.catch((failure: DesktopFailure) => Effect.succeed(desktopNotRun(failure))));
 }
 

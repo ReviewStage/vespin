@@ -493,27 +493,32 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       recorder: { start: { ok: true, running: true } },
       arguments: { action: COMPUTER_ACTION.RECORD, app: "hello" },
       reason: /already runs/u,
+      touched: ["windows", "record"],
     },
     {
       called: "stop_recording with none running",
       recorder: {},
       arguments: { action: COMPUTER_ACTION.STOP_RECORDING },
       reason: /no recording runs/u,
+      touched: ["stop"],
     },
-  ] as const)("the sandbox's desktop refuses $called", ({ recorder, arguments: called, reason }) =>
-    Effect.gen(function* () {
-      const desktop = desktopFake(recorder);
-      const client = yield* cloudAgentWith(desktop.layer);
+  ] as const)(
+    "the sandbox's desktop refuses $called",
+    ({ recorder, arguments: called, reason, touched }) =>
+      Effect.gen(function* () {
+        const desktop = desktopFake(recorder);
+        const client = yield* cloudAgentWith(desktop.layer);
 
-      const refused = yield* Effect.promise(() =>
-        client.callTool({ name: AGENT_TOOL.COMPUTER, arguments: called }),
-      );
+        const refused = yield* Effect.promise(() =>
+          client.callTool({ name: AGENT_TOOL.COMPUTER, arguments: called }),
+        );
 
-      yield* Effect.promise(() => client.close());
+        yield* Effect.promise(() => client.close());
 
-      assert.equal(refused.isError, true);
-      assert.match(firstJson(refused).reason, reason);
-    }),
+        assert.equal(refused.isError, true);
+        assert.match(firstJson(refused).reason, reason);
+        assert.deepEqual(desktop.touched, touched);
+      }),
   );
 
   it.effect("the sandbox's desktop refuses an element number and points to x and y", () =>
