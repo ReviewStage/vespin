@@ -63,7 +63,8 @@ env:
       - tapOn: "Search Vespin"
       - inputText: "rounding"
       - assertVisible: "Ledger rounding"
-      - hideKeyboard
+      - pressKey: Enter
+      - waitForAnimationToEnd
       - runFlow:
           file: subflows/tab.yaml
           env:
