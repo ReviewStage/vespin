@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { bookAgentWakeup, deleteAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { createTask } from "@repo/database/models/task-store";
 import { taskStall, workspaceExperiment } from "@repo/database/schemas";
@@ -109,6 +110,35 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
             dueCheckMoved(nudgedAt + Duration.toMillis(Duration.hours(4))),
           );
           assert.deepEqual(yield* nudgedAtOf(taskId), [nudgedAt]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "is armed by a turn that ends before its fired wakeup is let go, and nudges after",
+    () =>
+      withArmed((armed) =>
+        Effect.gen(function* () {
+          const start = SWITCHED_ON + HOUR;
+          yield* TestClock.setTime(start);
+          const { taskId, agent } = yield* openQuietTaskAgent;
+
+          const wakeupId = yield* bookAgentWakeup(agent.id, {
+            at: new Date(start),
+            prompt: "Look again.",
+          });
+
+          yield* endedAt(agent, RUN_STATUS.SUCCEEDED, start);
+          yield* deleteAgentWakeup(wakeupId);
+          const [check] = quietChecks(armed);
+
+          assert.deepEqual(check, {
+            kind: DUE_CHECK_KIND.QUIET_TASK,
+            id: taskId,
+            dueAt: start + 30 * MINUTE,
+          });
+          yield* deliveredAt(check, check.dueAt);
+          assert.deepEqual(yield* nudgedAtOf(taskId), [check.dueAt]);
         }),
       ),
   );
