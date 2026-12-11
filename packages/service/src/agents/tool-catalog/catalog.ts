@@ -477,7 +477,9 @@ function setupTool<const Name extends string>(
 
 const LOADED: Served = { alwaysLoad: true };
 
-const INBOX_LOADED: Served = { ...LOADED, gates: [TOOL_GATE.INBOX] };
+const CODER_LOADED: Served = { alwaysLoad: true, deferredFor: TOOL_GATE.MANAGER };
+
+const INBOX_LOADED: Served = { ...CODER_LOADED, gates: [TOOL_GATE.INBOX] };
 
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
@@ -505,28 +507,29 @@ const CATALOG = [
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
     {
       ...OWN_THREADS_LOADED,
+      deferredFor: TOOL_GATE.MANAGER,
       variant: (_experiments, open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
+    ...CODER_LOADED,
     gates: [TOOL_GATE.REPOSITORY],
-    alwaysLoad: true,
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
-    { gates: [TOOL_GATE.REPOSITORY], alwaysLoad: true },
+    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
   ),
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    { alwaysLoad: true },
+    CODER_LOADED,
   ),
   served(
     LOOK_AT_PICTURE_TOOL,
     (admitted, input, { sandbox }) => runAgentLookAtPicture(admitted, input, sandbox),
     {
-      alwaysLoad: true,
+      ...CODER_LOADED,
       content: lookedPictureContent,
       refused: pictureNotLooked,
     },
@@ -535,18 +538,18 @@ const CATALOG = [
     SHOW_MEDIA_TOOL,
     (admitted, input, { sandbox, standing, callKey }) =>
       runAgentShowMedia(admitted, input, sandbox, { agent: standing.agent, callKey }),
-    LOADED,
+    CODER_LOADED,
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
     (admitted, input, { sandbox, standing, callKey }) =>
       runAgentShowPage(admitted, input, sandbox, { agent: standing.agent, callKey }),
     {
-      ...LOADED,
+      ...CODER_LOADED,
       variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
-  agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
+  agentTool(READ_PAGE_TOOL, runReadPage, CODER_LOADED),
   agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
@@ -580,7 +583,7 @@ const CATALOG = [
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
-    ...LOADED,
+    ...CODER_LOADED,
     variant: (_experiments, open) => saveMemoryToolOf(open.has(TOOL_GATE.MANAGER)),
   }),
   agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
@@ -629,20 +632,17 @@ const CATALOG = [
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { gates: [TOOL_GATE.UNMANAGED] }),
-  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, LOADED),
+  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     gates: [TOOL_GATE.MANAGER],
     variant: sendToUserToolOf,
   }),
-  agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, {
-    ...LOADED,
-    gates: [TOOL_GATE.MANAGER],
-  }),
+  agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
-  agentTool(SEARCH_CHAT_TOOL, runSearchChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SEARCH_CHAT_TOOL, runSearchChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
-  agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
