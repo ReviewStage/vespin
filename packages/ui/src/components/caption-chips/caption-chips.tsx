@@ -3,7 +3,7 @@ import { ICON_SIZE } from "../../icons/icon-size.js";
 import { DisclosureChevron } from "../disclosure/disclosure.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TextButton } from "../text-button/text-button.js";
+import { TEXT_BUTTON_LINES, TextButton } from "../text-button/text-button.js";
 
 export const CAPTION_CHIPS_PLACE = {
   UNDER_MESSAGE: "underMessage",
@@ -75,11 +75,9 @@ export function CaptionChipsFold({
       <div className="flex min-w-0 flex-1 flex-col gap-ui-4">
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {lead}{" "}
-          <TextButton aria-expanded={open} onClick={onToggle}>
-            <span className="inline-flex items-center gap-icon-gap-compact">
-              {summary}
-              <DisclosureChevron open={open} />
-            </span>
+          <TextButton aria-expanded={open} lines={TEXT_BUTTON_LINES.TWO} onClick={onToggle}>
+            {summary}
+            <DisclosureChevron open={open} />
           </TextButton>
         </Text>
         {open ? children : null}

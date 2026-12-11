@@ -20,7 +20,7 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import { MADE_KIND, type MadeThing } from "./message-made-model.js";
+import { MADE_KIND, type MadeLine, type MadeThing, madeLines } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
 
@@ -84,12 +84,6 @@ function thingKey(thing: MadeThing): string {
 
 const NOTHING_UNDER: readonly MadeThing[] = [];
 
-function underOf(thing: MadeThing): readonly MadeThing[] {
-  return thing.kind === MADE_KIND.PULL_REQUEST || thing.kind === MADE_KIND.THREAD
-    ? NOTHING_UNDER
-    : (thing.under ?? NOTHING_UNDER);
-}
-
 function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors): ReactNode {
   const link = madeLink(thing, stepOf);
 
@@ -122,10 +116,6 @@ const KIND_ENTITY = {
   [MADE_KIND.THREAD]: ENTITY_KIND.INBOX_ITEM,
 } as const satisfies Record<MadeThing["kind"], EntityKind>;
 
-function everyUnder(thing: MadeThing): readonly MadeThing[] {
-  return underOf(thing).flatMap((each) => [each, ...everyUnder(each)]);
-}
-
 function chipsOf(
   things: readonly MadeThing[],
   stepOf: WorkspaceStepOf,
@@ -143,11 +133,6 @@ function countsWords(every: readonly MadeThing[]): string {
 
     return count === 0 ? [] : [`${count} ${count === 1 ? words.one : words.many}`];
   }).join(" · ");
-}
-
-interface MadeLine {
-  readonly thing: MadeThing;
-  readonly follows: readonly MadeThing[];
 }
 
 function MadeLines({
@@ -216,13 +201,7 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
   const stepOf = useWorkspaceStepOf();
   const drawn = (thing: MadeThing) => chipOf(thing, stepOf, doors) !== undefined;
 
-  const lines = (made ?? NOTHING_UNDER).flatMap((thing): readonly MadeLine[] => {
-    const follows = everyUnder(thing).filter(drawn);
-
-    return drawn(thing)
-      ? [{ thing, follows }]
-      : follows.map((each) => ({ thing: each, follows: NOTHING_UNDER }));
-  });
+  const lines = madeLines(made ?? NOTHING_UNDER, drawn);
 
   const every = lines.flatMap(({ thing, follows }) => [thing, ...follows]);
 

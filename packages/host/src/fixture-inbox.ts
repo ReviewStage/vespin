@@ -2684,6 +2684,9 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
     ...held,
     [TASK.INVITES]: { rows: { task: invitesDocument(ownInvites(INVITES_TASK)) } },
     [TASK.DIGEST]: { rows: { task: blankDocument(DIGEST_TASK) } },
+    ...Object.fromEntries(
+      SWEEP_TASKS.map((task) => [task.id, { rows: { task: blankDocument(task) } }]),
+    ),
   };
 
   STAGED_DOCUMENTS.set(held, laid);
