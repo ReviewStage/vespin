@@ -395,6 +395,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 
   return [
     `You keep your member's Inbox in order: when asked to rank it, or when its open asks changed since your last ranking, read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`, most pressing first, each with a tier and a few words on why.`,
+    `When your member hands you an Inbox item, it is closed for them as With Chief of Staff and is yours: read its thread (\`${AGENT_TOOL.READ_THREAD}\`), follow up with its agent (\`${AGENT_TOOL.MESSAGE_AGENT}\`), and see it through. Never answer an ask in your member's name or as if they decided it; where it still needs them, ask them in a thread of your own (\`${AGENT_TOOL.POST_THREAD}\`), which lands back in their Inbox.`,
   ];
 }
 

@@ -10,6 +10,7 @@ import {
   inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxCursorSchema,
+  inboxHandOffRequestSchema,
   inboxItemHomeSchema,
   inboxItemRemindRequestSchema,
   inboxMessagedSchema,
@@ -54,6 +55,8 @@ const RANK_NOW_BODY_BYTES = 1_024;
 
 const TAKE_BACK_BODY_BYTES = 1_024;
 
+const HAND_OFF_BODY_BYTES = 1_024;
+
 const REMIND_BODY_BYTES = 1_024;
 
 const READ_MARK_BODY_BYTES = 1_024;
@@ -86,6 +89,7 @@ const INBOX_PROCEDURE_PATH = {
   ITEM: "/api/inbox/{id}",
   ITEM_CLOSE: "/api/inbox/{id}/close",
   ITEM_TAKE_BACK: "/api/inbox/{id}/take-back",
+  ITEM_HAND_OFF: "/api/inbox/{id}/hand-off",
   ITEM_MESSAGES: "/api/inbox/{id}/messages",
   ITEM_READ: "/api/inbox/{id}/read",
   ITEM_READ_MARK: "/api/inbox/{id}/read-mark",
@@ -160,6 +164,17 @@ export const inboxContract = {
     )
     .input(exactBodyInput(pathIdSchema, inboxTakeBackRequestSchema))
     .output(EffectSchema.flip(inboxTakenBackSchema)),
+  handOff: settleProcedure
+    .meta(bodyCap(HAND_OFF_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: INBOX_PROCEDURE_PATH.ITEM_HAND_OFF,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(pathIdSchema, inboxHandOffRequestSchema))
+    .output(EffectSchema.flip(inboxAnsweredSchema)),
   message: threadMessageProcedure
     .meta(bodyCap(MESSAGE_BODY_BYTES))
     .meta(
