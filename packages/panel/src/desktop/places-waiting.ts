@@ -1,4 +1,4 @@
-import { feedNeedsYouCount, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import { FEED_BADGE, feedBadge, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import {
   type InboxAnyHolder,
   type InboxGroup,
@@ -9,7 +9,7 @@ import type { AppInboxTask, AppInboxTaskHolding } from "@repo/host/app-state";
 import { type BarCount, STATUS_TONE, useMinute } from "@repo/ui";
 import { useMemo } from "react";
 import { useInboxOn } from "../inbox-on.js";
-import { useTaskListRows } from "../task-list-collections.js";
+import { useFailedAgents, useTaskListRows } from "../task-list-collections.js";
 import { useFeedThreads } from "../tasks/use-feed-threads.js";
 import { useInboxTaskHoldings, useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { useTasklessInboxGroups } from "../tasks/use-taskless-inbox-groups.js";
@@ -103,40 +103,47 @@ export function useWorkspacesWaiting(tasks: WaitingReader): ReadonlyMap<string, 
   return tasks.signedIn && inboxOn ? byWorkspace : NO_COUNTS;
 }
 
-const NO_AGENTS: readonly never[] = [];
+export interface InboxViewCount {
+  readonly count: BarCount;
+  readonly unread: boolean;
+}
 
-export function useInboxViewCount(tasks: SidebarTasksControl): BarCount {
+export function useInboxViewCount(tasks: SidebarTasksControl): InboxViewCount {
   const now = useMinute();
+  const workspaceId = tasks.workspace?.id;
   const { groups } = useListedInboxGroups(tasks);
-  const { threads } = useFeedThreads(tasks.me, tasks.workspace?.id);
+  const { threads } = useFeedThreads(tasks.me, workspaceId);
+  const allFailed = useFailedAgents();
 
   const { groups: taskless } = useTasklessInboxGroups(
-    tasks.workspace?.id,
+    workspaceId,
     tasks.agentsCarried,
     tasks.agents.models,
   );
 
   const me = tasks.me;
 
-  const counted = useMemo(() => {
+  const { badge } = useMemo(() => {
     const held: readonly InboxGroup<InboxAnyHolder>[] = [...groups, ...taskless];
 
-    const entries = inboxFeedEntries({
-      groups: held,
-      threads,
-      agents: NO_AGENTS,
-      readerId: me,
-      now,
-    });
+    const agents =
+      workspaceId === undefined
+        ? allFailed
+        : allFailed.filter((agent) => agent.workspaceId === workspaceId);
 
-    return feedNeedsYouCount(entries);
-  }, [groups, taskless, threads, now, me]);
+    return feedBadge(inboxFeedEntries({ groups: held, threads, agents, readerId: me, now }));
+  }, [groups, taskless, threads, allFailed, workspaceId, now, me]);
 
-  const value = tasks.signedIn ? counted : 0;
+  const signedIn = tasks.signedIn;
+  const value = signedIn && badge.kind === FEED_BADGE.COUNT ? badge.count : 0;
+  const unread = signedIn && badge.kind === FEED_BADGE.DOT;
 
   return useMemo(() => {
     const noun = NEEDS_YOU.COUNT;
 
-    return { value, noun: value === 1 ? noun.one : noun.many, tone: STATUS_TONE.ATTENTION };
-  }, [value]);
+    return {
+      count: { value, noun: value === 1 ? noun.one : noun.many, tone: STATUS_TONE.ATTENTION },
+      unread,
+    };
+  }, [value, unread]);
 }

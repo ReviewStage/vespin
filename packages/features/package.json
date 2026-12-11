@@ -425,6 +425,7 @@
     "./attached-files": "./src/attached-files.js",
     "./long-paste": "./src/long-paste.js",
     "./file-marker": "./src/file-marker.js",
+    "./picture-chips": "./src/picture-chips.js",
     "./turn-rows": "./src/turn-rows.js",
     "./description-diff": "./src/description-diff.js",
     "./dictation-keywords": "./src/dictation-keywords.js",

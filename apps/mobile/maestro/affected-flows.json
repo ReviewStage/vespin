@@ -998,6 +998,18 @@
       "flows": ["large-titles", "lists-new-above"]
     },
     {
+      "paths": ["apps/mobile/modules/native-interactions/ios/RowMenu.swift"],
+      "flows": [
+        "managers",
+        "message-menu",
+        "parent-row-menu",
+        "inbox-feed",
+        "skeleton",
+        "navigation",
+        "transcript-open"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/modules/native-interactions/",
         "packages/ui-native/src/interactions.ts"

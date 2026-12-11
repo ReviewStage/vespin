@@ -17,7 +17,7 @@ import {
 import { agentName, providerOf } from "./model-label.js";
 import { storedTitle } from "./plain-words.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
-import { TASK_SETTLED, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
+import { TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 import { isManager } from "./workspace-managers-model.js";
 
 type SourceTask = Pick<TaskSummary, "id" | "workspaceId" | "name" | "updatedAt"> & {
@@ -140,26 +140,6 @@ function threads(source: ShareDestinationSource, bound: number): readonly ShareD
     });
 }
 
-function openTasks(tasks: readonly SourceTask[]): readonly ShareDestination[] {
-  const settled: readonly TaskStatus[] = TASK_SETTLED;
-
-  return tasks.flatMap((task) => {
-    const status = statusOf(task);
-
-    return settled.includes(status)
-      ? []
-      : [
-          {
-            kind: SHARE_DESTINATION_KIND.TASK,
-            id: task.id,
-            name: clipped(task.name),
-            status,
-            at: task.updatedAt,
-          },
-        ];
-  });
-}
-
 function newest(rows: readonly ShareDestination[], bound: number): readonly ShareDestination[] {
   return rows.toSorted(newestFirst).slice(0, bound);
 }
@@ -167,7 +147,7 @@ function newest(rows: readonly ShareDestination[], bound: number): readonly Shar
 export function shareDestinationsOf(source: ShareDestinationSource): ShareDestinations {
   const own = source.tasks.filter((task) => task.workspaceId === source.workspaceId);
   const tasks = new Map(own.map((task) => [task.id, task]));
-  const { MANAGERS, THREADS, TASKS, AGENTS } = SHARE_DESTINATION_BOUNDS;
+  const { MANAGERS, THREADS, AGENTS } = SHARE_DESTINATION_BOUNDS;
   const chief = chiefOf(source);
 
   return {
@@ -176,7 +156,6 @@ export function shareDestinationsOf(source: ShareDestinationSource): ShareDestin
     rows: [
       ...newest(managers(source, chief), MANAGERS),
       ...threads(source, THREADS),
-      ...newest(openTasks(own), TASKS),
       ...newest(agents(source, tasks), AGENTS),
     ],
   };

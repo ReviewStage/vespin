@@ -11,6 +11,7 @@ import {
 import { chipSize } from "@repo/features/attachment-model";
 import { nextPictureName, pictureName } from "@repo/features/file-marker";
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
+import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
 import type { AttachedPicture } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -71,14 +72,6 @@ export function attachedFiles(files: readonly AgentAttachment[]): readonly Attac
 
 function fileDetail(file: AgentAttachment): string {
   return chipSize({ name: file.name, mediaType: file.mediaType, url: "" }, file.data);
-}
-
-function nextName(pictures: readonly HeldPicture[], offset: number): string {
-  const names = pictures.flatMap(({ file }) => (isText(file) ? [] : [file.name]));
-
-  for (let more = 0; more < offset; more += 1) names.push(nextPictureName(names));
-
-  return nextPictureName(names);
 }
 
 export function deleteSaved(uri: string) {
@@ -192,6 +185,7 @@ function readDropped(
 
 export interface AttachedPictures {
   readonly attached: readonly AttachedPicture[];
+  readonly pending: readonly PendingPicture[];
   readonly files: readonly AgentAttachment[] | undefined;
   readonly refusal: string | undefined;
   readonly attach: () => void;
@@ -213,6 +207,7 @@ export interface PicturesTaken {
 
 export async function pickPictures(
   held: number,
+  chosen: (count: number) => void,
   bounds: PictureBounds = MESSAGE_PICTURES,
 ): Promise<PickedPictures> {
   const picked = await launchImageLibraryAsync({
@@ -222,6 +217,7 @@ export async function pickPictures(
   });
 
   if (picked.canceled) return [];
+  chosen(picked.assets.length);
 
   return Promise.all(
     picked.assets.map((asset) => readPicture(asset.uri, bounds).catch(() => undefined)),
@@ -230,17 +226,13 @@ export async function pickPictures(
 
 export function takePictures(
   held: readonly AgentAttachment[],
-  picked: PickedPictures,
+  picked: readonly { readonly name: string; readonly base64: string | null | undefined }[],
   bounds: PictureBounds = MESSAGE_PICTURES,
 ): PicturesTaken {
-  const names = held.map((file) => file.name);
   const files: AgentAttachment[] = [];
   let note: string | undefined;
 
-  for (const base64 of picked) {
-    const name = nextPictureName(names);
-    names.push(name);
-
+  for (const { name, base64 } of picked) {
     if (base64 === null || base64 === undefined) {
       note ??= ATTACHMENT_REFUSAL.UNREADABLE(name);
       continue;
@@ -289,6 +281,54 @@ export function takePastedText(
   return takeWithin(held, [file], bounds).refusal === undefined ? file : undefined;
 }
 
+export interface PendingPictures {
+  readonly pending: readonly PendingPicture[];
+  readonly waiting: () => readonly PendingPicture[];
+  readonly reserve: (taken: readonly string[], count: number) => readonly PendingPicture[];
+  readonly settle: (ids: readonly string[]) => void;
+}
+
+interface ScopedPicture extends PendingPicture {
+  readonly scope: string | undefined;
+}
+
+export function usePendingPictures(scope?: string): PendingPictures {
+  const [held, setHeld] = useState<readonly ScopedPicture[]>([]);
+  const waiting = useRef(held);
+
+  const hold = (next: readonly ScopedPicture[]) => {
+    waiting.current = next;
+    setHeld(next);
+  };
+
+  const pending = useMemo(
+    () => held.flatMap((each) => (each.scope === scope ? [{ id: each.id, name: each.name }] : [])),
+    [held, scope],
+  );
+
+  return {
+    pending,
+    waiting: () => waiting.current,
+    reserve: (taken, count) => {
+      const ids = Array.from({ length: count }, () => randomUUID());
+
+      const reserved = reservedPictures(
+        [...taken, ...waiting.current.map(({ name }) => name)],
+        ids,
+      );
+
+      hold([...waiting.current, ...reserved.map((each) => ({ ...each, scope }))]);
+
+      return reserved;
+    },
+    settle: (ids) => {
+      const next = waiting.current.filter(({ id }) => !ids.includes(id));
+
+      if (next.length !== waiting.current.length) hold(next);
+    },
+  };
+}
+
 export interface KeptPictures {
   readonly held: readonly HeldPicture[];
   readonly keep: (pictures: readonly HeldPicture[]) => void;
@@ -309,24 +349,46 @@ export function useAttachedPictures(
   const keep = useEffectEvent((now: readonly HeldPicture[]) => kept?.keep(now));
   useEffect(() => keep(pictures), [pictures]);
 
-  const add = (contents: readonly (ReadPicture | undefined)[], unreadable = 0) => {
+  const reservations = usePendingPictures();
+
+  const takenNames = () => [
+    ...held.current.map(({ file }) => file.name),
+    ...reservations.waiting().map(({ name }) => name),
+  ];
+
+  const reserve = (count: number) =>
+    reservations.reserve(
+      held.current.map(({ file }) => file.name),
+      count,
+    );
+
+  const add = (
+    contents: readonly (ReadPicture | undefined)[],
+    reserved: readonly PendingPicture[],
+    unreadable = 0,
+  ) => {
     const now = held.current;
+    const still = new Set(reservations.waiting().map(({ id }) => id));
 
-    const read = contents.map((picture, index): HeldPicture | string => {
-      const name = nextName(now, index);
+    const read = reserved.flatMap(({ id, name }, index): readonly (HeldPicture | string)[] => {
+      const picture = contents[index];
 
-      if (picture === undefined) return ATTACHMENT_REFUSAL.UNREADABLE(name);
+      if (!still.has(id)) return [];
 
-      return {
-        id: randomUUID(),
-        file: { name, mediaType: picture.mediaType, data: picture.data },
-        address: `data:${picture.mediaType};base64,${picture.data}`,
-      };
+      if (picture === undefined) return [ATTACHMENT_REFUSAL.UNREADABLE(name)];
+
+      return [
+        {
+          id,
+          file: { name, mediaType: picture.mediaType, data: picture.data },
+          address: `data:${picture.mediaType};base64,${picture.data}`,
+        },
+      ];
     });
 
     const unread =
       read.find((each): each is string => Predicate.isString(each)) ??
-      (unreadable > 0 ? ATTACHMENT_REFUSAL.UNREADABLE(nextName(now, read.length)) : undefined);
+      (unreadable > 0 ? ATTACHMENT_REFUSAL.UNREADABLE(nextPictureName(takenNames())) : undefined);
 
     const readable = read.filter((each): each is HeldPicture => !Predicate.isString(each));
 
@@ -340,6 +402,7 @@ export function useAttachedPictures(
     const next = [...now, ...readable.filter(({ file }) => kept.has(file))];
     held.current = next;
     setPictures(next);
+    reservations.settle(reserved.map(({ id }) => id));
     onNote(unread ?? taken.refusal);
   };
 
@@ -362,9 +425,16 @@ export function useAttachedPictures(
       .then(async (picked) => {
         if (picked.canceled) return;
         setReads((count) => count + 1);
+        const reserved = reserve(picked.assets.length);
 
         try {
-          add(await Promise.all(picked.assets.map((asset) => pickedPicture(asset, bounds))));
+          add(
+            await Promise.all(picked.assets.map((asset) => pickedPicture(asset, bounds))),
+            reserved,
+          );
+        } catch (cause: unknown) {
+          reservations.settle(reserved.map(({ id }) => id));
+          throw cause;
         } finally {
           setReads((count) => count - 1);
         }
@@ -397,10 +467,16 @@ export function useAttachedPictures(
     return true;
   };
 
-  const dropped = (uris: readonly string[], unreadable: number) =>
-    readDropped(uris, bounds)
-      .then((contents) => add(contents, unreadable))
-      .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
+  const dropped = (uris: readonly string[], unreadable: number) => {
+    const reserved = reserve(uris.length);
+
+    return readDropped(uris, bounds)
+      .then((contents) => add(contents, reserved, unreadable))
+      .catch((cause: unknown) => {
+        reservations.settle(reserved.map(({ id }) => id));
+        console.error("The dropped pictures were not read.", cause);
+      });
+  };
 
   const drop = (uris: readonly string[], unreadable: number) => {
     setReads((count) => count + 1);
@@ -428,6 +504,7 @@ export function useAttachedPictures(
 
   return {
     attached,
+    pending: reservations.pending,
     files: pictures.length === 0 ? undefined : pictures.map(({ file }) => file),
     refusal: pictureRefusal(pictures, bounds),
     attach,
@@ -435,6 +512,7 @@ export function useAttachedPictures(
     opening,
     reading: reads > 0,
     detach: (id) => {
+      reservations.settle([id]);
       const next = held.current.filter((picture) => picture.id !== id);
       held.current = next;
       setPictures(next);

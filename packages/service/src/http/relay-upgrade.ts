@@ -101,7 +101,7 @@ export function relayServer(path: string): RelayServer {
 
 export interface RelayOptions<Asked, Admitted> {
   readonly server: RelayServer;
-  readonly sockets: { readonly maxPayload: number; readonly perMessageDeflate?: false };
+  readonly sockets: { readonly maxPayload: number; readonly perMessageDeflate?: boolean };
   readonly admit: (request: IncomingMessage) => { readonly status: number } | Asked;
   readonly accept: (asked: Asked) => Effect.Effect<{ readonly status: number } | Admitted>;
   readonly relay: (

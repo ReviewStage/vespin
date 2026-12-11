@@ -129,7 +129,7 @@ export function MobileBar({
             <BarItem
               icon={<InboxIcon />}
               current={inInbox}
-              count={inboxCount}
+              count={inboxCount.count}
               onPress={go(inbox.open)}
             >
               Inbox
