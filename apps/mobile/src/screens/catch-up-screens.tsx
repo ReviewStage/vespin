@@ -333,6 +333,7 @@ export function CatchUpScreen() {
           title: deck.remaining > 0 ? catchUpLeftWords(deck.remaining) : CATCH_UP_WORDS.TITLE,
           headerBackVisible: !closes,
           headerLargeTitleEnabled: false,
+          gestureEnabled: deck.front === undefined,
         }}
       />
       {closes ? (
