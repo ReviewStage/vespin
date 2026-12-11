@@ -113,6 +113,9 @@ const IOS = {
     "iOS floats no window over other apps; a call keeps on with the screen locked, and its way back stands over the tab bar",
   ),
   DIFF: byDesign("iOS v1 opens the diff on GitHub"),
+  INBOX_VIEWS: notYet(
+    "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
+  ),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -707,6 +710,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
+  [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
   ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(
