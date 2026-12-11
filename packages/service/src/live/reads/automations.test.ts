@@ -184,6 +184,8 @@ const runHandedToManager = Effect.gen(function* () {
   return {
     reader,
     workspace,
+    automation: made,
+    managerId: manager.id,
     runId: run.id,
     on: { userId: reader, conversationId: manager.conversationId },
   };
@@ -269,6 +271,49 @@ it.layer(getTestDB())("an automation run handed to a Manager", (it) => {
 
       assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
     }),
+  );
+});
+
+const workspaceRunStandings = (reader: string, workspace: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const { runs } = Option.getOrThrow(
+      automationWorkspaceRunsRead.statements({ userId: reader, workspaceId: workspace }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(AUTOMATION_WORKSPACE_RUNS_READ.rows)({
+      runs: yield* sql.unsafe(runs.sql, [...runs.params]),
+    });
+
+    return automationWorkspaceRunsOfLiveRows(rows, 5_000).map(automationRunStanding);
+  });
+
+it.layer(getTestDB())("an automation's run history", (it) => {
+  it.effect(
+    "an older run on the same Manager works while an agent it started runs, though the newer run's turn settled",
+    () =>
+      Effect.gen(function* () {
+        const { reader, workspace, automation, managerId, runId, on } = yield* runHandedToManager;
+        yield* sentRunLine(on, runId, yield* settledTurn(on));
+        yield* openRunningTurn(yield* childOfRun(reader, workspace, runId), []);
+
+        const newer = Option.getOrThrow(
+          yield* recordAutomationRun(automation, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 2_000 },
+            firedAt: new Date(2_000),
+          }),
+        );
+
+        yield* attachRunAgent(newer.id, managerId);
+        yield* sentRunLine(on, newer.id, yield* settledTurn(on));
+
+        assert.deepEqual(yield* workspaceRunStandings(reader, workspace), [
+          AUTOMATION_RUN_STANDING.REST,
+          AUTOMATION_RUN_STANDING.WORKING,
+        ]);
+      }),
   );
 });
 

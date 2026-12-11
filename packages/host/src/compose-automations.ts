@@ -305,14 +305,20 @@ const NONE_DROPPED: ReadonlySet<string> = new Set();
 function handedOnAcross<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
 ): readonly Run[] {
-  const taken = new Set<string>();
+  const newestOn = new Map<string, NonNullable<AutomationRunSummary["agent"]>>();
 
   return newestFirst.map((run) => {
     const { agent } = run;
 
     if (agent === null) return run;
-    const handedOn = taken.has(agent.id);
-    taken.add(agent.id);
+    const newest = newestOn.get(agent.id);
+
+    const handedOn =
+      newest !== undefined &&
+      newest.status === agent.status &&
+      newest.failureReason === agent.failureReason;
+
+    if (newest === undefined) newestOn.set(agent.id, agent);
 
     if (
       !handedOn ||
