@@ -173,6 +173,7 @@ env:
       text: "My tasks"
       childOf: "My tasks, [0-9]+"
     direction: DOWN
+    centerElement: true
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
