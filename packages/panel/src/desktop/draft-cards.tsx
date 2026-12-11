@@ -3,8 +3,14 @@ import type {
   AgentInboxMessageParams,
   AgentMessageParams,
 } from "@repo/features/agent-view";
+import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
+import { awaitsNod, readersItem } from "@repo/features/inbox-list-model";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
@@ -28,11 +34,13 @@ import { ACTOR_KIND } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation } from "@tanstack/react-query";
+import { Equal } from "effect";
 import { type ReactNode, useState } from "react";
 import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
+  draftOfItem,
   holdsPicks,
   type KeptDraft,
   type ListedDraftPlace,
@@ -86,69 +94,183 @@ function settled(answer: SendAnswer): DraftSent {
   return "failure" in answer ? { sent: false, cause: answer.failure } : { sent: true };
 }
 
-function sentDirectly(draft: KeptDraft<ListedDraftPlace>): boolean {
-  return draft.text.trim() !== "" && draft.attachments.length === 0 && !holdsPicks(draft);
+type DraftSendCommand =
+  | {
+      readonly kind: typeof ACT_KIND.AGENTS_INBOX_MESSAGE;
+      readonly params: AgentInboxMessageParams;
+    }
+  | { readonly kind: typeof ACT_KIND.AGENTS_CHAT_SEND; readonly params: AgentChatSendParams }
+  | { readonly kind: typeof ACT_KIND.AGENTS_MESSAGE; readonly params: AgentMessageParams };
+
+function draftSendPlan(input: {
+  readonly draft: KeptDraft<ListedDraftPlace>;
+  readonly item: InboxItem | undefined;
+  readonly agent: AgentSummary | undefined;
+  readonly readerId: string | undefined;
+  readonly clientKey: string;
+}): DraftSendCommand | undefined {
+  const { draft, item, agent, readerId, clientKey } = input;
+  const { place } = draft;
+
+  if (place.kind === DRAFT_PLACE.INBOX) {
+    if (item !== undefined) {
+      const kept = draftOfItem(draft, item);
+
+      const inboxDraft: InboxDraft = {
+        choices: kept.choices,
+        values: kept.values,
+        note: kept.text,
+        attachments: inlineAttachmentsOf(kept.attachments),
+        steps: kept.steps,
+        press: kept.press,
+      };
+
+      const message = inboxThreadSend(
+        inboxAskingThread(item),
+        inboxDraft,
+        readersItem(item, readerId),
+      );
+
+      if (message === undefined) return undefined;
+
+      if (message.answers === undefined) {
+        const chatRoot = managerAskMessage(item, agent?.kind);
+
+        if (chatRoot !== undefined) {
+          return {
+            kind: ACT_KIND.AGENTS_CHAT_SEND,
+            params: {
+              agentId: place.agentId,
+              text: message.text,
+              clientKey,
+              ...(message.attachments.length === 0
+                ? undefined
+                : { attachments: message.attachments }),
+              threadRoot: chatRoot,
+            },
+          };
+        }
+      }
+
+      return {
+        kind: ACT_KIND.AGENTS_INBOX_MESSAGE,
+        params: {
+          itemId: place.itemId,
+          text: message.text,
+          clientKey,
+          ...(message.attachments.length === 0 ? undefined : { attachments: message.attachments }),
+          ...(message.answers === undefined ? undefined : { answers: message.answers }),
+          ...(awaitsNod(inboxRowOf(item)) ? { revision: item.revision } : undefined),
+        },
+      };
+    }
+
+    if (holdsPicks(draft)) return undefined;
+    const text = draft.text.trim();
+    const attachments = inlineAttachmentsOf(draft.attachments);
+
+    if (text === "" && attachments.length === 0) return undefined;
+
+    return {
+      kind: ACT_KIND.AGENTS_INBOX_MESSAGE,
+      params: {
+        itemId: place.itemId,
+        text,
+        clientKey,
+        ...(attachments.length === 0 ? undefined : { attachments }),
+        ...(draft.revision === undefined ? undefined : { revision: draft.revision }),
+      },
+    };
+  }
+
+  const threaded = place.thread !== undefined;
+
+  if (!threaded && agent === undefined) return undefined;
+  const text = draft.text.trim();
+  const { attachments } = draft;
+
+  if (text === "" && attachments.length === 0) return undefined;
+  const toManager = threaded || (agent !== undefined && isManager(agent));
+
+  if (toManager) {
+    return {
+      kind: ACT_KIND.AGENTS_CHAT_SEND,
+      params: {
+        agentId: place.agentId,
+        text,
+        clientKey,
+        ...(attachments.length === 0 ? undefined : { attachments }),
+        ...(place.thread === undefined ? undefined : { threadRoot: place.thread }),
+      },
+    };
+  }
+
+  return {
+    kind: ACT_KIND.AGENTS_MESSAGE,
+    params: {
+      agentId: place.agentId,
+      text,
+      clientKey,
+      ...(attachments.length === 0 ? undefined : { attachments }),
+      ...(place.taskId === null ? undefined : { taskId: place.taskId }),
+    },
+  };
 }
 
-function useDraftSender(): (
-  draft: KeptDraft<ListedDraftPlace>,
-  toManager: boolean,
-) => Promise<DraftSent> {
+function useDraftSender(): (command: DraftSendCommand) => Promise<DraftSent> {
   const { mutateAsync: inboxMessage } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE));
   const { mutateAsync: chatSend } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: agentMessage } = useMutation(actMutation(ACT_KIND.AGENTS_MESSAGE));
 
-  const ask = (draft: KeptDraft<ListedDraftPlace>, toManager: boolean): Promise<SendAnswer> => {
-    const { place } = draft;
-    const clientKey = crypto.randomUUID();
-    const text = draft.text.trim();
-
-    if (place.kind === DRAFT_PLACE.INBOX) {
-      const asked: AgentInboxMessageParams = { itemId: place.itemId, text, clientKey };
-
-      return inboxMessage(
-        draft.revision === undefined ? asked : { ...asked, revision: draft.revision },
-      );
+  const ask = (command: DraftSendCommand): Promise<SendAnswer> => {
+    switch (command.kind) {
+      case ACT_KIND.AGENTS_INBOX_MESSAGE:
+        return inboxMessage(command.params);
+      case ACT_KIND.AGENTS_CHAT_SEND:
+        return chatSend(command.params);
+      case ACT_KIND.AGENTS_MESSAGE:
+        return agentMessage(command.params);
     }
-
-    if (toManager) {
-      const asked: AgentChatSendParams = { agentId: place.agentId, text, clientKey };
-
-      return chatSend(place.thread === undefined ? asked : { ...asked, threadRoot: place.thread });
-    }
-
-    const asked: AgentMessageParams = { agentId: place.agentId, text, clientKey };
-
-    return agentMessage(place.taskId === null ? asked : { ...asked, taskId: place.taskId });
   };
 
-  return async (draft, toManager) => {
+  return async (command) => {
     try {
-      return settled(await ask(draft, toManager));
+      return settled(await ask(command));
     } catch (cause) {
       return { sent: false, cause };
     }
   };
 }
 
-function useDraftSend(draft: KeptDraft<ListedDraftPlace>, onEdit: () => void): () => void {
+function useDraftSend(
+  draft: KeptDraft<ListedDraftPlace>,
+  item: InboxItem | undefined,
+  onEdit: () => void,
+): () => void {
   const writer = useDraftWriter();
   const sendDraft = useDraftSender();
   const agent = useListedAgent(draft.place.agentId);
+  const { readerId } = useMemberDirectory();
+  const accountId = useSignedInAccountId();
   const { place } = draft;
-  const threaded = place.kind === DRAFT_PLACE.AGENT && place.thread !== undefined;
-  const toManager = threaded || (agent !== undefined && isManager(agent));
-  const known = place.kind === DRAFT_PLACE.INBOX || threaded || agent !== undefined;
 
   return () => {
-    if (!known || !sentDirectly(draft)) {
+    const command = draftSendPlan({
+      draft,
+      item,
+      agent,
+      readerId: readerId ?? accountId,
+      clientKey: crypto.randomUUID(),
+    });
+
+    if (command === undefined) {
       onEdit();
 
       return;
     }
 
-    writer.drop((each) => each === place);
-    void sendDraft(draft, toManager).then((sent) => {
+    writer.drop((each) => Equal.equals(each, place));
+    void sendDraft(command).then((sent) => {
       if (sent.sent) return;
 
       writer.update(place, () => draft);
@@ -267,18 +389,20 @@ function ThreadContext({
 
 function DraftMessage({
   draft,
+  item,
   onEdit,
 }: {
   draft: KeptDraft<ListedDraftPlace>;
+  item: InboxItem | undefined;
   onEdit: () => void;
 }): React.JSX.Element {
   const me = useMe();
   const writer = useDraftWriter();
-  const send = useDraftSend(draft, onEdit);
+  const send = useDraftSend(draft, item, onEdit);
 
   const deleting = useConfirmDialog(
     { subject: true, surfaceOpen: true },
-    neverBusyAct(() => writer.drop((each) => each === draft.place)),
+    neverBusyAct(() => writer.drop((each) => Equal.equals(each, draft.place))),
     confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
   );
 
@@ -318,10 +442,12 @@ function DraftMessage({
 
 export function DraftCard({
   draft,
+  item,
   onEdit,
   onOpenAgent,
 }: {
   draft: KeptDraft<ListedDraftPlace>;
+  item?: InboxItem | undefined;
   onEdit: () => void;
   onOpenAgent: () => void;
 }): React.JSX.Element {
@@ -336,11 +462,12 @@ export function DraftCard({
       title={reply ? WORDS.REPLY : thread === undefined ? undefined : WORDS.THREAD}
       glyph={<PlaceGlyph agentId={place.agentId} name={name} />}
       onOpenPlace={onOpenAgent}
+      onPress={onEdit}
     >
       {thread === undefined ? null : (
         <ThreadContext agentId={place.agentId} root={thread} onOpenManager={onOpenAgent} />
       )}
-      <DraftMessage draft={draft} onEdit={onEdit} />
+      <DraftMessage draft={draft} item={item} onEdit={onEdit} />
     </FeedCard>
   );
 }

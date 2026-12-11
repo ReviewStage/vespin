@@ -2157,6 +2157,7 @@ function ManagerThreadTabBody({
                 replyScope={askScope}
                 inThread={composer.sendWords}
                 askAt={logDrawn ? askAt : undefined}
+                takesFocus={takesFocus}
                 chatBox={chatBox.dock({
                   box: threadReplyBox(box),
                   approvalsWaiting: chatBox.approvals.waiting,

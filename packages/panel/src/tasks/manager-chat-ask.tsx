@@ -261,6 +261,7 @@ export function ItemReplyBox({
   skills,
   keywords,
   replyScope,
+  takesFocus,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -271,6 +272,7 @@ export function ItemReplyBox({
   skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -323,6 +325,7 @@ export function ItemReplyBox({
         skills={skills}
         keywords={keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       />
     </div>
@@ -342,6 +345,7 @@ function AskBox({
   agent,
   replyScope,
   inThread,
+  takesFocus,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -349,6 +353,7 @@ function AskBox({
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -393,6 +398,7 @@ function AskBox({
         skills={agents.readSkills}
         keywords={agents.keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
       />
     </InboxPictures>
   );
@@ -428,6 +434,7 @@ export function ChatThreadBox({
   chatBox,
   inThread,
   askAt,
+  takesFocus,
 }: {
   messages: readonly string[];
   shown: boolean;
@@ -436,6 +443,7 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   inThread: ThreadSender;
   askAt?: HTMLElement | null | undefined;
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -481,6 +489,7 @@ export function ChatThreadBox({
             agent={agent}
             replyScope={replyScope}
             inThread={inThread}
+            takesFocus={takesFocus}
           />
         </MovingBox>
       )}

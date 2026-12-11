@@ -774,7 +774,7 @@ function OwnAgentPage({
             cards={cards.agent(agent.id)}
             onGone={() => closeGone(besideThread)}
             place={held.threadPlace(besideThread)}
-            takesFocus={besideThread !== reopened.current || split.alone}
+            takesFocus={besideThread !== reopened.current || split.alone || asksThread}
           />
         </OptionKeysContext.Provider>
       </ThreadPane>
