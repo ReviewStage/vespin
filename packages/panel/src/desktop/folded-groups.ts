@@ -1,5 +1,5 @@
 import {
-  openedTasksToggled,
+  openedToggled,
   VIEW_CHOICE_KEY,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
@@ -17,6 +17,7 @@ const STORAGE_KEY = {
   MANAGERS: "app.sidebarManagersFolded",
   SECTIONS: "app.sidebarFoldedSections",
   OPENED_TASKS: "app.sidebarOpenedTasks",
+  OPENED_MANAGERS: "app.sidebarOpenedManagers",
   RUNS_PANEL: "app.automationRunsPanel",
   FILE_TREE_WIDTH: "app.fileTreeWidth",
   PAGE_COMMENTS_WIDTH: "app.pageCommentsWidth",
@@ -60,6 +61,7 @@ const KEPT = {
   MANAGERS_FOLDED: keptKey(STORAGE_KEY.MANAGERS, storedFlag),
   FOLDED_SECTIONS: keptKey(STORAGE_KEY.SECTIONS, storedTasks),
   OPENED_TASKS: keptKey(STORAGE_KEY.OPENED_TASKS, storedTasks),
+  OPENED_MANAGERS: keptKey(STORAGE_KEY.OPENED_MANAGERS, storedTasks),
   FILE_TREE_WIDTH: keptKey(STORAGE_KEY.FILE_TREE_WIDTH, storedWidth),
   PAGE_COMMENTS_WIDTH: keptKey(STORAGE_KEY.PAGE_COMMENTS_WIDTH, storedWidth),
   RUNS_PANEL: keptKey(STORAGE_KEY.RUNS_PANEL, storedRunsPanel),
@@ -70,7 +72,6 @@ function toggled<K extends string | null>(folded: readonly K[], held: K): K[] {
 }
 
 export interface FoldedGroups {
-  agentsFolded: boolean;
   folded: (repository: string | null) => boolean;
   toggle: (repository: string | null) => void;
   pinnedFolded: boolean;
@@ -85,6 +86,8 @@ export interface FoldedGroups {
   toggleSection: (sectionId: string) => void;
   taskOpened: (taskId: string) => boolean;
   toggleTask: (taskId: string) => void;
+  managerOpened: (managerId: string) => boolean;
+  toggleManager: (managerId: string) => void;
 }
 
 const NONE: readonly never[] = [];
@@ -97,6 +100,7 @@ interface FoldChoices {
   readonly managers: DeviceFold<boolean>;
   readonly sections: DeviceFold<readonly string[]>;
   readonly opened: DeviceFold<readonly string[]>;
+  readonly openedManagers: DeviceFold<readonly string[]>;
 }
 
 export function useFoldedGroups(staged: boolean): FoldedGroups {
@@ -110,6 +114,7 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
     managers: useDeviceFold(KEY.SIDEBAR_MANAGERS_FOLDED, KEPT.MANAGERS_FOLDED, false, staged),
     sections: useDeviceFold(KEY.SIDEBAR_FOLDED_SECTIONS, KEPT.FOLDED_SECTIONS, NONE, staged),
     opened: useDeviceFold(KEY.SIDEBAR_OPENED_TASKS, KEPT.OPENED_TASKS, NONE, staged),
+    openedManagers: useDeviceFold(KEY.SIDEBAR_OPENED_MANAGERS, KEPT.OPENED_MANAGERS, NONE, staged),
   };
 
   const press = useSteadyDoor((pressed: (folds: FoldChoices) => void) => pressed(choices));
@@ -120,10 +125,10 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
   const managers = choices.managers.value;
   const sections = choices.sections.value;
   const opened = choices.opened.value;
+  const openedManagers = choices.openedManagers.value;
 
   return useMemo(
     (): FoldedGroups => ({
-      agentsFolded: groups.length > 0 || pinned || managers || sections.length > 0,
       folded: (repository) => groups.includes(repository),
       toggle: (repository) =>
         press((all) => all.groups.change((held) => toggled(held, repository))),
@@ -140,9 +145,12 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
         press((all) => all.sections.change((held) => toggled(held, sectionId))),
       taskOpened: (taskId) => opened.includes(taskId),
       toggleTask: (taskId) =>
-        press((all) => all.opened.change((held) => openedTasksToggled(held, taskId))),
+        press((all) => all.opened.change((held) => openedToggled(held, taskId))),
+      managerOpened: (managerId) => openedManagers.includes(managerId),
+      toggleManager: (managerId) =>
+        press((all) => all.openedManagers.change((held) => openedToggled(held, managerId))),
     }),
-    [press, groups, pinned, following, tasks, managers, sections, opened],
+    [press, groups, pinned, following, tasks, managers, sections, opened, openedManagers],
   );
 }
 
