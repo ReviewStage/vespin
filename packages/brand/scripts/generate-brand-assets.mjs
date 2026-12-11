@@ -194,8 +194,7 @@ const iosColor = (hex) => {
   const solid = (hex) => ({ solid: iosColor(hex) });
 
   const icon = {
-    fill: solid(TILES.light.tile),
-    "fill-specializations": [{ appearance: "dark", value: solid(TILES.dark.tile) }],
+    fill: solid(TILES.dark.tile),
     groups: [
       {
         layers: [
@@ -203,8 +202,7 @@ const iosColor = (hex) => {
             "image-name": "mark.svg",
             name: "mark",
             glass: true,
-            fill: solid(TILES.light.ink),
-            "fill-specializations": [{ appearance: "dark", value: solid(TILES.dark.ink) }],
+            fill: solid(TILES.dark.ink),
           },
         ],
         shadow: { kind: "neutral", opacity: 0.5 },
@@ -219,7 +217,7 @@ const iosColor = (hex) => {
 }
 
 {
-  const { tile, ink } = TILES.light;
+  const { tile, ink } = TILES.dark;
   const disc = IOS_ICON.canvas * ICON_MARK;
   const at = (IOS_ICON.canvas - disc) / 2;
   emit(
