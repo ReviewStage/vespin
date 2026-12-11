@@ -68,6 +68,7 @@ export interface DmsShown {
   readonly unread: (agent: ListedAgent) => boolean;
   readonly unreadCount: number;
   readonly folds: AgentListFolds;
+  readonly shown: string | undefined;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
   readonly read: ListRead;
@@ -220,11 +221,12 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       unread,
       unreadCount: drawn.filter(unread).length,
       folds,
+      shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [list, byAgent, rowUnread, folds, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
 }
 
 export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {
