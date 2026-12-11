@@ -727,3 +727,77 @@ test("staged picks fallback without a loaded inbox item renders cleanly without 
   const words = container.querySelector(".ui-channel-message-words");
   expect(words?.textContent).toBe("Ship tonight");
 });
+
+test("SentCard renders mention and picture chips, ask answers, attachments, and middot-free empty fallback", async () => {
+  const base: Omit<SentRow, "id" | "place" | "text"> = {
+    agentId: MANAGER_ID,
+    agentTitle: "Bug Fixer",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-1",
+    threadRoot: null,
+    sentAt: 1_700_000_000_000,
+  };
+
+  const rows: readonly SentRow[] = [
+    {
+      ...base,
+      id: "sent-mention",
+      place: SENT_PLACE.CHAT,
+      text: "Align with [@Message from Product](https://vespin.dev/stage/agent/c1899e62-50ab-4d18-b4e3-a25fdf77f3c1/message/80b8de0c)",
+    },
+    {
+      ...base,
+      id: "sent-pic",
+      place: SENT_PLACE.TRANSCRIPT,
+      text: "[Picture 1] edited on iOS",
+      files: [{ name: "Picture 1", mediaType: "image/png", pictureId: "pic-1" }],
+    },
+    {
+      ...base,
+      id: "sent-ask",
+      place: SENT_PLACE.ITEM,
+      itemId: "item-1",
+      itemTitle: "Approve #14408",
+      text: "",
+      answers: {
+        ask: "00000000-0000-4000-8000-000000000001",
+        reply: INBOX_REPLY.CHOSE,
+        choices: ["Approve"],
+      },
+    },
+    {
+      ...base,
+      id: "sent-file",
+      place: SENT_PLACE.TRANSCRIPT,
+      text: "",
+      files: [{ name: "report.pdf", mediaType: "application/pdf" }],
+    },
+    { ...base, id: "sent-empty", place: SENT_PLACE.CHAT, text: "" },
+  ];
+
+  const { container } = await mountDrafts([], {
+    sentList: () => Promise.resolve({ messages: rows }),
+  });
+
+  await act(async () => {
+    buttonByLabel(container, "Sent").click();
+    await settleQueries();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+
+  const bodies = [...container.querySelectorAll(".ui-channel-message-words")].map(
+    (node) => node.textContent ?? "",
+  );
+
+  expect(bodies[0]).toContain("Message from Product");
+  expect(bodies[0]).not.toContain("https://vespin.dev/stage/agent/");
+  expect(bodies[1]).not.toContain("[Picture 1]");
+  expect(bodies[1]).toContain("Picture 1");
+  expect(bodies[2]).toBe("Approve");
+  expect(bodies[3]).toContain("report.pdf");
+  expect(bodies[3]).not.toContain("Sent with no text");
+  expect(bodies[4]).toBe("Sent with no text");
+});

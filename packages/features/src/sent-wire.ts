@@ -1,5 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { inboxAnswersSchema } from "./inbox-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
@@ -19,6 +20,14 @@ export const sentRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });
 
+export const sentFileSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  mediaType: EffectSchema.String,
+  pictureId: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type SentFile = typeof sentFileSchema.Type;
+
 const sentRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   place: literalsReadingUnknown(Object.values(SENT_PLACE), SENT_PLACE.CHAT),
@@ -32,6 +41,8 @@ const sentRowSchema = EffectSchema.Struct({
   itemTitle: EffectSchema.NullOr(EffectSchema.String),
   chatId: EffectSchema.NullOr(EffectSchema.String),
   threadRoot: EffectSchema.NullOr(EffectSchema.String),
+  answers: EffectSchema.optionalKey(EffectSchema.NullOr(inboxAnswersSchema)),
+  files: EffectSchema.optionalKey(EffectSchema.Array(sentFileSchema)),
 });
 
 export type SentRow = typeof sentRowSchema.Type;
