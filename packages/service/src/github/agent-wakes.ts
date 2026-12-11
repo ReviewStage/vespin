@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { agentBootsOf } from "@repo/database/models/agent-boot-store";
+import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -12,6 +13,7 @@ import {
   listAgentsOnPullRequest,
   type OwnedAgent,
 } from "@repo/database/models/agent-store";
+import { cancelAgentWakeup, cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
 import { linkedGitHubUserIds } from "@repo/database/models/github-token-store";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -41,8 +43,10 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
 import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { readDelivery } from "../triggers/trigger-source.js";
 import type { GitHubApp } from "./github-app.js";
+import { pullRequestAutoMergeArmed } from "./pull-request-merging.js";
 import {
   type GitHubReviewLineComment,
   HEAD_CHECK_KIND,
@@ -114,6 +118,27 @@ const PREFERENCE_OF_WAKE = {
 } as const satisfies Record<AgentWakeKind, GitHubWake>;
 
 const ENDED_WAKES: ReadonlySet<AgentWakeKind> = new Set([AGENT_WAKE.MERGED, AGENT_WAKE.CLOSED]);
+
+const CHECK_WAKES: ReadonlySet<AgentWakeKind> = new Set([
+  AGENT_WAKE.CHECKS_COMPLETED,
+  AGENT_WAKE.CHECK_FAILED,
+]);
+
+const CI_WAKEUP_TERM =
+  /\b(?:ci|github\s+actions?|check\s+runs?|status\s+checks?|workflow\s+runs?)\b/iu;
+
+const CHECKS_NOUN = /\bchecks\b/iu;
+
+const CHECKS_CONTEXT =
+  /\b(?:pr|pull\s+requests?|github|gh|branch|commit|head|pass(?:ed|ing)?|fail(?:ed|ing)?|green|red|finish(?:ed|ing)?|complet(?:ed|ing)?|pending|running|status|results?|read|wait(?:ing)?|watch(?:ing)?)\b|#\d+/iu;
+
+const NON_CI_CHECKS = /\bhealth\s+checks?\b/iu;
+
+export function isCiCheckWakeupPrompt(prompt: string): boolean {
+  if (CI_WAKEUP_TERM.test(prompt)) return true;
+
+  return CHECKS_NOUN.test(prompt) && CHECKS_CONTEXT.test(prompt) && !NON_CI_CHECKS.test(prompt);
+}
 
 const OPEN_STATE = "open";
 
@@ -966,6 +991,83 @@ function agentsOf(wake: AgentWake) {
   return listAgentsOnPullRequest(wake.repository, wake.pullRequest, 1, unarchived);
 }
 
+function pullRequestNumberOf(
+  wake: AgentWake,
+  told: OwnedAgent,
+): Effect.Effect<number | undefined, never, DatabaseServices> {
+  if (wake.pullRequest !== undefined) return Effect.succeed(wake.pullRequest);
+
+  return readAgentPullRequests(told.userId, told.agent.id).pipe(
+    Effect.map((rows) => {
+      const repo = told.on.repository.toLowerCase();
+
+      const matched =
+        rows.find(
+          (row) =>
+            row.repository.toLowerCase() === repo &&
+            (wake.sha !== undefined
+              ? row.pullRequest.headSha === wake.sha
+              : row.headBranch === told.on.branch),
+        ) ?? rows.find((row) => row.repository.toLowerCase() === repo);
+
+      return matched?.pullRequest.number;
+    }),
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+}
+
+function autoMergeArmedFor(
+  wake: AgentWake,
+  told: OwnedAgent | undefined,
+): Effect.Effect<boolean, never, WakeServices> {
+  if (told === undefined || !hasRepository(told.agent)) return Effect.succeed(false);
+  const { agent, userId, on } = told;
+  const { repository } = on;
+
+  return Effect.gen(function* () {
+    const number = yield* pullRequestNumberOf(wake, told);
+
+    if (number === undefined) return false;
+    const { bearer } = yield* agentPullRequestReach(userId, agent, repository);
+
+    return yield* pullRequestAutoMergeArmed(bearer, repository, number);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning("github webhook: a pull request's auto-merge state could not be read", {
+          failure: failure._tag,
+        }),
+        false,
+      ),
+    ),
+  );
+}
+
+function cancelPendingWakeups(
+  wake: AgentWake,
+  targets: readonly OwnedAgent[],
+): Effect.Effect<void, never, DatabaseServices> {
+  if (targets.length === 0) return Effect.void;
+  const cancelAll = ENDED_WAKES.has(wake.kind);
+
+  return Effect.forEach(
+    targets,
+    ({ agent }) =>
+      (cancelAll
+        ? cancelAgentWakeup(agent.id)
+        : Effect.asVoid(cancelAgentWakeupMatching(agent.id, isCiCheckWakeupPrompt))
+      ).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning("github webhook: a pending wakeup could not be canceled", {
+            failure: failure._tag,
+          }),
+        ),
+      ),
+    { discard: true },
+  );
+}
+
 export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(function* (
   sessionsFor: SessionsForAccount,
   wake: AgentWake,
@@ -978,6 +1080,8 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
   const told = yield* Effect.gen(function* () {
     const agents = yield* agentsOf(wake);
+
+    if (ENDED_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, agents);
     const turns = yield* latestTurnsOfReached(agents.map(({ agent }) => agent.conversationId));
     const boots = yield* agentBootsOf(agents.map(({ agent }) => agent.id));
 
@@ -1003,6 +1107,12 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
     const checks = yield* checksOfWake(wake, woken[0]);
 
     if (checksCompleted && Option.isNone(checks)) return [];
+
+    if (CHECK_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, woken);
+
+    if (checksCompleted && Option.isSome(checks) && !checks.value.failing) {
+      if (yield* autoMergeArmedFor(wake, woken[0])) return [];
+    }
 
     const clientKey =
       checksCompleted && Option.isSome(checks)
