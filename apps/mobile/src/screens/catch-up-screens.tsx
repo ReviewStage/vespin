@@ -359,6 +359,7 @@ export function CatchUpScreen() {
             title={CATCH_UP_WORDS.CAUGHT_UP}
             description={catchUpTally(deck)}
             symbol={GLYPH.CHECK}
+            shown={deck.front === undefined}
           />
         }
         acts={acts}

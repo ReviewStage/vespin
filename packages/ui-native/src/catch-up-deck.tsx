@@ -58,15 +58,21 @@ export function CatchUpEnd({
   title,
   description,
   symbol,
+  shown,
 }: {
   readonly title: string;
   readonly description: string;
   readonly symbol: Glyph;
+  readonly shown: boolean;
 }) {
   const colors = useColors();
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <View
+      style={StyleSheet.absoluteFill}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+    >
       <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
         <EmptyState title={title} description={description} symbol={symbol} />
       </Host>
