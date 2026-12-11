@@ -127,6 +127,25 @@ export function chatSlackAuthor(
   return { name: message.authorName, picture: message.slackAuthorPicture };
 }
 
+export function chatPersonSender(
+  message: Pick<ManagerChatLiveMessage, "authorUserId" | "authorName" | "slackAuthorPicture">,
+  directory: Pick<Directory, "members" | "former">,
+  readerId: string | undefined,
+): Actor {
+  const slackAuthor = chatSlackAuthor(message);
+
+  if (slackAuthor !== undefined) return slackPersonActor(slackAuthor);
+
+  return message.authorUserId === null
+    ? { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: message.authorName }
+    : personActor(
+        { userId: message.authorUserId, name: message.authorName },
+        directory.members,
+        readerId,
+        directory.former,
+      );
+}
+
 export function usePerson(
   ref: { readonly userId: string; readonly name: string } | undefined,
   slackAuthor?: InboxSlackAuthor | undefined,
