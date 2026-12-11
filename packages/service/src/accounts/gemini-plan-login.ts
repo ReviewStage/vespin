@@ -149,8 +149,9 @@ const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, imag
     const commandId = yield* Effect.option(loginStarted(sandboxName, image));
 
     if (Option.isNone(commandId)) {
-      yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
-      yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
+      const settled = yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
+
+      if (settled) yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
       yield* sandboxDeleted(sandboxName);
 
       return;
