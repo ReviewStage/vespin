@@ -643,6 +643,7 @@ const answeringAll = (
       deviceId: DEVICE_ID,
       client,
       socket,
+      seeds: folder,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -802,6 +803,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       deviceId: DEVICE_ID,
       client,
       socket,
+      seeds: folder,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -1099,6 +1101,26 @@ describe("composeSandboxRequests", () => {
         `GET ${MACHINES}/${SANDBOX}`,
       ]);
       expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.STOPPED);
+    }),
+  );
+
+  it.effect("answers a create from a seed this Mac does not hold as missing, making no VM", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, FakeMachineState>();
+
+      const { outcome } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
+        image: DIGEST,
+        vcpus: 4,
+        memoryMib: 8192,
+        user: "agent",
+        homeFolders: [],
+        tags: {},
+        branchable: false,
+        seed: { base: "ws-acme-g3.qcow2", mountPath: "/seed" },
+      });
+
+      expect(outcome).toEqual({ outcome: SANDBOX_OUTCOME.MISSING });
+      expect(machines.size).toBe(0);
     }),
   );
 
