@@ -1,4 +1,4 @@
-import { fileMarker, writtenMarkers } from "@repo/features/file-marker";
+import { fileMarker } from "@repo/features/file-marker";
 import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
@@ -11,6 +11,7 @@ import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cachedPicture } from "./cached-media.js";
+import { chipMoves, NO_CHIPS_SEEN } from "./picture-chips.js";
 import type { AttachedPictures } from "./use-attached-pictures.js";
 import type { MentionPills } from "./use-mention-offer.js";
 
@@ -92,47 +93,37 @@ export interface PillFieldHeld {
 export function usePillField(
   words: string,
   onWords: (words: string) => void,
-  pictures: Pick<AttachedPictures, "attached" | "detach">,
+  pictures: Pick<AttachedPictures, "attached" | "detach"> &
+    Partial<Pick<AttachedPictures, "pending">>,
 ): PillFieldHeld {
   const field = useRef<PillFieldHandle>(null);
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
   const [focused, setFocused] = useState(false);
+  const { attached, pending, detach } = pictures;
 
   const held = useMemo(
-    () => new Set(pictures.attached.map((each) => each.name)),
-    [pictures.attached],
+    () => new Set([...attached, ...(pending ?? [])].map((each) => each.name)),
+    [attached, pending],
   );
 
-  const placing = useRef(new Set<string>());
-  const written = useRef(new Set<string>());
-  const { attached, detach } = pictures;
+  const seen = useRef(NO_CHIPS_SEEN);
   const thumbnails = useHeldPictureFiles(attached);
   const view = usePicturesView();
 
   useEffect(() => {
-    const inWords = new Set(writtenMarkers(words).map((marker) => marker.name));
+    const moves = chipMoves(words, { attached, pending }, seen.current);
+    seen.current = moves.seen;
 
-    for (const { id, name } of attached) {
-      if (written.current.has(name) && !inWords.has(name)) detach(id);
-    }
+    for (const id of moves.detach) detach(id);
 
-    const unplaced = [...held].filter(
-      (name) => !inWords.has(name) && !placing.current.has(name) && !written.current.has(name),
-    );
+    if (moves.words !== undefined) return onWords(moves.words);
 
-    written.current = new Set([...inWords].filter((name) => held.has(name)));
-    placing.current = new Set(
-      [...placing.current, ...unplaced].filter(
-        (name) => held.has(name) && !written.current.has(name),
-      ),
-    );
+    if (moves.place.length === 0) return;
 
-    if (unplaced.length === 0) return;
-
-    if (field.current !== null) return field.current.place(unplaced.map(filePill));
-    const markers = unplaced.map(fileMarker).join(" ");
+    if (field.current !== null) return field.current.place(moves.place.map(filePill));
+    const markers = moves.place.map(fileMarker).join(" ");
     onWords(words.trim() === "" ? `${markers} ` : `${words.trimEnd()} ${markers} `);
-  }, [words, onWords, held, attached, detach]);
+  }, [words, onWords, attached, pending, detach]);
 
   return {
     pills: {
