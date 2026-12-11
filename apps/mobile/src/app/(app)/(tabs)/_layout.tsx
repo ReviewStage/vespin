@@ -22,6 +22,7 @@ import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js"
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
+import { useOpenKeptShare } from "../../../share-sheet.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { SPLIT_TAB } from "../../../split-route.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
@@ -55,6 +56,7 @@ function TabsKept() {
   useAppReadyFallback(useChiefOpeningOwed(segments));
   useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
   useKeepStandingTab();
+  useOpenKeptShare();
 
   return null;
 }

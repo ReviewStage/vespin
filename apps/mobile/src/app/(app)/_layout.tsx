@@ -35,7 +35,7 @@ import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
-import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
+import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
@@ -129,7 +129,7 @@ function RootKept({
   useNoticeForAccount();
   useOfflineNotice();
   useRefusedStartsKept();
-  useShareSheet(updateNeeded);
+  useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
 
   return null;
