@@ -40,10 +40,12 @@ appId: dev.vespin.ios
     visible: ".*Add a case for negative amounts too\\..*"
     timeout: 10000
 - assertVisible: ".*List the half-cent boundary cases you tested\\..*"
-- scrollUntilVisible:
-    element: "Fix ledger rounding, Sent"
-    direction: UP
-    timeout: 10000
+- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Fix ledger rounding, Sent"
+      DIRECTION: UP
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: suggestion-then-message
