@@ -57,6 +57,7 @@ import {
   smolvmFileWrite,
   smolvmMachine,
   smolvmNameTaken,
+  smolvmRefused,
   smolvmStart,
   smolvmStop,
 } from "./node/smolvm-client.js";
@@ -401,7 +402,13 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
 
           const sent = Effect.fnUntraced(function* (write: StdinFrame) {
             stdin.unsettled = write;
-            const now = yield* frame(write.seq, write.data);
+
+            const now = yield* Effect.tapError(frame(write.seq, write.data), (failure) =>
+              Effect.sync(() => {
+                if (smolvmRefused(failure)) stdin.unsettled = undefined;
+              }),
+            );
+
             stdin.applied = now;
 
             if (now < write.seq) return yield* new VmStepFailed({ reason: REASON.STDIN_UNAPPLIED });

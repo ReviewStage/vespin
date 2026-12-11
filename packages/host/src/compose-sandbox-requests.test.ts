@@ -125,6 +125,7 @@ interface FakeSmolvmOptions {
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
   readonly stdinReplyLostAt?: number;
+  readonly stdinUntaken?: string;
   readonly readsFailed?: number;
 }
 
@@ -172,6 +173,7 @@ const sessionAnswer = (
   rest: readonly string[],
   query: URLSearchParams,
   body: string,
+  untaken?: string,
 ): readonly [number, FakeSmolvmAnswer] => {
   const [execId, sub] = rest;
 
@@ -193,6 +195,13 @@ const sessionAnswer = (
 
   if (sub === "stdin") {
     const frame = decodeFrameText(body);
+
+    if (Buffer.from(frame.data, "base64").toString("utf8") === untaken) {
+      return [
+        503,
+        { error: "the command did not take its input within 30 s", code: "UNAVAILABLE" },
+      ];
+    }
 
     if (frame.seq > session.stdinApplied + 1) {
       return [409, { error: "a stdin frame is missing before this one", code: "CONFLICT" }];
@@ -357,6 +366,7 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
             rest,
             url.searchParams,
             JSON.stringify(body),
+            options.stdinUntaken,
           );
 
           const framed = rest[1] === "stdin" ? decodeFrameText(JSON.stringify(body)).seq : 0;
@@ -1278,6 +1288,41 @@ describe("composeSandboxRequests", () => {
       expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
       expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n1\n");
     }),
+  );
+
+  it.effect(
+    "sends the next write in place of one smolvm refused, never the refused one again",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        const write = (writeId: string, line: string) => ({
+          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+          args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+        });
+
+        const { outcomes } = yield* answeringAll(
+          vm,
+          [
+            {
+              kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+              args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+            },
+            write(WRITE_ID, "{}\n"),
+            write(NEXT_WRITE_ID, "untaken\n"),
+            write(LAST_WRITE_ID, "1\n"),
+          ],
+          "running",
+          { stdinUntaken: "untaken\n" },
+        );
+
+        expect(outcomes[2]).toEqual({
+          outcome: SANDBOX_OUTCOME.FAILED,
+          reason: expect.any(String),
+        });
+        expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
+        expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n1\n");
+      }),
   );
 
   it.effect("answers a detached command's exit code, then the tail of its stderr alone", () =>

@@ -229,6 +229,9 @@ const called = (socket: string, call: SmolvmCall) => {
 export const smolvmNameTaken = (failure: SmolvmFailure): boolean =>
   Predicate.isTagged(failure, "SmolvmRefused") && failure.status === HTTP.CONFLICT;
 
+export const smolvmRefused = (failure: SmolvmFailure): boolean =>
+  Predicate.isTagged(failure, "SmolvmRefused");
+
 const refusedBy = (answer: SmolvmAnswer) =>
   new SmolvmRefused({
     status: answer.status,
