@@ -5,7 +5,6 @@ import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
-import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -56,7 +55,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     request,
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
-    republishTurns: republishQueuedTurns,
     keepSandboxesUp: keepRunningSandboxesUp,
     releaseHeldPushes,
     refreshLiveActivities: (_now, late) => refreshLiveActivities(late),

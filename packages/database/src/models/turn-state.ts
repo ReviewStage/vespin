@@ -448,14 +448,9 @@ const AwaitingRunnerSchema = Schema.Struct({
   turnId: Schema.String,
 });
 
-const QueuedAwaitingSchema = Schema.Struct({
-  ...AwaitingRunnerSchema.fields,
-  leaseUntil: Schema.Date,
-});
-
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
-  Result: QueuedAwaitingSchema,
+  Result: AwaitingRunnerSchema,
   execute: ({ before, at, limit }) =>
     Database.use((db) =>
       db
@@ -463,7 +458,6 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
-          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -1211,7 +1205,7 @@ export function turnStatusOf(
   );
 }
 
-export type AwaitingRunner = typeof QueuedAwaitingSchema.Type;
+export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
 
 export function turnsAwaitingRunner(
   before: Date,
