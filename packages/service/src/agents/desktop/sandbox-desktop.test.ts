@@ -95,4 +95,14 @@ describe("sandbox desktop", () => {
       ]);
     }),
   );
+
+  it.effect("says a failed window listing as a sentence", () =>
+    Effect.gen(function* () {
+      const { desktop } = desktopAnswering({ exitCode: 1, stdout: "", stderr: "" });
+
+      const failure = yield* Effect.flip(desktop.listWindows(SESSION));
+
+      expect(failure.message).toBe("the desktop could not list its windows");
+    }),
+  );
 });

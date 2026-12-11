@@ -97,6 +97,7 @@ import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
 import { MENU_EXAMPLE } from "./examples/menu";
 import { MENU_SECTIONS_EXAMPLE } from "./examples/menu-sections";
+import { MESSAGE_QUOTES_EXAMPLE } from "./examples/message-quotes";
 import { MESSAGES_EXAMPLE } from "./examples/messages";
 import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
@@ -369,6 +370,7 @@ export const EXAMPLES: readonly Example[] = [
   NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
+  MESSAGE_QUOTES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
   VOICE_CALLS_EXAMPLE,

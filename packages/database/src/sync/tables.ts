@@ -28,6 +28,7 @@ import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxItemRead } from "../schemas/inbox-item-read.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { inboxRank, inboxRanking } from "../schemas/inbox-ranking.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
@@ -173,7 +174,12 @@ export const agentSync = defineSyncTable(agentTable, {
       ],
     },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
+  ignore: [
+    agentTable.lastStep,
+    agentTable.publishedRead,
+    agentTable.instructions,
+    agentTable.managerTemplate,
+  ],
   log: LOG.EVERY,
 });
 
@@ -471,6 +477,23 @@ export const laterItemSync = defineSyncTable(laterItem, {
   ],
   log: LOG.EVERY,
   logKey: [laterItem.id, laterItem.messageId],
+});
+
+export const inboxRankingSync = defineSyncTable(inboxRanking, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
+  ],
+  log: LOG.EVERY,
+});
+
+const inboxRankSync = defineSyncTable(inboxRank, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRank.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRank.userId },
+  ],
+  log: LOG.EVERY,
+  logKey: [inboxRank.rankingId, inboxRank.itemId],
 });
 
 export const machineCommandSync = defineSyncTable(machineCommand, {
@@ -897,6 +920,8 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentReadSync,
   threadReadSync,
   laterItemSync,
+  inboxRankingSync,
+  inboxRankSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,

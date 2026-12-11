@@ -63,6 +63,7 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -134,7 +135,7 @@ export function askWords(words: string): string {
     "for a go-ahead on one step, two short options such as Approve and Request changes), " +
     "do (a to-do only they can do by hand, such as changing a GitHub setting, adding a secret, or testing what you could not; " +
     "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
-    "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean, each by its label and required where it must be filled, " +
+    "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean with the answer you recommend, Yes or No, each by its label and required where it must be filled, " +
     "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
     "a boolean only a question answered yes or no, never one naming its own alternatives, such as owner, president, or CEO, " +
     "which is a select whose options are those alternatives, and a select's options say what each answer does, such as Count it and Set it aside, rather than Yes and No, " +
@@ -344,7 +345,7 @@ export const INBOX_REFUSAL = {
     `body is Markdown of at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters; title is one line of at most ${INBOX_BOUNDS.MAX_TITLE_CHARS}; ` +
     `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with at most ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
     `or answer with one to ${INBOX_BOUNDS.MAX_FIELDS} fields or none, each {type, label, required} with type text, number, select, or boolean, ` +
-    `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, and no other type taking options or recommended; ` +
+    `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, a boolean perhaps recommending Yes or No, and no other type taking options or recommended; ` +
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
   NO_TITLE:
     "Not posted: you have no thread under that key, and the first post under a key names its title.",
@@ -1187,6 +1188,15 @@ function postReady(
         workspaceId: agent.organizationId,
       }),
     );
+
+    const waitsOn = item.waitsOn?.userId;
+
+    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
+      yield* afterResponse(
+        "a member's Inbox re-rank",
+        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
+      );
+    }
 
     yield* Effect.forEach(
       replaced,

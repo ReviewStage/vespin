@@ -27,6 +27,7 @@ import {
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -453,6 +454,28 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Call `chat_send` once per line, in this order. Send each with no ask, the last followed on its own lines by the three jobs",
           ),
           "with the Inbox off, which refuses an ask, the kickoff writes its jobs out rather than asking",
+        );
+
+        const templated = yield* startManager(
+          agentSessions,
+          owner,
+          {
+            ...request,
+            idempotencyKey: randomUUID(),
+            name: MANAGER_TEMPLATE_DRAFT.backend.name,
+            instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
+          },
+          MANAGER_MAKER.MEMBER,
+        ).pipe(Effect.provide(services));
+
+        const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
+        assert.equal(templatedAgent.managerTemplate, "backend");
+        assert.equal(templatedAgent.instructions, null);
+        assert.ok(
+          String(
+            opened.find((each) => each.conversationId === templatedAgent.conversationId)?.message,
+          ).includes("Keep each job within what your instructions have you own."),
+          "an untouched template Manager stores its template key and still kicks off with instructed scope",
         );
       }),
   );

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { signAsync } from "@electron/osx-sign";
+import { resolveAppFlavor } from "./app-flavor.mjs";
 import { machOAboveMinimum } from "./mach-o-minimum.mjs";
 import {
   BUNDLED_HOST_ENTITLEMENTS,
@@ -99,7 +100,7 @@ function staple(artifactPath) {
   });
 }
 
-export function electronBuilderSignOptions(configuration, teamIds) {
+export function electronBuilderSignOptions(configuration, { appId, teamIds }) {
   const appPath = path.resolve(configuration.app);
   const contents = path.join(appPath, "Contents");
 
@@ -120,7 +121,9 @@ export function electronBuilderSignOptions(configuration, teamIds) {
     BUNDLED_HOST.smolvm.data.includes(path.extname(filePath));
 
   const appRequirements =
-    teamIds === undefined ? {} : { requirements: `=${macAppDesignatedRequirement(teamIds)}` };
+    teamIds === undefined
+      ? {}
+      : { requirements: `=${macAppDesignatedRequirement({ appId, teamIds })}` };
 
   return {
     ...configuration,
@@ -156,8 +159,9 @@ function assertDesignatedRequirement(appPath, teamIds) {
   }
 }
 
-export async function signElectronBuilderApp(configuration, teamIds) {
-  const options = electronBuilderSignOptions(configuration, teamIds);
+export async function signElectronBuilderApp(configuration, signing) {
+  const options = electronBuilderSignOptions(configuration, signing);
+  const { teamIds } = signing;
 
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -215,11 +219,12 @@ function shouldNotarize() {
 export async function notarizeElectronBuilderApp(context) {
   if (!shouldNotarize()) return;
   const credentials = resolveNotaryCredentials(process.env);
-  const appPath = path.join(context.appOutDir, "Vespin.app");
+  const appBundle = `${context.packager.appInfo.productFilename}.app`;
+  const appPath = path.join(context.appOutDir, appBundle);
   const submissionDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "builder-notary-"));
 
   try {
-    const submissionPath = path.join(submissionDirectory, "Vespin.app.zip");
+    const submissionPath = path.join(submissionDirectory, `${appBundle}.zip`);
     execFileSync("ditto", ["-c", "-k", "--keepParent", appPath, submissionPath], {
       stdio: "inherit",
     });
@@ -277,9 +282,10 @@ export async function finalizeElectronBuilderArtifacts(buildResult) {
     fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   );
 
+  const flavor = resolveAppFlavor(process.env);
   const outputDirectory = buildResult.outDir;
-  const dmgPath = path.join(outputDirectory, releaseDmgFileName(version));
-  const zipPath = path.join(outputDirectory, releaseZipFileName(version));
+  const dmgPath = path.join(outputDirectory, releaseDmgFileName(version, flavor.artifactName));
+  const zipPath = path.join(outputDirectory, releaseZipFileName(version, flavor.artifactName));
 
   if (!fs.existsSync(dmgPath)) throw new Error(`electron-builder did not write ${dmgPath}`);
 
@@ -293,9 +299,13 @@ export async function finalizeElectronBuilderArtifacts(buildResult) {
     await staple(dmgPath);
   }
 
+  artifacts.push(writeSha256(dmgPath), writeSha256(zipPath));
+
+  if (!flavor.updates) return artifacts;
+
   const latestDmgPath = path.join(outputDirectory, RELEASE_LATEST_DMG_FILE_NAME);
   fs.copyFileSync(dmgPath, latestDmgPath);
-  artifacts.push(latestDmgPath, writeSha256(dmgPath), writeSha256(zipPath));
+  artifacts.push(latestDmgPath);
 
   return artifacts;
 }

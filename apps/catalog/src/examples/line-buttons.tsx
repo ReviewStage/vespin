@@ -5,6 +5,7 @@ import {
   LineButton,
   LineRow,
   LineSummary,
+  MoreRepliesRow,
   Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -94,6 +95,14 @@ function LineButtons(): React.JSX.Element {
             <span className="catalog-band-words">src/invites/send.ts · lines 3–4</span>
           </LineButton>
           <Text className="catalog-band-body">Should this retry on a 429 as well?</Text>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="line-buttons-replies" title="Replies, a thread's folded replies">
+        <div className="catalog-transcript">
+          <Stack>
+            <MoreRepliesRow words="42 more replies" busyLabel="Reading…" onOpen={pressed} />
+            <MoreRepliesRow words="42 more replies" busyLabel="Reading…" busy onOpen={pressed} />
+          </Stack>
         </div>
       </CatalogSection>
     </>

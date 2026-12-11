@@ -101,6 +101,7 @@ import {
   type MemoryForgetParams,
   type MemorySaveAnswerView,
   type MemorySaveParams,
+  type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
   type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
@@ -117,6 +118,8 @@ import {
   type ReplyButtonParams,
   type ReplyButtonPressAnswerView,
   type ReplyButtonPressParams,
+  type SentListAnswerView,
+  type SentListParams,
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
@@ -125,7 +128,6 @@ import {
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
-  type SlackManagerAppParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -276,6 +278,7 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
+import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
 import {
@@ -293,7 +296,6 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -983,6 +985,18 @@ export class HostedAgentClient {
     });
   }
 
+  listSent(
+    params: SentListParams,
+  ): Effect.Effect<SentListAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(sentRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.sent.list, {
+      [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
   createSlackManagerApp(
     params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
@@ -994,13 +1008,15 @@ export class HostedAgentClient {
   }
 
   slackManagerAppInstallUrl(
-    params: SlackManagerAppParams,
+    params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   list(
@@ -1231,6 +1247,13 @@ export class HostedAgentClient {
     messageId: string,
   ): Effect.Effect<ManagerChatVersionsAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
+  }
+
+  messagePreview(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<MessagePreviewAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.preview, { id: agentId, message: messageId });
   }
 
   chatEdit(

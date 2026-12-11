@@ -47,23 +47,40 @@ import {
   inboxReadStateSchema,
   inboxTakenBackSchema,
   SETUP_CARD,
+  setupSettleRefusal,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { SOUND_WHEN } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { EXPERIMENT, SOUND_WHEN } from "@repo/settings";
+import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
+import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
+import { authApp } from "../auth/auth-app.js";
+import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import { answeredAsMember } from "../inbox/member-answer.js";
 import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import type { WebServices } from "../runtime.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -95,6 +112,7 @@ import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integr
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
 
@@ -776,6 +794,49 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  it.effect("linking GitHub to the account settles its open GitHub setup card", () =>
+    Effect.gen(function* () {
+      const { owner, post, read, run } = yield* openInbox();
+
+      const asked = yield* post({
+        ...CONNECT_GMAIL,
+        key: "connect-github",
+        ask: { ...CONNECT_GMAIL.ask, key: "github", title: "Connect GitHub" },
+      });
+
+      assert.ok(Result.isSuccess(asked));
+
+      const linkGitHub = async () => {
+        await authDatabaseHooks.account.create.after({ userId: owner, providerId: "github" });
+
+        return new Response(null);
+      };
+
+      const noWorkspaces = {
+        createOrganization: () => Effect.fail(new Cause.UnknownError("no workspace is made here")),
+      };
+
+      const services = yield* run(Effect.context<WebServices>());
+
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        authApp(linkGitHub, noWorkspaces).pipe(
+          HttpRouter.provideRequest(Layer.succeedContext(services)),
+        ),
+        { disableLogger: true },
+      );
+
+      yield* Effect.promise(() =>
+        handler(new Request("https://app.test/api/auth/link-social", { method: "POST" })),
+      );
+      yield* Effect.promise(() => dispose());
+
+      assert.equal(
+        (yield* read()).items.find((each) => each.id === asked.success.id)?.status,
+        INBOX_STATUS.ANSWERED,
+      );
+    }),
+  );
+
   it.effect(
     "a connect settles the open setup card for that provider only as the member it waits on, and its agent hears it connected",
     () =>
@@ -799,6 +860,45 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.ok(
           (yield* transcript()).lines.some((line) => line?.includes(": connected: gmail.")),
         );
+      }),
+  );
+
+  it.effect(
+    "a setup card's answer stands, sent again or not, where the agent cannot be woken from that route",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, read, run } = yield* openInbox();
+        const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
+        assert.ok(Result.isSuccess(asked));
+        const itemId = asked.success.id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const services = yield* run(Effect.context<WebServices>());
+
+        const answer = {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          refusalOf: setupSettleRefusal,
+        };
+
+        const sent = Effect.provideContext(
+          answeredAsMember(storeWriter({ tools: CODER_TOOL_SET }), owner, itemId, answer).pipe(
+            Effect.ignore,
+          ),
+          Context.omit(NativeAgentSessions)(services),
+        );
+
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === itemId)?.status,
+        );
+
+        yield* sent;
+        const once = yield* status;
+        yield* sent;
+
+        assert.deepEqual([once, yield* status], [INBOX_STATUS.ANSWERED, INBOX_STATUS.ANSWERED]);
       }),
   );
 
@@ -1401,6 +1501,24 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       taken: false,
     },
     {
+      outcome: "their Change turns their own experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.TURN_CHANGES],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns the workspace's experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.REPLY_BUTTONS],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change sets the default effort new agents start on",
+      key: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
+      to: "low",
+      taken: false,
+    },
+    {
       outcome:
         "a Change whose write fails reopens the card, and the Manager never hears it changed",
       key: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
@@ -1419,7 +1537,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       if (row.taken) {
         const other = yield* openWorkspace(owner);
-        yield* db.update(organization).set({ slug: row.to }).where(eq(organization.id, other));
+        yield* db
+          .update(organization)
+          .set({ slug: String(row.to) })
+          .where(eq(organization.id, other));
       }
 
       const items = yield* db
@@ -1449,6 +1570,28 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ? { pressed: false, value: before, open: true, heard: false }
           : { pressed: true, value: row.to, open: false, heard: true },
       );
+    }),
+  );
+
+  it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+
+      yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES });
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+
+      assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
+        page: "environment",
+        anchor: "environment-variables",
+        workspaceId: manager.organizationId,
+      });
     }),
   );
 

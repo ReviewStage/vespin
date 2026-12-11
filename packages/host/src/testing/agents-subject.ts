@@ -777,6 +777,12 @@ function fakeService() {
 
         return { versions: [] };
       }),
+    messagePreview: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`messagePreview:${agentId}:${messageId}`);
+
+        return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+      }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
         asked.push(`chatThreadDelete:${agentId}:${messageId}`);
@@ -1060,6 +1066,7 @@ function fakeService() {
     saveSlackConfigToken: () => Effect.succeed({ saved: true }),
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
+    listSent: () => Effect.succeed({ messages: [] }),
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
@@ -1600,6 +1607,7 @@ function olderAnswer(page: OlderPage) {
 const NO_PULL_REQUESTS: PullRequestClient = {
   pullRequest: () => Effect.succeed(UNANSWERED_CALL),
   changes: () => Effect.succeed(UNANSWERED_CALL),
+  editHistory: () => Effect.succeed(UNANSWERED_CALL),
   overviewPullRequest: () => Effect.succeed(UNANSWERED_CALL),
   overviewChecks: () => Effect.succeed(UNANSWERED_CALL),
   overviewConversation: () => Effect.succeed(UNANSWERED_CALL),

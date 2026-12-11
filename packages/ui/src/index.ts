@@ -270,7 +270,7 @@ export * from "./components/message/channel-message.js";
 
 export * from "./components/message/chat-bubble.js";
 
-export type { EditHistory } from "./components/message/edit-history.js";
+export { EditedMark, type EditHistory } from "./components/message/edit-history.js";
 
 export * from "./components/message/message.js";
 
@@ -282,7 +282,11 @@ export * from "./components/message/message-line.js";
 
 export * from "./components/message/message-not-sent.js";
 
+export * from "./components/message/more-replies-row.js";
+
 export * from "./components/message/reminder-mark.js";
+
+export * from "./components/message-quote/message-quote-card.js";
 
 export * from "./components/meta-reason/meta-reason.js";
 
@@ -439,6 +443,8 @@ export * from "./components/setup-card/setup-card.js";
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
+
+export * from "./components/show-more-row/words-fold.js";
 
 export * from "./components/side-split/side-split.js";
 

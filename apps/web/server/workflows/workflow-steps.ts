@@ -1,4 +1,6 @@
+import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
+import type { SeedBuilder, SeedRound } from "@repo/service/agents/host-workspace-seed";
 import type { DriveBuilder, DriveRound } from "@repo/service/agents/workspace-drive-build";
 
 export interface WorkflowSteps {
@@ -14,6 +16,10 @@ export interface WorkflowSteps {
   ) => Promise<AgentCopy | null>;
   readonly agentCopyPolled: (copy: AgentCopy) => Promise<AgentCopy>;
   readonly agentCopyEnded: (copy: AgentCopy) => Promise<void>;
+  readonly seedBuildOpened: (key: HostWorkspaceSeedKey) => Promise<SeedBuilder | null>;
+  readonly seedRoundStarted: (builder: SeedBuilder) => Promise<SeedRound | null>;
+  readonly seedRoundPolled: (builder: SeedBuilder, round: SeedRound) => Promise<SeedRound>;
+  readonly seedBuildClosed: (builder: SeedBuilder, round: SeedRound | null) => Promise<void>;
 }
 
 declare global {

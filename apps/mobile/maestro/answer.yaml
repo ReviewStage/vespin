@@ -118,14 +118,20 @@ env:
 - repeat:
     times: 3
     while:
-      notVisible: "Email the sender when an invite is accepted, Optional"
+      notVisible: "No"
     commands:
       - swipe:
           from:
             text: "Every member.*|Admins"
           direction: UP
-- tapOn: "Email the sender when an invite is accepted, Optional"
-- assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
+- assertVisible: "Email the sender when an invite is accepted.*"
+- assertVisible:
+    text: "Yes"
+    selected: false
+- tapOn: "Yes"
+- assertVisible:
+    text: "Yes"
+    selected: true
 - swipe:
     from:
       text: "Every member.*|Admins"

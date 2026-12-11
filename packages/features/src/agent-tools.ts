@@ -86,6 +86,8 @@ export const AGENT_TOOL = {
   REACT_TO_AGENT: "react_to_agent",
   EDIT_CHAT: "chat_edit",
   CREATE_MANAGER: "create_manager",
+  LIST_OPEN_ASKS: "list_open_asks",
+  RANK_INBOX: "rank_inbox",
   SETTINGS: "settings",
   SLEEP: "sleep",
 } as const;

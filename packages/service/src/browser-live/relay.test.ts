@@ -41,6 +41,8 @@ const ASK = {
 
 const CONVERSATION = "conversation-agent";
 
+const LET_GO = "Input.letGo";
+
 function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrowserTab {
   return {
     tab: {
@@ -194,6 +196,7 @@ function world(
 
         return true;
       }),
+    letGo: (cdp, sessionId) => Effect.ignore(cdp.send({ method: LET_GO, sessionId })),
     counted: (_userId, _agentId, tool) => Effect.sync(() => void counted.push(tool)),
     holdSandbox: () => Effect.void,
     releaseSandbox: () => Effect.void,
@@ -348,5 +351,37 @@ it.effect(
       yield* Fiber.join(mine.fiber);
       yield* Fiber.join(theirs);
       assert.deepEqual(store.handedBack, [MEMBER], "the socket that moved it on hands it back");
+    }),
+);
+
+it.effect(
+  "a member's hand-back lets go of what they held after the input they sent, and later input never reaches the page",
+  () =>
+    Effect.gen(function* () {
+      const { peer, browser, commands } = yield* liveBrowser();
+      const panel = yield* scriptedViewer;
+      const store = world(browser);
+
+      const relay = Effect.scoped(
+        relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
+      );
+
+      const { fiber } = yield* started(peer, commands, relay);
+
+      yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
+      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
+      yield* panel.push(KEY_A);
+      yield* until(() => inputs(commands).length === 1);
+      yield* panel.push({ type: BROWSER_LIVE_CLIENT.HAND_BACK });
+      yield* panel.push(KEY_A);
+      yield* until(() => commands.some((command) => command.method === LET_GO));
+
+      assert.deepEqual(
+        inputs(commands).map((command) => command.method),
+        ["Input.dispatchKeyEvent", LET_GO],
+      );
+
+      yield* panel.leave;
+      yield* Fiber.join(fiber);
     }),
 );

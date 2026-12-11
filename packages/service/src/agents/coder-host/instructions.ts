@@ -7,13 +7,17 @@ import {
   AGENT_KIND,
   type AgentBrief,
   type AgentRunsOnRequest,
+  MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { andList } from "@repo/features/words";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
@@ -49,6 +53,33 @@ function replyLine(standing: AgentStanding): string {
   }
 
   return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+}
+
+function unconnectedLines(
+  standing: AgentStanding,
+  unconnected: readonly IntegrationProvider[],
+): readonly string[] {
+  const [first] = unconnected;
+
+  if (first === undefined) return [];
+  const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
+  const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
+
+  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+    return [
+      `${said} When the work needs one, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`; never apologize or hand the developer manual steps.`,
+    ];
+  }
+
+  if (standing.open.has(TOOL_GATE.UNMANAGED)) {
+    return [
+      `${said} When the work needs one, ask the developer once to connect it; never apologize or hand them manual steps.`,
+    ];
+  }
+
+  return [
+    `${said} When the work needs one, ask your Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\` to send the developer its Connect card; never apologize or hand the developer manual steps.`,
+  ];
 }
 
 function asksInChat(standing: AgentStanding): boolean {
@@ -359,6 +390,14 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   ];
 }
 
+function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
+  if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [];
+
+  return [
+    `You keep your member's Inbox in order: when asked to rank it, or when its open asks changed since your last ranking, read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`, most pressing first, each with a tier and a few words on why.`,
+  ];
+}
+
 export function managerInstructions(place: ManagerPlace, asks: boolean): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
@@ -382,6 +421,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
+    ...chiefOfStaffLines(place),
     ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
@@ -412,6 +452,7 @@ export interface AgentInstructionsContext {
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
+  readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly place?:
     | {
         readonly checkoutPath: string;
@@ -461,18 +502,20 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     context.wakesOff,
   );
 
-  if (agent.kind !== AGENT_KIND.MANAGER) return coder;
+  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+
+  if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  return `${coder}\n${managerInstructions(
+  return `${told}\n${managerInstructions(
     {
       name: agent.title,
       repositories,
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
-      instructions: agent.instructions,
+      instructions: resolvedManagerInstructions(agent, context.developerName),
       inSandbox: runsInSandbox(agent),
     },
     asksInChat(context.standing),

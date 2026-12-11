@@ -393,10 +393,14 @@ const TYPED_LINE_METADATA: TypedAskMetadata = {
 
 export const APP_LINE_METADATA: AppLineMetadata = { channel: MESSAGE_CHANNEL.APP };
 
-export function automationLineMetadata(firing: AutomationFiring): AutomationLineMetadata {
+export function automationLineMetadata(
+  firing: AutomationFiring,
+  origins: readonly string[] = [],
+): AutomationLineMetadata {
   return {
     channel: MESSAGE_CHANNEL.AUTOMATION,
     outside_words: FIRING_HANDS_OUTSIDE_WORDS[firing.kind],
+    ...(origins.length === 0 ? undefined : { origins }),
   };
 }
 

@@ -1,0 +1,259 @@
+// @vitest-environment jsdom
+
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { loadMarkdown } from "@repo/ui/markdown-load";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { ChatMessageBody } from "./chat-message-body.js";
+import { MessageWords } from "./inbox-message.js";
+import { TranscriptWords } from "./transcript-blocks.js";
+import { OpenLinkProvider } from "./use-open-link.js";
+
+const MANAGER_ID = "2185d442-8e33-44f1-8765-51e918ffa629";
+const QUOTED_ID = "00000007";
+const MESSAGE_URL = `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${QUOTED_ID}`;
+
+const PREVIEW: MessagePreview = {
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorUserId: "user-dean",
+  authorName: "Dean Stratakos",
+  at: Date.UTC(2026, 11, 11, 18, 30),
+  sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+  sourceName: "Chief of Staff",
+  text: "Let's ship the quote cards for agents and Managers too.",
+};
+
+const roots: Root[] = [];
+
+beforeAll(async () => {
+  await loadMarkdown();
+});
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+  await act(async () => {
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+}
+
+async function mount(node: ReactNode, onOpen: (link: ReadLink) => void = () => undefined) {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () => {
+    root.render(withQueryClient(createElement(OpenLinkProvider, { value: onOpen }, node)));
+  });
+  await settle();
+
+  return container;
+}
+
+test("a Manager chat message linking to a Vespin message draws the link chip and quote card underneath", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const opened: ReadLink[] = [];
+
+  const message: ManagerChatLiveMessage = {
+    id: "00000010",
+    seq: 10,
+    clientKey: "key-10",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Product",
+    text: `Following up on [@Dean's note](${MESSAGE_URL}) now.`,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: Date.UTC(2026, 11, 11, 19, 0),
+    editedAt: null,
+  };
+
+  const container = await mount(
+    createElement(ChatMessageBody, {
+      message,
+      children: (body) => createElement("div", null, body.words),
+    }),
+    (href) => opened.push(href),
+  );
+
+  const quote = container.querySelector('[data-message-quote="read"]');
+  expect(quote).not.toBeNull();
+  expect(quote?.textContent).toContain("Dean Stratakos");
+  expect(quote?.textContent).toContain("Chat with Chief of Staff");
+  expect(quote?.textContent).toContain(PREVIEW.text);
+  expect(container.textContent).toContain("Following up on");
+  expect(container.textContent).toContain("Dean's note");
+
+  const openButton = quote?.querySelector('button[aria-label="Open the message"]');
+  expect(openButton).not.toBeNull();
+  await act(async () => {
+    openButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(opened).toEqual([
+    {
+      workspace: "stage",
+      place: {
+        kind: LINK_DESTINATION.MESSAGE,
+        agentId: MANAGER_ID,
+        messageId: QUOTED_ID,
+      },
+    },
+  ]);
+});
+
+test("a Manager chat message with a lone message link draws both the chip and quote card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const message: ManagerChatLiveMessage = {
+    id: "00000012",
+    seq: 12,
+    clientKey: "key-12",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Product",
+    text: MESSAGE_URL,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: Date.UTC(2026, 11, 11, 19, 1),
+    editedAt: null,
+  };
+
+  const container = await mount(
+    createElement(ChatMessageBody, {
+      message,
+      children: (body) => createElement("div", null, body.words),
+    }),
+  );
+
+  const quote = container.querySelector('[data-message-quote="read"]');
+  expect(quote).not.toBeNull();
+  expect(quote?.textContent).toContain(PREVIEW.text);
+});
+
+test("a streaming coding agent message linking to a Vespin message draws the quote card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `Checking [@Dean's note](${MESSAGE_URL}) while streaming.`,
+      streaming: true,
+    }),
+  );
+
+  const quote = container.querySelector('[data-message-quote="read"]');
+  expect(quote).not.toBeNull();
+  expect(quote?.textContent).toContain(PREVIEW.text);
+});
+
+test("an agent Inbox thread message linking to a Vespin message draws the quote card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const message: InboxMessage = {
+    id: "row-1",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: `See [@Dean's note](${MESSAGE_URL}) for the decision.`,
+    createdAt: Date.UTC(2026, 11, 11, 19, 5),
+  };
+
+  const container = await mount(
+    createElement(MessageWords, {
+      itemId: "item-1",
+      message,
+      images: { read: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }) },
+    }),
+  );
+
+  const quote = container.querySelector('[data-message-quote="read"]');
+  expect(quote).not.toBeNull();
+  expect(quote?.textContent).toContain("Dean Stratakos");
+  expect(quote?.textContent).toContain(PREVIEW.text);
+});
+
+test("a coding agent transcript message linking to a Vespin message draws the quote card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `Checked [@Dean's note](${MESSAGE_URL}) before editing.`,
+    }),
+  );
+
+  const quote = container.querySelector('[data-message-quote="read"]');
+  expect(quote).not.toBeNull();
+  expect(quote?.textContent).toContain("Dean Stratakos");
+  expect(quote?.textContent).toContain(PREVIEW.text);
+});
+
+test("a Manager message link to an unreadable message keeps the link chip without a quote card", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+  });
+
+  const message: ManagerChatLiveMessage = {
+    id: "00000011",
+    seq: 11,
+    clientKey: "key-11",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Product",
+    text: `See [@Private note](${MESSAGE_URL}) here.`,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: Date.UTC(2026, 11, 11, 19, 10),
+    editedAt: null,
+  };
+
+  const container = await mount(
+    createElement(ChatMessageBody, {
+      message,
+      children: (body) => createElement("div", null, body.words),
+    }),
+  );
+
+  expect(container.querySelector("[data-message-quote]")).toBeNull();
+  expect(container.textContent).toContain("Private note");
+});

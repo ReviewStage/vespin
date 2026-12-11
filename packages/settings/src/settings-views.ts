@@ -182,6 +182,10 @@ const GROUP_OF_PAGE = {
   [SETTINGS_VIEW.SHORTCUTS]: SETTINGS_PAGE_GROUP.THIS_MAC,
 } as const satisfies Record<SettingsView, SettingsPageGroup>;
 
+export function settingsPageInWorkspace(page: SettingsView): boolean {
+  return GROUP_OF_PAGE[page] === SETTINGS_PAGE_GROUP.WORKSPACE;
+}
+
 export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.WORKSPACE]: "Workspace",
   [SETTINGS_PAGE_GROUP.ACCOUNT]: "Account",

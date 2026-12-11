@@ -27,6 +27,7 @@ import {
   inboxItemSchema,
   inboxMessageSchema,
   inboxPictureSideSchema,
+  inboxPrioritySchema,
   inboxReadAskSchema,
   inboxSlackAuthorSchema,
   inboxThreadOrder,
@@ -267,6 +268,7 @@ const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
   fromMessage: _fromMessage,
+  priority: _priority,
   ...liveItemFields
 } = inboxItemSchema.fields;
 
@@ -290,6 +292,13 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
+
+const inboxRankedLiveRowSchema = EffectSchema.Struct({
+  ...inboxLiveRowSchema.fields,
+  priority: optionalReadingUnknown(EffectSchema.NullOr(inboxPrioritySchema)),
+});
+
+export const INBOX_PRIORITY_SERVED = { API_VERSION: 24, RANKED: "1" } as const;
 
 export const SCOPE_INBOX_PARTS = {
   items: liveRows({ row: inboxLiveRowSchema, key: "id", order: latestOrder("id") }),
@@ -335,7 +344,7 @@ export type ScopeInboxLiveAnswer = LiveReadAnswer<typeof TASK_INBOX_READ>;
 
 export type ScopeInboxLiveRows = typeof TASK_INBOX_READ.rows.Type;
 
-type InboxLiveRow = typeof inboxLiveRowSchema.Type;
+type InboxLiveRow = typeof inboxRankedLiveRowSchema.Type;
 
 type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
@@ -431,6 +440,7 @@ function inboxItemOfLiveRow(
     setAside,
     snoozedUntil: _snoozedUntil,
     fromMessage,
+    priority,
     ...item
   } = row;
 
@@ -468,6 +478,7 @@ function inboxItemOfLiveRow(
       ? undefined
       : { remindMessageId }),
     ...(setAside === true ? { setAside } : undefined),
+    ...(priority == null ? undefined : { priority }),
   };
 }
 
@@ -542,6 +553,7 @@ export const INBOX_ITEMS_READ = liveRead({
     recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
     wordless: LIVE_PARAM.SERVED,
+    ranked: LIVE_PARAM.SERVED,
   },
   query: {
     [INBOX_THREADS.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(INBOX_THREADS.PAGED)),
@@ -550,6 +562,7 @@ export const INBOX_ITEMS_READ = liveRead({
   parts: {
     stamps: liveRows({ row: inboxItemStampRowSchema, key: "id", order: latestOrder("id") }),
     ...SCOPE_INBOX_PARTS,
+    items: liveRows({ row: inboxRankedLiveRowSchema, key: "id", order: latestOrder("id") }),
   },
   beside: { settledSince: EffectSchema.optionalKey(countedNumber) },
   heldOn: ACCOUNT_INBOX_ITEMS.HELD_ON,

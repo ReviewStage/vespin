@@ -2,17 +2,33 @@ import {
   COMPUTER_MOUSE_BUTTON,
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
-import { type CommandAsk, type CommandRun, Sandbox, type SandboxService } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  type CommandRun,
+  Sandbox,
+  type SandboxRunning,
+  type SandboxService,
+} from "@repo/sandbox";
 import { Context, Data, Effect, Layer, Result } from "effect";
+import type { ReservedUpload } from "../../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import {
   runningAgentSandbox,
   SANDBOX_UNREACHABLE,
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
+import {
+  locateRecording,
+  type RecordingStart,
+  recordingStartOf,
+  stopRecording,
+} from "../browser/sandbox-recorder.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
+import { desktopRecordingVideo, startDesktopRecording } from "./desktop-recorder.js";
 
-const SANDBOX_DESKTOP = {
+export const SANDBOX_DESKTOP = {
   DISPLAY: 78,
   WIDTH: 1280,
   HEIGHT: 800,
@@ -26,7 +42,14 @@ const SANDBOX_DESKTOP = {
   SCROLL_DELAY_MS: 30,
 } as const;
 
-const DESKTOP_ELECTRON_FLAGS = [
+const RECORDED_DISPLAY = {
+  display: SANDBOX_DESKTOP.DISPLAY,
+  width: SANDBOX_DESKTOP.WIDTH,
+  height: SANDBOX_DESKTOP.HEIGHT,
+  stateDirectory: SANDBOX_DESKTOP.STATE_DIRECTORY,
+} as const;
+
+export const DESKTOP_ELECTRON_FLAGS = [
   "--no-sandbox",
   "--disable-gpu",
   "--disable-dev-shm-usage",
@@ -178,7 +201,7 @@ const DESKTOP_SCRIPT = [
   "}",
   'case "$verb" in',
   `  ${DESKTOP_VERB.ENSURE}) printf "%s\\n%s\\n" "$word" "$(cat "$state/dbus-address")" ;;`,
-  `  ${DESKTOP_VERB.WINDOWS}) wmctrl -lpx ;;`,
+  `  ${DESKTOP_VERB.WINDOWS}) listed=$(LC_ALL=C wmctrl -lpx 2>"$state/wmctrl.err") || { case "$(cat "$state/wmctrl.err")" in "Cannot get client list properties"*) wmctrl -m >/dev/null 2>&1 || { cat "$state/wmctrl.err" >&2; exit ${DESKTOP_EXIT.NO_WINDOW_MANAGER}; }; listed= ;; *) cat "$state/wmctrl.err" >&2; exit 1 ;; esac; }; [ -z "$listed" ] || printf '%s\\n' "$listed" ;;`,
   `  ${DESKTOP_VERB.SHOT}) shot "$@" ;;`,
   `  ${DESKTOP_VERB.ACTIVATE}) known "$1"; timeout ${SANDBOX_DESKTOP.ACTIVATE_WAIT_SECONDS} xdotool windowactivate --sync "$1" ;;`,
   `  ${DESKTOP_VERB.MOVE}) xdotool mousemove "$1" "$2" ;;`,
@@ -190,6 +213,20 @@ const DESKTOP_SCRIPT = [
   `  ${DESKTOP_VERB.KEY}) xdotool key --clearmodifiers -- "$1" ;;`,
   "esac",
 ].join("\n");
+
+const VERB_PHRASE = {
+  [DESKTOP_VERB.ENSURE]: "start",
+  [DESKTOP_VERB.WINDOWS]: "list its windows",
+  [DESKTOP_VERB.SHOT]: "take a screenshot",
+  [DESKTOP_VERB.ACTIVATE]: "bring that window forward",
+  [DESKTOP_VERB.MOVE]: "move the pointer",
+  [DESKTOP_VERB.CLICK]: "click",
+  [DESKTOP_VERB.SCROLL]: "scroll",
+  [DESKTOP_VERB.DOWN]: "press the mouse button",
+  [DESKTOP_VERB.UP]: "release the mouse button",
+  [DESKTOP_VERB.TYPE]: "type",
+  [DESKTOP_VERB.KEY]: "press that key",
+} as const satisfies Record<DesktopVerb, string>;
 
 export const DESKTOP_UNREACHABLE = {
   ...SANDBOX_UNREACHABLE,
@@ -209,7 +246,6 @@ const UNREACHABLE_MESSAGE = {
     "the desktop in the agent's sandbox is still starting; try again in a minute",
 } as const satisfies Record<DesktopUnreachableReason, string>;
 
-/** @public */
 export class DesktopUnreachable extends Data.TaggedError("DesktopUnreachable")<{
   readonly reason: DesktopUnreachableReason;
 }> {
@@ -234,7 +270,6 @@ const REFUSAL_MESSAGE = {
   [DESKTOP_REFUSAL.FAILED]: (subject: string) => `the desktop could not ${subject}`,
 } as const satisfies Record<DesktopRefusalReason, (subject: string) => string>;
 
-/** @public */
 export class DesktopRefused extends Data.TaggedError("DesktopRefused")<{
   readonly reason: DesktopRefusalReason;
   readonly subject: string;
@@ -253,7 +288,6 @@ export interface DesktopStanding {
   readonly electronFlags: readonly string[];
 }
 
-/** @public */
 export interface DesktopWindow {
   readonly id: string;
   readonly pid: number;
@@ -261,7 +295,6 @@ export interface DesktopWindow {
   readonly title: string;
 }
 
-/** @public */
 export interface DesktopPoint {
   readonly x: number;
   readonly y: number;
@@ -278,7 +311,6 @@ export interface DesktopShot {
   readonly bounds: DesktopBounds;
 }
 
-/** @public */
 export const DESKTOP_BUTTON_EDGE = { DOWN: "down", UP: "up" } as const;
 
 /** @public */
@@ -317,9 +349,18 @@ export interface SandboxDesktopService {
   ) => Effect.Effect<void, DesktopFailure>;
   readonly typeText: (sessionId: string, text: string) => Effect.Effect<void, DesktopFailure>;
   readonly pressKey: (sessionId: string, key: string) => Effect.Effect<void, DesktopFailure>;
+  readonly startRecording: (
+    sessionId: string,
+    maxSeconds: number,
+    maxBytes: number,
+  ) => Effect.Effect<RecordingStart, DesktopFailure>;
+  readonly stopRecording: (
+    sessionId: string,
+    maxBytes: number,
+    reserved: ReservedUpload,
+  ) => Effect.Effect<SandboxRecordingRead, DesktopFailure | BlobStoreFailure>;
 }
 
-/** @public */
 export class SandboxDesktop extends Context.Service<SandboxDesktop, SandboxDesktopService>()(
   "SandboxDesktop",
 ) {}
@@ -411,20 +452,24 @@ export function sandboxDesktopOver(
       case DESKTOP_EXIT.OFF_SCREEN:
         return refused(DESKTOP_REFUSAL.OFF_SCREEN, subject);
       default:
-        return refused(DESKTOP_REFUSAL.FAILED, verb);
+        return refused(DESKTOP_REFUSAL.FAILED, VERB_PHRASE[verb]);
     }
   };
 
+  const running = (sessionId: string) =>
+    Effect.mapError(runningAgentSandbox(api, image, sessionId), (failure) =>
+      unreachable(failure.reason),
+    );
+
+  const runIn = (sandbox: SandboxRunning, ask: CommandAsk) =>
+    Effect.mapError(api.run(sandbox, ask), () =>
+      unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
+    );
+
   const ran = (sessionId: string, verb: DesktopVerb, args: readonly string[] = [], subject = "") =>
     Effect.gen(function* () {
-      const running = yield* Effect.mapError(
-        runningAgentSandbox(api, image, sessionId),
-        (failure) => unreachable(failure.reason),
-      );
-
-      const run = yield* Effect.mapError(api.run(running, desktopAsk(verb, args)), () =>
-        unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
-      );
+      const sandbox = yield* running(sessionId);
+      const run = yield* runIn(sandbox, desktopAsk(verb, args));
 
       if (run.exitCode !== 0) {
         const failure = failureOf(run, verb, subject);
@@ -435,7 +480,7 @@ export function sandboxDesktopOver(
         );
       }
 
-      return { stdout: run.stdout, sandboxSessionId: running.running };
+      return { stdout: run.stdout, sandboxSessionId: sandbox.running };
     });
 
   const done = (sessionId: string, verb: DesktopVerb, args: readonly string[], subject = "") =>
@@ -472,7 +517,8 @@ export function sandboxDesktopOver(
         const { stdout } = yield* ran(sessionId, DESKTOP_VERB.SHOT, args, windowId ?? "");
         const shot = shotOf(stdout);
 
-        if (shot === undefined) return yield* refused(DESKTOP_REFUSAL.FAILED, DESKTOP_VERB.SHOT);
+        if (shot === undefined)
+          return yield* refused(DESKTOP_REFUSAL.FAILED, VERB_PHRASE[DESKTOP_VERB.SHOT]);
 
         return shot;
       }),
@@ -506,10 +552,29 @@ export function sandboxDesktopOver(
         ? Effect.fail(refused(DESKTOP_REFUSAL.UNKNOWN_KEY, chord.failure))
         : done(sessionId, DESKTOP_VERB.KEY, [chord.success]);
     },
+    startRecording: (sessionId, maxSeconds, maxBytes) =>
+      Effect.gen(function* () {
+        yield* ran(sessionId, DESKTOP_VERB.ENSURE);
+        const sandbox = yield* running(sessionId);
+        const start = startDesktopRecording(RECORDED_DISPLAY, maxSeconds, maxBytes);
+
+        return recordingStartOf(yield* runIn(sandbox, start));
+      }),
+    stopRecording: (sessionId, maxBytes, reserved) =>
+      Effect.flatMap(running(sessionId), (sandbox) =>
+        readSandboxRecording(
+          (ask) => runIn(sandbox, ask),
+          {
+            stop: stopRecording(SANDBOX_DESKTOP.STATE_DIRECTORY),
+            locate: locateRecording(desktopRecordingVideo(SANDBOX_DESKTOP.STATE_DIRECTORY)),
+          },
+          maxBytes,
+          reserved,
+        ),
+      ),
   };
 }
 
-/** @public */
 export const sandboxDesktopServices: Layer.Layer<SandboxDesktop, never, Sandbox | AgentImage> =
   Layer.effect(
     SandboxDesktop,

@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Layer, Option } from "effect";
 import { type HttpMethod, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -11,6 +12,7 @@ import { WelcomeMail } from "../accounts/welcome-mail.js";
 import { type ChiefOfStaffServices, chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { hostedNotFoundRoute } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { type AuthCount, recordAuthCount, withAuthCounts } from "./auth-counts.js";
 import { AUTH_BASE_PATH } from "./auth-policy.js";
@@ -68,6 +70,12 @@ function chiefOfStaffOfJoin(count: AuthCount): Effect.Effect<void, never, ChiefO
   return chiefOfStaffEnsured(count.actor);
 }
 
+function setupOfGitHubLink(count: AuthCount): Effect.Effect<void, never, ChiefOfStaffServices> {
+  if (count.name !== SERVER_EVENT.GITHUB_ACCOUNT_LINK) return Effect.void;
+
+  return settleSetupAsks(count.actor.userId, INTEGRATION_PROVIDER.GITHUB);
+}
+
 function welcomeOfSignUp(count: AuthCount): Effect.Effect<void, never, DatabaseServices> {
   if (count.name !== SERVER_EVENT.ACCOUNT_SIGN_UP) return Effect.void;
 
@@ -116,6 +124,7 @@ const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(functio
     discard: true,
   });
   yield* Effect.forEach(counts, chiefOfStaffOfJoin, { discard: true });
+  yield* Effect.forEach(counts, setupOfGitHubLink, { discard: true });
   yield* Effect.forEach(counts, welcomeOfSignUp, { discard: true });
   yield* Effect.forEach(counts, onboardingOfCount, { discard: true });
   yield* Effect.forEach(counts, recordAuthCount, { discard: true });

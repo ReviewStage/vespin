@@ -1058,6 +1058,57 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       }),
   );
 
+  it.effect.each([
+    {
+      path: "refused by OpenAI's poll",
+      pollStatus: HTTP_STATUS.BAD_REQUEST,
+      waited: "0 millis",
+      counted: {
+        provider: "openai",
+        kind: "chatgpt_oauth",
+        rejection: "refused",
+        upstream_status: HTTP_STATUS.BAD_REQUEST,
+      },
+    },
+    {
+      path: "expired",
+      pollStatus: HTTP_STATUS.FORBIDDEN,
+      waited: "16 minutes",
+      counted: { provider: "openai", kind: "chatgpt_oauth", rejection: "expired" },
+    },
+  ] as const)(
+    "a device-code login $path is logged and counted once, by its provider, kind, rejection and upstream status alone",
+    ({ pollStatus, waited, counted }) =>
+      Effect.gen(function* () {
+        const device = fakeDeviceAuth();
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
+        const { loginId } = startOf(yield* ask(startDevice(owner)));
+        device.state.codePollStatus = pollStatus;
+        yield* TestClock.adjust(waited);
+
+        const polls = [
+          pollOf(yield* ask(pollDevice(owner, loginId))),
+          pollOf(yield* ask(pollDevice(owner, loginId))),
+        ];
+
+        assert.deepEqual(
+          polls.map((poll) => poll.outcome),
+          [counted.rejection, counted.rejection],
+        );
+        assert.deepEqual(countedRejections(owner), [counted]);
+        assert.equal(
+          logged.filter((line) =>
+            line.startsWith(JSON.stringify(["a provider key was rejected", counted])),
+          ).length,
+          1,
+        );
+
+        for (const secret of [loginId, DEVICE.AUTH_ID, DEVICE.USER_CODE]) {
+          assert.ok(logged.every((line) => !line.includes(secret)));
+        }
+      }),
+  );
+
   it.effect(
     "one account can neither poll nor cancel another's device-code login, and a canceled login answers canceled",
     () =>

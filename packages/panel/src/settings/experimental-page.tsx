@@ -7,7 +7,13 @@ import {
   type WorkspaceExperimentChoice,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type ExperimentChoices, type ExperimentEntry, experimentSwitchOn } from "@repo/settings";
+import {
+  type AccountExperiment,
+  EXPERIMENT,
+  type ExperimentChoices,
+  type ExperimentEntry,
+  experimentSwitchOn,
+} from "@repo/settings";
 import {
   EXPERIMENTAL_WORDS,
   experimentChangedLine,
@@ -16,6 +22,14 @@ import {
   experimentTurnedWords,
   type WorkspaceExperimentEntry,
 } from "@repo/settings/experimental-page";
+import {
+  chosenInboxView,
+  INBOX_VIEW_LABEL,
+  INBOX_VIEW_LIST,
+  type InboxView,
+  inboxViewWrites,
+  isInboxView,
+} from "@repo/settings/inbox-view";
 import { EXPERIMENT_ANCHOR } from "@repo/settings/settings-anchors";
 import {
   CONFIRM_LOSS,
@@ -43,6 +57,7 @@ import { confirmFailure } from "../failure-report.js";
 import { MemberDirectory, usePerson } from "../member-directory.js";
 import { useOpenFeedback } from "../open-feedback.js";
 import { rowWrite } from "./row-write.js";
+import { SelectRow } from "./select-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
 
@@ -183,6 +198,52 @@ function AccountExperimentRow({
   );
 }
 
+const INBOX_VIEW_OPTIONS = INBOX_VIEW_LIST.map((view) => ({
+  value: view,
+  label: INBOX_VIEW_LABEL[view],
+}));
+
+function parseInboxView(raw: string): InboxView | undefined {
+  return isInboxView(raw) ? raw : undefined;
+}
+
+async function writeInOrder(
+  writes: readonly { readonly experiment: AccountExperiment; readonly on: boolean }[],
+  send: (write: { experiment: AccountExperiment; on: boolean }) => Promise<ActionResult>,
+): Promise<void> {
+  for (const write of writes) {
+    const answer = await send({ ...write });
+
+    if (actionRefused(answer) !== undefined) return;
+  }
+}
+
+function InboxViewRow({
+  entry,
+  experiments,
+}: {
+  entry: ExperimentEntry;
+  experiments: ExperimentChoices;
+}): React.JSX.Element {
+  const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
+
+  return (
+    <SelectRow
+      label={entry.name}
+      labelReplayUnmasked
+      detail={entry.detail}
+      anchor={EXPERIMENT_ANCHOR[entry.key]}
+      value={chosenInboxView(experiments)}
+      options={INBOX_VIEW_OPTIONS}
+      parse={parseInboxView}
+      busy={mutation.isPending}
+      onChange={(next) => {
+        void writeInOrder(inboxViewWrites(experiments, next), mutation.mutateAsync);
+      }}
+    />
+  );
+}
+
 export function ExperimentalPage({
   entries,
   experiments,
@@ -230,13 +291,17 @@ export function ExperimentalPage({
       )}
       {accountEntries.length === 0 ? null : (
         <SettingsSection {...settingsSectionHead(SECTION.EXPERIMENTS_ACCOUNT)}>
-          {accountEntries.map((entry) => (
-            <AccountExperimentRow
-              key={entry.key}
-              entry={entry}
-              on={experimentSwitchOn(experiments, entry.key)}
-            />
-          ))}
+          {accountEntries.map((entry) =>
+            entry.key === EXPERIMENT.INBOX_VIEWS ? (
+              <InboxViewRow key={entry.key} entry={entry} experiments={experiments} />
+            ) : (
+              <AccountExperimentRow
+                key={entry.key}
+                entry={entry}
+                on={experimentSwitchOn(experiments, entry.key)}
+              />
+            ),
+          )}
         </SettingsSection>
       )}
     </>

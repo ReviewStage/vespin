@@ -46,6 +46,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { RECOMMENDED_TAG_LOOK, RecommendedTag } from "./ask-recommended-tag.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -384,18 +385,7 @@ function ButtonOptionFace({
       >
         {label}
       </Text>
-      {recommended ? (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.BADGE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT_MUTED),
-            lineLimit(1),
-            fixedSize(),
-          ]}
-        >
-          {RECOMMENDED}
-        </Text>
-      ) : null}
+      {recommended ? <RecommendedTag look={RECOMMENDED_TAG_LOOK.BUTTON} /> : null}
     </HStack>
   );
 }

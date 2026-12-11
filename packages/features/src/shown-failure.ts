@@ -121,6 +121,9 @@ export const FAILURE_SURFACE = {
   PERSON_MACHINES_READ: "person_machines.read",
   PERSON_READ: "person.read",
   PERSON_TASKS_READ: "person_tasks.read",
+  SENT_READ: "sent.read",
+  DRAFT_DELETE: "draft.delete",
+  DRAFT_SEND: "draft.send",
   PICTURE_KEEP: "picture.keep",
   PICTURE_READ: "picture.read",
   PIN_MOVE: "pin.move",
@@ -268,6 +271,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.PERSON_MACHINES_READ,
   FAILURE_SURFACE.PERSON_READ,
   FAILURE_SURFACE.PERSON_TASKS_READ,
+  FAILURE_SURFACE.SENT_READ,
   FAILURE_SURFACE.PICTURE_READ,
   FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ,
   FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ,
@@ -342,6 +346,18 @@ export interface ShownFailureReport {
 type FailureAttributes = Record<string, string | number | boolean>;
 
 const ISSUE_LEVEL = "error";
+
+const ACCOUNT_UNREAD = "unread";
+
+export interface WriteFailure {
+  readonly cause: unknown;
+  readonly kind: FailureKind;
+}
+
+interface WriteFailureState {
+  readonly network: { readonly online: boolean; readonly updateNeeded?: boolean | undefined };
+  readonly account: { readonly status: string };
+}
 
 interface ShownFailureHint {
   readonly mechanism: { readonly type: string; readonly handled: boolean };
@@ -634,6 +650,32 @@ function readReport(report: ShownFailureReport) {
   const trace = hostedTraceOf(chain);
 
   return { chain, facts, code, trace, attributes: attributesOf(report, facts, code, trace) };
+}
+
+export function refusedAnswer<Answer>(answer: Answer): WriteFailure {
+  const failure = Predicate.hasProperty(answer, "failure") ? answer.failure : undefined;
+
+  return {
+    cause: Predicate.isString(failure) ? { failure } : FAILURE_CONDITION.REFUSED,
+    kind: FAILURE_KIND.REFUSED,
+  };
+}
+
+export function writeFailureReport(
+  failure: WriteFailure,
+  state: WriteFailureState | undefined,
+): ShownFailureReport {
+  return {
+    surface: FAILURE_SURFACE.ACT,
+    kind: failure.kind,
+    cause: failure.cause,
+    about: {},
+    state: {
+      online: state?.network.online ?? true,
+      account: state?.account.status ?? ACCOUNT_UNREAD,
+      updateNeeded: state?.network.updateNeeded === true,
+    },
+  };
 }
 
 export function failureAboutOf<Payload>(payload: Payload): FailureAbout {

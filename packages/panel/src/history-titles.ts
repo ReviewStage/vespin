@@ -21,6 +21,8 @@ export const VERSION_HISTORY_WORDS = "Version history";
 
 export const INBOX_WORDS = "Inbox";
 
+export const DRAFTS_AND_SENT_WORDS = "Drafts & sent";
+
 export const SETTINGS_WORDS = "Settings";
 
 export const ADMIN_WORDS = "Admin";

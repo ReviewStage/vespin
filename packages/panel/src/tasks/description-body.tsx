@@ -16,7 +16,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
-import { countWords, TERM } from "@repo/features/words";
+import { andListParts, countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
@@ -37,10 +37,8 @@ import {
   useKeptShown,
   useMinute,
   usePlaceKept,
-  VisuallyHidden,
   whileKeptShown,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { type MarkdownTaskBox, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
@@ -58,7 +56,6 @@ import {
   useState,
 } from "react";
 import { KEPT, type Kept, notKept } from "../act.js";
-import { ActorStack } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import {
@@ -78,6 +75,7 @@ import {
 import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
@@ -114,7 +112,7 @@ import {
   type EditAgents,
   EditedBy,
   type EditPlace,
-  editorsOf,
+  editorEditsOf,
   type TaskReader,
   useEditReader,
 } from "./edit-ref.js";
@@ -345,19 +343,23 @@ function ChangedLine({
 }): React.JSX.Element | null {
   if (looks.changed.size === 0) return null;
   const edits = [...looks.changed].flatMap((heading) => marks.edits.get(heading) ?? []);
-  const editors = editorsOf(edits, marks.place);
+  const editors = editorEditsOf(edits, marks.place);
 
   return (
-    <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex h-description-changed-note items-center gap-item-gap text-caption text-muted-foreground">
+    <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex min-h-description-changed-note flex-wrap items-center gap-x-item-gap gap-y-tight-gap text-caption text-muted-foreground">
       <ReplayUnmask>
-        <span className="actor-line">
+        <span className="actor-line flex-wrap gap-y-tight-gap">
           {changedLine(looks.changed.size, editors.length > 0)}
           {editors.length === 0 ? null : (
             <ReplayMask>
-              <ActorStack actors={editors} />
-              <VisuallyHidden>
-                {editors.map((actor) => actorName(actor, { sentence: true })).join(", ")}
-              </VisuallyHidden>
+              {andListParts(editors.length).map((part, index) => {
+                if ("words" in part) return <Fragment key={index}>{part.words}</Fragment>;
+                const edit = editors[part.item];
+
+                return edit === undefined ? null : (
+                  <EditedBy key={index} edit={edit} place={marks.place} sentence />
+                );
+              })}
             </ReplayMask>
           )}
         </span>
@@ -1022,9 +1024,16 @@ export const DescriptionBody = memo(function DescriptionBody({
     [agents, openAgent],
   );
 
+  const collections = useTaskListCollections();
+
   const place = useMemo<EditPlace>(
-    () => ({ reader: editReader, sections: sectionEdits, agents: steadyAgents }),
-    [editReader, sectionEdits, steadyAgents],
+    () => ({
+      reader: editReader,
+      sections: sectionEdits,
+      agents: steadyAgents,
+      workspaceAgentNow: (agentId) => collections.agents.get(agentId),
+    }),
+    [editReader, sectionEdits, steadyAgents, collections],
   );
 
   const descriptionWrites = edit ?? descriptionEditMutation(task.id, NO_EDIT);
