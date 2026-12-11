@@ -54,8 +54,9 @@ enum CommitWay: String {
 private enum Feel {
   static let threshold: CGFloat = 0.3
   static let flickSpeed: CGFloat = 650
-  static let fullTint: CGFloat = 0.88
-  static let fullTintAt: CGFloat = 0.28
+  static let fullTint: CGFloat = 0.94
+  static let fullTintAt: CGFloat = 0.2
+  static let labelFromWash: CGFloat = 0.6
   static let tiltFar: CGFloat = 12 * .pi / 180
   static let tiltCurve: CGFloat = 2.45
   static let pivotBelowCenter: CGFloat = 0.8
@@ -68,12 +69,12 @@ private enum Feel {
 
 private enum Look {
   static let inset: CGFloat = 16
-  static let ring: CGFloat = 28
+  static let ring: CGFloat = 32
   static let ringLine: CGFloat = 2.5
   static let ringGap: CGFloat = 6
-  static let glyph: CGFloat = 14
+  static let glyph: CGFloat = 16
   static let faintRing: Float = 0.35
-  static let words: CGFloat = 17
+  static let words: CGFloat = 20
   static let dash: [NSNumber] = [3, 3]
   static let shadowOpacity: Float = 0.08
   static let shadowRadius: CGFloat = 9
@@ -701,6 +702,10 @@ final class SwipeCardView: ExpoView {
     return reach < 0 ? -angle : angle
   }
 
+  private func easeOut(_ along: CGFloat) -> CGFloat {
+    1 - (1 - along) * (1 - along)
+  }
+
   private func render() {
     let width = max(bounds.width, 1)
     let reach = offset / width
@@ -718,9 +723,9 @@ final class SwipeCardView: ExpoView {
       let other = heldFull != nil && !held
       let fills = canCommit(direction) && (held || toward >= Feel.threshold)
       if fills && phase == .dragging { nowFilled = direction }
-      let wash: CGFloat = quiet || other ? 0 : held ? 1 : min(toward / Feel.fullTintAt, 1)
+      let wash: CGFloat = quiet || other ? 0 : held ? 1 : easeOut(min(toward / Feel.fullTintAt, 1))
       tints[direction]?.alpha = wash * Feel.fullTint
-      marks[direction]?.alpha = wash
+      marks[direction]?.alpha = max(wash - Feel.labelFromWash, 0) / (1 - Feel.labelFromWash)
       marks[direction]?.draw(progress: held ? 1 : toward / Feel.threshold, filled: fills && !quiet)
     }
 
