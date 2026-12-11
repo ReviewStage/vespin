@@ -293,7 +293,7 @@ function isRecorded(result: MachineCommandResult): boolean {
 function askMacHeard(
   userId: string,
   ask: MachineCommandAsk,
-  deviceId?: string,
+  deviceId: string,
 ): Effect.Effect<MachineCommandHeard, never, DatabaseServices> {
   const refusal = MACHINE_COMMAND_KIND_REFUSAL[ask.kind];
 
@@ -313,8 +313,6 @@ function askMacHeard(
   const queued = asked.success;
 
   const run = Effect.gen(function* () {
-    if (deviceId === undefined && !(yield* macListening(userId))) return notRun(refusal.NO_MAC);
-
     const heard = yield* Effect.gen(function* () {
       if (!(yield* queueMachineCommand(userId, queued, deviceId, agentId))) return undefined;
       const result = yield* awaitedResult(userId, queued);
@@ -365,7 +363,6 @@ export function routedCall(
   return routeOf(target, {
     kind,
     machine,
-    accountListening: macListening,
     noMachine: MACHINE_COMMAND_KIND_REFUSAL[kind].NO_MAC,
   });
 }
@@ -373,15 +370,13 @@ export function routedCall(
 export function macConnectNeed(
   target: ConversationTarget,
 ): TaskStoreEffect<Option.Option<MacConnectNeed>> {
-  return macConnectNeedOf(target, macListening);
+  return macConnectNeedOf(target);
 }
 
 export function askMachine(
   route: MachineRoute,
   ask: MachineCommandAsk,
 ): Effect.Effect<MachineCommandHeard, never, DatabaseServices> {
-  if (route.kind === MACHINE_ROUTE.ACCOUNT) return askMacHeard(route.userId, ask);
-
   if (route.kind === MACHINE_ROUTE.REFUSED) {
     const { reason, why, others, owner } = route;
 
