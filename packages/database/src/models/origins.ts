@@ -88,6 +88,8 @@ export class OriginSourceGone extends Data.TaggedError("OriginSourceGone") {}
 
 const sourceAgent = alias(agentTable, "origin_source_agent");
 
+const trailCandidate = alias(agentTable, "trail_candidate");
+
 const SourceColumnsSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(ORIGIN_KIND.MEMBER_MESSAGE),
@@ -296,6 +298,27 @@ function requestersSeenBy(readerId: string): SQL<readonly string[]> {
     );
 
   return sql<readonly string[]>`array(${named})`;
+}
+
+function agentsWorkingFor(userId: string, readerId: string) {
+  const ownedUnasked = queryBuilder
+    .select({ id: trailCandidate.id })
+    .from(trailCandidate)
+    .where(and(eq(trailCandidate.userId, userId), not(trailNamesRequester(trailCandidate.id))));
+
+  const asked = queryBuilder
+    .select({ id: originLink.agentId })
+    .from(origin)
+    .innerJoin(originLink, eq(originLink.originId, origin.id))
+    .where(
+      and(
+        eq(origin.requesterUserId, userId),
+        isNotNull(originLink.agentId),
+        sourceReachedBy(readerId),
+      ),
+    );
+
+  return sql`(${ownedUnasked} union ${asked})`;
 }
 
 function agentAskedBy(userId: string, readerId: string): SQL {
@@ -519,6 +542,10 @@ export function agentWorksForSeenBy(readerId: string): SQL<readonly string[]> {
 }
 
 export function agentWorksFor(userId: string, readerId: string): SQL {
+  return sql`${agentTable.id} in ${agentsWorkingFor(userId, readerId)}`;
+}
+
+export function agentRowWorksFor(userId: string, readerId: string): SQL {
   return sql`((${eq(agentTable.userId, userId)} and ${not(trailNamesRequester(agentTable.id))}) or ${agentAskedBy(userId, readerId)})`;
 }
 
