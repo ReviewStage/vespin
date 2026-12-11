@@ -4,6 +4,7 @@ import {
   APPROVAL_STATUS_OF_ANSWER,
   type ApprovalAnswer,
   type ApprovalStatus,
+  CONNECTION_CHOICE,
 } from "./agent-approval-wire.js";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { countWords } from "./words.js";
@@ -52,6 +53,12 @@ export const SETTLED_WORD = {
   [APPROVAL_STATUS.DENIED]: HELD_WORDS.DENIED,
   [APPROVAL_STATUS.EXPIRED]: HELD_WORDS.EXPIRED,
 } as const satisfies Record<ApprovalStatus, string | undefined>;
+
+export function offersAlwaysAllow(approval: AgentPendingApproval): boolean {
+  if (approval.connection === undefined) return true;
+
+  return approval.choices?.includes(CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS) ?? false;
+}
 
 export interface HeldAsk<Answering, Failure> {
   readonly approval: AgentPendingApproval;

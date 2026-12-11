@@ -5,6 +5,7 @@ import {
   heldAbout,
   heldWith,
   markedAsk,
+  offersAlwaysAllow,
   pressedAsk,
   SETTLED_WORD,
   sameHeld,
@@ -54,7 +55,7 @@ export interface AgentApprovals {
 }
 
 function offerOf(ask: Held): HeldOffer {
-  return ask.approval.connection === undefined ? HELD_OFFER.ONCE_OR_ALWAYS : HELD_OFFER.ONCE;
+  return offersAlwaysAllow(ask.approval) ? HELD_OFFER.ONCE_OR_ALWAYS : HELD_OFFER.ONCE;
 }
 
 function commandOf(ask: Held): string | undefined {

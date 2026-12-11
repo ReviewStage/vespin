@@ -5,6 +5,7 @@ import {
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
+  offersAlwaysAllow,
   SETTLED_WORD,
   sameHeld,
 } from "@repo/features/agent-approval-model";
@@ -435,9 +436,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               : allowedCommandWords(ask.approval.commandPrefix)
           }
           offer={
-            ask.approval.connection === undefined
-              ? APPROVAL_OFFER.ONCE_OR_ALWAYS
-              : APPROVAL_OFFER.ONCE
+            offersAlwaysAllow(ask.approval) ? APPROVAL_OFFER.ONCE_OR_ALWAYS : APPROVAL_OFFER.ONCE
           }
           onAnswer={ask.onAnswer}
         />
