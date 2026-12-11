@@ -8,7 +8,7 @@ export const GATEWAY_REACH = {
 export type GatewayReach = (typeof GATEWAY_REACH)[keyof typeof GATEWAY_REACH];
 
 const HOST_ONLY_HOST =
-  /^(?:localhost|\[::1\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|.+\.ts\.net)$/u;
+  /^(?:[^.]+|\[::1\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|.+\.ts\.net)$/u;
 
 export function gatewayBaseUrlOf(written: string): Option.Option<string> {
   const raw = written.trim();

@@ -24,6 +24,7 @@ import {
   type GeminiPlanLoginOutcome,
   type GeminiPlanLoginPollAnswer,
   type PlanUsage,
+  PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -299,6 +300,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       const baseUrl =
         written === undefined ? yield* keptBaseUrl(userId, { ...input, kind }) : written;
+
+      if (baseUrl === null && input.key.length < PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
 
       if (!(yield* brake.check(userId))) {
         return yield* keysAnswer(context, PROVIDER_KEY_REJECTION.TOO_MANY_TRIES);

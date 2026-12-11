@@ -9,6 +9,7 @@ describe("gatewayReach", () => {
     ["localhost", "https://localhost:8317", GATEWAY_REACH.HOST_ONLY],
     ["RFC 1918", "https://172.20.4.1", GATEWAY_REACH.HOST_ONLY],
     ["CGNAT", "https://100.100.1.2", GATEWAY_REACH.HOST_ONLY],
+    ["a bare single-label name", "https://proxy:8317", GATEWAY_REACH.HOST_ONLY],
     ["a tailnet name", "https://proxy.tail1234.ts.net", GATEWAY_REACH.HOST_ONLY],
   ])("%s is %s", (_, url, reach) => {
     expect(gatewayReach(url)).toBe(reach);

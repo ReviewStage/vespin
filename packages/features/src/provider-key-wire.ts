@@ -152,6 +152,8 @@ export const PROVIDER_KEY_BOUNDS = {
 
 const GATEWAY_BASE_URL_MAX_CHARS = 2048;
 
+const GATEWAY_TOKEN_MIN_CHARS = 1;
+
 export function takesGatewayBaseUrl(provider: ProviderKeyProvider, kind: ProviderKeyKind): boolean {
   return (
     kind === PROVIDER_KEY_KIND.API_KEY &&
@@ -247,18 +249,21 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
 
-const pastedKeySchema = EffectSchema.String.pipe(
-  EffectSchema.decodeTo(
-    EffectSchema.String.check(
-      EffectSchema.isMinLength(PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS),
-      EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+const pastedSecretSchema = (minChars: number) =>
+  EffectSchema.String.pipe(
+    EffectSchema.decodeTo(
+      EffectSchema.String.check(
+        EffectSchema.isMinLength(minChars),
+        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+      ),
+      SchemaTransformation.transform({
+        decode: (pasted) => pasted.replace(/\s/gu, ""),
+        encode: (key) => key,
+      }),
     ),
-    SchemaTransformation.transform({
-      decode: (pasted) => pasted.replace(/\s/gu, ""),
-      encode: (key) => key,
-    }),
-  ),
-);
+  );
+
+const pastedKeySchema = pastedSecretSchema(PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS);
 
 const readPastedKey = EffectSchema.decodeUnknownOption(pastedKeySchema);
 
@@ -278,7 +283,7 @@ export function pastedKeyHint(revealed: string): string {
 export const providerKeySaveRequestSchema = EffectSchema.Struct({
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
-  key: pastedKeySchema,
+  key: pastedSecretSchema(GATEWAY_TOKEN_MIN_CHARS),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   baseUrl: EffectSchema.optionalKey(

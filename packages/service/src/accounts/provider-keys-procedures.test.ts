@@ -799,7 +799,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       Effect.gen(function* () {
         const { owner, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
         const gateway = "https://gateway.example.test/v1";
-        const token = "gateway-token-0000000000001";
+        const token = "your-api-key-1";
 
         const put = (body: Record<string, WireBoundaryInput>) =>
           ask(
@@ -832,7 +832,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           "neither the gateway nor the provider is asked about the token",
         );
 
-        const resaved = keysOf(yield* put({ key: "gateway-token-0000000000002", subscriptionId }));
+        const resaved = keysOf(yield* put({ key: "your-api-key-2", subscriptionId }));
 
         assert.deepEqual(
           resaved.keys.map((key) => [key.id, key.baseUrl, key.status]),
