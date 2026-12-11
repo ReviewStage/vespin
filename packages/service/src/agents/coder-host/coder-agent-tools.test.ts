@@ -90,6 +90,7 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
   type UnparsedWireValue,
   unparsedWire,
   type WireBoundaryInput,
@@ -136,6 +137,7 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -1662,7 +1664,7 @@ async function storedStart(userId: string, started: WireRecord) {
   return Option.getOrThrow(await database.run(readAgent(userId, started.agent.id)));
 }
 
-test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, and an archived task", async () => {
+test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, a source in a VM on its Mac, and an archived task", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1713,6 +1715,9 @@ test("start_agent from another agent refuses, in words the model acts on and sta
     { from: { agentId: teammates.id, mode: "continue" }, taskId: tasks.invitations },
     R.SOURCE_OTHER_TASK,
   );
+  await database.run(movedOntoHostVm(teammates.userId, teammates.id, "Studio Mac"));
+  await refused(theirs, R.SOURCE_IN_HOST_VM);
+  await refused({ ...theirs, from: elsewhere }, R.SOURCE_IN_HOST_VM);
   assert.equal(agentSessions.sent.length, 0, "no refusal opens a session");
 });
 
@@ -2111,6 +2116,45 @@ test("create_task makes a task in the caller's workspace for the member the agen
     agentSessions.sent.length,
     1,
     "a taskless agent's start naming no task starts nothing",
+  );
+});
+
+test("an agent on a host VM is offered list_ports, share_port, and the browser, and each answers that it isn't on the Mac it runs on yet, before its sandbox is reached", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+        .where(eq(agentTable.id, agents.caller.id)),
+    ),
+  );
+
+  assert.deepEqual(
+    [
+      await call(AGENT_TOOL.LIST_PORTS, {}, "call-list"),
+      await call(AGENT_TOOL.SHARE_PORT, { port: 3000 }, "call-share"),
+      await call(AGENT_TOOL.BROWSER, { actions: [{ action: "list" }] }, "call-browser"),
+    ],
+    [
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+      },
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
+      },
+      {
+        status: "not-run",
+        reason: "Not run: the browser isn't available yet on the Mac you run on.",
+      },
+    ],
   );
 });
 

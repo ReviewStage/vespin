@@ -15,7 +15,7 @@ import {
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
 import { isBrowserAddress } from "@repo/features/browser-acts";
-import { DateTime, Effect, Option } from "effect";
+import { Data, DateTime, Effect, Option } from "effect";
 import {
   recordServerEventIn,
   SERVER_AGENT_TOOL,
@@ -28,10 +28,12 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { BROWSER_UNREACHABLE } from "./browser/agent-browser.js";
+import { BROWSER_UNREACHABLE, hostsNoBrowser } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
 
 export const BROWSER_TAKEOVER_HOLD_MS = 60_000;
+
+export class BrowserUnsupported extends Data.TaggedError("BrowserUnsupported") {}
 
 function browserTabOf({ tab, agent }: ReachedBrowserTab, now: Date): AgentBrowserTab {
   return agentBrowserTabOf(
@@ -85,7 +87,7 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   taskId: string | undefined,
 ): Effect.fn.Return<
   { readonly conversationId: string; readonly sessionId: string },
-  HostedRefusal,
+  HostedRefusal | BrowserUnsupported,
   DatabaseServices
 > {
   const { agent } = yield* reachedAgentById(userId, agentId);
@@ -99,6 +101,8 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
+
+  if (hostsNoBrowser(agent)) return yield* new BrowserUnsupported();
 
   const [session] = yield* hostedStoreOrUnavailable(
     standingSessionsOf(agent.userId, [agent.conversationId]),

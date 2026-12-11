@@ -370,6 +370,7 @@ const SHARE_EXTENSION: AppExtension = {
       "rich-pasteboard",
       "share-token",
       "diff-view",
+      "swipe-card",
       "app-returns",
       "file-protection",
       "expo-video",
@@ -1185,6 +1186,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       },
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
+        CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio"],
         NSSupportsLiveActivities: true,
         NSUserActivityTypes: ["dev.vespin.viewing"],

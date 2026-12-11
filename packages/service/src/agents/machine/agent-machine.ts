@@ -15,7 +15,7 @@ import {
   type Duration,
   type Effect,
   type Option,
-  type Redacted,
+  Redacted,
 } from "effect";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
@@ -130,6 +130,13 @@ export interface RunnerCredential {
 export interface DeliveredCredentials {
   readonly env: Readonly<Record<string, string>>;
   readonly swaps: LaunchSwaps;
+}
+
+export function handedAsValues(credentials: readonly RunnerCredential[]): DeliveredCredentials {
+  return {
+    env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
+    swaps: new Map(),
+  };
 }
 
 export const RESTORE_OUTCOME = {

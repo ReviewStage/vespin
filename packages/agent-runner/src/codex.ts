@@ -69,6 +69,7 @@ import {
 } from "./codex-rollout.js";
 import { askPlanTokens, type CodexTokenFailed } from "./codex-token.js";
 import {
+  handsGateway,
   installedSkillsPath,
   type LaunchContext,
   type LaunchOutcome,
@@ -360,7 +361,7 @@ type CodexAuth = (
       readonly kind: typeof CODEX_AUTH.CHATGPT_TOKENS;
       readonly tokenUrl: string;
     }
-  | { readonly kind: typeof CODEX_AUTH.API_KEY }
+  | { readonly kind: typeof CODEX_AUTH.API_KEY; readonly baseUrl?: string | undefined }
 ) & {
   readonly catalog: string;
 };
@@ -376,7 +377,7 @@ function providerOverrides(auth: CodexAuth): (readonly [string, string])[] {
   return [
     ["model_provider", toml(API_KEY_PROVIDER.ID)],
     [`${provider}.name`, toml(API_KEY_PROVIDER.NAME)],
-    [`${provider}.base_url`, toml(CHATGPT_PROVIDER.BASE_URL)],
+    [`${provider}.base_url`, toml(auth.baseUrl ?? CHATGPT_PROVIDER.BASE_URL)],
     [`${provider}.env_key`, toml(RUNNER_ENV.OPENAI_API_KEY)],
     [`${provider}.wire_api`, toml("responses")],
     [`${provider}.requires_openai_auth`, "false"],
@@ -385,7 +386,11 @@ function providerOverrides(auth: CodexAuth): (readonly [string, string])[] {
 }
 
 function providerOf(auth: CodexAuth): ProbeTarget {
-  if (auth.kind !== CODEX_AUTH.MACHINE_LOGIN) return providerTargetOf(CHATGPT_PROVIDER.BASE_URL);
+  if (auth.kind === CODEX_AUTH.CHATGPT_TOKENS) return providerTargetOf(CHATGPT_PROVIDER.BASE_URL);
+
+  if (auth.kind === CODEX_AUTH.API_KEY) {
+    return providerTargetOf(auth.baseUrl ?? CHATGPT_PROVIDER.BASE_URL);
+  }
 
   return providerTargetOf(auth.baseUrl ?? CHATGPT_BACKEND_BASE_URL);
 }
@@ -1589,7 +1594,15 @@ const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
   context: LaunchContext<CodexConfig>,
 ) {
   if (onApiKey(context)) {
-    return { kind: CODEX_AUTH.API_KEY, catalog: yield* catalogFile(ultrafastCatalog()) } as const;
+    const baseUrl = handsGateway(context.env)
+      ? context.env[GATEWAY_ENV.OPENAI_BASE_URL]
+      : undefined;
+
+    return {
+      kind: CODEX_AUTH.API_KEY,
+      ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
+      catalog: yield* catalogFile(ultrafastCatalog()),
+    } as const;
   }
 
   if (runsOnHost(context.env)) {

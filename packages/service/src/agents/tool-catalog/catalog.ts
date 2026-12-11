@@ -82,7 +82,7 @@ import {
   runUpdateAutomation,
   UPDATE_AUTOMATION_TOOL,
 } from "../automation-tools.js";
-import type { AgentBrowser } from "../browser/agent-browser.js";
+import { type AgentBrowser, hostsNoBrowser } from "../browser/agent-browser.js";
 import {
   BROWSER_TOOL,
   BROWSER_TOOL_REFUSAL,
@@ -367,8 +367,16 @@ function computerContent(result: WorkspaceMcpToolResult): readonly McpContent[] 
     : [text, { type: "image", data: shot.data, mimeType: shot.mime }];
 }
 
-function runAgentBrowser(admitted: AdmittedConversation, input: UnparsedWireValue) {
+function runAgentBrowser(
+  admitted: AdmittedConversation,
+  input: UnparsedWireValue,
+  { standing }: DoorContext,
+) {
   const session = admitted.runtimeSessionId;
+
+  if (Option.exists(standing.agent, hostsNoBrowser)) {
+    return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED));
+  }
 
   if (session === undefined) return Effect.succeed(browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX));
 

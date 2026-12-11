@@ -199,7 +199,8 @@
         "sidebar",
         "setup",
         "share-page",
-        "sign-in"
+        "sign-in",
+        "swipe-card"
       ]
     },
     {
@@ -239,7 +240,8 @@
         "transcript-open",
         "portrait-detail",
         "sidebar",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "swipe-card"
       ]
     },
     {
@@ -707,6 +709,15 @@
         "packages/ui-native/src/pill-"
       ],
       "flows": ["pill-field"]
+    },
+    {
+      "paths": [
+        "apps/mobile/modules/swipe-card/",
+        "apps/mobile/src/screens/swipe-card-screen.tsx",
+        "apps/mobile/src/app/(app)/swipe-card.tsx",
+        "packages/ui-native/src/swipe-card"
+      ],
+      "flows": ["swipe-card"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],

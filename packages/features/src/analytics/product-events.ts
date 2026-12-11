@@ -384,6 +384,7 @@ export const PRODUCT_EXPERIMENT = {
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   STARTER_TASKS: "starter-tasks",
+  HOST_VMS: "host-vms",
 } as const;
 
 export type ProductExperiment =

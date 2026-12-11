@@ -844,14 +844,18 @@ interface PanelOfferDoors {
 function paletteEntries(entry: AddEntry): readonly AddEntry[] {
   const { submenu, ...row } = entry.row;
 
+  if (row.disabled !== undefined) return [];
+
   if (submenu === undefined) return [entry];
 
-  return submenu.rows.map((choice) => ({
-    row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
-    endMark: isValidElement(choice.end) ? choice.end : undefined,
-    card: choice.card,
-    onPick: () => submenu.onPick(choice.id),
-  }));
+  return submenu.rows
+    .filter((choice) => choice.disabled === undefined)
+    .map((choice) => ({
+      row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
+      endMark: isValidElement(choice.end) ? choice.end : undefined,
+      card: choice.card,
+      onPick: () => submenu.onPick(choice.id),
+    }));
 }
 
 function agentRows(

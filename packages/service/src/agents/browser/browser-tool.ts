@@ -34,7 +34,7 @@ import {
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "../recording-keep.js";
-import { AgentBrowser, type BrowserUnreachable } from "./agent-browser.js";
+import { AgentBrowser, BROWSER_UNREACHABLE, type BrowserUnreachable } from "./agent-browser.js";
 import {
   type BrowserCursor,
   type BrowserRecorder,
@@ -126,6 +126,7 @@ export const BROWSER_TOOL_REFUSAL = {
   UNREACHABLE: "Not run: your browser could not be reached:",
   UNAVAILABLE: "Not run: the browser could not be reached just now. The call may be made again.",
   NO_SANDBOX: "Not run: your sandbox could not be opened. The call may be made again.",
+  UNSUPPORTED: "Not run: the browser isn't available yet on the Mac you run on.",
 } as const;
 
 const ACTION_FIELD_WORDS: ReadonlyMap<unknown, string> = new Map([
@@ -538,6 +539,10 @@ export function runBrowserTool(
     if (Result.isFailure(ran)) {
       if (!Predicate.isTagged(ran.failure, "BrowserUnreachable"))
         return yield* Effect.fail(ran.failure);
+
+      if (ran.failure.reason === BROWSER_UNREACHABLE.UNSUPPORTED) {
+        return browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED);
+      }
 
       return browserNotRun(`${BROWSER_TOOL_REFUSAL.UNREACHABLE} ${ran.failure.message}.`);
     }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
+  CLAUDE_CODE_PIN,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   PLAYWRIGHT_PIN,
@@ -33,14 +34,17 @@ import {
 import {
   type ListedSandbox,
   type OpenedSandbox,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxDrive,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  sandboxProviderCan,
   UP_STATUSES,
 } from "@repo/sandbox";
+import { DEFAULT_SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Brand,
   type Context,
@@ -128,6 +132,7 @@ import {
   type FoundPlace,
   HOME_FILE_MODE,
   type HomeFile,
+  handedAsValues,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -143,6 +148,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
+import { runsOnHostVm } from "./in-sandbox.js";
 import {
   copyUploaded,
   phoneAudioAsk,
@@ -214,6 +220,11 @@ const SANDBOX_LAYOUT: MachineLayout = {
   diskSessions: false,
   permissionModes: true,
   fetchesFiles: true,
+};
+
+const HOST_VM_LAYOUT: MachineLayout = {
+  ...SANDBOX_LAYOUT,
+  claudeExecutable: CLAUDE_CODE_PIN.LINK,
 };
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
@@ -953,6 +964,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           vcpus,
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
+          ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
         },
         (opened) =>
           runUnder(
@@ -1016,7 +1028,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   ) =>
     Effect.gen(function* () {
       const read = yield* repositoryRead;
-      const source = agent.startedFrom?.sandbox;
+
+      const forks = sandboxProviderCan(
+        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
+        SANDBOX_CAPABILITY.DRIVE_FORK,
+      );
+
+      const source = forks ? agent.startedFrom?.sandbox : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1028,7 +1046,8 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             ? agent.organizationId
             : undefined;
 
-      const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
+      const drive =
+        workspaceId === undefined || !forks ? undefined : workspaceDriveName(workspaceId);
 
       const driveState =
         drive === undefined
@@ -1113,9 +1132,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   return {
     ...sandboxLifecycle(api),
 
-    layout: () => Effect.succeed(SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
-    deliverCredentials: (_agent, credentials) => heldAtFirewall(credentials),
+    deliverCredentials: (agent, credentials) =>
+      sandboxProviderCan(
+        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
+      )
+        ? heldAtFirewall(credentials)
+        : handedAsValues(credentials),
 
     open: (ask, use) =>
       Effect.gen(function* () {

@@ -232,6 +232,8 @@ function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | u
             values: sentValues({ fields: ask.fields }, draft),
           }
         : undefined;
+    case INBOX_ASK.SETUP:
+      return draft.press === undefined ? undefined : { ask: id, reply: draft.press };
   }
 }
 
@@ -242,7 +244,14 @@ function attachedAnswers(
 ): InboxAnswers | undefined {
   const picked = pickedAnswers(asking, draft);
 
-  if (picked !== undefined || !wordsAnswer || !knownAsk(asking.ask)) return picked;
+  if (
+    picked !== undefined ||
+    !wordsAnswer ||
+    !knownAsk(asking.ask) ||
+    asking.ask.type === INBOX_ASK.SETUP
+  ) {
+    return picked;
+  }
 
   return draft.note.trim() === "" && draft.attachments.length === 0
     ? undefined

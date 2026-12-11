@@ -485,6 +485,78 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     );
 
     it.effect(
+      "a gateway's base URL is kept on its own account's key, unverified even after a failed run, and is cleared by a save without one",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY } = PROVIDER_KEY_KIND;
+          const { UNVERIFIED, VERIFIED } = PROVIDER_KEY_STATUS;
+          const baseUrl = "https://gateway.example.test/v1";
+
+          const gatewayOf = (
+            rows: readonly { sealedKey: string; status: string; baseUrl: string | null }[],
+          ) => rows.map((row) => [row.sealedKey, row.status, row.baseUrl]);
+
+          const id = yield* saveProviderKey(
+            owner,
+            ANTHROPIC,
+            API_KEY,
+            sealed("token"),
+            "…t",
+            null,
+            new Date(1),
+            null,
+            { baseUrl },
+          );
+
+          yield* saveProviderKey(
+            other,
+            ANTHROPIC,
+            API_KEY,
+            sealed("theirs"),
+            "…d",
+            null,
+            new Date(2),
+          );
+
+          yield* setPlanStatus(
+            owner,
+            ANTHROPIC,
+            API_KEY,
+            PROVIDER_KEY_STATUS.INVALID,
+            undefined,
+            new Date(2),
+            new Date(2),
+            id,
+          );
+
+          assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, API_KEY)), [
+            ["token", UNVERIFIED, baseUrl],
+          ]);
+          assert.deepEqual(gatewayOf(yield* listAccountProviderKeyRows(other)), [
+            ["theirs", VERIFIED, null],
+          ]);
+
+          yield* saveProviderKey(
+            owner,
+            ANTHROPIC,
+            API_KEY,
+            sealed("key"),
+            "…k",
+            null,
+            new Date(3),
+            null,
+            { subscriptionId: id },
+          );
+
+          assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, API_KEY)), [
+            ["key", VERIFIED, null],
+          ]);
+        }),
+    );
+
+    it.effect(
       "a ChatGPT sign-in is kept as its own kind with its expiry, resealed in place under its lock only from the seal it was read with, and no other account reads or reseals it",
       () =>
         Effect.gen(function* () {

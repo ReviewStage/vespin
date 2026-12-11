@@ -35,6 +35,12 @@ const FLIP_WORDS = {
       `Asks the Manager or agent of an In progress task in ${workspace} to move it on once it has been quiet for 30 minutes, and tells the Chief of Staff if it is still quiet 4 hours later.`,
     off: (workspace: string) => `Stops nudging quiet tasks in ${workspace}.`,
   },
+  [EXPERIMENT.HOST_VMS]: {
+    on: (workspace: string) =>
+      `Runs each new agent in ${workspace} that starts on a machine able to run VMs in a VM there.`,
+    off: (workspace: string) =>
+      `Runs new agents in ${workspace} on a machine in a folder there again; agents already in a VM stay in it.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

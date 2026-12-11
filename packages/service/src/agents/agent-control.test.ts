@@ -21,6 +21,7 @@ import {
   openGithubUser,
   openTokenMember,
 } from "../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { agentPullRequestReach } from "./coder-host/published.js";
 import { TAKEN_ON } from "./coder-host/replay.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -163,5 +164,44 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
         });
       }).pipe(Effect.provide(NO_GITHUB)),
+  );
+
+  it.effect("an agent in a VM on its Mac is refused to continue and fork alike", () =>
+    Effect.gen(function* () {
+      const owner = yield* openGithubUser();
+      const workspace = yield* openWorkspace(owner);
+
+      const task = yield* createTask(owner, {
+        organizationId: workspace,
+        repository: "octo-member/app",
+        githubAccess: GITHUB_ACCESS.APP,
+      });
+
+      const started = yield* createAgent(owner, {
+        taskId: task.id,
+        idempotencyKey: randomUUID(),
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        descriptionSnapshot: "# App\n",
+        prompt: null,
+        repository: "octo-member/app",
+        githubAccess: GITHUB_ACCESS.APP,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      });
+
+      const inVm = Option.getOrThrow(started).agent;
+      yield* movedOntoHostVm(owner, inVm.id, "Studio Mac");
+
+      const refused = (from: { agentId: string; messageId?: string }) =>
+        Effect.flip(startFromOf(owner, { taskId: task.id }, from, [], randomUUID()));
+
+      assert.deepEqual(
+        [
+          yield* refused({ agentId: inVm.id }),
+          yield* refused({ agentId: inVm.id, messageId: randomUUID() }),
+        ],
+        [HOSTED_REFUSAL.INVALID_REQUEST, HOSTED_REFUSAL.INVALID_REQUEST],
+      );
+    }).pipe(Effect.provide(NO_GITHUB)),
   );
 });
