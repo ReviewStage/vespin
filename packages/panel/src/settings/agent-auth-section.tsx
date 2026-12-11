@@ -25,6 +25,7 @@ import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   apiKeyName,
+  GATEWAY_BASE_URL_MAX_CHARS,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -326,7 +327,7 @@ function usePastedSecret({
   refused,
   onKept,
 }: {
-  payload: (key: string) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE> | undefined;
+  payload: (key: string) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
   fits?: ((key: string) => boolean) | undefined;
   failed: string;
   refused: (rejection: ProviderKeyRejection) => string;
@@ -351,14 +352,10 @@ function usePastedSecret({
       return;
     }
 
-    const request = payload(key);
-
-    if (request === undefined) return;
-
     setRejection(undefined);
     setPasted("");
     onKept();
-    void sendProviderKeysSave(request).then(
+    void sendProviderKeysSave(payload(key)).then(
       (answer) => {
         if ("failure" in answer) refusalToast(rejectedWith(failed));
         else if (answer.rejected !== undefined)
@@ -472,7 +469,7 @@ function gatewayBaseUrlWritten(written: string, touched: boolean): GatewayBaseUr
   if (written.trim() === "") return { state: GATEWAY_BASE_URL_STATE.CLEARED };
   const baseUrl = gatewayBaseUrlOf(written);
 
-  return Option.isSome(baseUrl)
+  return Option.isSome(baseUrl) && baseUrl.value.length <= GATEWAY_BASE_URL_MAX_CHARS
     ? { state: GATEWAY_BASE_URL_STATE.SET, baseUrl: baseUrl.value }
     : { state: GATEWAY_BASE_URL_STATE.INVALID };
 }
@@ -513,15 +510,7 @@ function CredentialPasteSteps({
   const throughGateway = baseUrl.trim() !== "";
 
   const secret = usePastedSecret({
-    payload: (key) => {
-      if (written.state === GATEWAY_BASE_URL_STATE.INVALID) {
-        setBaseUrlRefused(true);
-
-        return undefined;
-      }
-
-      return kind.payload(key, sentBaseUrl(written));
-    },
+    payload: (key) => kind.payload(key, sentBaseUrl(written)),
     fits: throughGateway ? gatewayTokenFits : pastedKeyFits,
     failed: kind.failed,
     refused: kind.refused,
@@ -570,7 +559,10 @@ function CredentialPasteSteps({
       error={refusedShown(secret.rejection, FAILURE_SURFACE.AGENT_KEY_SAVE)}
       value={secret.pasted}
       onChange={secret.change}
-      onSave={secret.paste}
+      onSave={(value) => {
+        if (written.state === GATEWAY_BASE_URL_STATE.INVALID) setBaseUrlRefused(true);
+        else secret.paste(value);
+      }}
       onEscape={onEscape}
     />
   );

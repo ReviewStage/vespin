@@ -160,6 +160,9 @@ export function PasteSteps({
             placeholder={placeholder}
             value={value}
             onChange={onChange}
+            onEnter={() => {
+              if (!busy && !accepted) onSave(value);
+            }}
             onPasted={onSave}
             onEscape={onEscape}
           />
