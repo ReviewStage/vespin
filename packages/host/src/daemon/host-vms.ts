@@ -8,7 +8,17 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_SMOLVM } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Cause, Duration, Effect, Exit, Schedule, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
@@ -16,13 +26,14 @@ import {
   SMOLVM_EGRESS_ACTION,
   SMOLVM_TRANSPORT,
   type SmolvmEgressRule,
+  type SmolvmPortRange,
   smolvmBootId,
   smolvmDelete,
   smolvmDrain,
   smolvmHealth,
   smolvmMachineNames,
 } from "../node/smolvm-client.js";
-import { GATEWAY_RELAY_PORTS } from "./gateway-relay.js";
+import { GATEWAY_RELAY_PORTS, type GatewayRelay, gatewayRelay } from "./gateway-relay.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
@@ -102,6 +113,7 @@ export interface HostVmsOptions {
   readonly home: string;
   readonly uid: number;
   readonly log: string;
+  readonly relayPorts: SmolvmPortRange;
 }
 
 export type HostVms =
@@ -112,6 +124,7 @@ export type HostVms =
     }
   | {
       readonly socket: string;
+      readonly relay: GatewayRelay;
       readonly restarted: boolean;
       readonly serve: Stream.Stream<HostVmsServe>;
     };
@@ -307,6 +320,19 @@ export const hostVms = Effect.fnUntraced(function* (
 
   if (unavailable !== undefined) return stays(unavailable);
   const { report } = yield* Reporter;
+
+  const relay = yield* Effect.option(
+    Effect.tapError(gatewayRelay(options.relayPorts), ({ reason }) =>
+      Effect.sync(() =>
+        report(
+          `${PRODUCT_NAME} host: another program holds a gateway relay port, so this machine runs no VMs.`,
+          { reason },
+        ),
+      ),
+    ),
+  );
+
+  if (Option.isNone(relay)) return stays(DEVICE_VMS_UNAVAILABLE.RELAY_PORTS_TAKEN);
   const server = yield* Scope.fork(yield* Scope.Scope);
 
   const lostReported = (reason: string) =>
@@ -351,6 +377,7 @@ export const hostVms = Effect.fnUntraced(function* (
 
         return {
           socket: places.socket,
+          relay: relay.value,
           restarted,
           serve: SubscriptionRef.changes(serve),
         } satisfies HostVms;

@@ -19,6 +19,7 @@ import {
   appRefusesCommand,
   connectHostDevice,
   cursorLogin,
+  GATEWAY_RELAY_PORTS,
   HOST_CONNECT_OUTCOME,
   HOST_DAEMON_END,
   HOST_LEAVE_OUTCOME,
@@ -275,6 +276,7 @@ const follow = (
         home: os.homedir(),
         uid: process.getuid?.() ?? 0,
         log: SMOLVM_SERVE_LOG,
+        relayPorts: GATEWAY_RELAY_PORTS,
       }),
     });
 

@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createServer as createTcpServer, type Server as TcpServer } from "node:net";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
@@ -9,7 +10,7 @@ import {
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
@@ -31,6 +32,10 @@ import {
 } from "./smolvm-serve.js";
 
 const UID = 501;
+
+const LOOPBACK = "127.0.0.1";
+
+const ANY_PORT = { start: 0, end: 0 } as const;
 
 const SMOLVM_API = "/api";
 
@@ -80,7 +85,20 @@ const optionsOf = (
   home: path.join(stateRoot, "home"),
   uid: UID,
   log: path.join(stateRoot, "home", "smolvm-serve.log"),
+  relayPorts: ANY_PORT,
 });
+
+const decodeListening = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
+
+const heldPort = Effect.acquireRelease(
+  Effect.callback<{ readonly server: TcpServer; readonly port: number }>((resume) => {
+    const server = createTcpServer();
+    server.listen({ host: LOOPBACK, port: 0 }, () =>
+      resume(Effect.succeed({ server, port: decodeListening(server.address()).port })),
+    );
+  }),
+  ({ server }) => Effect.sync(() => server.close()),
+);
 
 const readyState = Effect.fnUntraced(function* (stateRoot: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -110,6 +128,32 @@ describe("hostVms", () => {
       });
       expect(spawner.spawned.map((child) => child.ended === "running")).toEqual([false]);
       expect(spawner.spawned[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeFileSystem.layer,
+          spawner.layer,
+          reporterLayer(() => undefined),
+        ),
+      ),
+    );
+  });
+
+  it.effect("runs no VMs while another program holds a gateway relay port", () => {
+    const spawner = scriptedSpawner(() => ({}));
+
+    return Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped();
+      const { port } = yield* heldPort;
+
+      const vms = yield* hostVms({
+        ...optionsOf(stateRoot),
+        relayPorts: { start: port, end: port },
+      });
+
+      expect(vms).toMatchObject({ unavailable: DEVICE_VMS_UNAVAILABLE.RELAY_PORTS_TAKEN });
+      expect(spawner.spawned).toEqual([]);
     }).pipe(
       Effect.scoped,
       Effect.provide(

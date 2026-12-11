@@ -595,15 +595,6 @@ const echoing = () =>
     });
   });
 
-const freeOnMac = (port: number) =>
-  new Promise<boolean>((resolve) => {
-    const server = createServer();
-    server.once("error", () => resolve(false));
-    server.listen({ host: MAC_LOOPBACK, port, exclusive: true }, () =>
-      server.close(() => resolve(true)),
-    );
-  });
-
 const routeFacts = () => {
   const lines = execFileSync("route", ["-n", "get", "default"], { encoding: "utf8" });
   const field = (key: string) => new RegExp(`${key}:\\s*(\\S+)`, "u").exec(lines)?.[1];
@@ -742,13 +733,8 @@ const roundTrip = async (run: Run, vm: string, port: number) => {
   };
 };
 
-const unboundRelayPort = async (bound: number) => {
-  for (let port = GATEWAY_RELAY_PORTS.start; port <= GATEWAY_RELAY_PORTS.end; port += 1) {
-    if (port !== bound && (await freeOnMac(port))) return port;
-  }
-
-  return undefined;
-};
+const unboundRelayPort = (bound: number) =>
+  bound === GATEWAY_RELAY_PORTS.start ? GATEWAY_RELAY_PORTS.end : GATEWAY_RELAY_PORTS.start;
 
 const relayProbed = async (
   run: Run,
@@ -781,26 +767,16 @@ const relayProbed = async (
         ? `— echoed in ${seconds(through.ms)}`
         : `— no echo (${through.words}; origin saw ${origin.hits()} connections)`,
     );
-    const unbound = await unboundRelayPort(bound);
-
-    if (unbound === undefined) {
-      report(
-        run,
-        OUTCOME.FAIL,
-        "refused relay port (unbound)",
-        `— every other relay port is in use on this Mac`,
-      );
-    } else {
-      const before = origin.hits();
-      const stray = await roundTrip(run, vm, unbound);
-      const failed = refusalWords(stray.echoed || origin.hits() > before, false, through.echoed);
-      checked(
-        run,
-        failed === undefined,
-        `refused relay port ${HOST_VM_GUEST_HOST_NAME}:${unbound} (unbound)`,
-        failed ?? `— no echo, closed in ${seconds(stray.ms)} (${stray.words})`,
-      );
-    }
+    const unbound = unboundRelayPort(bound);
+    const before = origin.hits();
+    const stray = await roundTrip(run, vm, unbound);
+    const failed = refusalWords(stray.echoed || origin.hits() > before, false, through.echoed);
+    checked(
+      run,
+      failed === undefined,
+      `refused relay port ${HOST_VM_GUEST_HOST_NAME}:${unbound} (held, no gateway bound)`,
+      failed ?? `— no echo, closed in ${seconds(stray.ms)} (${stray.words})`,
+    );
 
     await refusedProbe(
       run,
@@ -819,18 +795,23 @@ const relayProbed = async (
 const gatewayRelayed = (run: Run, vm: string, controlled: boolean) =>
   Effect.runPromise(
     Effect.scoped(
-      Effect.flatMap(gatewayRelay(), (relay) =>
-        Effect.promise(() =>
-          relayProbed(run, vm, controlled, (port) =>
-            Effect.runPromise(
-              relay.portOf({ host: MAC_LOOPBACK, port }).pipe(
-                Effect.map((bound) => ({ port: bound })),
-                Effect.catchTag("GatewayRefused", ({ reason }) =>
-                  Effect.succeed({ refused: reason }),
+      gatewayRelay(GATEWAY_RELAY_PORTS).pipe(
+        Effect.flatMap((relay) =>
+          Effect.promise(() =>
+            relayProbed(run, vm, controlled, (port) =>
+              Effect.runPromise(
+                relay.portOf({ host: MAC_LOOPBACK, port }).pipe(
+                  Effect.map((bound) => ({ port: bound })),
+                  Effect.catchTag("GatewayRefused", ({ reason }) =>
+                    Effect.succeed({ refused: reason }),
+                  ),
                 ),
               ),
             ),
           ),
+        ),
+        Effect.catchTag("GatewayRelayUnbound", ({ reason }) =>
+          Effect.sync(() => report(run, OUTCOME.FAIL, "relay holds its ports", `— ${reason}`)),
         ),
       ),
     ),

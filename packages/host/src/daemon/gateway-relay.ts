@@ -1,7 +1,7 @@
 import { BlockList, connect, createServer, isIP, type Server, type Socket } from "node:net";
 import { pipeline } from "node:stream";
 import { GATEWAY_ENV } from "@repo/agent-runner/protocol";
-import { Data, Effect, Semaphore } from "effect";
+import { Data, Effect, Predicate } from "effect";
 import type { SmolvmPortRange } from "../node/smolvm-client.js";
 
 export const GATEWAY_RELAY_PORTS = {
@@ -43,8 +43,17 @@ export class GatewayRefused extends Data.TaggedError("GatewayRefused")<{
   readonly reason: string;
 }> {}
 
+export class GatewayRelayUnbound extends Data.TaggedError("GatewayRelayUnbound")<{
+  readonly reason: string;
+}> {}
+
 export interface GatewayOrigin {
   readonly host: string;
+  readonly port: number;
+}
+
+interface HeldPort {
+  readonly server: Server;
   readonly port: number;
 }
 
@@ -93,22 +102,31 @@ const relayedUrl = (relay: GatewayRelay, raw: string | undefined) => {
   );
 };
 
-const spliced = (origin: GatewayOrigin) => (guest: Socket) => {
+const spliced = (origin: GatewayOrigin, guest: Socket) => {
   const upstream = connect({ host: origin.host, port: origin.port, allowHalfOpen: true });
   const dropped = () => undefined;
   pipeline(guest, upstream, dropped);
   pipeline(upstream, guest, dropped);
 };
 
-const listening = (port: number, origin: GatewayOrigin) =>
-  Effect.callback<Server | undefined>((resume) => {
-    const server = createServer({ allowHalfOpen: true }, spliced(origin));
-    const taken = () => resume(Effect.succeed(undefined));
+const listening = (port: number, relayed: (guest: Socket) => void) =>
+  Effect.callback<HeldPort, GatewayRelayUnbound>((resume) => {
+    const server = createServer({ allowHalfOpen: true }, relayed);
+
+    const taken = (error: Error) =>
+      resume(Effect.fail(new GatewayRelayUnbound({ reason: error.message })));
+
     server.once("error", taken);
     server.listen({ host: RELAY_ADDRESS, port, exclusive: true }, () => {
+      const address = server.address();
       server.off("error", taken);
       server.on("error", () => undefined);
-      resume(Effect.succeed(server));
+      resume(
+        Effect.succeed({
+          server,
+          port: Predicate.isString(address) || address === null ? port : address.port,
+        }),
+      );
     });
   });
 
@@ -123,44 +141,50 @@ export const gatewayEnvRelayed = (
     (urls) => ({ ...env, ...Object.fromEntries(urls.flat()) }),
   );
 
-export const gatewayRelay = Effect.fnUntraced(function* () {
-  const bound = new Map<number, { readonly origin: GatewayOrigin; readonly server: Server }>();
-  const one = yield* Semaphore.make(1);
+export const gatewayRelay = Effect.fnUntraced(function* (ports: SmolvmPortRange) {
+  const held: HeldPort[] = [];
+  const bound = new Map<number, GatewayOrigin>();
+  const guests = new Set<Socket>();
 
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      for (const { server } of bound.values()) server.close();
-      bound.clear();
-    }),
-  );
+  const closed = Effect.sync(() => {
+    for (const { server } of held.splice(0)) server.close();
 
-  const freshPort = Effect.fnUntraced(function* (origin: GatewayOrigin) {
-    for (let port = GATEWAY_RELAY_PORTS.start; port <= GATEWAY_RELAY_PORTS.end; port += 1) {
-      if (bound.has(port)) continue;
-      const server = yield* listening(port, origin);
-
-      if (server === undefined) continue;
-      bound.set(port, { origin, server });
-
-      return port;
-    }
-
-    return yield* new GatewayRefused({ reason: REFUSED.FULL });
+    for (const guest of guests) guest.destroy();
   });
 
-  const portOf = (origin: GatewayOrigin) =>
-    Semaphore.withPermit(
-      one,
-      Effect.suspend(() => {
-        for (const [port, held] of bound) {
-          if (held.origin.host === origin.host && held.origin.port === origin.port) {
-            return Effect.succeed(port);
-          }
-        }
+  const relayed = (guest: Socket) => {
+    const origin = guest.localPort === undefined ? undefined : bound.get(guest.localPort);
 
-        return freshPort(origin);
-      }),
-    );
+    if (origin === undefined) {
+      guest.destroy();
+
+      return;
+    }
+
+    guests.add(guest);
+    guest.once("close", () => guests.delete(guest));
+    spliced(origin, guest);
+  };
+
+  yield* Effect.addFinalizer(() => closed);
+
+  for (let port = ports.start; port <= ports.end; port += 1) {
+    held.push(yield* Effect.onError(listening(port, relayed), () => closed));
+  }
+
+  const portOf = (origin: GatewayOrigin) =>
+    Effect.suspend(() => {
+      for (const [port, kept] of bound) {
+        if (kept.host === origin.host && kept.port === origin.port) return Effect.succeed(port);
+      }
+
+      const free = held.find(({ port }) => !bound.has(port));
+
+      if (free === undefined) return Effect.fail(new GatewayRefused({ reason: REFUSED.FULL }));
+      bound.set(free.port, origin);
+
+      return Effect.succeed(free.port);
+    });
 
   return { portOf } satisfies GatewayRelay;
 });

@@ -83,6 +83,7 @@ export const DEVICE_VMS_UNAVAILABLE = {
   NO_KVM: "no-kvm",
   KVM_NOT_OPENABLE: "kvm-not-openable",
   SMOLVM_FAILED: "smolvm-failed",
+  RELAY_PORTS_TAKEN: "relay-ports-taken",
 } as const;
 
 export type DeviceVmsUnavailable =
@@ -96,6 +97,7 @@ export const DEVICE_VMS_UNAVAILABLE_WHY = {
   [DEVICE_VMS_UNAVAILABLE.NO_KVM]: "it has no hypervisor",
   [DEVICE_VMS_UNAVAILABLE.KVM_NOT_OPENABLE]: "its hypervisor could not be opened",
   [DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED]: "smolvm could not start",
+  [DEVICE_VMS_UNAVAILABLE.RELAY_PORTS_TAKEN]: "another program holds its gateway relay ports",
 } as const satisfies Record<DeviceVmsUnavailable, string>;
 
 export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, DeviceCapability>> =

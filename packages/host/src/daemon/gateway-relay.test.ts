@@ -5,6 +5,8 @@ import { gatewayRelay } from "./gateway-relay.js";
 
 const LOOPBACK = "127.0.0.1";
 
+const ANY_PORT = { start: 0, end: 0 } as const;
+
 const decodeListening = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
 
 const echoOrigin = Effect.acquireRelease(
@@ -36,7 +38,7 @@ describe("gatewayRelay", () => {
   it.effect("carries a bound port's bytes to its origin, keeping one port per origin", () =>
     Effect.gen(function* () {
       const origin = yield* echoOrigin;
-      const relay = yield* gatewayRelay();
+      const relay = yield* gatewayRelay(ANY_PORT);
       const port = yield* relay.portOf({ host: LOOPBACK, port: origin.port });
 
       expect(yield* relay.portOf({ host: LOOPBACK, port: origin.port })).toBe(port);
