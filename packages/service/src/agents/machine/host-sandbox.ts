@@ -243,6 +243,15 @@ function openedOf(row: HostSandboxRow): OpenedSandbox {
   };
 }
 
+function stdinFramesOf(text: string): Uint8Array[] {
+  const bytes = new TextEncoder().encode(text);
+  const frame = SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES;
+
+  return Array.from({ length: Math.max(1, Math.ceil(bytes.length / frame)) }, (_, index) =>
+    bytes.subarray(index * frame, (index + 1) * frame),
+  );
+}
+
 function sentContents(contents: Uint8Array) {
   return contents.byteLength <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES
     ? { contents }
@@ -1118,10 +1127,15 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       Effect.gen(function* () {
         const row = yield* targetRow(SANDBOX_CALL.STDIN, target);
 
-        yield* asked(SANDBOX_CALL.STDIN, row, {
-          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-          args: { commandId, writeId: randomUUID(), data: new TextEncoder().encode(text) },
-        });
+        yield* Effect.forEach(
+          stdinFramesOf(text),
+          (data) =>
+            asked(SANDBOX_CALL.STDIN, row, {
+              kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+              args: { commandId, writeId: randomUUID(), data },
+            }),
+          { discard: true },
+        );
       }),
     commandExit: (target, commandId, within = HOST_SANDBOX.EXIT_WAIT) =>
       exited(target, commandId, within),
