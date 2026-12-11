@@ -156,7 +156,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
 
   const smolvmCopied = smolvmEngineServed({
     smolvm: path.join(process.resourcesPath, ...SMOLVM),
-    stateRoot: DARWIN_HOST.stateRoot(os.homedir()),
+    stateRoot: path.join(os.homedir(), facts.host.stateFolder),
   }).pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.map((engine) => Result.succeed(engine)),
