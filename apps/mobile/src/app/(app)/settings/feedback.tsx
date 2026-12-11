@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  CONNECTION_REQUEST_WORDS,
   draftSubmission,
   FEEDBACK_COPY,
   FEEDBACK_IMAGE_TYPE,
@@ -15,8 +16,8 @@ import {
 } from "@repo/features/feedback";
 import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount } from "@repo/host/app-state-reads";
-import { isExperiment } from "@repo/settings";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { type Experiment, isExperiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   AttachRow,
@@ -39,6 +40,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import {
@@ -71,7 +73,16 @@ function counted(message: string): string | undefined {
 const NO_WORDS: Readonly<Record<FeedbackKind, string>> = {
   [FEEDBACK_KIND.FEEDBACK]: "",
   [FEEDBACK_KIND.PROMPT]: "",
+  [FEEDBACK_KIND.CONNECTION]: "",
 };
+
+const NO_WORKSPACES: readonly never[] = [];
+
+function screenTitle(asked: FeedbackKind, about: Experiment | undefined): string | undefined {
+  if (asked === FEEDBACK_KIND.CONNECTION) return CONNECTION_REQUEST_WORDS.TITLE;
+
+  return about === undefined ? undefined : feedbackTitle(about);
+}
 
 function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
   return (pictures.files ?? []).map((file) => ({
@@ -83,8 +94,21 @@ function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
 
 export default function FeedbackScreen() {
   const colors = useColors();
-  const { experiment } = useLocalSearchParams<{ experiment?: string }>();
+
+  const { experiment, kind: askedKind } = useLocalSearchParams<{
+    experiment?: string;
+    kind?: string;
+  }>();
+
   const about = isExperiment(experiment) ? experiment : undefined;
+
+  const asked =
+    askedKind === FEEDBACK_KIND.CONNECTION ? FEEDBACK_KIND.CONNECTION : FEEDBACK_KIND.FEEDBACK;
+
+  const pinned = about !== undefined || asked === FEEDBACK_KIND.CONNECTION;
+  const title = screenTitle(asked, about);
+  const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
   const acts = useHostActs();
   const write = useWrite();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -93,7 +117,7 @@ export default function FeedbackScreen() {
     account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined,
   );
 
-  const [kind, setKind] = useState<FeedbackKind>(FEEDBACK_KIND.FEEDBACK);
+  const [kind, setKind] = useState<FeedbackKind>(asked);
   const [words, setWords] = useState(NO_WORDS);
   const [signed, setSigned] = useState(true);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -167,7 +191,13 @@ export default function FeedbackScreen() {
     void write(
       () =>
         acts[ACT_KIND.FEEDBACK_SEND]({
-          submission: draftSubmission(kind, draft, signature, about),
+          submission: draftSubmission(kind, draft, signature, {
+            experiment: about,
+            workspace:
+              kind === FEEDBACK_KIND.CONNECTION && chosen !== undefined
+                ? { id: chosen.id, name: chosen.name }
+                : undefined,
+          }),
         }),
       {
         refused: (result) =>
@@ -247,7 +277,7 @@ export default function FeedbackScreen() {
 
   return (
     <>
-      {about === undefined ? null : <Stack.Screen options={{ title: feedbackTitle(about) }} />}
+      {title === undefined ? null : <Stack.Screen options={{ title }} />}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.SEND)}
@@ -272,12 +302,12 @@ export default function FeedbackScreen() {
         onDismiss={kept.stay}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        {about === undefined ? (
+        {pinned ? (
+          form
+        ) : (
           <ScopePicker label={FEEDBACK_WORDS.KIND} scopes={scopes}>
             {form}
           </ScopePicker>
-        ) : (
-          form
         )}
       </Screen>
     </>

@@ -5,6 +5,7 @@ import {
   type FeedbackImage,
   type FeedbackKind,
   type FeedbackSubmission,
+  type FeedbackWorkspace,
 } from "./submission.js";
 
 export const FEEDBACK_WORDS = {
@@ -31,6 +32,16 @@ export const FEEDBACK_COPY = {
     field: "Prompt",
     placeholder: `Write a prompt for what you would want built into ${PRODUCT_NAME}`,
   },
+  [FEEDBACK_KIND.CONNECTION]: {
+    field: "Connection",
+    placeholder: "Which tool would you like to connect, and what would your agents do with it?",
+  },
+} as const;
+
+export const CONNECTION_REQUEST_WORDS = {
+  TITLE: "Request a connection",
+  OPEN: "Request a connection",
+  LEAD: "Missing a tool, or one you cannot connect yet?",
 } as const;
 
 export const FEEDBACK_KIND_CHOICES = [
@@ -69,13 +80,19 @@ export function draftHasWords(draft: FeedbackDraft): boolean {
   return draft.message.trim().length > 0;
 }
 
+export interface FeedbackContext {
+  readonly experiment?: string | undefined;
+  readonly workspace?: FeedbackWorkspace | undefined;
+}
+
 export function draftSubmission(
   kind: FeedbackKind,
   draft: FeedbackDraft,
   signature: FeedbackSignature | undefined,
-  about?: string | undefined,
+  context: FeedbackContext = {},
 ): FeedbackSubmission {
   const credit = draft.signed ? signature : undefined;
+  const { experiment, workspace } = context;
 
   return {
     kind,
@@ -83,6 +100,9 @@ export function draftSubmission(
     ...(credit?.name ? { name: credit.name } : undefined),
     ...(credit ? { email: credit.email } : undefined),
     images: draft.images,
-    ...(about === undefined ? undefined : { experiment: about }),
+    ...(experiment === undefined ? undefined : { experiment }),
+    ...(credit === undefined || workspace === undefined
+      ? undefined
+      : { workspace: { id: workspace.id, name: workspace.name } }),
   };
 }

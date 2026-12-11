@@ -5,6 +5,7 @@ import {
   searchServers,
   serverRows,
 } from "@repo/features/agent-servers-model";
+import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
@@ -17,6 +18,7 @@ import {
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import type { Workspace } from "@repo/features/workspace-wire";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -31,9 +33,11 @@ import {
   SettingsSectionsSkeleton,
   Shortcut,
   Stack,
+  TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
@@ -41,6 +45,7 @@ import { useAppCommand } from "../app-commands.js";
 import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
+import { useOpenConnectionRequest } from "../open-feedback.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { CustomMcpServersSection } from "./custom-mcp-servers.js";
@@ -276,11 +281,37 @@ function PageNote({ children }: { children: string }): React.JSX.Element {
   );
 }
 
+function ConnectionRequestLine({
+  workspace,
+}: {
+  workspace: Workspace | undefined;
+}): React.JSX.Element {
+  const openRequest = useOpenConnectionRequest();
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+      {`${CONNECTION_REQUEST_WORDS.LEAD} `}
+      <TextButton
+        tone={TEXT_BUTTON_TONE.ACCENT}
+        onClick={() =>
+          openRequest(
+            workspace === undefined ? undefined : { id: workspace.id, name: workspace.name },
+          )
+        }
+      >
+        {CONNECTION_REQUEST_WORDS.OPEN}
+      </TextButton>
+    </Text>
+  );
+}
+
 function SearchedRows({
   filter,
+  workspace,
   onOpen,
 }: {
   filter: IntegrationsFilter | undefined;
+  workspace: Workspace | undefined;
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");
@@ -290,6 +321,7 @@ function SearchedRows({
     <>
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
+      <ConnectionRequestLine workspace={workspace} />
       <CustomMcpServersSection />
       <SlackConfigTokensSection />
     </>
@@ -301,11 +333,13 @@ const OPENS_NOTHING = () => undefined;
 export function IntegrationsSection({
   signedIn,
   filter,
+  workspace,
   sub,
   onSubChange = OPENS_NOTHING,
 }: {
   signedIn: boolean;
   filter?: IntegrationsFilter | undefined;
+  workspace?: Workspace | undefined;
   sub?: SettingsSubPage | undefined;
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
@@ -313,5 +347,5 @@ export function IntegrationsSection({
 
   if (sub !== undefined) return <IntegrationProviderPage provider={sub} />;
 
-  return <SearchedRows filter={filter} onOpen={onSubChange} />;
+  return <SearchedRows filter={filter} workspace={workspace} onOpen={onSubChange} />;
 }

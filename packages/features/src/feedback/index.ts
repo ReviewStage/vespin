@@ -6,11 +6,13 @@ export {
 } from "./delivery.js";
 
 export {
+  CONNECTION_REQUEST_WORDS,
   draftHasWords,
   draftSubmission,
   FEEDBACK_COPY,
   FEEDBACK_KIND_CHOICES,
   FEEDBACK_WORDS,
+  type FeedbackContext,
   type FeedbackDraft,
   type FeedbackSignature,
   FRESH_FEEDBACK_DRAFT,
@@ -26,6 +28,7 @@ export {
   type FeedbackKind,
   type FeedbackResult,
   type FeedbackSubmission,
+  type FeedbackWorkspace,
   feedbackSubmission,
   isFeedbackImageType,
 } from "./submission.js";

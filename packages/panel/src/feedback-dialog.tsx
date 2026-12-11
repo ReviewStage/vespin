@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import {
+  CONNECTION_REQUEST_WORDS,
   draftHasWords,
   draftSubmission,
   FEEDBACK_COPY,
@@ -11,6 +12,7 @@ import {
   type FeedbackImage,
   type FeedbackKind,
   type FeedbackSignature,
+  type FeedbackWorkspace,
   FRESH_FEEDBACK_DRAFT,
   feedbackSignature,
   signatureLine,
@@ -67,10 +69,19 @@ type FeedbackDrafts = Readonly<Record<FeedbackKind, FeedbackDraft>>;
 const FRESH_DRAFTS = {
   [FEEDBACK_KIND.FEEDBACK]: FRESH_FEEDBACK_DRAFT,
   [FEEDBACK_KIND.PROMPT]: FRESH_FEEDBACK_DRAFT,
+  [FEEDBACK_KIND.CONNECTION]: FRESH_FEEDBACK_DRAFT,
 } satisfies FeedbackDrafts;
 
 function accountSignature(account: AccountSnapshot | undefined): FeedbackSignature | undefined {
   return feedbackSignature(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
+}
+
+function dialogTitle(kind: FeedbackKind, about: Experiment | undefined): string {
+  return kind === FEEDBACK_KIND.CONNECTION ? CONNECTION_REQUEST_WORDS.TITLE : feedbackTitle(about);
+}
+
+function kindChosen(kind: FeedbackKind, about: Experiment | undefined): boolean {
+  return about === undefined && kind !== FEEDBACK_KIND.CONNECTION;
 }
 
 function feedbackImageUrl(image: FeedbackImage): string {
@@ -168,12 +179,14 @@ function composerNote(rejection: Rejection | undefined, cut: boolean): ComposerN
 export function FeedbackDialog({
   kind,
   about,
+  workspace,
   account,
   onKind,
   onClose,
 }: {
   kind: FeedbackKind | undefined;
   about?: Experiment | undefined;
+  workspace?: FeedbackWorkspace | undefined;
   account: AccountSnapshot | undefined;
   onKind: (kind: FeedbackKind) => void;
   onClose: () => void;
@@ -184,6 +197,7 @@ export function FeedbackDialog({
   const discards = useRef<Record<FeedbackKind, number>>({
     [FEEDBACK_KIND.FEEDBACK]: 0,
     [FEEDBACK_KIND.PROMPT]: 0,
+    [FEEDBACK_KIND.CONNECTION]: 0,
   });
 
   const shownKind = useRef(kind);
@@ -204,6 +218,7 @@ export function FeedbackDialog({
   const draftAbout = useRef<Record<FeedbackKind, Experiment | undefined>>({
     [FEEDBACK_KIND.FEEDBACK]: undefined,
     [FEEDBACK_KIND.PROMPT]: undefined,
+    [FEEDBACK_KIND.CONNECTION]: undefined,
   });
 
   useLayoutEffect(() => {
@@ -286,7 +301,10 @@ export function FeedbackDialog({
     setRejection(undefined);
 
     const refusal = await sendFeedback({
-      submission: draftSubmission(kind, current, signature, about),
+      submission: draftSubmission(kind, current, signature, {
+        experiment: about,
+        workspace: kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
+      }),
     }).then(
       (result) => (result.delivered ? undefined : (result.reason ?? FEEDBACK_WORDS.SEND_REFUSAL)),
       () => FEEDBACK_WORDS.SEND_REFUSAL,
@@ -317,7 +335,7 @@ export function FeedbackDialog({
     <Dialog
       open={open}
       size={DIALOG_SIZE.WIDE}
-      title={feedbackTitle(shown.about)}
+      title={dialogTitle(shown.kind, shown.about)}
       busy={busy}
       refused={rejection !== undefined}
       holding={draftHasWords(draft)}
@@ -327,7 +345,7 @@ export function FeedbackDialog({
       dropTarget={fileDrop.target}
     >
       <div className="feedback-dialog flex min-h-0 flex-col gap-block-gap">
-        {shown.about === undefined ? (
+        {kindChosen(shown.kind, shown.about) ? (
           <ChoiceBar<FeedbackKind>
             label={FEEDBACK_WORDS.KIND}
             items={FEEDBACK_KIND_CHOICES}

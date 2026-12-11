@@ -4,6 +4,7 @@ import {
   searchServers,
   serverGroups,
 } from "@repo/features/agent-servers-model";
+import { CONNECTION_REQUEST_WORDS, FEEDBACK_KIND } from "@repo/features/feedback";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import { loadingWords } from "@repo/features/words";
 import {
@@ -13,6 +14,7 @@ import {
   INTEGRATION_MARK_ASSET,
   ListSection,
   PUSH_ROW_GOES,
+  PushRow,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
@@ -112,6 +114,18 @@ export default function IntegrationsScreen() {
             )}
           </ListSection>
         ))}
+        <ListSection footer={CONNECTION_REQUEST_WORDS.LEAD}>
+          <PushRow
+            label={CONNECTION_REQUEST_WORDS.OPEN}
+            goes={PUSH_ROW_GOES.PAGE}
+            onPress={() =>
+              router.push({
+                pathname: SETTINGS_ROUTE.FEEDBACK,
+                params: { kind: FEEDBACK_KIND.CONNECTION },
+              })
+            }
+          />
+        </ListSection>
       </SettingsForm>
     );
 
