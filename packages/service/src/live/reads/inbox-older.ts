@@ -46,19 +46,28 @@ function keysOf(pageKeys: string): readonly string[] {
 
 const encodeKeys = Schema.encodeSync(PageKeys);
 
+function namedWorkspace(workspaceId: string | undefined): string | undefined {
+  return workspaceId === undefined || workspaceId === "" ? undefined : workspaceId;
+}
+
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
   reads: [...new Set([...SCOPE_INBOX_READS, ...TASK_LIST_TABLES])],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) => {
     const reader = itemsReaderOf(params);
     const keys = keysOf(params.pageKeys);
+    const workspaceId = namedWorkspace(params.workspaceId);
 
     return {
-      ...accountOlderItemsPageStatements(reader, keys),
-      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys)),
+      ...accountOlderItemsPageStatements(reader, keys, workspaceId),
+      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys, workspaceId)),
     };
   },
-  serve: ({ userId, before, [INBOX_RECENT.SETTLED_FROM]: settledFrom }, _query, request) =>
+  serve: (
+    { userId, before, workspaceId, [INBOX_RECENT.SETTLED_FROM]: settledFrom },
+    _query,
+    request,
+  ) =>
     Effect.gen(function* () {
       const past = pastOf(before);
       const wordless = wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "";
@@ -73,7 +82,11 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       const window = yield* itemsWindowFor(request, userId, settledFrom);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(itemsReaderOf({ userId, ...window, wordless }), past.value),
+        accountOlderItemsPage(
+          itemsReaderOf({ userId, ...window, wordless }),
+          past.value,
+          namedWorkspace(workspaceId),
+        ),
       );
 
       return {
