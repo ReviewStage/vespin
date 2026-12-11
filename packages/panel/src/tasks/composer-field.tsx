@@ -78,6 +78,12 @@ function typingElsewhere(): boolean {
   );
 }
 
+function focusedOutside(room: HTMLElement): boolean {
+  const active = document.activeElement;
+
+  return active instanceof HTMLElement && active !== document.body && !room.contains(active);
+}
+
 interface DrawnChip {
   readonly element: HTMLElement;
   readonly chip:
@@ -549,15 +555,29 @@ export function ComposerField({
       }
     }
 
-    const focused =
-      focus && (taken !== undefined || !placed)
-        ? afterPaint(() => field.handle.focus())
-        : undefined;
+    const deferred = focus && (taken !== undefined || !placed);
+    let pending = deferred && claimed;
+
+    const focused = deferred
+      ? afterPaint(() => {
+          if (!pending) {
+            field.handle.focus();
+
+            return;
+          }
+
+          pending = false;
+
+          if (!focusedOutside(room)) field.handle.focusAtEnd();
+        })
+      : undefined;
 
     editor.current = field.handle;
 
     return () => {
-      if (carry !== undefined && room.contains(document.activeElement)) carry.carried = true;
+      const handsOn = room.contains(document.activeElement) || (pending && !focusedOutside(room));
+
+      if (carry !== undefined && handsOn) carry.carried = true;
       focused?.();
       editor.current = undefined;
 
