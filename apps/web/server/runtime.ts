@@ -33,7 +33,9 @@ const hostImage = Effect.tryPromise(() =>
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
 const sandboxLayer = Layer.merge(
-  providedSandboxLayer(deploymentSandboxLayer(activeSandboxLayer(SANDBOX_UNEXTENDED_CAP), process.env)).pipe(
+  providedSandboxLayer(
+    deploymentSandboxLayer(activeSandboxLayer(SANDBOX_UNEXTENDED_CAP), process.env),
+  ).pipe(
     Layer.provide(hostSandboxLayer(hostImage)),
     Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
   ),
