@@ -29,16 +29,14 @@ env:
           below:
             text: "Release manager"
       - tapOn:
-          text: "Hide agents"
-          leftOf: "Release manager"
+          id: "expanded|collapsed"
       - extendedWaitUntil:
           notVisible: "Send the weekly digest"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
       - tapOn:
-          text: "Show agents"
-          leftOf: "Release manager"
+          id: "expanded|collapsed"
       - extendedWaitUntil:
           visible: "Send the weekly digest"
           timeout: 10000
