@@ -39,7 +39,13 @@ import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
-import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
+import {
+  deviceSeams,
+  hostStateRoot,
+  onAppActiveChanged,
+  onNetworkChanged,
+} from "./device-seams.js";
+import { failedHostStart } from "./host-start-failure.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -443,14 +449,25 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
     let live = true;
     let started: StandingMobileHost | undefined;
     let stopFollowing: (() => void) | undefined;
+    let stopWaiting: (() => void) | undefined;
     setStanding(undefined);
     noteHostStarting();
 
     const failed = (said: string, cause: unknown) => {
       console.error(said, cause);
-      reportHostFailure(cause);
+      stopWaiting?.();
+      stopWaiting = failedHostStart({
+        front: AppState.currentState !== "background",
+        onAppActiveChanged,
+        shown: () => {
+          reportHostFailure(cause);
 
-      if (live) setStanding({ failed: true });
+          if (live) setStanding({ failed: true });
+        },
+        retried: () => {
+          if (live) setAttempt((count) => count + 1);
+        },
+      });
     };
 
     startMobileHost(launchOptions()).then(
@@ -501,6 +518,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
     return () => {
       live = false;
+      stopWaiting?.();
       stopFollowing?.();
       void started?.close();
     };
