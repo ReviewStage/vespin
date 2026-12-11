@@ -239,6 +239,7 @@ function automationStart(
   automation: Automation,
   run: ActedRun,
   access: GitHubAccess,
+  taskName?: string,
 ): AutomationStart {
   const lines = [
     automation.action.prompt,
@@ -263,6 +264,7 @@ function automationStart(
       firing: run.firing,
       prompt: automation.action.prompt,
       ...(body == null ? undefined : { body: handedBody(body, room) }),
+      ...(taskName === undefined ? undefined : { taskName }),
     },
   };
 }
@@ -522,7 +524,7 @@ const runTaskOf = Effect.fnUntraced(function* (
   automation: Automation,
   run: ActedRun,
   repository: string | null,
-  standing: boolean,
+  name: string,
   cause: WorkCause,
 ) {
   const { userId } = automation;
@@ -533,9 +535,7 @@ const runTaskOf = Effect.fnUntraced(function* (
       const made = yield* createTaskOnce(userId, {
         id,
         organizationId: automation.organizationId,
-        name: standing
-          ? automation.name
-          : `${automation.name} · ${runStartWords(automation, run.firedAt)}`,
+        name,
         repository,
         githubAccess: GITHUB_ACCESS.APP,
         status: TASK_STATUS.IN_PROGRESS,
@@ -568,9 +568,21 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   if (repository === undefined)
     return yield* failedRun(run, AUTOMATION_RUN_REASON.REPOSITORY_CHANGED);
-  const handed = automationStart(automation, run, GITHUB_ACCESS.APP);
+  const standing = Option.isSome(adopting);
+  const title = standing ? undefined : subjectTitle(run.firing);
+
+  const fallbackTaskName =
+    standing || title !== undefined
+      ? undefined
+      : `${automation.name} · ${runStartWords(automation, run.firedAt)}`;
+
+  const initialTaskName = standing
+    ? automation.name
+    : (title ?? fallbackTaskName ?? automation.name);
+
+  const handed = automationStart(automation, run, GITHUB_ACCESS.APP, fallbackTaskName);
   const cause = yield* runCause(run.id);
-  const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting), cause);
+  const taskId = yield* runTaskOf(automation, run, repository, initialTaskName, cause);
 
   if (Option.isNone(taskId)) return yield* failedRun(run, AUTOMATION_RUN_REASON.CREATOR_LEFT);
   const where: StartWhere = { taskId: taskId.value };
@@ -589,10 +601,8 @@ const startRunAgent = Effect.fnUntraced(function* (
       automationOrigin: handed.origin,
       automationRunId: run.id,
       cause:
-        Option.isSome(adopting) && run.firing.kind === AUTOMATION_FIRING.MANUAL
-          ? ASKED_STANDING_CAUSE
-          : cause,
-      title: Option.isSome(adopting) ? undefined : subjectTitle(run.firing),
+        standing && run.firing.kind === AUTOMATION_FIRING.MANUAL ? ASKED_STANDING_CAUSE : cause,
+      title,
     }),
   );
 
