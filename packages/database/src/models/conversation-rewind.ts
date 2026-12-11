@@ -32,6 +32,7 @@ import {
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchKeysAlone } from "./handed-switch.js";
 import { deleteRewoundManagerChat } from "./manager-chat-messages.js";
+import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 import { settleKeptTurn } from "./turn-state.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -512,6 +513,11 @@ const cut = (target: ConversationTarget, messageId: string, place: number) =>
     }
 
     if (dropped.length > 0) yield* deleteTurns({ conversationId, turnIds: dropped });
+
+    if (turnIds.length > 0) {
+      yield* quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, conversationId);
+    }
+
     yield* deletingAttachments(deleteWorkersFrom({ conversationId, from }));
     yield* markRewound({ conversationId, clientId, heard, turnIds });
     yield* forgetConversationUsage(conversationId);
