@@ -14,6 +14,7 @@ export const SANDBOX_REQUEST_BOUNDS = {
   PATH_CHARS: 4_096,
   CREATE_DEADLINE_MS: 30 * 60_000,
   MAX_FILES_DECODED_BYTES: 64 * 1024 * 1024,
+  STDIN_FRAME_BYTES: 512 * 1024,
 } as const;
 
 export const SANDBOX_FILE_ENCODING = {
@@ -187,7 +188,9 @@ export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.WRITE_STDIN, {
     ...commandIdField,
     writeId: wireUuidSchema,
-    data: EffectSchema.Uint8ArrayFromBase64,
+    data: EffectSchema.Uint8ArrayFromBase64.check(
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES),
+    ),
   }),
   request(SANDBOX_REQUEST_KIND.COMMAND_EXIT, {
     ...commandIdField,

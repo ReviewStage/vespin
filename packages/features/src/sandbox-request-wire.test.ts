@@ -91,3 +91,17 @@ test("a request whose claim would pass the claim limit is refused, and one at th
   );
   assert.equal(decodeOutcome(reportAnswer(MAX_LISTED))._tag, "Success");
 });
+
+test("a stdin write over smolvm's 512 KiB frame is refused, and one at it is taken", () => {
+  const stdinWrite = (bytes: number) => ({
+    kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+    args: {
+      commandId: "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61",
+      writeId: "1f6a8d3b-2c9e-4b7a-9d4f-5e0c8a1b7d22",
+      data: base64Of(bytes),
+    },
+  });
+
+  assert.equal(decodeRequest(stdinWrite(512 * 1024 + 1))._tag, "Failure");
+  assert.equal(decodeRequest(stdinWrite(512 * 1024))._tag, "Success");
+});
