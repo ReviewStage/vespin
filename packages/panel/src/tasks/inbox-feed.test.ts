@@ -19,6 +19,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
@@ -794,4 +795,57 @@ test("inbox feed composers offer /skill suggestions and draw skill chips for tas
     "/grill-me",
   );
   expect(managerCard.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const openThread = (within: HTMLElement): HTMLElement => {
+    const press = within.querySelector<HTMLButtonElement>(
+      `button[aria-label="${CHAT_THREAD_WORDS.REPLY}"]`,
+    );
+
+    expect(press).not.toBeNull();
+    act(() => press?.click());
+
+    const pane = document.querySelector<HTMLElement>(".ui-side-split-pane");
+
+    if (pane === null) throw new Error("side thread pane is open");
+
+    return pane;
+  };
+
+  const taskPane = openThread(taskCard);
+  await settleWindow();
+
+  typeInComposer(taskPane, "/grill");
+  await settleWindow();
+
+  expect(
+    [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+      each.textContent?.includes("/grill-me"),
+    ),
+  ).toBeDefined();
+  pressInComposer(taskPane, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(taskPane).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(taskPane.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const managerPane = openThread(managerCard);
+  await settleWindow();
+
+  typeInComposer(managerPane, "/grill");
+  await settleWindow();
+
+  expect(
+    [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+      each.textContent?.includes("/grill-me"),
+    ),
+  ).toBeDefined();
+  pressInComposer(managerPane, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(managerPane).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(managerPane.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
 });
