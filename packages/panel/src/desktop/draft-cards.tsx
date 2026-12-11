@@ -25,6 +25,7 @@ import {
   type DialogQuestion,
   FeedCard,
   MetaReason,
+  MetaReasonWords,
   STATUS_TONE,
   TIME_LOOK,
   Time,
@@ -431,9 +432,9 @@ function DraftPicks({
   if (lines.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-ui-4">
+    <div className="flex flex-wrap items-center gap-ui-6 text-caption">
       {lines.map((words) => (
-        <MetaReason key={words} reason={{ words, tone: STATUS_TONE.NEUTRAL }} />
+        <MetaReasonWords key={words} reason={{ words, tone: STATUS_TONE.NEUTRAL }} />
       ))}
     </div>
   );

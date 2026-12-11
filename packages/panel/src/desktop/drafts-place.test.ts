@@ -710,3 +710,20 @@ test("Sent tab shows a FeedCard/ChannelMessage loading skeleton while reading", 
   expect(container.querySelector(".ui-feed-card")).not.toBeNull();
   expect(container.querySelector(".ui-channel-message")).not.toBeNull();
 });
+
+test("staged picks fallback without a loaded inbox item renders cleanly without a leading middot", async () => {
+  const { container } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: "unloaded-item-id",
+      },
+      draft: { text: "", choices: ["Ship tonight"], revision: 1 },
+    },
+  ]);
+
+  const words = container.querySelector(".ui-channel-message-words");
+  expect(words?.textContent).toBe("Ship tonight");
+});
