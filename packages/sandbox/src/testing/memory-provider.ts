@@ -9,7 +9,6 @@ import {
 } from "computesdk";
 import { Option, Schema } from "effect";
 import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
-import { answeredRefusal, type ProviderRefusal, REFUSAL } from "../refusal.js";
 import {
   type CommandAsk,
   type CommandRun,
@@ -116,12 +115,15 @@ interface MemoryHandle {
 }
 
 const ANSWER = {
+  PAYMENT_REQUIRED: 402,
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
   GONE: 410,
 } as const;
 
 const KILLED_EXIT = 143;
+
+const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 
 const sizedOf = Schema.decodeUnknownOption(Schema.Struct({ vcpus: Schema.Number }));
 
@@ -154,35 +156,26 @@ const SCRIPT_KIND = {
   READ: REPLY_END,
 } as const;
 
-const SaidSchema = Schema.Struct({
-  limit: Schema.optionalKey(Schema.String),
-  retryable: Schema.optionalKey(Schema.Boolean),
-});
-
-const saidOf = Schema.decodeUnknownOption(SaidSchema);
-
 function refusal(
   status: number | undefined,
   message: string,
   said: Pick<MemoryRefusal, "limit" | "retryable"> = {},
 ): Error {
-  const answered = status === undefined ? message : `Status code ${status} is not ok: ${message}`;
+  const answered = status ?? (said.limit === undefined ? undefined : ANSWER.PAYMENT_REQUIRED);
+  const words = answered === undefined ? message : `Status code ${answered} is not ok: ${message}`;
 
-  return Object.assign(new Error(answered), status === undefined ? {} : { status }, said);
+  return Object.assign(
+    new Error(words),
+    answered === undefined ? {} : { status: answered },
+    said.limit === undefined ? {} : { code: said.limit },
+    said.retryable === undefined ? {} : { retryable: said.retryable },
+  );
 }
 
-export function memoryRefusal(cause: unknown): ProviderRefusal {
-  const said = Option.getOrUndefined(saidOf(cause));
-
-  if (said?.limit !== undefined) {
-    return { code: REFUSAL.PLAN_LIMIT, retryable: false, limit: said.limit };
-  }
-
-  const answered = answeredRefusal(cause);
-
-  return said?.retryable === undefined || answered.code !== REFUSAL.UNAVAILABLE
-    ? answered
-    : { ...answered, retryable: said.retryable };
+function snapshotMissing(): Error {
+  return Object.assign(refusal(ANSWER.NOT_FOUND, "snapshot not found"), {
+    code: SNAPSHOT_NOT_FOUND,
+  });
 }
 
 function counter(prefix: string): () => string {
@@ -628,7 +621,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     if (record.status === SANDBOX_STATUS.RUNNING) return record;
 
     if (record.snapshotId !== undefined && state.goneSnapshots.has(record.snapshotId)) {
-      throw refusal(ANSWER.GONE, "snapshot not found");
+      throw snapshotMissing();
     }
 
     record.status = SANDBOX_STATUS.RUNNING;
@@ -669,7 +662,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           const snapshotId = options?.snapshotId;
 
           if (snapshotId !== undefined && state.goneSnapshots.has(snapshotId)) {
-            throw refusal(ANSWER.GONE, "snapshot not found");
+            throw snapshotMissing();
           }
 
           const vcpus = Option.getOrUndefined(sizedOf(options))?.vcpus;
