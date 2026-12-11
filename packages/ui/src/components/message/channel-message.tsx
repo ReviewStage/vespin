@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -150,7 +151,7 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
+          className={`ui-channel-message-words ${REPLAY_PRIVATE} min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}

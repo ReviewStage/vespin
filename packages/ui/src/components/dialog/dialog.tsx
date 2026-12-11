@@ -167,6 +167,7 @@ function DialogHead({
   closeLabel,
   replayUnmasked,
   titleReplayMasked,
+  titleReplayPrivate,
   onClose,
 }: {
   titleId: string;
@@ -176,11 +177,16 @@ function DialogHead({
   closeLabel: string | undefined;
   replayUnmasked: boolean;
   titleReplayMasked: boolean;
+  titleReplayPrivate: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
     <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
-      <ReplayWords unmasked={replayUnmasked} masked={titleReplayMasked}>
+      <ReplayWords
+        unmasked={replayUnmasked}
+        masked={titleReplayMasked}
+        privately={titleReplayPrivate}
+      >
         {title}
       </ReplayWords>
     </Text>
@@ -213,6 +219,7 @@ function PageSheetHead({
   closeLabel,
   replayUnmasked,
   titleReplayMasked,
+  titleReplayPrivate,
   onClose,
 }: {
   titleId: string;
@@ -220,6 +227,7 @@ function PageSheetHead({
   closeLabel: string | undefined;
   replayUnmasked: boolean;
   titleReplayMasked: boolean;
+  titleReplayPrivate: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   return (
@@ -230,7 +238,11 @@ function PageSheetHead({
         )}
       </span>
       <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId} truncate>
-        <ReplayWords unmasked={replayUnmasked} masked={titleReplayMasked}>
+        <ReplayWords
+          unmasked={replayUnmasked}
+          masked={titleReplayMasked}
+          privately={titleReplayPrivate}
+        >
           {title}
         </ReplayWords>
       </Text>
@@ -264,6 +276,7 @@ export type DialogProps = DialogName & {
   describedBy?: string | undefined;
   replayUnmasked?: boolean | undefined;
   titleReplayMasked?: boolean | undefined;
+  titleReplayPrivate?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -455,6 +468,7 @@ export function Dialog({
   describedBy,
   replayUnmasked = false,
   titleReplayMasked = false,
+  titleReplayPrivate = false,
   busy = false,
   refused = false,
   holding = false,
@@ -638,6 +652,7 @@ export function Dialog({
             closeLabel={closeLabel}
             replayUnmasked={replayUnmasked}
             titleReplayMasked={titleReplayMasked}
+            titleReplayPrivate={titleReplayPrivate}
             onClose={dismiss}
           />
         ) : (
@@ -649,6 +664,7 @@ export function Dialog({
             closeLabel={closeLabel}
             replayUnmasked={replayUnmasked}
             titleReplayMasked={titleReplayMasked}
+            titleReplayPrivate={titleReplayPrivate}
             onClose={dismiss}
           />
         )}

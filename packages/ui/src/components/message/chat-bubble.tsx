@@ -1,5 +1,6 @@
 import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features/chat-place";
 import type { ReactNode } from "react";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { type MessageLineInset, OPENING_INSET } from "./message-line.js";
 
@@ -73,7 +74,7 @@ export function ChatBubble({
       )}
       <div className="ui-chat-bubble-hold relative flex min-w-0 max-w-full">
         <div
-          className={`ui-chat-bubble min-w-0 max-w-full overflow-clip rounded-ui-14 px-list-inset py-row-inset text-body leading-reading text-foreground [overflow-clip-margin:var(--ui-focus-ring-room)] bg-fill-strong ${RUN_CORNERS[side][run]}`}
+          className={`ui-chat-bubble min-w-0 max-w-full overflow-clip rounded-ui-14 px-list-inset py-row-inset text-body leading-reading text-foreground [overflow-clip-margin:var(--ui-focus-ring-room)] bg-fill-strong ${REPLAY_PRIVATE} ${RUN_CORNERS[side][run]}`}
           {...withContextMenu<HTMLDivElement>(contextMenu, {})}
         >
           {children}

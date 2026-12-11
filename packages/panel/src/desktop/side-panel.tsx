@@ -79,7 +79,7 @@ import {
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -346,28 +346,30 @@ function BesideTaskCrumb({
   onOpen: () => void;
 }): React.JSX.Element {
   return (
-    <Breadcrumbs
-      label={BESIDE_WORDS.PATH}
-      crumbs={[
-        {
-          label: task.name,
-          glyph: <PlanGlyph status={task.status} />,
-          end: ONE_LINE_END.ELLIPSIS,
-          hint: task.name,
-          card: (
-            <TaskChipCard
-              taskId={task.id}
-              fallback={
-                <HoverCard data-task-card="">
-                  <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
-                </HoverCard>
-              }
-            />
-          ),
-          onPress: onOpen,
-        },
-      ]}
-    />
+    <ReplayPrivate>
+      <Breadcrumbs
+        label={BESIDE_WORDS.PATH}
+        crumbs={[
+          {
+            label: task.name,
+            glyph: <PlanGlyph status={task.status} />,
+            end: ONE_LINE_END.ELLIPSIS,
+            hint: task.name,
+            card: (
+              <TaskChipCard
+                taskId={task.id}
+                fallback={
+                  <HoverCard data-task-card="">
+                    <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
+                  </HoverCard>
+                }
+              />
+            ),
+            onPress: onOpen,
+          },
+        ]}
+      />
+    </ReplayPrivate>
   );
 }
 

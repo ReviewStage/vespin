@@ -73,6 +73,7 @@ const holdWait = createWait();
 interface CardLook {
   readonly label: string;
   readonly labelReplayUnmasked?: boolean | undefined;
+  readonly labelReplayPrivate?: boolean | undefined;
   readonly detail: string | undefined;
   readonly detailIcon?: React.JSX.Element | undefined;
   readonly endMark?: React.JSX.Element | undefined;
@@ -121,6 +122,7 @@ function taskLook(
   return {
     label: title?.label ?? TASK_WORDS,
     labelReplayUnmasked: title?.label === undefined,
+    labelReplayPrivate: title?.label !== undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
     detailIcon: column?.icon,
     endMark: column?.endMark,
@@ -199,6 +201,7 @@ function ScreenCard({
       icon={<StepGlyph step={step} />}
       label={look.label}
       labelReplayUnmasked={look.labelReplayUnmasked}
+      labelReplayPrivate={look.labelReplayPrivate}
       detail={look.detail}
       detailIcon={look.detailIcon}
       endMark={look.endMark}
