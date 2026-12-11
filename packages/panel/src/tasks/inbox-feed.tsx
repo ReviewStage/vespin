@@ -293,6 +293,7 @@ import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
+import { useInboxOlderPages } from "./use-inbox-older-pages.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { useItemThread } from "./use-item-thread.js";
@@ -2388,11 +2389,11 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Element {
+function OlderReach({ onNear }: { onNear: (near: boolean) => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
   useEffect(() => {
-    if (near) onNear();
+    onNear(near);
   }, [near, onNear]);
 
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
@@ -2969,6 +2970,7 @@ export interface InboxFeedProps {
   keysAside?: boolean | undefined;
   onFeedKeys?: (() => void) | undefined;
   findable?: boolean | undefined;
+  pagesOlder?: boolean | undefined;
 }
 
 function feedFindRow(
@@ -3156,6 +3158,7 @@ function OpenedFeed({
   keysAside = false,
   onFeedKeys,
   findable = true,
+  pagesOlder = false,
   session,
   layings,
   openSlot,
@@ -3248,6 +3251,9 @@ function OpenedFeed({
       setSectionsOpen((held) => ({ ...held, [section]: open })),
     [],
   );
+
+  const pagingOlder = pagesOlder && shown && sectionsOpen[FEED_SECTION.HANDLED];
+  const inboxOlder = useInboxOlderPages(readerId, pagingOlder);
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
@@ -3490,10 +3496,19 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
+  const pagingThreads = olderThreads !== undefined && !olderFailed;
+  const { onAtEnd: olderItemsAtEnd } = inboxOlder;
+
+  const olderNear = useCallback(
+    (near: boolean) => {
+      if (near && pagingThreads) olderThreads?.();
+      olderItemsAtEnd(near);
+    },
+    [pagingThreads, olderThreads, olderItemsAtEnd],
+  );
+
   const olderReach =
-    landed && olderThreads !== undefined && !olderFailed ? (
-      <OlderThreadsReach onNear={olderThreads} />
-    ) : null;
+    landed && (pagingThreads || pagingOlder) ? <OlderReach onNear={olderNear} /> : null;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
     <FeedSlot entry={entry} whole={whole} doors={doors} />
@@ -3580,6 +3595,17 @@ function OpenedFeed({
                   </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
+            )}
+            {inboxOlder.onRetry === undefined ? null : (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={inboxOlder.onRetry}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {FEED_WORDS.OLDER_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
             )}
             {olderFailed && olderThreads !== undefined ? (
               <ReplayUnmask>
