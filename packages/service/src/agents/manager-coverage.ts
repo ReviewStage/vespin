@@ -321,6 +321,7 @@ export const MANAGER_EXCLUSIONS = {
     remindItem: MEMBER_ONLY,
     snoozeItem: MEMBER_ONLY,
     markAllRead: MEMBER_ONLY,
+    rankNow: MEMBER_ONLY,
   },
   installedSkills: {
     list: NOT_YET_BUILT,

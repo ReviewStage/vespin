@@ -1032,7 +1032,7 @@ export const INBOX_PRIORITY_TIER = {
 
 export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
 
-const inboxPrioritySchema = EffectSchema.Struct({
+export const inboxPrioritySchema = EffectSchema.Struct({
   rankingId: wireUuidSchema,
   rankedAt: countedNumber,
   position: countedNumber,
@@ -1297,6 +1297,10 @@ export const inboxReadAllRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
+
+export const inboxRankNowRequestSchema = EffectSchema.Struct({ workspaceId: workspaceIdSchema });
+
+export const inboxRankNowSchema = EffectSchema.Struct({ queued: EffectSchema.Boolean });
 
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 

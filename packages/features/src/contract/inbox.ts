@@ -14,6 +14,8 @@ import {
   inboxItemRemindRequestSchema,
   inboxMessagedSchema,
   inboxMessageRequestSchema,
+  inboxRankNowRequestSchema,
+  inboxRankNowSchema,
   inboxReadAllRequestSchema,
   inboxReadAllSchema,
   inboxReadMarkRequestSchema,
@@ -47,6 +49,8 @@ const START_BODY_BYTES =
   2_048;
 
 const READ_ALL_BODY_BYTES = 1_024;
+
+const RANK_NOW_BODY_BYTES = 1_024;
 
 const TAKE_BACK_BODY_BYTES = 1_024;
 
@@ -218,4 +222,9 @@ export const inboxContract = {
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.INBOX_READ }))
     .input(exactInput(inboxReadAllRequestSchema))
     .output(EffectSchema.flip(inboxReadAllSchema)),
+  rankNow: declaredProcedure
+    .meta(bodyCap(RANK_NOW_BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.INBOX_RANK }))
+    .input(exactInput(inboxRankNowRequestSchema))
+    .output(EffectSchema.flip(inboxRankNowSchema)),
 };

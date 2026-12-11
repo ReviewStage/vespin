@@ -474,7 +474,7 @@ export const laterItemSync = defineSyncTable(laterItem, {
   logKey: [laterItem.id, laterItem.messageId],
 });
 
-const inboxRankingSync = defineSyncTable(inboxRanking, {
+export const inboxRankingSync = defineSyncTable(inboxRanking, {
   topics: [
     { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
     { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },

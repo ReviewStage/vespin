@@ -55,6 +55,7 @@ const CHECK_IN = {
     "It's your weekday check-in.",
     `Look over your tasks and agents (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`): what finished, what is stuck or failed, and what waits on the person you serve.`,
     "Message them in your chat only when something changed since your last check-in or needs their call. When nothing did, send nothing.",
+    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`,
   ].join("\n"),
 } as const;
 

@@ -6,7 +6,7 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace,
 } from "@repo/features/manager-face";
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -113,6 +113,36 @@ const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
         ),
     ),
 });
+
+const findChiefOfStaffServing = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: MembershipRowSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ userId: agentTable.servesUserId, workspaceId: agentTable.organizationId })
+        .from(agentTable)
+        .where(
+          and(eq(agentTable.id, agentId), isNotNull(agentTable.servesUserId), CHIEF_OF_STAFF_ROW),
+        )
+        .limit(1),
+    ),
+});
+
+export function chiefOfStaffOf(
+  membership: WorkspaceMembership,
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findChiefOfStaffId(membership),
+    Option.map((row) => row.id),
+  );
+}
+
+export function membershipServedBy(
+  agentId: string,
+): Effect.Effect<Option.Option<WorkspaceMembership>, StoreFailure, DatabaseServices> {
+  return findChiefOfStaffServing(agentId);
+}
 
 export function workspacesWithoutChiefOfStaff(
   userId: string,
