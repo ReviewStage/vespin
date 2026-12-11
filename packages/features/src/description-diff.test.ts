@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wordChanges } from "./description-diff.js";
+import { versionDiff } from "./description-version-diff.js";
 
 const SAME = { added: false, removed: false } as const;
 const ADDED = { added: true, removed: false } as const;
@@ -46,5 +47,23 @@ describe("wordChanges", () => {
       { words: "Line three\n", ...REMOVED },
       { words: "Something else entirely now\n", ...ADDED },
     ]);
+  });
+
+  it("keeps an unterminated last line whole when a line is appended after it", () => {
+    expect(wordChanges("short", "short\nThis is a very long distinct line")).toEqual([
+      { words: "short", ...SAME },
+      { words: "\nThis is a very long distinct line", ...ADDED },
+    ]);
+  });
+});
+
+describe("versionDiff", () => {
+  it("parts a rewritten paragraph from an ordered list that replaces it", () => {
+    const diff = versionDiff(
+      { body: "## Steps\nWidgets", assumptions: [] },
+      { body: "## Steps\n3. Start the service", assumptions: [] },
+    );
+
+    expect(diff.units[0]?.words).toBe("## Steps\nWidgets\n\n3. Start the service");
   });
 });

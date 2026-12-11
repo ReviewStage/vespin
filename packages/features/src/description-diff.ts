@@ -84,12 +84,27 @@ function absorbed(runs: readonly Run[]): Run[] {
   }
 }
 
-function wordRuns(old: string, next: string): Run[] | undefined {
+interface Budget {
+  left: number;
+}
+
+function wordRuns(old: string, next: string, budget: Budget): Run[] | undefined {
+  if (budget.left <= 0) return undefined;
+
   const changes = diffArrays([...tokens(old)], [...tokens(next)], {
-    maxEditLength: MAX_READ_TOKENS,
+    maxEditLength: budget.left,
   });
 
-  if (changes === undefined) return undefined;
+  if (changes === undefined) {
+    budget.left = 0;
+
+    return undefined;
+  }
+
+  budget.left -= changes.reduce(
+    (spent, change) => spent + (change.added || change.removed ? change.value.length : 0),
+    0,
+  );
 
   return absorbed(
     changes.map((change): Run => {
@@ -115,45 +130,81 @@ function block(old: string, next: string): Run {
   return { same: false, struck, written: next };
 }
 
-function lineRuns(old: string, next: string): Run[] {
+function lineRuns(old: string, next: string, budget: Budget): Run[] {
   if (old === "" || next === "") return [block(old, next)];
 
-  const runs = wordRuns(old, next);
+  const runs = wordRuns(old, next, budget);
 
   return runs !== undefined && similar(runs, old, next) ? runs : [block(old, next)];
 }
 
-function hunkRuns(struck: readonly string[], written: readonly string[]): Run[] {
+function hunkRuns(struck: readonly string[], written: readonly string[], budget: Budget): Run[] {
   if (struck.length === written.length) {
-    return struck.flatMap((line, at) => lineRuns(line, written[at] ?? ""));
+    return struck.flatMap((line, at) => lineRuns(line, written[at] ?? "", budget));
   }
 
-  return lineRuns(struck.join(""), written.join(""));
+  return lineRuns(struck.join(""), written.join(""), budget);
+}
+
+function unterminated(line: string): string {
+  return line.endsWith("\n") ? line.slice(0, -1) : line;
+}
+
+function keptLine(old: string, next: string): Run[] {
+  if (old === next) return [{ same: true, words: old }];
+
+  return [
+    { same: true, words: unterminated(old) },
+    {
+      same: false,
+      struck: old.endsWith("\n") ? "\n" : "",
+      written: next.endsWith("\n") ? "\n" : "",
+    },
+  ];
 }
 
 function textRuns(old: string, next: string): Run[] {
-  const changes = diffArrays([...lines(old)], [...lines(next)], {
+  const oldLines = lines(old);
+  const nextLines = lines(next);
+
+  const changes = diffArrays([...oldLines], [...nextLines], {
     maxEditLength: MAX_READ_TOKENS,
+    comparator: (left, right) => unterminated(left) === unterminated(right),
   });
 
   if (changes === undefined) return [block(old, next)];
 
+  const budget: Budget = { left: MAX_READ_TOKENS };
   const runs: Run[] = [];
+  let atOld = 0;
+  let atNext = 0;
   let struck: string[] = [];
   let written: string[] = [];
 
   const settle = () => {
-    if (struck.length > 0 || written.length > 0) runs.push(...hunkRuns(struck, written));
+    if (struck.length > 0 || written.length > 0) runs.push(...hunkRuns(struck, written, budget));
     struck = [];
     written = [];
   };
 
   for (const change of changes) {
-    if (change.removed) struck = [...struck, ...change.value];
-    else if (change.added) written = [...written, ...change.value];
-    else {
+    const count = change.value.length;
+
+    if (change.removed) {
+      struck = [...struck, ...oldLines.slice(atOld, atOld + count)];
+      atOld += count;
+    } else if (change.added) {
+      written = [...written, ...nextLines.slice(atNext, atNext + count)];
+      atNext += count;
+    } else {
       settle();
-      runs.push({ same: true, words: change.value.join("") });
+
+      for (let at = 0; at < count; at += 1) {
+        runs.push(...keptLine(oldLines[atOld + at] ?? "", nextLines[atNext + at] ?? ""));
+      }
+
+      atOld += count;
+      atNext += count;
     }
   }
 
