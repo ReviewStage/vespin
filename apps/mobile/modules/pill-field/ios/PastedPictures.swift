@@ -58,34 +58,35 @@ private func wordsOf(_ board: UIPasteboard, item: Int, types: [String]) -> Strin
   }
 }
 
-private func pictureOf(_ board: UIPasteboard, item: Int) -> UIImage? {
-  let set = IndexSet(integer: item)
-  let types = board.types(forItemSet: set)?.first ?? []
-
-  for type in types where conforms(type, to: .image) {
-    if let data = board.data(forPasteboardType: type, inItemSet: set)?.first, let image = UIImage(data: data) {
-      return image
-    }
-    if let image = board.values(forPasteboardType: type, inItemSet: set)?.first as? UIImage {
-      return image
-    }
-  }
-
-  return nil
-}
-
-private func keep(_ image: UIImage) -> String? {
-  guard let jpeg = image.jpegData(compressionQuality: pastedPictureQuality) else { return nil }
+private func write(_ data: Data, as fileExtension: String) -> String? {
   let kept = FileManager.default.temporaryDirectory
     .appendingPathComponent(UUID().uuidString)
-    .appendingPathExtension("jpg")
+    .appendingPathExtension(fileExtension)
 
   do {
-    try jpeg.write(to: kept)
+    try data.write(to: kept)
     return kept.absoluteString
   } catch {
     return nil
   }
+}
+
+private func keptPicture(_ board: UIPasteboard, item: Int) -> String? {
+  let set = IndexSet(integer: item)
+  let types = board.types(forItemSet: set)?.first ?? []
+
+  for type in types where conforms(type, to: .image) {
+    if let data = board.data(forPasteboardType: type, inItemSet: set)?.first, UIImage(data: data) != nil {
+      return write(data, as: UTType(type)?.preferredFilenameExtension ?? "png")
+    }
+    if let image = board.values(forPasteboardType: type, inItemSet: set)?.first as? UIImage,
+      let jpeg = image.jpegData(compressionQuality: pastedPictureQuality)
+    {
+      return write(jpeg, as: "jpg")
+    }
+  }
+
+  return nil
 }
 
 func pastePlan(_ items: [PastedItem]) -> PastePlan? {
@@ -112,16 +113,8 @@ func pastedItems(_ board: UIPasteboard) -> [PastedItem] {
   }
 }
 
-func keepPastedPictures(
-  _ plan: PastePlan,
-  from board: UIPasteboard,
-  then tell: @escaping (_ uris: [String], _ pasted: Int) -> Void
-) {
-  let images = plan.pictures.map { pictureOf(board, item: $0) }
-  let pasted = images.count + plan.paths
+func keptPastedPictures(_ plan: PastePlan, from board: UIPasteboard) -> (uris: [String], pasted: Int) {
+  let uris = plan.pictures.compactMap { keptPicture(board, item: $0) }
 
-  DispatchQueue.global(qos: .userInitiated).async {
-    let uris = images.compactMap { $0.flatMap(keep) }
-    DispatchQueue.main.async { tell(uris, pasted) }
-  }
+  return (uris, plan.pictures.count + plan.paths)
 }
