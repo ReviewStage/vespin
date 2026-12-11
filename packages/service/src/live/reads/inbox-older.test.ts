@@ -8,16 +8,27 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INBOX_OLDER_READ } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ, INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import { ACCOUNT_INBOX_ITEMS, LIVE_POLL, LIVE_USER_QUERY } from "@repo/features/live-wire";
+import {
+  ACCOUNT_INBOX_ITEMS,
+  INBOX_RECENT,
+  LIVE_POLL,
+  LIVE_USER_QUERY,
+} from "@repo/features/live-wire";
 import { eq, inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { type InboxAgent, postInboxThread } from "../../inbox/inbox-store.js";
+import {
+  type InboxAgent,
+  markInboxItemRead,
+  postInboxThread,
+  remindInboxItem,
+} from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
@@ -84,7 +95,12 @@ const settleAt = (ids: readonly string[], at: Date) =>
       .where(inArray(inboxItem.id, [...ids]));
   });
 
-const askOlder = (bearer: string, before?: string, build: Readonly<Record<string, string>> = {}) =>
+const askRead = (
+  path: string,
+  bearer: string,
+  build: Readonly<Record<string, string>>,
+  status: number = HOSTED_HTTP_STATUS.OK,
+) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -97,11 +113,9 @@ const askOlder = (bearer: string, before?: string, build: Readonly<Record<string
       workspaces: yield* fakeWorkspaceSeams,
     });
 
-    const url = new URL(INBOX_OLDER_READ.path, "https://app.test");
+    const url = new URL(path, "https://app.test");
     url.searchParams.set(LIVE_USER_QUERY, bearer);
     url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
-
-    if (before !== undefined) url.searchParams.set("before", before);
 
     const response = yield* hostedAnswer(
       { live: procedures },
@@ -109,11 +123,9 @@ const askOlder = (bearer: string, before?: string, build: Readonly<Record<string
       new Request(url, { headers: { authorization: `Bearer ${bearer}`, ...build } }),
     );
 
-    const body: unknown = JSON.parse(yield* Effect.promise(() => response.text()));
+    assert.equal(response.status, status);
 
-    return response.status === HOSTED_HTTP_STATUS.OK
-      ? Result.succeed(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body))
-      : Result.fail(response.status);
+    return JSON.parse(yield* Effect.promise(() => response.text()));
   });
 
 // SAFETY: a part's rows are the read's own rows, each keyed by its `id` or, a file's, `attachmentId`.
@@ -168,7 +180,9 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         yield* settleAt([sharedItem, hiddenItem, elsewhereItem], longAgo);
 
         const read = (userId: string) =>
-          Effect.map(askOlder(userId), (answered) => pageOf(Result.getOrThrow(answered)));
+          Effect.map(askRead(INBOX_OLDER_READ.path, userId, {}), (body) =>
+            pageOf(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body)),
+          );
 
         const owned = yield* read(owner);
         assert.deepEqual(owned.stamps, [sharedItem, hiddenItem].toSorted());
@@ -196,6 +210,194 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
             next: undefined,
           },
           "another workspace's account reads its own alone",
+        );
+
+        yield* joinWorkspace(elsewhere.workspaceId, owner);
+
+        const readIn = (workspaceId: string) =>
+          Effect.map(
+            askRead(`${INBOX_OLDER_READ.path}?workspaceId=${workspaceId}`, owner, {}),
+            (body) => pageOf(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body)).stamps,
+          );
+
+        assert.deepEqual(
+          [yield* readIn(shared.workspaceId), yield* readIn(elsewhere.workspaceId)],
+          [[sharedItem, hiddenItem].toSorted(), [elsewhereItem]],
+          "a read named for a workspace pages that workspace's items alone",
+        );
+      }),
+  );
+
+  it.effect(
+    "carry a recent client's newest settled items and its unread ones live, page the rest older, and hold the boundary it was handed",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const now = yield* Clock.currentTimeMillis;
+        const { agent, workspaceId } = yield* openAgent(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const [read, unread] = yield* postAll(agent, ["read", "unread"]);
+        assert.ok(read !== undefined && unread !== undefined);
+
+        const newest = yield* postAll(
+          agent,
+          Array.from({ length: INBOX_RECENT.SETTLED_COUNT }, (_, index) => `newer-${index}`),
+        );
+
+        yield* settleAt([read, unread], new Date(now - 2 * DAY));
+        yield* Effect.forEach(newest, (id, index) =>
+          settleAt([id], new Date(now - DAY - index * 60_000)),
+        );
+        yield* Effect.forEach([read, ...newest], (id) => markInboxItemRead(owner, id));
+
+        const recent = {
+          ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const released = {
+          ...recent,
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION - 1),
+        };
+
+        const pages = (build: Readonly<Record<string, string>>, reader = owner, held = "") =>
+          Effect.gen(function* () {
+            const asked = held === "" ? "" : `?${INBOX_RECENT.SETTLED_FROM}=${held}`;
+
+            const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+              yield* askRead(`${INBOX_ITEMS_READ.path}${asked}`, reader, build),
+            );
+
+            const pinned =
+              live.settledSince === undefined
+                ? ""
+                : `?${INBOX_RECENT.SETTLED_FROM}=${live.settledSince}`;
+
+            const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
+              yield* askRead(`${INBOX_OLDER_READ.path}${pinned}`, reader, build),
+            );
+
+            return {
+              live: idsOf(live.queries.stamps).toSorted(),
+              older: idsOf(older.queries.stamps).toSorted(),
+              settledFrom: live.settledSince,
+            };
+          });
+
+        const first = yield* pages(recent);
+
+        assert.deepEqual(
+          { live: first.live, older: first.older },
+          { live: [...newest, unread].toSorted(), older: [read] },
+        );
+        assert.deepEqual(
+          { ...(yield* pages(recent, teammate)), settledFrom: undefined },
+          { live: newest.toSorted(), older: [read, unread].toSorted(), settledFrom: undefined },
+          "an item unread by one it does not wait on is paged older",
+        );
+        assert.deepEqual(
+          yield* pages(released),
+          { live: [...newest, read, unread].toSorted(), older: [], settledFrom: undefined },
+          "a released client keeps its thirty days live",
+        );
+
+        const [later] = yield* postAll(agent, ["later"]);
+        assert.ok(later !== undefined && first.settledFrom !== undefined);
+        yield* settleAt([later], new Date(now));
+        yield* markInboxItemRead(owner, later);
+        const held = yield* pages(recent, owner, String(first.settledFrom));
+
+        assert.deepEqual(
+          { live: held.live, older: held.older },
+          { live: [...newest, unread, later].toSorted(), older: [read] },
+          "an item settling later joins the window it holds and pushes none of it older",
+        );
+
+        const fresh = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(
+            `${INBOX_ITEMS_READ.path}?${LIVE_POLL.SYNC}=&${LIVE_POLL.PAGE}=`,
+            owner,
+            recent,
+          ),
+        );
+
+        assert.notEqual(fresh.settledSince, undefined, "a first page draws the boundary");
+
+        const next = fresh.queries.stamps.sync?.next;
+        assert.ok(next !== undefined);
+
+        yield* Effect.forEach(
+          [`${INBOX_ITEMS_READ.path}?${LIVE_POLL.SYNC}=${next}`, INBOX_OLDER_READ.path],
+          (path) => askRead(path, owner, recent, HOSTED_HTTP_STATUS.BAD_REQUEST),
+        );
+      }),
+  );
+
+  it.effect(
+    "count only settled items nothing else carries toward a recent client's newest 25",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const owner = yield* openUser;
+        const now = yield* Clock.currentTimeMillis;
+        const { agent } = yield* openAgent(owner);
+
+        const [old, oldest, unread, reminded] = yield* postAll(agent, [
+          "old",
+          "oldest",
+          "unread",
+          "reminded",
+        ]);
+
+        assert.ok(
+          old !== undefined &&
+            oldest !== undefined &&
+            unread !== undefined &&
+            reminded !== undefined,
+        );
+
+        const newest = yield* postAll(
+          agent,
+          Array.from({ length: INBOX_RECENT.SETTLED_COUNT - 1 }, (_, index) => `newer-${index}`),
+        );
+
+        yield* Effect.forEach(newest, (id, index) =>
+          settleAt([id], new Date(now - DAY - index * 60_000)),
+        );
+        yield* settleAt([unread], new Date(now - 60_000));
+        yield* settleAt([old], new Date(now - 3 * DAY));
+        yield* settleAt([reminded], new Date(now - 2 * DAY));
+        yield* settleAt([oldest], new Date(now - 6 * DAY));
+        yield* Effect.forEach([old, oldest, reminded, ...newest], (id) =>
+          markInboxItemRead(owner, id),
+        );
+        yield* remindInboxItem(owner, reminded, new Date(now + 30 * DAY));
+
+        const recent = {
+          ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(INBOX_ITEMS_READ.path, owner, recent),
+        );
+
+        const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
+          yield* askRead(
+            `${INBOX_OLDER_READ.path}?${INBOX_RECENT.SETTLED_FROM}=${live.settledSince}`,
+            owner,
+            recent,
+          ),
+        );
+
+        assert.deepEqual(
+          {
+            live: idsOf(live.queries.stamps).toSorted(),
+            older: idsOf(older.queries.stamps).toSorted(),
+          },
+          { live: [...newest, unread, reminded, old].toSorted(), older: [oldest] },
         );
       }),
   );

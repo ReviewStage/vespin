@@ -844,14 +844,18 @@ interface PanelOfferDoors {
 function paletteEntries(entry: AddEntry): readonly AddEntry[] {
   const { submenu, ...row } = entry.row;
 
+  if (row.disabled !== undefined) return [];
+
   if (submenu === undefined) return [entry];
 
-  return submenu.rows.map((choice) => ({
-    row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
-    endMark: isValidElement(choice.end) ? choice.end : undefined,
-    card: choice.card,
-    onPick: () => submenu.onPick(choice.id),
-  }));
+  return submenu.rows
+    .filter((choice) => choice.disabled === undefined)
+    .map((choice) => ({
+      row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
+      endMark: isValidElement(choice.end) ? choice.end : undefined,
+      card: choice.card,
+      onPick: () => submenu.onPick(choice.id),
+    }));
 }
 
 function agentRows(
@@ -884,16 +888,11 @@ function agentRows(
     onPick: () => tasks.onShowAgent(taskId, entry.row.id),
   }));
 
-  const holder = holdsTaskPanel(tasks, inboxStanding)
-    ? SIDE_PANEL_HOLDER.TASK
-    : SIDE_PANEL_HOLDER.INBOX;
+  const pages = tasks.pages ?? [];
 
-  const inboxHeld = holder === SIDE_PANEL_HOLDER.INBOX;
-  const pages = (inboxHeld ? tasks.inboxView.pages : tasks.pages) ?? [];
-
-  const places = opensTaskItems(tasks, inboxStanding)
+  const places = holdsTaskPanel(tasks, inboxStanding)
     ? panelOffers({
-        holder,
+        holder: SIDE_PANEL_HOLDER.TASK,
         taskId,
         panel: tasks.sidePanel,
         agents: taskAgents,
@@ -1283,15 +1282,6 @@ type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
 function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
   return tasks.agentView.agentId === undefined && !inbox.open;
-}
-
-function opensTaskItems(tasks: TasksControl, inbox: InboxStanding): boolean {
-  if (holdsTaskPanel(tasks, inbox)) return true;
-
-  if (tasks.agentView.agentId !== undefined || !inbox.open) return false;
-  const { chosen } = inbox;
-
-  return chosen !== undefined && "taskId" in chosen && chosen.taskId === tasks.activeTaskId;
 }
 
 function copyLinkRows(
@@ -2005,7 +1995,7 @@ const PaletteBody = memo(function PaletteBody({
   const repository = (taskId === undefined ? undefined : rows.task(taskId))?.repository ?? null;
 
   const filesOpen =
-    opensTaskItems(tasks, inboxStanding) && taskId !== undefined && repository !== null;
+    holdsTaskPanel(tasks, inboxStanding) && taskId !== undefined && repository !== null;
 
   const filesAsked = open && filesOpen && (filter === PALETTE_FILTER.FILES || tokens.length > 0);
 

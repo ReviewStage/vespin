@@ -186,6 +186,7 @@ export function SettingsPanel({
         <IntegrationsSection
           signedIn={signedIn}
           filter={integrationsFilter}
+          workspace={shown}
           sub={sub}
           onSubChange={onSubChange}
         />

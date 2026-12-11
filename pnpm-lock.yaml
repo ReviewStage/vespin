@@ -104,8 +104,8 @@ catalogs:
       specifier: 4.0.4
       version: 4.0.4
     '@types/node':
-      specifier: 26.6.11
-      version: 26.6.11
+      specifier: 26.6.12
+      version: 26.6.12
     '@types/pg':
       specifier: 8.23.1
       version: 8.23.1
@@ -338,8 +338,8 @@ importers:
         specifier: 1.95.0
         version: 1.95.0
       '@withturnstile/select':
-        specifier: 0.1.2
-        version: 0.1.2
+        specifier: 0.1.13
+        version: 0.1.13(vitest@5.1.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -363,7 +363,7 @@ importers:
         version: 2.11.14
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -409,7 +409,7 @@ importers:
         version: 4.3.5(vite@8.4.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
@@ -427,7 +427,7 @@ importers:
         version: 7.0.2
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
   apps/cli:
     dependencies:
@@ -458,7 +458,7 @@ importers:
         version: link:../../packages/runtime
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -470,7 +470,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   apps/desktop:
     dependencies:
@@ -540,7 +540,7 @@ importers:
         version: 1.171.0(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
@@ -582,7 +582,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
     optionalDependencies:
       electron-liquid-glass:
         specifier: 1.1.1
@@ -611,7 +611,7 @@ importers:
         version: link:../../packages/agent-runner
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -813,7 +813,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   apps/web:
     dependencies:
@@ -955,7 +955,7 @@ importers:
         version: 4.0.4
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
@@ -997,10 +997,10 @@ importers:
         version: 7.0.2
       vite:
         specifier: 'catalog:'
-        version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -1049,7 +1049,7 @@ importers:
         version: 2.58.6
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -1058,7 +1058,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/brand:
     devDependencies:
@@ -1067,7 +1067,7 @@ importers:
         version: 1.0.0-beta.6(@shikijs/themes@4.6.1)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.1)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1095,13 +1095,13 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/database:
     dependencies:
@@ -1144,7 +1144,7 @@ importers:
         version: 0.5.17
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
@@ -1162,7 +1162,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/features:
     dependencies:
@@ -1232,7 +1232,7 @@ importers:
         version: 4.0.4
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
@@ -1244,7 +1244,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/gateway:
     dependencies:
@@ -1257,7 +1257,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1294,13 +1294,13 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/host:
     dependencies:
@@ -1373,13 +1373,13 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/panel:
     dependencies:
@@ -1530,7 +1530,7 @@ importers:
         version: 3.0.5
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
@@ -1551,7 +1551,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/runtime:
     dependencies:
@@ -1564,7 +1564,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1592,7 +1592,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
@@ -1601,7 +1601,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/service:
     dependencies:
@@ -1731,7 +1731,7 @@ importers:
         version: 1.32.2(zod@4.6.7)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/pg':
         specifier: 'catalog:'
         version: 8.23.1
@@ -1752,7 +1752,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1771,13 +1771,13 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/sync:
     dependencies:
@@ -1796,13 +1796,13 @@ importers:
         version: 1.0.0-rc.1.5(patch_hash=ffa146dc8840661caa36c048687a084fe8e2b5ad6f8a72a7c860c41fb64a6a11)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/ui:
     dependencies:
@@ -1831,8 +1831,8 @@ importers:
         specifier: 9.3.1
         version: 9.3.1(@types/react@19.2.18)(react-dom@19.2.8)(react@19.2.8)
       '@tanstack/react-virtual':
-        specifier: 3.14.33
-        version: 3.14.33(react-dom@19.2.8)(react@19.2.8)
+        specifier: 3.14.34
+        version: 3.14.34(react-dom@19.2.8)(react@19.2.8)
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1
@@ -1851,6 +1851,9 @@ importers:
       lucide-react:
         specifier: 'catalog:'
         version: 1.53.0(@types/react@19.2.18)(react@19.2.8)
+      mdast-util-newline-to-break:
+        specifier: 2.0.0
+        version: 2.0.0
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
@@ -1893,7 +1896,7 @@ importers:
         version: 4.0.4
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
@@ -1911,7 +1914,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/ui-native:
     dependencies:
@@ -1975,7 +1978,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   packages/wire:
     dependencies:
@@ -1991,13 +1994,13 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -2037,7 +2040,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -2062,7 +2065,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -2084,7 +2087,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2119,7 +2122,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -2144,7 +2147,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       oxlint:
         specifier: 1.95.0
         version: 1.95.0
@@ -2153,7 +2156,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   tools/polish:
     dependencies:
@@ -2190,7 +2193,7 @@ importers:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
-        version: 26.6.11
+        version: 26.6.12
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -6101,8 +6104,8 @@ packages:
     peerDependencies:
       react: '>=18'
 
-  '@tanstack/react-virtual@3.14.33':
-    resolution: {integrity: sha512-/sxUrq4ln58KHfUhYX038qCpGuAh0FQK3p8U1q5gXoXK9PZOFp8llTrm62NqAWM+IBlm36IBaVGs1cnpP0L4Ow==}
+  '@tanstack/react-virtual@3.14.34':
+    resolution: {integrity: sha512-RxK8QJ84ZEiJvsH0Mcxkd2QvTDKkUpVxzlYj3cLm9pzjnkdKx79467YytZcNzA7hns6mjMuSHKsoMweQ0SNusA==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -6121,8 +6124,8 @@ packages:
     resolution: {integrity: sha512-zQvlxSNi2qGM3L4jh85Z6hqMfdIR5qOfD9KHOU32nuKFJGN0RlJ7UvV1lsPb1fPVhpFYI0VP3jJGxLdLDpTKjQ==}
     engines: {node: '>=20'}
 
-  '@tanstack/virtual-core@3.19.18':
-    resolution: {integrity: sha512-eCo0yRicea950qwaMAfBczxudYqCh0JSoBsbB0/B/U0mJVd57L2unCsynRSTB5nuiBI6gXCT79YO3tnE7hsasQ==}
+  '@tanstack/virtual-core@3.20.0':
+    resolution: {integrity: sha512-rCoZM0eKlBOwhpZu9Ai/RRyGV4E8z4IrPRYB4wikodOAm70Ty322FEILocX/ZFC8x4AwUBbD7nC4DSDO0gZ93A==}
 
   '@tiptap/core@3.33.1':
     resolution: {integrity: sha512-cWSLHe0Bp44SqEsNMpfSpJeeWenG9/g4pAMRjcEpm0IZN9cmY5fq7LEYZCpjBbVqpzjaT1q7HnkvbBOPTdhbrQ==}
@@ -6454,6 +6457,9 @@ packages:
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
+
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -6780,10 +6786,15 @@ packages:
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
 
-  '@withturnstile/select@0.1.2':
-    resolution: {integrity: sha512-edIJaqWYoDBfe4+pf8CXwYe6iYxtcMmaljz6oi/DqyOvdLx5pZVKqG2TodI7S+ZWPallvz+zzKDkxlZTRoxH+Q==}
+  '@withturnstile/select@0.1.13':
+    resolution: {integrity: sha512-6aiBx/ItNjQL/RihgJd0UtTqPQ5j2irzxis6yGrJ7+lYLQwy2WPJjKmWw/Cuz8bgw22F2SVw+zJlf2qWsVFzvQ==}
     engines: {node: '>=18.17'}
     hasBin: true
+    peerDependencies:
+      vitest: '*'
+    peerDependenciesMeta:
+      vitest:
+        optional: true
 
   '@workflow/astro@5.0.18':
     resolution: {integrity: sha512-4FiAhf0rfjH7dzXLR7a00Y85a4qppknGOsPrKOju3ecDpnO+I+AVdpLmOyWgHt/6ripiWJfIbVR2piH6LFEEPw==}
@@ -12920,7 +12931,7 @@ snapshots:
   '@effect/vitest@4.0.4(effect@4.0.4)(vitest@5.1.2)':
     dependencies:
       effect: 4.0.4
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   '@electric-sql/pglite@0.5.17': {}
 
@@ -13729,34 +13740,34 @@ snapshots:
   '@inquirer/ansi@2.1.1':
     optional: true
 
-  '@inquirer/confirm@6.4.1(@types/node@26.6.11)':
+  '@inquirer/confirm@6.4.1(@types/node@26.6.12)':
     dependencies:
-      '@inquirer/core': 12.1.1(@types/node@26.6.11)
-      '@inquirer/type': 4.3.1(@types/node@26.6.11)
+      '@inquirer/core': 12.1.1(@types/node@26.6.12)
+      '@inquirer/type': 4.3.1(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
     optional: true
 
-  '@inquirer/core@12.1.1(@types/node@26.6.11)':
+  '@inquirer/core@12.1.1(@types/node@26.6.12)':
     dependencies:
       '@inquirer/ansi': 2.1.1
       '@inquirer/figures': 2.1.1
-      '@inquirer/type': 4.3.1(@types/node@26.6.11)
+      '@inquirer/type': 4.3.1(@types/node@26.6.12)
       cli-width: 4.1.0
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       mute-stream: 3.0.0
       signal-exit: 4.1.0
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
     optional: true
 
   '@inquirer/figures@2.1.1':
     optional: true
 
-  '@inquirer/type@4.3.1(@types/node@26.6.11)':
+  '@inquirer/type@4.3.1(@types/node@26.6.12)':
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
     optional: true
 
   '@isaacs/fs-minipass@4.0.1':
@@ -15715,7 +15726,7 @@ snapshots:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
-      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
   '@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5(patch_hash=3c1803d82d9155c5aed4534875c7c3fc6f3f41e1af50b7d85df9597eab197bdc)(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)':
     dependencies:
@@ -15804,9 +15815,9 @@ snapshots:
       - '@types/react'
       - react-dom
 
-  '@tanstack/react-virtual@3.14.33(react-dom@19.2.8)(react@19.2.8)':
+  '@tanstack/react-virtual@3.14.34(react-dom@19.2.8)(react@19.2.8)':
     dependencies:
-      '@tanstack/virtual-core': 3.19.18
+      '@tanstack/virtual-core': 3.20.0
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
@@ -15825,7 +15836,7 @@ snapshots:
     dependencies:
       '@tanstack/store': 0.11.2
 
-  '@tanstack/virtual-core@3.19.18': {}
+  '@tanstack/virtual-core@3.20.0': {}
 
   '@tiptap/core@3.33.1(@tiptap/pm@3.33.1)':
     dependencies:
@@ -16011,7 +16022,7 @@ snapshots:
     dependencies:
       '@types/http-cache-semantics': 4.2.0
       '@types/keyv': 3.1.4
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@types/responselike': 1.0.3
 
   '@types/chai@5.2.3':
@@ -16150,7 +16161,7 @@ snapshots:
 
   '@types/fs-extra@9.0.13':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@types/geojson@7946.0.16': {}
 
@@ -16172,7 +16183,7 @@ snapshots:
 
   '@types/jsdom@30.0.0':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@types/tough-cookie': 4.0.5
       parse5: 8.0.1
       undici-types: 8.9.0
@@ -16181,7 +16192,7 @@ snapshots:
 
   '@types/keyv@3.1.4':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@types/mdast@4.0.4':
     dependencies:
@@ -16197,9 +16208,13 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
+
   '@types/pg@8.23.1':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       pg-protocol: 1.16.1
       pg-types: 2.2.0
 
@@ -16226,13 +16241,13 @@ snapshots:
 
   '@types/responselike@1.0.3':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@types/retry@0.12.0': {}
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
     optional: true
 
   '@types/tough-cookie@4.0.5': {}
@@ -16248,7 +16263,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@types/yargs-parser@21.0.3': {}
 
@@ -16429,7 +16444,7 @@ snapshots:
   '@vitejs/plugin-react@6.3.1(babel-plugin-react-compiler@1.0.0)(vite@8.4.2)':
     dependencies:
       '@rolldown/pluginutils': 1.1.2
-      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
     optionalDependencies:
       babel-plugin-react-compiler: 1.0.0
 
@@ -16439,7 +16454,7 @@ snapshots:
       '@vitest/mocker': 5.1.2(msw@3.0.8)(vite@8.4.2)
       playwright: 1.64.1
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
     transitivePeerDependencies:
       - bufferutil
       - msw
@@ -16456,7 +16471,7 @@ snapshots:
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
       ws: 8.23.2
     transitivePeerDependencies:
       - bufferutil
@@ -16471,8 +16486,8 @@ snapshots:
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      msw: 3.0.8(@types/node@26.6.11)(typescript@7.0.2)(vite@8.4.2)
-      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      msw: 3.0.8(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
 
   '@vitest/pretty-format@5.1.2':
     dependencies:
@@ -16488,7 +16503,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   '@vitest/utils@5.1.2':
     dependencies:
@@ -16498,9 +16513,13 @@ snapshots:
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
 
-  '@withturnstile/select@0.1.2':
+  '@withturnstile/select@0.1.13(vitest@5.1.2)':
     dependencies:
+      picomatch: 4.0.7
       typescript: 5.9.3
+      yaml: 2.9.1
+    optionalDependencies:
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
 
   '@workflow/astro@5.0.18(@opentelemetry/api@1.9.1)(ws@8.23.2)':
     dependencies:
@@ -17156,7 +17175,7 @@ snapshots:
       pg: 8.23.1
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2)
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
@@ -20371,9 +20390,9 @@ snapshots:
 
   ms@2.1.3: {}
 
-  msw@3.0.8(@types/node@26.6.11)(typescript@7.0.2)(vite@8.4.2):
+  msw@3.0.8(@types/node@26.6.12)(typescript@7.0.2)(vite@8.4.2):
     dependencies:
-      '@inquirer/confirm': 6.4.1(@types/node@26.6.11)
+      '@inquirer/confirm': 6.4.1(@types/node@26.6.12)
       '@msw/url': 0.1.3
       '@mswjs/interceptors': 0.45.12
       cookie: 2.0.1
@@ -20387,7 +20406,7 @@ snapshots:
       yargs: 18.2.0
     optionalDependencies:
       typescript: 7.0.2
-      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - supports-color
@@ -21039,7 +21058,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.2
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       long: 5.3.2
 
   proxy-addr@2.0.8:
@@ -22322,7 +22341,7 @@ snapshots:
       d3-time: 3.1.0
       d3-timer: 3.0.1
 
-  vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1):
+  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -22330,7 +22349,7 @@ snapshots:
       rolldown: 1.4.0
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       esbuild: 0.28.2
       fsevents: 2.3.3
       jiti: 2.7.0
@@ -22339,7 +22358,7 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.9.1
 
-  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2):
+  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.1.3)(msw@3.0.8)(vite@8.4.2):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(msw@3.0.8)(vite@8.4.2)
@@ -22353,11 +22372,11 @@ snapshots:
       tinybench: 6.2.3
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@vitest/browser-playwright': 5.1.2(msw@3.0.8)(playwright@1.64.1)(vite@8.4.2)(vitest@5.1.2)
       '@vitest/ui': 5.1.2(vitest@5.1.2)
       jsdom: 30.1.3(@noble/hashes@2.5.0)

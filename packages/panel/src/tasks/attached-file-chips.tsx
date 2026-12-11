@@ -1,4 +1,4 @@
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import { isUploadedAttachment, type MessageAttachment } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_VIEW,
   attachmentText,
@@ -21,9 +21,9 @@ import { memo, type ReactNode, useMemo, useRef, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 
-const BOX_CHIPS = new WeakMap<AgentAttachment, FileChip>();
+const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
-export function attachmentChips(attachments: readonly AgentAttachment[]): FileChip[] {
+export function attachmentChips(attachments: readonly MessageAttachment[]): FileChip[] {
   return attachments.map((file) => {
     const known = BOX_CHIPS.get(file);
 
@@ -32,7 +32,10 @@ export function attachmentChips(attachments: readonly AgentAttachment[]): FileCh
     const chip = {
       name: file.name,
       mediaType: file.mediaType,
-      url: file.data === "" ? "" : `data:${file.mediaType};base64,${file.data}`,
+      url:
+        isUploadedAttachment(file) || file.data === ""
+          ? ""
+          : `data:${file.mediaType};base64,${file.data}`,
     };
 
     BOX_CHIPS.set(file, chip);

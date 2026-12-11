@@ -1,3 +1,4 @@
+import { inlineAttachmentsOf } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
@@ -687,7 +688,11 @@ function useCommenting(place: DescriptionCommentPlace | undefined) {
     setOpen,
     drafted:
       pending === undefined && (ownWordsIn(kept.text) || kept.attachments.length > 0)
-        ? { words: kept.text, attachments: kept.attachments, element: kept.element }
+        ? {
+            words: kept.text,
+            attachments: inlineAttachmentsOf(kept.attachments),
+            element: kept.element,
+          }
         : undefined,
     reopen: (box: FrameBox | undefined) => {
       setPicking(false);

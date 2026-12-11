@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown } from "@repo/wire";
+import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -237,6 +237,14 @@ const {
   ...PULL_REQUEST_WRITE_VIEW_RENAMES
 } = AGENT_NOT_FOUND_RENAMES;
 
+const {
+  [HOSTED_API_ERROR.LOCAL_AGENT_REFUSED]: _rewindMacAway,
+  [HOSTED_API_ERROR.DEVICE_REMOVED]: _rewindMacRemoved,
+  ...REWIND_RENAMES
+} = AGENT_NOT_FOUND_RENAMES;
+
+export const AGENT_REWIND_RENAMES = REWIND_RENAMES;
+
 const AGENT_PAGE_CALLS = {
   agents: {
     read: agentsContract.read,
@@ -307,7 +315,7 @@ const failedReaching = EffectSchema.Struct({
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
   provider: EffectSchema.optionalKey(modelProviderSchema),
-  localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+  localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
   ...billingRequiredDataSchema.fields,
 });
@@ -710,6 +718,10 @@ export interface SendingMessage {
 const agentMessageAnswerViewSchema = answerView(messagesContract.send);
 
 export type AgentMessageAnswerView = typeof agentMessageAnswerViewSchema.Type;
+
+export const attachmentUploadAnswerViewSchema = answerView(messagesContract.attachmentUpload);
+
+export type AttachmentUploadAnswerView = typeof attachmentUploadAnswerViewSchema.Type;
 
 export const agentChatSendAnswerViewSchema = answerView(messagesContract.chatSend);
 

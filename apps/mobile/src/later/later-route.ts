@@ -1,21 +1,18 @@
-import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
-import { type BarAction, GLYPH } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
+import { useCallback } from "react";
 import { useOnOwnTab } from "../tab-route.js";
+import { type LaterShownRow, laterOpens } from "./use-later.js";
 
-export const LATER_ROUTE = "/inbox/later";
-
-export function useLaterBarAct(): BarAction {
+export function useLaterRowOpen(): (row: LaterShownRow) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
-  return useMemo(
-    () => ({
-      label: LATER_LIST_WORDS.TITLE,
-      symbol: GLYPH.LATER,
-      onPress: () => router.push(onOwnTab(LATER_ROUTE)),
-    }),
+  return useCallback(
+    (row) => {
+      const route = laterOpens(row.subject);
+
+      if (route !== undefined) router.push(onOwnTab(route));
+    },
     [router, onOwnTab],
   );
 }

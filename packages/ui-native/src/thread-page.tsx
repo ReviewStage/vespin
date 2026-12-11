@@ -25,6 +25,7 @@ import {
   defaultScrollAnchorForRole,
   foregroundStyle,
   frame,
+  glassEffect,
   id,
   lineLimit,
   monospacedDigit,
@@ -40,7 +41,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { repliesWords } from "@repo/features/manager-chat-view";
+import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
@@ -68,6 +69,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { Card } from "./card.js";
+import { NewRule } from "./channel-row.js";
 import {
   ASK_SEEN_REACH,
   DockLatestProvider,
@@ -153,6 +155,8 @@ const THREAD_REPLIES = "thread-replies";
 const THREAD_MORE = "thread-more";
 
 const THREAD_OLDER = "thread-older";
+
+const THREAD_NEW = "thread-new";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
@@ -330,19 +334,19 @@ function AskInThread({
   onFrame,
 }: {
   readonly card: ReactNode;
-  readonly onFrame: (frame: AskFrame) => void;
+  readonly onFrame: ((frame: AskFrame) => void) | undefined;
 }) {
-  const seen = useMemo(() => onGeometryChange(onFrame), [onFrame]);
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
+      id(ASK_IN_THREAD_ID),
+      ...(onFrame === undefined ? [] : [onGeometryChange(onFrame)]),
+    ],
+    [onFrame],
+  );
 
   return (
-    <VStack
-      alignment="leading"
-      modifiers={[
-        padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
-        id(ASK_IN_THREAD_ID),
-        seen,
-      ]}
-    >
+    <VStack alignment="leading" modifiers={modifiers}>
       <Card>{card}</Card>
     </VStack>
   );
@@ -793,6 +797,7 @@ export function MessageBody({
           <Markdown
             look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
+            quoteLines
             repository={drawing.repository}
             githubWords={drawing.githubWords}
             onOpenLink={drawing.onOpenLink}
@@ -1049,6 +1054,79 @@ function MessageView({
   );
 }
 
+function NewLine() {
+  const bound = useFirstMeasureBound(SPACE.S8);
+
+  return (
+    <HStack modifiers={[padding({ horizontal: SPACE.S4 }), id(THREAD_NEW)]}>
+      <HostedViews matchContents={{ vertical: true }}>
+        <View style={bound}>
+          <NewRule words={CHAT_NEW_WORDS} />
+        </View>
+      </HostedViews>
+    </HStack>
+  );
+}
+
+function ThreadRunViews({
+  runs,
+  drawing,
+  asking,
+  replies,
+  older,
+  root,
+  newFrom,
+  onAskRun,
+  onAskFrame,
+  onOlderStanding,
+}: {
+  readonly runs: readonly (readonly ThreadMessage[])[];
+  readonly drawing: ThreadDrawing;
+  readonly asking: ThreadAsking | undefined;
+  readonly replies: ThreadPageProps["replies"];
+  readonly older: ThreadOlderLine | undefined;
+  readonly root: string | undefined;
+  readonly newFrom: string | undefined;
+  readonly onAskRun: ((frame: AskFrame) => void) | undefined;
+  readonly onAskFrame: ((frame: AskFrame) => void) | undefined;
+  readonly onOlderStanding: (shown: boolean) => void;
+}) {
+  return runs.map((run) => {
+    const first = run[0];
+
+    if (first === undefined) return null;
+    const asks = asking !== undefined && asking.messageId === first.id;
+
+    return (
+      <Fragment key={first.id}>
+        {first.id === newFrom ? <NewLine /> : null}
+        <ThreadRun runId={first.id} onFrame={asks ? onAskRun : undefined}>
+          {run.map((message, index) => (
+            <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
+              <MessageView message={message} head={index === 0} {...drawing} />
+              {(message.after ?? []).map((event) => (
+                <EventLine key={event.key} event={event} now={drawing.now} />
+              ))}
+            </VStack>
+          ))}
+        </ThreadRun>
+        {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
+        {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
+          <RepliesRule count={replies.count} />
+        ) : null}
+        {older?.words !== undefined && first.id === root ? (
+          <OlderLine
+            words={older.words}
+            failed={older.failed}
+            onRetry={older.onRetry}
+            onStanding={onOlderStanding}
+          />
+        ) : null}
+      </Fragment>
+    );
+  });
+}
+
 function ThreadPageBody(props: ThreadPageProps) {
   const {
     path,
@@ -1085,7 +1163,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   const askingId = asking?.messageId;
 
   const runs = useMemo(
-    () => threadRuns(messages, root, leads, askingId),
+    () => threadRuns(messages, root, leads === undefined ? [] : [leads], askingId),
     [messages, root, leads, askingId],
   );
 
@@ -1287,39 +1365,18 @@ function ThreadPageBody(props: ThreadPageProps) {
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
-              {shown.map((run) => {
-                const first = run[0];
-
-                if (first === undefined) return null;
-                const asks = asking !== undefined && asking.messageId === first.id;
-
-                return (
-                  <Fragment key={first.id}>
-                    <ThreadRun runId={first.id} onFrame={asks ? measureAskRun : undefined}>
-                      {run.map((message, index) => (
-                        <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
-                          <MessageView message={message} head={index === 0} {...drawing} />
-                          {(message.after ?? []).map((event) => (
-                            <EventLine key={event.key} event={event} now={drawing.now} />
-                          ))}
-                        </VStack>
-                      ))}
-                    </ThreadRun>
-                    {asks ? <AskInThread card={asking.card} onFrame={askFramed} /> : null}
-                    {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
-                      <RepliesRule count={replies.count} />
-                    ) : null}
-                    {older?.words !== undefined && first.id === root ? (
-                      <OlderLine
-                        words={older.words}
-                        failed={older.failed}
-                        onRetry={older.onRetry}
-                        onStanding={showOlder}
-                      />
-                    ) : null}
-                  </Fragment>
-                );
-              })}
+              <ThreadRunViews
+                runs={shown}
+                drawing={drawing}
+                asking={asking}
+                replies={replies}
+                older={older}
+                root={root}
+                newFrom={undefined}
+                onAskRun={measureAskRun}
+                onAskFrame={askFramed}
+                onOlderStanding={showOlder}
+              />
               {more === undefined ? null : (
                 <HStack
                   modifiers={[
@@ -1369,5 +1426,169 @@ export function ThreadPage(props: ThreadPageProps) {
     <DockLatestProvider>
       <ThreadPageBody {...props} />
     </DockLatestProvider>
+  );
+}
+
+const PILL_PART = " · ";
+
+const PILL_INSET = SPACE.S2;
+
+const PILL_GLASS = glassEffect({
+  glass: { variant: "regular" },
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+  shape: "capsule",
+});
+
+export type CatchUpPill = {
+  readonly writer: ThreadWriter;
+  readonly names: readonly string[];
+};
+
+type CatchUpCardProps = ThreadDrawing & {
+  readonly pill: CatchUpPill;
+  readonly messages: readonly ThreadMessage[];
+  readonly newFrom?: string | undefined;
+  readonly older?: ThreadOlderLine | undefined;
+  readonly asking?: ThreadAsking | undefined;
+  readonly at?: string | undefined;
+  readonly onAt?: ((at: string | undefined) => void) | undefined;
+  readonly foot?: ReactNode | undefined;
+};
+
+function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
+  const colors = useColors();
+  const words = pill.names.join(PILL_PART);
+
+  const modifiers = useMemo(
+    () => [
+      padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 }),
+      PILL_GLASS,
+      padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
+      accessibilityElement("ignore"),
+      accessibilityLabel(words),
+      accessibilityAddTraits(["isHeader"]),
+    ],
+    [words],
+  );
+
+  return (
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={modifiers}>
+      <WriterFace writer={pill.writer} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+          foregroundStyle(colors.TEXT),
+          lineLimit(1),
+        ]}
+      >
+        {words}
+      </Text>
+    </HStack>
+  );
+}
+
+function openingHeld(
+  opening: string | undefined,
+  { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
+) {
+  if (opening === THREAD_NEW) return newFrom;
+
+  return opening === THREAD_OLDER ? root : opening;
+}
+
+export function CatchUpCard(props: CatchUpCardProps) {
+  const { pill, messages, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+  const reduceMotion = useReduceMotion();
+  const root = older === undefined ? undefined : messages[0]?.id;
+  const olderFrom = older?.from;
+  const askingId = asking?.messageId;
+
+  const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
+  const position = useNativeState<string | null>(null);
+
+  const runs = useMemo(
+    () =>
+      threadRuns(
+        messages,
+        root,
+        [olderFrom, newFrom, opening].filter((lead) => lead !== undefined),
+        askingId,
+      ),
+    [messages, root, olderFrom, newFrom, opening, askingId],
+  );
+
+  const shown = useDeferredValue(
+    runs,
+    newestRuns(runs, FIRST_DRAWN, openingHeld(opening, { newFrom, root })),
+  );
+
+  const [olderSeen, showOlder] = useState(false);
+  const olderShown = olderSeen && older?.words !== undefined;
+  const onOlderShown = older?.onShown;
+
+  useEffect(() => {
+    if (olderShown) onOlderShown?.();
+  }, [olderShown, onOlderShown]);
+
+  useEffect(() => {
+    if (opening === undefined) return;
+
+    const frame = requestAnimationFrame(() => {
+      position.value = opening;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [opening, position]);
+
+  const reported = useMemo(
+    () =>
+      scrollPosition(position, {
+        anchor: SCROLL_ANCHOR.TOP,
+        onChange: (leading) => onAt?.(leading ?? undefined),
+      }),
+    [position, onAt],
+  );
+
+  return (
+    <PictureSetProvider>
+      <VStack spacing={0}>
+        <CatchUpPillView pill={pill} />
+        <Scroll
+          bar={SCROLL_BAR.APART}
+          modifiers={[
+            scrollDismissesKeyboard("interactively"),
+            defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
+            defaultScrollAnchorForRole("top", "alignment"),
+            reported,
+          ]}
+        >
+          <VStack
+            alignment="leading"
+            spacing={PAGE_GAP}
+            modifiers={[
+              scrollTargetLayout(),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
+            ]}
+          >
+            <ThreadRunViews
+              runs={shown}
+              drawing={drawing}
+              asking={undefined}
+              replies={undefined}
+              older={older}
+              root={root}
+              newFrom={newFrom}
+              onAskRun={undefined}
+              onAskFrame={undefined}
+              onOlderStanding={showOlder}
+            />
+            {asking === undefined ? null : <AskInThread card={asking.card} onFrame={undefined} />}
+            <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
+          </VStack>
+        </Scroll>
+        {foot}
+      </VStack>
+    </PictureSetProvider>
   );
 }

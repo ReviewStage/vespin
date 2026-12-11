@@ -39,12 +39,16 @@ env:
       - waitForAnimationToEnd
       - tapOn:
           id: "home-tile-later"
+      - extendedWaitUntil:
+          visible: "Needs you.*"
+          timeout: 30000
+      - assertVisible: "(Nothing set aside for later|Overdue|Upcoming|Set aside).*"
       - assertNotVisible:
           id: "home-tile-later"
       - waitForAnimationToEnd
       - takeScreenshot: home-later
       - tapOn:
-          id: "BackButton"
+          id: "tasks-tab"
       - waitForAnimationToEnd
       - assertVisible:
           id: "home-tile-later"

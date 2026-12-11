@@ -37,7 +37,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
-    "@withturnstile/select": "0.1.2",
+    "@withturnstile/select": "0.1.13",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",

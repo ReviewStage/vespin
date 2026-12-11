@@ -32,6 +32,7 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -2381,6 +2382,19 @@ function threadsDown(from: number, to: number): readonly (readonly [number, numb
   return Array.from({ length: from - to + 1 }, (_, at) => [from - at, from - at] as const);
 }
 
+const NEWEST_SEQ = 151;
+const NEWEST_BEFORE = NEWEST_SEQ - MANAGER_THREADS_PAGE + 1;
+const OLDER_BEFORE = NEWEST_SEQ - 2 * MANAGER_THREADS_PAGE + 1;
+const OLDER_ROOT = OLDER_BEFORE + 8;
+
+function newestThreads(top = NEWEST_SEQ) {
+  return threadsDown(top, top - MANAGER_THREADS_PAGE);
+}
+
+function olderThreads() {
+  return threadsDown(NEWEST_BEFORE - 1, OLDER_BEFORE - 1);
+}
+
 function toldThreads(harness: { readonly managerThreads: () => readonly AppManagerThreads[] }) {
   const page = harness.managerThreads().at(-1)?.["user-dana"]?.rows;
 
@@ -2392,23 +2406,28 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
 
-      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
-      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
+      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
 
-      harness.live.managerThreads.set(threadsRows([[60, 160], ...threadsDown(151, 102)]));
+      harness.live.managerThreads.set(
+        threadsRows([[OLDER_ROOT, NEWEST_SEQ + 9], ...threadsDown(NEWEST_SEQ, NEWEST_BEFORE)]),
+      );
       yield* nextPoll;
 
-      const stood = threadsDown(151, 52)
+      const stood = threadsDown(NEWEST_SEQ, OLDER_BEFORE)
         .map(([root]) => `root-${root}`)
-        .filter((root) => root !== "root-60");
+        .filter((root) => root !== `root-${OLDER_ROOT}`);
 
       assert.deepEqual(older, { landed: true });
-      assert.deepEqual(toldThreads(harness), { roots: ["root-60", ...stood], before: 52 });
+      assert.deepEqual(toldThreads(harness), {
+        roots: [`root-${OLDER_ROOT}`, ...stood],
+        before: OLDER_BEFORE,
+      });
     }),
 );
 
@@ -2427,24 +2446,31 @@ function threadRoots(from: number, to: number): readonly string[] {
   return threadsDown(from, to).map(([root]) => `root-${root}`);
 }
 
+const RELAUNCH_SEQ = 260;
+const RELAUNCH_BEFORE = RELAUNCH_SEQ - MANAGER_THREADS_PAGE + 1;
+const GAP_NEW_SEQ = RELAUNCH_SEQ - MANAGER_THREADS_PAGE - 10;
+const GAP_READ_ROOT = `root-${NEWEST_SEQ - 1}`;
+const GAP_REPLIED_ROOT = `root-${NEWEST_SEQ - 3}`;
+const GAP_DELETED_ROOT = `root-${NEWEST_SEQ - 5}`;
+
 function relaunchedPastKept() {
   return Effect.gen(function* () {
     const stateRoot = yield* temporaryDirectoryScoped("compose-agents-threads-");
     const before = yield* threadsLaunch(stateRoot);
-    before.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
-    before.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+    before.live.managerThreads.set(threadsRows(newestThreads()));
+    before.live.managerThreadsOlder.set(threadsRows(olderThreads()));
 
     yield* Effect.scoped(
       Effect.gen(function* () {
         yield* before.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
         yield* settled;
-        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+        yield* before.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
       }),
     );
 
     yield* before.quit;
     const after = yield* threadsLaunch(stateRoot);
-    after.live.managerThreads.set(threadsRows(threadsDown(260, 210)));
+    after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ)));
     yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
     yield* settled;
     const kept = after.managerThreads().find((held) => held["user-dana"]?.kept === true);
@@ -2460,7 +2486,11 @@ function relaunchedPastKept() {
 function gapRows(
   edit: (thread: ReturnType<typeof threadRow>) => ReturnType<typeof threadRow> | undefined,
 ) {
-  const rows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 110)]);
+  const rows = threadsRows([
+    ...threadsDown(RELAUNCH_BEFORE - 1, GAP_NEW_SEQ),
+    ...threadsDown(NEWEST_SEQ, NEWEST_SEQ - MANAGER_THREADS_PAGE + 9),
+  ]);
+
   const threads = rows.threads.flatMap((thread) => edit(thread) ?? []);
   const roots = new Set(threads.map((thread) => thread.rootId));
 
@@ -2485,13 +2515,13 @@ it.effect(
 
       after.live.managerThreadsOlder.set(
         gapRows((thread) => {
-          if (thread.rootId === "root-120") return undefined;
+          if (thread.rootId === GAP_DELETED_ROOT) return undefined;
 
-          return thread.rootId === "root-140" ? { ...thread, unread: false } : thread;
+          return thread.rootId === GAP_READ_ROOT ? { ...thread, unread: false } : thread;
         }),
       );
 
-      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
 
       assert.deepEqual(
@@ -2499,20 +2529,26 @@ it.effect(
           keptRoots,
           joined,
           gap,
-          read: toldThread(after, "root-140")?.unread,
+          read: toldThread(after, GAP_READ_ROOT)?.unread,
           filled: toldThreads(after),
         },
         {
-          keptRoots: threadRoots(151, 52),
-          joined: { roots: [...threadRoots(260, 211), ...threadRoots(151, 52)], before: 211 },
+          keptRoots: threadRoots(NEWEST_SEQ, OLDER_BEFORE),
+          joined: {
+            roots: [
+              ...threadRoots(RELAUNCH_SEQ, RELAUNCH_BEFORE),
+              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE),
+            ],
+            before: RELAUNCH_BEFORE,
+          },
           gap: { landed: true },
           read: false,
           filled: {
             roots: [
-              ...threadRoots(260, 200),
-              ...threadRoots(151, 52).filter((root) => root !== "root-120"),
+              ...threadRoots(RELAUNCH_SEQ, GAP_NEW_SEQ),
+              ...threadRoots(NEWEST_SEQ, OLDER_BEFORE).filter((root) => root !== GAP_DELETED_ROOT),
             ],
-            before: 52,
+            before: OLDER_BEFORE,
           },
         },
       );
@@ -2525,7 +2561,7 @@ it.effect(
     Effect.gen(function* () {
       const { after } = yield* relaunchedPastKept();
       after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === "root-130" ? undefined : thread)),
+        gapRows((thread) => (thread.rootId === GAP_REPLIED_ROOT ? undefined : thread)),
       );
       const liveRead = after.client.liveRead;
 
@@ -2533,14 +2569,14 @@ it.effect(
         params.before === undefined
           ? liveRead(read, params, poll)
           : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(400, 350)))),
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(newestThreads(400)))),
             ),
       );
 
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
 
-      assert.ok(toldThread(after, "root-130"));
+      assert.ok(toldThread(after, GAP_REPLIED_ROOT));
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2550,7 +2586,7 @@ it.effect(
     Effect.gen(function* () {
       const { after } = yield* relaunchedPastKept();
       after.live.managerThreadsOlder.set(
-        gapRows((thread) => (thread.rootId === "root-120" ? undefined : thread)),
+        gapRows((thread) => (thread.rootId === GAP_DELETED_ROOT ? undefined : thread)),
       );
       const liveRead = after.client.liveRead;
 
@@ -2558,20 +2594,24 @@ it.effect(
         params.before === undefined
           ? liveRead(read, params, poll)
           : Effect.tap(liveRead(read, params, poll), () =>
-              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(311, 261)))),
+              Effect.sync(() =>
+                after.live.managerThreads.set(
+                  threadsRows(newestThreads(RELAUNCH_SEQ + MANAGER_THREADS_PAGE + 1)),
+                ),
+              ),
             ),
       );
 
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE });
       yield* nextPoll;
-      const pending = toldThread(after, "root-120") !== undefined;
+      const pending = toldThread(after, GAP_DELETED_ROOT) !== undefined;
       vi.restoreAllMocks();
-      after.live.managerThreadsOlder.set(threadsRows(threadsDown(261, 211)));
-      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 262 });
+      after.live.managerThreadsOlder.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_SEQ + 2 });
       yield* nextPoll;
 
       assert.deepEqual(
-        { pending, gone: toldThread(after, "root-120") === undefined },
+        { pending, gone: toldThread(after, GAP_DELETED_ROOT) === undefined },
         { pending: true, gone: true },
       );
     }).pipe(Effect.provide(localPlatform)),
@@ -2593,7 +2633,7 @@ it.effect(
       );
 
       const reading = yield* Effect.forkChild(
-        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 }),
+        after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: RELAUNCH_BEFORE }),
       );
 
       yield* settled;
@@ -2601,21 +2641,21 @@ it.effect(
       yield* after.acts.AGENTS_MARK_READ({
         agentId: AGENT_ID,
         readMark: READ_MARK.READ,
-        thread: "root-140",
+        thread: GAP_READ_ROOT,
       });
 
       yield* Deferred.succeed(opened, undefined);
       yield* Fiber.join(reading);
-      after.live.managerThreads.set(threadsRows(threadsDown(261, 211)));
+      after.live.managerThreads.set(threadsRows(newestThreads(RELAUNCH_SEQ + 1)));
       yield* nextPoll;
 
-      assert.equal(toldThread(after, "root-140")?.unread, false);
+      assert.equal(toldThread(after, GAP_READ_ROOT)?.unread, false);
     }).pipe(Effect.provide(localPlatform)),
 );
 
 const MENTIONING_REPLY = {
-  ...rootRow("reply-60", 1000),
-  threadRoot: "root-60",
+  ...rootRow(`reply-${OLDER_ROOT}`, 1000),
+  threadRoot: `root-${OLDER_ROOT}`,
   text: "Ready when [@Dana](https://vespin.dev/stage/person/user-dana) is.",
   createdAt: NOW - 1000,
 };
@@ -2635,27 +2675,29 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
 
-      const older = threadsRows(threadsDown(101, 51));
+      const older = threadsRows(olderThreads());
 
       harness.live.managerThreadsOlder.set({
         threads: older.threads.map((thread) =>
-          thread.rootId === "root-60" ? { ...thread, replyCount: 1, mentionsUnread: true } : thread,
+          thread.rootId === MENTIONING_REPLY.threadRoot
+            ? { ...thread, replyCount: 1, mentionsUnread: true }
+            : thread,
         ),
         messages: [...older.messages, MENTIONING_REPLY],
       });
 
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
-      const mentioned = threadReasonOf(harness, "root-60");
-      const mark = { agentId: AGENT_ID, thread: "root-60" };
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const mentioned = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
+      const mark = { agentId: AGENT_ID, thread: MENTIONING_REPLY.threadRoot };
 
       yield* harness.acts.AGENTS_MARK_READ({ ...mark, readMark: READ_MARK.READ });
       yield* nextPoll;
-      const read = threadReasonOf(harness, "root-60");
+      const read = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
 
       yield* harness.acts.AGENTS_MARK_READ({
         ...mark,
@@ -2664,12 +2706,69 @@ it.effect(
       });
 
       yield* nextPoll;
-      const unread = threadReasonOf(harness, "root-60");
+      const unread = threadReasonOf(harness, MENTIONING_REPLY.threadRoot);
       const mention = FEED_NEED_WORDS[FEED_NEED.MENTION];
 
       assert.deepEqual(
         { mentioned, read, unread },
         { mentioned: mention, read: undefined, unread: mention },
+      );
+    }),
+);
+
+it.effect(
+  "a thread the newest page carried past its end for a mention stops saying so once a newer page leaves it out",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const newest = threadsRows(newestThreads());
+      const claimed = `root-${OLDER_ROOT}`;
+
+      const claiming = threadsRows(threadsDown(OLDER_ROOT, OLDER_ROOT)).threads.map((thread) => ({
+        ...thread,
+        replyCount: 1,
+        mentionsUnread: true,
+      }));
+
+      harness.live.managerThreads.set({
+        threads: [...newest.threads, ...claiming],
+        messages: [...newest.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
+      });
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const mentioned = threadReasonOf(harness, claimed);
+      const older = threadsRows(olderThreads());
+
+      harness.live.managerThreadsOlder.set({
+        threads: older.threads.map((thread) =>
+          thread.rootId === claimed ? (claiming[0] ?? thread) : thread,
+        ),
+        messages: [...older.messages, MENTIONING_REPLY],
+      });
+
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const moved = threadsRows(newestThreads(NEWEST_SEQ + 1));
+
+      harness.live.managerThreads.set({
+        threads: [...moved.threads, ...claiming],
+        messages: [...moved.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
+      });
+
+      yield* nextPoll;
+      const scrolled = toldThreads(harness).roots;
+
+      harness.live.managerThreads.set(newest);
+      yield* nextPoll;
+      const read = threadReasonOf(harness, claimed);
+
+      assert.deepEqual(
+        { mentioned, scrolled, read },
+        {
+          mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION],
+          scrolled: threadRoots(NEWEST_SEQ + 1, OLDER_BEFORE),
+          read: undefined,
+        },
       );
     }),
 );
@@ -2951,26 +3050,26 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      harness.live.managerThreads.set(threadsRows(newestThreads()));
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
-      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      harness.live.managerThreadsOlder.set(threadsRows(olderThreads()));
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
 
       yield* harness.acts.AGENTS_MARK_READ({
         agentId: AGENT_ID,
         readMark: READ_MARK.READ,
-        thread: "root-60",
+        thread: `root-${OLDER_ROOT}`,
       });
 
-      harness.live.managerThreads.set(threadsRows(threadsDown(152, 102)));
+      harness.live.managerThreads.set(threadsRows(newestThreads(NEWEST_SEQ + 1)));
       yield* nextPoll;
 
       const thread = harness
         .managerThreads()
         .at(-1)
-        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === "root-60");
+        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === `root-${OLDER_ROOT}`);
 
       assert.equal(thread?.unread, false);
     }),

@@ -1,4 +1,5 @@
 import { remedyLabel } from "@repo/features/failure-remedy";
+import { agentShellPlace } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { STATUS_TONE } from "@repo/ui";
@@ -14,7 +15,7 @@ import {
 } from "./terminal-entry.js";
 import { TerminalPicker } from "./terminal-picker.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
-import type { AgentsSource } from "./use-agents.js";
+import { type AgentsSource, agentsNow } from "./use-agents.js";
 import type { SidePanelControl } from "./use-side-panel.js";
 import { useOpenTerminalTab } from "./use-terminal-session.js";
 
@@ -51,12 +52,19 @@ export function TerminalCommands({
   const [asking, setAsking] = useState<TerminalAsk | undefined>(undefined);
   const open = useOpenTerminal(sidePanel, onShown);
 
-  const target = () =>
-    terminalTarget({
+  const target = () => {
+    const shellless = new Set(
+      (agentsNow(agents).agents ?? [])
+        .filter((agent) => agentShellPlace(agent) === undefined)
+        .map((agent) => agent.id),
+    );
+
+    return terminalTarget({
       here,
-      agents: agentIds ?? [],
+      agents: (agentIds ?? []).filter((agentId) => !shellless.has(agentId)),
       lastUsed: sidePanel.lastTerminal,
     });
+  };
 
   const run = (ask: TerminalAsk) => {
     const landed = target();

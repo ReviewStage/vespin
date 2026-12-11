@@ -79,6 +79,7 @@ export const ASK_GLYPH = {
   [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
   [INBOX_ASK.DO]: GLYPH.DO,
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
+  [INBOX_ASK.SETUP]: GLYPH.PLUG,
 } as const satisfies Record<InboxAsk["type"], Glyph>;
 
 export const ROW_MARK = {

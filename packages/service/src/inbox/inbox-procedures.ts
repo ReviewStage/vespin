@@ -1,20 +1,14 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  type Agent,
-  readAgent,
-  readVisibleAgent,
-  readVisibleAgentWorkspace,
-} from "@repo/database/models/agent-store";
+import { readVisibleAgent, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
-import { type LineSender, type StoreWriter, storeWriter } from "@repo/database/models/writer";
+import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { readersItem } from "@repo/features/inbox-list-model";
 import {
-  chatAnswerMessage,
   chatClosedMessage,
+  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
   INBOX_REPLY,
@@ -28,23 +22,21 @@ import {
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersRefusal,
-  inboxAnswersReply,
   inboxClosedMessage,
   inboxStartTitle,
   inboxThreadMessage,
-  inboxTodoTicks,
 } from "@repo/features/inbox-wire";
 import { READ_MARK } from "@repo/features/read-mark";
-import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
+import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
+import { confirmedSetupWrite } from "../accounts/setting-writes.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
   agentInboxPast,
   taskInboxPast,
 } from "../agents/coder-host/inbox-page.js";
-import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { deploymentTitleModel } from "../agents/coder-host/model.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -52,25 +44,18 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { reconsiderRunArchive } from "../automations/run-archive.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
-import {
-  HOSTED_REFUSAL,
-  type HostedRefusal,
-  hostedStoreOrUnavailable,
-  pathUuid,
-} from "../http/http-effect.js";
+import { HOSTED_REFUSAL, hostedStoreOrUnavailable, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
-import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import {
   acknowledgeInboxItem,
-  answerInboxAsk,
+  askOfAlias,
   closeInboxItemAsMember,
   INBOX_ASK_ANSWER,
   INBOX_MESSAGE_OUTCOME,
@@ -96,6 +81,21 @@ import {
   withdrawInboxThread,
 } from "./inbox-store.js";
 import { markInboxAndThreadsRead } from "./manager-threads.js";
+import {
+  agentHearing,
+  answerRecorded,
+  type HeardFrom,
+  handedAnswer,
+  heardAs,
+  type MemberAnswer,
+  recordedAnswerHanded,
+  replyChatOf,
+  retiredRefusal,
+  settledForAgent,
+  threadLine,
+  threadSettled,
+  waiterRefreshedAround,
+} from "./member-answer.js";
 
 export type InboxTitleModelOf = () => Effect.Effect<
   LanguageModel | undefined,
@@ -122,22 +122,7 @@ const retitled = (seams: InboxTitleSeams, item: InboxItem, text: string) =>
     yield* retitleInboxThread(item.id, item.title, title.value);
   });
 
-function retiredRefusal(refusal: HostedRefusal): boolean {
-  return refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error;
-}
-
 const NOD: InboxReply = { reply: INBOX_REPLY.ACKNOWLEDGED };
-
-function threadSettled(itemId: string) {
-  return Effect.andThen(
-    afterResponse("a settled thread's push", pushThreadSettled(itemId)),
-    afterResponse("a settled ask's Slack post", redrawChatAskInSlack(itemId)),
-  );
-}
-
-function settledForAgent(agentId: string, itemId: string) {
-  return Effect.andThen(threadSettled(itemId), reconsiderRunArchive(agentId));
-}
 
 function holdsAsk(item: InboxItem): boolean {
   return (item.thread ?? []).some((message) => message.ask?.status === INBOX_ASK_STATUS.OPEN);
@@ -162,75 +147,6 @@ const takenNod = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   return Option.getOrUndefined<InboxItemWritten>(nodded);
-});
-
-function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadLineMetadata {
-  return {
-    channel: MESSAGE_CHANNEL.THREAD,
-    event,
-    item_id: itemId,
-  };
-}
-
-function agentHearing(userId: string, agentId: string) {
-  return hostedStoreOrUnavailable(agentTakingMessage(userId, agentId, readAgent));
-}
-
-export interface HeardFrom {
-  readonly sender: LineSender;
-  readonly lead: string;
-}
-
-const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  writer: Effect.Effect<StoreWriter>,
-  userId: string,
-  item: Pick<InboxItem, "id" | "agentId" | "key">,
-  message: {
-    readonly text: string;
-    readonly clientKey: string;
-    readonly attachments: readonly AgentAttachment[];
-  },
-  counted: Effect.Effect<void, never, DatabaseServices>,
-  asChat?: ChatSaid,
-  heardFrom?: HeardFrom,
-) {
-  const { text, clientKey, attachments } = message;
-  const { id: itemId, agentId } = item;
-
-  const handedOver = Effect.gen(function* () {
-    const agent = yield* agentHearing(userId, agentId);
-
-    if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
-    const agentSessions = yield* routedSessions<TypedTurn>(userId);
-
-    const heard = yield* heardAs(
-      userId,
-      agent.value,
-      { text, clientKey, askKey: item.key },
-      asChat,
-    );
-
-    yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      ...heard,
-      ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
-      attachments,
-      clientKey,
-      sender: heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
-      metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
-    });
-  });
-
-  yield* handedOver.pipe(
-    Effect.catchIf(retiredRefusal, () => Effect.void),
-    Effect.onError(() =>
-      withdrawInboxAnswer(userId, itemId, clientKey, writeReceiptUndone).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.ignore,
-      ),
-    ),
-  );
-  yield* counted;
-  yield* settledForAgent(agentId, itemId);
 });
 
 export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -289,83 +205,38 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   itemId: string,
-  sent: {
-    readonly text: string;
-    readonly clientKey: string;
-    readonly attachments: readonly AgentAttachment[];
-    readonly answers: InboxAnswers;
-    readonly id?: string | undefined;
-    readonly heardFrom?: HeardFrom | undefined;
-  },
+  sent: MemberAnswer,
 ) {
-  const { text, clientKey, attachments, answers, id, heardFrom } = sent;
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+  const { answers, text, attachments } = sent;
+  const open = yield* hostedStoreOrUnavailable(readOpenAsk(userId, itemId));
+  const setup = Option.filter(open, ({ ask }) => ask.type === INBOX_ASK.SETUP);
 
-  if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  yield* agentHearing(userId, stored.value.item.agentId);
+  const confirming =
+    Option.isSome(setup) &&
+    setup.value.id === (yield* hostedStoreOrUnavailable(askOfAlias(answers.ask))) &&
+    inboxAnswersRefusal(setup.value.ask, answers, text, attachments) === undefined
+      ? Option.map(yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId)), ({ item }) => ({
+          agentId: item.agentId,
+          ask: setup.value.ask,
+        }))
+      : Option.none();
 
-  const answered = yield* hostedStoreOrUnavailable(
-    answerInboxAsk(userId, itemId, { answers, text, clientKey, files: attachments, id }),
-  );
+  const write = Option.isSome(confirming)
+    ? yield* confirmedSetupWrite(userId, confirming.value.agentId, confirming.value.ask, answers)
+    : Effect.void;
 
-  if (Option.isNone(answered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { item, outcome, refusal, txid } = answered.value;
-  const writtenIn = txid === undefined ? {} : { txid };
+  const recorded = yield* answerRecorded(userId, itemId, sent);
 
-  if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
-    return { item, outcome, ...(refusal === undefined ? undefined : { refusal }), ...writtenIn };
+  if (recorded.outcome === INBOX_ASK_ANSWER.TAKEN) {
+    yield* Effect.tapError(write, () =>
+      waiterRefreshedAround(
+        itemId,
+        withdrawInboxAnswer(userId, itemId, sent.clientKey, writeReceiptUndone),
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
+    );
   }
 
-  const counted =
-    outcome === INBOX_ASK_ANSWER.TAKEN
-      ? Effect.andThen(
-          recordServerEventIn(
-            SERVER_EVENT.INBOX_ANSWER_SEND,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            {},
-          ),
-          recordServerEventIn(
-            SERVER_EVENT.THREAD_POST,
-            userId,
-            readVisibleAgentWorkspace(userId, item.agentId),
-            { answered_ask: true, has_media: attachments.length > 0 },
-          ),
-        )
-      : Effect.void;
-
-  const reply = inboxAnswersReply(answers, text);
-
-  if (!inboxAnswerHeard(item, reply, attachments)) {
-    yield* counted;
-    yield* settledForAgent(item.agentId, itemId);
-
-    return { item, outcome, ...writtenIn };
-  }
-
-  const message = inboxAnswerMessage(
-    item,
-    reply,
-    inboxTodoTicks(item, answers, answered.value.ask),
-  );
-
-  const asChat = {
-    item,
-    note: text,
-    said: chatAnswerMessage(item, reply, inboxTodoTicks(item, answers, answered.value.ask)),
-  };
-
-  yield* handedAnswer(
-    writer,
-    userId,
-    item,
-    { text: message, clientKey, attachments },
-    counted,
-    asChat,
-    heardFrom,
-  );
-
-  return { item, outcome, ...writtenIn };
+  return yield* recordedAnswerHanded(writer, userId, itemId, sent, recorded);
 });
 
 const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -379,6 +250,7 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly answers: InboxAnswers;
     readonly id?: string | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { item, outcome, ...writtenIn } = yield* answerAsMember(writer, userId, itemId, sent);
@@ -531,10 +403,10 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedOver.pipe(
     Effect.catchIf(retiredRefusal, () => Effect.void),
     Effect.onError(() =>
-      withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.ignore,
-      ),
+      waiterRefreshedAround(
+        itemId,
+        withdrawInboxClose(userId, itemId, clientKey, writeReceiptUndone),
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
   );
 
@@ -578,7 +450,7 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       ? withdrawInboxClose(userId, itemId, clientKey)
       : withdrawInboxAnswer(userId, itemId, clientKey);
 
-  const reopened = yield* hostedStoreOrUnavailable(withdrawn);
+  const reopened = yield* hostedStoreOrUnavailable(waiterRefreshedAround(itemId, withdrawn));
 
   if (Option.isNone(reopened)) {
     const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
@@ -590,52 +462,6 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return { item: reopened.value, outcome: INBOX_TAKE_BACK.TAKEN };
 });
-
-interface ChatSaid {
-  readonly item: InboxItem;
-  readonly note: string;
-  readonly said: string;
-}
-
-const heardAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  agent: Agent,
-  line: { readonly text: string; readonly clientKey: string; readonly askKey?: string },
-  asChat: ChatSaid | undefined,
-) {
-  const chat =
-    asChat === undefined
-      ? undefined
-      : yield* replyChatOf(userId, agent, asChat.item, {
-          text: asChat.note,
-          clientKey: line.clientKey,
-        });
-
-  if (chat !== undefined && asChat !== undefined) return { text: asChat.said, chat };
-
-  if (line.askKey === undefined) return { text: line.text };
-
-  return { text: `${line.text}${yield* chatThreadNote(agent, line.askKey)}` };
-});
-
-function replyChatOf(
-  userId: string,
-  agent: Agent,
-  item: InboxItem,
-  reply: {
-    readonly text: string;
-    readonly clientKey: string;
-  },
-) {
-  const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
-
-  return written === undefined
-    ? Effect.succeed(undefined)
-    : inboxReplyChat(userId, agent, item.key, {
-        text: reply.text,
-        inboxMessageId: written.id,
-      });
-}
 
 const wordsAnswerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -701,6 +527,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly id?: string | undefined;
     readonly answersNothing?: boolean | undefined;
     readonly heardFrom?: HeardFrom | undefined;
+    readonly inSlack?: boolean | undefined;
   },
 ) {
   const { text, clientKey, attachments, answers, revision, id, heardFrom } = asked;
@@ -722,6 +549,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       attachments,
       answers,
       heardFrom,
+      inSlack: asked.inSlack,
     });
   }
 
@@ -751,7 +579,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
-      ? withdrawInboxMessage(userId, itemId, clientKey)
+      ? waiterRefreshedAround(itemId, withdrawInboxMessage(userId, itemId, clientKey))
       : Effect.void;
 
   const handedOver = Effect.gen(function* () {
@@ -834,7 +662,7 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
-      ? withdrawInboxThread(userId, item.id, clientKey)
+      ? waiterRefreshedAround(item.id, withdrawInboxThread(userId, item.id, clientKey))
       : Effect.void;
 
   const handedOver = Effect.gen(function* () {
@@ -947,6 +775,7 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse([userId]);
 
   return { id: itemId, ...marked };
 });

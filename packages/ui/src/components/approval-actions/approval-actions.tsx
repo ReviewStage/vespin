@@ -37,6 +37,7 @@ export type ApprovalCommandPlace =
 
 export const APPROVAL_OFFER = {
   ONCE_OR_ALWAYS: "once-or-always",
+  ONCE_OR_SENDERS: "once-or-senders",
   ONCE: "once",
 } as const;
 
@@ -45,9 +46,16 @@ export type ApprovalOffer = (typeof APPROVAL_OFFER)[keyof typeof APPROVAL_OFFER]
 const WORDS = {
   ALLOW: APPROVAL_PRESS_WORDS.ALLOW,
   ALLOW_FOR_AGENT: APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT,
+  ALLOW_SENDERS: APPROVAL_PRESS_WORDS.ALLOW_SENDERS,
   ALLOWING: APPROVAL_PRESS_WORDS.ALLOWING,
   ...DENY_NOTE_WORDS,
 } as const;
+
+const ALWAYS_WORDS = {
+  [APPROVAL_OFFER.ONCE_OR_ALWAYS]: WORDS.ALLOW_FOR_AGENT,
+  [APPROVAL_OFFER.ONCE_OR_SENDERS]: WORDS.ALLOW_SENDERS,
+  [APPROVAL_OFFER.ONCE]: WORDS.ALLOW_FOR_AGENT,
+} as const satisfies Record<ApprovalOffer, string>;
 
 export interface DenyNoteDoors {
   readonly busy: boolean;
@@ -168,10 +176,10 @@ export function ApprovalActions({
               onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_AGENT)}
             >
               {command === undefined || commandPlace !== APPROVAL_COMMAND_PLACE.IN_PRESS ? (
-                WORDS.ALLOW_FOR_AGENT
+                ALWAYS_WORDS[offer]
               ) : (
                 <>
-                  {`${WORDS.ALLOW_FOR_AGENT} `}
+                  {`${ALWAYS_WORDS[offer]} `}
                   <CommandWords variant={TEXT_VARIANT.LABEL}>{command}</CommandWords>
                 </>
               )}

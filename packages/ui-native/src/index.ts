@@ -135,6 +135,7 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
+  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -192,6 +193,8 @@ export {
   MentionFoot,
 } from "./document-page.js";
 
+export { EditHistorySheet } from "./edit-history-sheet.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -215,8 +218,11 @@ export {
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
+  FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
+
+export { FEED_FOOT, type FeedFoot, feedFootOf } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -658,6 +664,16 @@ export { SteppedBack } from "./stepped-back.js";
 export { SUGGESTION_LOOK, type SuggestionLook } from "./suggestion-look.js";
 
 export {
+  SWIPE_SIDE,
+  SWIPE_WAY,
+  SwipeCard,
+  type SwipeCardFace,
+  type SwipeCardHandle,
+  type SwipeSide,
+  type SwipeWay,
+} from "./swipe-card.js";
+
+export {
   askForName,
   askForWords,
   askToChoose,
@@ -695,6 +711,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  CatchUpCard,
+  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
@@ -735,6 +753,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type EditedMessage,
   GAP_STANDING,
   type GapReads,
   type GapStanding,

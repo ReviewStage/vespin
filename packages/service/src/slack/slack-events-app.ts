@@ -422,13 +422,7 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   const [, saved] = yield* Effect.all(
-    [
-      redrawChatAskInSlack(
-        choice.item,
-        answeredAhead(choice.ask, answers, heardFrom && presser.teammate?.card.name),
-      ),
-      Effect.exit(saving),
-    ],
+    [redrawChatAskInSlack(choice.item, answeredAhead(choice.ask)), Effect.exit(saving)],
     { concurrency: "unbounded" },
   );
 

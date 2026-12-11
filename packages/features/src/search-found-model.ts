@@ -37,7 +37,7 @@ export type SearchSection = (typeof SEARCH_SECTION)[keyof typeof SEARCH_SECTION]
 
 export const SEARCH_FOUND_TITLE = {
   [SEARCH_SECTION.TASKS]: "Tasks",
-  [SEARCH_SECTION.INBOX]: "Inbox",
+  [SEARCH_SECTION.INBOX]: "Activity",
   [SEARCH_SECTION.AGENTS]: "Agents",
   [SEARCH_SECTION.PEOPLE]: "People",
   [SEARCH_SECTION.AUTOMATIONS]: "Automations",
@@ -88,8 +88,8 @@ export const SHOW_ALL = "Show all";
 const SEARCH_FOUND_NOUN = {
   [SEARCH_SECTION.TASKS]: TERM.TASK,
   [SEARCH_SECTION.INBOX]: {
-    one: `Inbox ${TERM.INBOX_ITEM.one}`,
-    many: `Inbox ${TERM.INBOX_ITEM.many}`,
+    one: `Activity ${TERM.INBOX_ITEM.one}`,
+    many: `Activity ${TERM.INBOX_ITEM.many}`,
   },
   [SEARCH_SECTION.AGENTS]: TERM.AGENT,
   [SEARCH_SECTION.PEOPLE]: TERM.MEMBER,

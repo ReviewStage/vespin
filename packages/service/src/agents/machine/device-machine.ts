@@ -68,8 +68,8 @@ import {
   ATTACHMENT_FILE_MODE,
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
-  type DeliveredCredentials,
   type FoundPlace,
+  handedAsValues,
   LaunchRefused,
   type MachineKept,
   type MachineLayout,
@@ -80,20 +80,23 @@ import {
   type OpenedPlace,
   RESTORE_OUTCOME,
   RUNNER_RECORD,
-  type RunnerCredential,
   type RunnerHandle,
   type RunnerLaunch,
   type SelfUpload,
 } from "./agent-machine.js";
 import type { SandboxUpload } from "./sandbox-upload.js";
+import { fetchesMissed, fileFetches } from "./stored-file-fetch.js";
 
 const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  RESTORE_WAIT: Duration.minutes(2),
+  RESTORE_WAIT: Duration.millis(
+    DEVICE_AGENT_BOUNDS.RESTORE_MS + DEVICE_AGENT_BOUNDS.RESTORE_CLAIM_MS,
+  ),
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
+  FETCH_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS + 10_000),
 } as const;
 
 export interface DeviceMachineService extends AgentMachineService {
@@ -188,13 +191,6 @@ function filesLines(files: readonly SandboxFile[]): readonly (readonly SandboxFi
   return lines;
 }
 
-function handedOnMac(credentials: readonly RunnerCredential[]): DeliveredCredentials {
-  return {
-    env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
-    swaps: new Map(),
-  };
-}
-
 function deviceMachineOver(
   context: Context.Context<DatabaseServices>,
   environment: Option.Option<typeof HostedEnvironment.Service>,
@@ -248,6 +244,7 @@ function deviceMachineOver(
         linesRead: false,
         diskSessions: true,
         permissionModes: device.value.capabilities.includes(DEVICE_CAPABILITY.PERMISSION_MODES),
+        fetchesFiles: device.value.capabilities.includes(DEVICE_CAPABILITY.FETCH_FILE),
       };
 
       return layout;
@@ -383,7 +380,7 @@ function deviceMachineOver(
 
     layout: (agent) => layoutOf(agent.userId, agent.id, agent.deviceId),
 
-    deliverCredentials: (_agent, credentials) => handedOnMac(credentials),
+    deliverCredentials: (_agent, credentials) => handedAsValues(credentials),
 
     open: (ask, use) =>
       Effect.gen(function* () {
@@ -490,6 +487,21 @@ function deviceMachineOver(
                 }),
               }),
             { discard: true },
+          ),
+        ),
+      ),
+
+    fetchFiles: (place, files) =>
+      Effect.flatMap(fileFetches(files), (fetches) =>
+        fetchesMissed(fetches, (fetch) =>
+          Effect.map(
+            asked(
+              place.session,
+              DEVICE_AGENT_REQUEST_KIND.FETCH_FILE,
+              { path: fetch.path, url: fetch.url, mode: fetch.mode, byteCount: fetch.byteCount },
+              MAC_MACHINE.FETCH_WAIT,
+            ),
+            (answer) => answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE && answer.fetched,
           ),
         ),
       ),

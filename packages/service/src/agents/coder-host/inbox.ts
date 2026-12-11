@@ -24,6 +24,7 @@ import {
   INBOX_TOOL,
   type InboxAnswers,
   type InboxAskInput,
+  type InboxAskPosted,
   type InboxItem,
   type InboxMessage,
   type InboxOptionMedia,
@@ -83,6 +84,7 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.js";
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
@@ -704,7 +706,7 @@ function strayChoiceField(input: UnparsedWireValue): WireRecord | undefined {
     );
 }
 
-function askRefusal(ask: InboxAskInput | undefined): string | undefined {
+function askRefusal(ask: InboxAskPosted | undefined): string | undefined {
   switch (ask?.type) {
     case INBOX_ASK.DECIDE: {
       const labels = ask.options.map((option) => option.label);
@@ -954,7 +956,7 @@ function keptOptionPage(
 
 function optionMedia(
   agent: ThreadPoster,
-  ask: InboxAskInput | undefined,
+  ask: InboxAskPosted | undefined,
   bodyPictures: number,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
@@ -997,7 +999,11 @@ interface ThreadPlace {
   readonly addresseeId?: string;
 }
 
-function threadPost(post: InboxThreadPostInput, place: ThreadPlace, options: KeptOptionMedia) {
+function threadPost(
+  post: UnkeyedPost & Pick<InboxThreadPostInput, "key">,
+  place: ThreadPlace,
+  options: KeptOptionMedia,
+) {
   const { ask, to: _to, replaces: _replaces, ...written } = post;
 
   if (ask === undefined) return { ...written, ...place };
@@ -1077,7 +1083,9 @@ function placeNamed(
   );
 }
 
-type UnkeyedPost = Omit<InboxThreadPostInput, "key">;
+type UnkeyedPost = Omit<InboxThreadPostInput, "key" | "ask"> & {
+  readonly ask?: InboxAskPosted | undefined;
+};
 
 function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
   if (post.body.trim() === "") return INBOX_REFUSAL.UNREADABLE_POST;
@@ -1161,8 +1169,13 @@ function postReady(
     );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { item, replaced } = posted.success;
+    const { item, replaced, waitedOn } = posted.success;
     const { taskId } = agent;
+
+    if (waitedOn !== null && waitedOn !== item.waitsOn?.userId) {
+      yield* refreshLiveActivitiesAfterResponse([waitedOn]);
+    }
+
     yield* afterResponse(
       "a thread's push",
       pushThreadPost({

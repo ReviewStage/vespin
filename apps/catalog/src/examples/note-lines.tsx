@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   CarryOnLine,
   CompactedLine,
+  FolderFallbackLine,
   INLINE_REF_LOOK,
   InlineRef,
   MovedLine,
@@ -86,6 +87,7 @@ function NoteLines(): React.JSX.Element {
           <NewSessionLine />
           <MovedLine to="This Mac" />
           <MovedLine to={undefined} />
+          <FolderFallbackLine words="VMs unavailable on Studio: it has no hypervisor. Running in a folder there." />
         </div>
       </CatalogSection>
       <CatalogSection

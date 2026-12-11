@@ -139,7 +139,7 @@ A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud
 agents is handed them as environment variables in its sandbox as it starts a
 turn, so the agent can read them, and a value it reads or prints may reach its
-model and its transcript. Agents on your Mac are never handed them. A variable
+model and its transcript. Agents in a VM on your Mac are handed them the same way, inside the VM; other agents on your Mac are never handed them. A variable
 is a secret unless the one who saves it marks it otherwise: a secret's value is
 never shown to anyone once saved, while one saved as a config, such as
 `NODE_ENV`, is shown to every member of the workspace in Settings. We keep who
@@ -155,7 +155,10 @@ for your account, encrypted, and we keep the connection's state and a display
 name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
-out, goes to the agent's model and into its transcript. You can also connect
+out, goes to the agent's model and into its transcript. When you disconnect a
+Gmail, Google Calendar, or Google Drive account, or its access ends at Google,
+we delete that account's data from your agents' transcripts and saved sessions.
+You can also connect
 your own MCP server. We store its address, keep its credentials encrypted, and
 handle its data like any other integration's. Where you connect more
 than one account at a service, a call your agent makes keeps the display name
@@ -265,10 +268,22 @@ account.
 
 ### Agents on your own machines
 
-Agents can run directly on This Mac, once you turn on its toggle in Machines,
-or on another machine you add, with full access to everything that machine's account
-can reach. Their work stays on that machine, though their transcripts are
-stored like any other, and, on a machine running host 0.11.0 or later, so is
+Agents can run on This Mac, once you turn on its toggle in Machines, or on
+another machine you add. On an Apple silicon Mac, or a Linux machine with KVM,
+each agent runs in a VM of its own on that machine, which we hand what we hand
+a cloud agent's sandbox: your model credentials or their stand-in, your
+workspace's environment variables, and its GitHub access. That VM can reach the
+internet and any model gateway you set, but not the machine's files, its local
+network, or a service it serves only on a private or loopback address; a
+service the machine serves on a public address is as reachable from the VM as
+from the internet. We delete the VM when the agent is archived or the machine
+is removed; if the machine is offline or can't delete it then, it stays on the
+machine's disk.
+
+A machine that can't run VMs runs its agents directly, with full access to
+everything that machine's account can reach. Their work stays on that
+machine, though their transcripts are stored like any other, and, on a
+machine running host 0.11.0 or later, so is
 their harness's own session, its thinking text included, as a cloud agent's
 is. A teammate who can see such an agent may continue or fork it, unless it
 works on your own GitHub token: the new agent is handed that session where we
@@ -292,14 +307,15 @@ latest reading while it is, and the agents at work on it in that workspace
 that the reader can already see. It never shows an agent of another workspace
 or of your personal account.
 
-When such an agent starts, it runs on the Claude Code or Codex login already
-set up on that machine, never on a credential you saved in Vespin: we send that
-machine none of your Anthropic or OpenAI credentials, and its work counts
-against that login's plan or key. If the machine has no such login, the agent's
-turn fails and says to sign in on that machine. The agent and every command it
-runs have full access to that machine's account, that login included.
+When an agent that runs directly on a machine starts, it runs on the Claude
+Code or Codex login already set up on that machine, never on a credential you
+saved in Vespin: we send that machine none of your Anthropic or OpenAI
+credentials, and its work counts against that login's plan or key. If the
+machine has no such login, the agent's turn fails and says to sign in on that
+machine. The agent and every command it runs have full access to that
+machine's account, that login included.
 
-An agent on your machine also uses the GitHub sign-in already set up on that
+Such an agent also uses the GitHub sign-in already set up on that
 machine for its account: your `gh` login, your Git credential helper and
 settings, and your SSH keys and SSH agent. We never send that machine a GitHub
 token. **Such an agent acts as whoever is signed in on that machine, with every
@@ -998,10 +1014,24 @@ identify your account. What Gmail, Google Calendar, and Google Drive answer an
 agent, where you connect them, is used only for the work you or your
 automations ask that agent to do: it goes to the model that agent runs on and
 into the agent's transcript, which is kept as every transcript is. Agents can
-read and label mail and write drafts but never send mail. None of it is
-transferred or sold, used for advertising, or used to train or improve any AI
-or machine-learning model, ours or anyone's, and no person at Vespin reads it
+read and label mail and write drafts but never send mail. In Google Calendar
+they can list your calendars, read events and availability, and create,
+update, or delete events and answer invitations, only when you or your
+automations ask them to.
+
+We don't transfer this data to anyone except as needed to provide the
+features you use (the AI provider that runs your agent, and the
+infrastructure providers listed in this policy), to comply with the law, or
+as part of a merger, acquisition, or sale of assets with notice to you. We
+don't sell it, use it for advertising, or use it to train or improve any AI or
+machine-learning model, ours or anyone's, and no person at Vespin reads it
 unless you ask us to, for security, or where the law requires it.
+
+You can stop our access at any time: disconnect the integration in Settings ›
+Integrations, which deletes the access Vespin holds, or remove Vespin at
+https://myaccount.google.com/permissions. Deleting a task deletes its
+transcripts with what Google answered in them, and deleting your account
+deletes all of it.
 
 ## 15\. Changes to this policy
 

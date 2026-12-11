@@ -13,6 +13,7 @@ import {
   integrationLandingPath,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option, Schema } from "effect";
@@ -104,6 +105,7 @@ const standing = (
       Layer.succeed(Clock.Clock, clock),
       integrationConnectOver(variables, connect),
       Layer.provideMerge(githubApp, network),
+      memorySandbox().layer,
     );
 
     const resolveUserId = (incoming: Request) =>

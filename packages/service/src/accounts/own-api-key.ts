@@ -5,12 +5,14 @@ import {
   type ProviderKeyUnreadable,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { listProviderKeyRows, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
-import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { GATEWAY_REACH, gatewayReach } from "@repo/features/gateway-base-url";
 import { PROVIDER_KEY_KIND, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
-import { Effect, Redacted, Result } from "effect";
+import { Effect, type Redacted, Result } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
+import type { SandboxedAgent } from "../agents/machine/in-sandbox.js";
 import type { HostedEnvironmentValues, PreviewApiKeys } from "../environment.js";
 
 export type OwnApiKey = Redacted.Redacted | ProviderKeyUnreadable | undefined;
@@ -21,10 +23,12 @@ export type AccountKeyEnvironment = Pick<
 >;
 
 export function keyEnvironmentOn(
-  machine: AgentMachineKind | undefined,
+  agent: SandboxedAgent,
   environment: AccountKeyEnvironment,
 ): AccountKeyEnvironment {
-  return machine === AGENT_MACHINE.DEVICE ? { ...environment, previewApiKeys: {} } : environment;
+  return agent.machine === AGENT_MACHINE.DEVICE
+    ? { ...environment, previewApiKeys: {} }
+    : environment;
 }
 
 export function previewKeysOf(
@@ -38,17 +42,60 @@ export function previewKeysOf(
   return Effect.map(readAccountAccess(userId), (access) => (isAdminRole(access.role) ? keys : {}));
 }
 
+export const GATEWAY_UNREACHED = "gateway-unreached";
+
+type GatewayUnreached = typeof GATEWAY_UNREACHED;
+
+export interface AgentApiKey {
+  readonly key: Redacted.Redacted<string>;
+  readonly baseUrl: string | undefined;
+}
+
+type OpenedKey = AgentApiKey | ProviderKeyUnreadable | GatewayUnreached | undefined;
+
+type KeyAdmitted = (row: Pick<ProviderKeyRow, "baseUrl">) => boolean;
+
+function isOpened(own: OpenedKey): own is AgentApiKey {
+  return own !== undefined && own !== PROVIDER_KEY_UNREADABLE && own !== GATEWAY_UNREACHED;
+}
+
+export const KEY_REACH = {
+  CLOUD: "cloud",
+  MACHINE: "machine",
+  NO_GATEWAY: "no-gateway",
+} as const;
+
+export type KeyReach = (typeof KEY_REACH)[keyof typeof KEY_REACH];
+
+const STRAIGHT_TO_PROVIDER: KeyAdmitted = (row) => row.baseUrl === null;
+
+const REACHED: Record<KeyReach, KeyAdmitted> = {
+  [KEY_REACH.CLOUD]: ({ baseUrl }) =>
+    baseUrl === null ||
+    (gatewayReach(baseUrl) === GATEWAY_REACH.CLOUD && new URL(baseUrl).port === ""),
+  [KEY_REACH.MACHINE]: () => true,
+  [KEY_REACH.NO_GATEWAY]: STRAIGHT_TO_PROVIDER,
+};
+
+export function keyReachedFrom(reach: KeyReach): KeyAdmitted {
+  return REACHED[reach];
+}
+
 function openedOwnKey(
   userId: string,
   provider: ProviderKeyProvider,
   ring: Redacted.Redacted | undefined,
   keyId: string | undefined,
-): TaskStoreEffect<OwnApiKey> {
+  admitted: KeyAdmitted,
+): TaskStoreEffect<OpenedKey> {
   return Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY), (rows) => {
     const provided = rows.filter((each) => each.provider === provider);
-    const row = provided.find((each) => each.id === keyId) ?? provided[0];
+    const named = provided.find((each) => each.id === keyId);
 
-    if (row === undefined) return undefined;
+    if (named !== undefined && !admitted(named)) return GATEWAY_UNREACHED;
+    const row = named ?? provided.find(admitted);
+
+    if (row === undefined) return provided.length === 0 ? undefined : GATEWAY_UNREACHED;
     const parsed = ring === undefined ? undefined : parseKeyRing(ring);
 
     if (parsed === undefined || Result.isFailure(parsed)) return PROVIDER_KEY_UNREADABLE;
@@ -59,7 +106,9 @@ function openedOwnKey(
       row,
     );
 
-    return Result.isFailure(opened) ? PROVIDER_KEY_UNREADABLE : opened.success;
+    if (Result.isFailure(opened)) return PROVIDER_KEY_UNREADABLE;
+
+    return { key: opened.success, baseUrl: row.baseUrl ?? undefined };
   });
 }
 
@@ -70,11 +119,40 @@ export function ownApiKeyOf(
   keyId?: string,
 ): TaskStoreEffect<OwnApiKey> {
   return Effect.gen(function* () {
-    const own = yield* openedOwnKey(userId, provider, environment.providerKeyEncryptionKeys, keyId);
+    const own = yield* openedOwnKey(
+      userId,
+      provider,
+      environment.providerKeyEncryptionKeys,
+      keyId,
+      STRAIGHT_TO_PROVIDER,
+    );
 
-    if (Redacted.isRedacted(own)) return own;
+    if (isOpened(own)) return own.key;
     const standIns = yield* previewKeysOf(userId, environment);
 
-    return standIns[provider] ?? own;
+    return standIns[provider] ?? (own === PROVIDER_KEY_UNREADABLE ? own : undefined);
+  });
+}
+
+export function agentApiKeyOf(
+  userId: string,
+  provider: ProviderKeyProvider,
+  environment: AccountKeyEnvironment,
+  reach: KeyReach,
+  keyId: string | undefined,
+): TaskStoreEffect<OpenedKey> {
+  return Effect.gen(function* () {
+    const own = yield* openedOwnKey(
+      userId,
+      provider,
+      environment.providerKeyEncryptionKeys,
+      keyId,
+      keyReachedFrom(reach),
+    );
+
+    if (isOpened(own)) return own;
+    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+
+    return standIn === undefined ? own : { key: standIn, baseUrl: undefined };
   });
 }

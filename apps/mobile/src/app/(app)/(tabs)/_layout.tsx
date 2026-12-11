@@ -125,11 +125,11 @@ function AppTabs() {
         <NativeTabs.Trigger
           name="(inbox)"
           hidden={!inboxShown}
-          accessibilityLabel={IOS_PLACE_WORDS.INBOX}
+          accessibilityLabel={IOS_PLACE_WORDS.ACTIVITY}
           testID="inbox-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.ACTIVITY}</NativeTabs.Trigger.Label>
           {waiting === 0 ? null : (
             <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
           )}

@@ -165,12 +165,14 @@ export {
   isAppSettingId,
   SETTING_SECTION,
   SETTING_SIDE_EFFECT,
+  SETTING_TIER,
   SETTINGS_PAGE,
   SETTINGS_RESET_SCOPE,
   type SettingSection,
   type SettingSideEffectId,
   type SettingsPage,
   type SettingsResetScope,
+  type SettingTier,
 } from "./schema.js";
 
 export {

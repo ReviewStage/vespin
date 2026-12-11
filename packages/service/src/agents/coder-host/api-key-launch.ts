@@ -1,11 +1,12 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { Effect, type Redacted } from "effect";
 import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { LaunchRefused, type RunnerCredential } from "../machine/agent-machine.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { KEY_REFUSAL } from "../sessions/agent-sessions.js";
 import { launchPayerOf, type TurnPayer } from "./agent-runtime-choice.js";
 import type { HarnessLaunch } from "./runner-sessions.js";
@@ -15,7 +16,7 @@ export const apiKeyLaunchOn = (
   turn: TurnPayer,
   provider: ModelProvider,
   wire: (key: Redacted.Redacted<string>) => RunnerCredential,
-  machine: AgentMachineKind | undefined,
+  agent: SandboxedAgent,
 ) =>
   Effect.gen(function* () {
     if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
@@ -24,7 +25,7 @@ export const apiKeyLaunchOn = (
       return onMachineLogin;
     }
 
-    const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
+    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
     const key = yield* ownApiKeyOf(userId, provider, environment, turn.subscriptionId);
 
     if (key === undefined) {
@@ -50,5 +51,5 @@ export const apiKeyLaunch = (
   wire: (key: Redacted.Redacted<string>) => RunnerCredential,
 ) =>
   Effect.flatMap(launchPayerOf(userId, agent, provider), (turn) =>
-    apiKeyLaunchOn(userId, turn, provider, wire, agent.machine),
+    apiKeyLaunchOn(userId, turn, provider, wire, agent),
   );

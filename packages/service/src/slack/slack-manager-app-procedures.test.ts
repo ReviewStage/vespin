@@ -8,7 +8,14 @@ import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-s
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openAccount,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppRow,
@@ -30,6 +37,7 @@ import {
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const ACCESS_TOKEN = "config-access-fixture-token";
+const TEAMMATE_ACCESS_TOKEN = "teammate-config-access-fixture-token";
 const CLIENT_SECRET = "client-secret-fixture";
 const SIGNING_SECRET = "signing-secret-fixture";
 const TEAM_ID = "T0001";
@@ -77,6 +85,7 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
   const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
   const heard: Heard[] = [];
   const updated: Heard["manifest"][] = [];
+  const updatedBy: (string | null)[] = [];
   const icons: (readonly [string | null, string | null])[] = [];
 
   const layer = fakeHttpClientLayer(async (url, init) => {
@@ -91,7 +100,14 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
     }
 
     if (url === "https://slack.com/api/apps.manifest.update") {
+      const authorization = new Headers(init.headers).get("authorization");
+
+      if (authorization !== `Bearer ${ACCESS_TOKEN}`) {
+        return Response.json({ ok: false, error: "no_permission" });
+      }
+
       updated.push(JSON.parse(form.get("manifest") ?? "null"));
+      updatedBy.push(authorization);
 
       return Response.json({ ok: true, app_id: form.get("app_id") });
     }
@@ -124,7 +140,7 @@ function slackApi({ refusal, refusalMessages, iconRefusal }: SlackAnswers = {}) 
     });
   });
 
-  return { layer, heard, updated, icons, appId };
+  return { layer, heard, updated, updatedBy, icons, appId };
 }
 
 const teamChannels: SlackWebApi = (method) =>
@@ -202,15 +218,32 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>) =>
         return JSON.parse(yield* Effect.promise(() => response.text()));
       });
 
-    const renamed = (title: string) =>
+    const renamed = (title: string, byUserId = userId) =>
       Effect.gen(function* () {
         yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
-        const stored = Option.getOrThrow(yield* readAgent(userId, agent.id));
+        const stored = Option.getOrThrow(yield* readAgent(byUserId, agent.id));
 
-        yield* pushedManagerSlackApp(userId, stored, ORIGIN).pipe(Effect.provide(services));
+        yield* pushedManagerSlackApp(byUserId, stored, ORIGIN).pipe(Effect.provide(services));
       });
 
-    return { workspaceId, agentId: agent.id, create, list, renamed };
+    const teammate = Effect.gen(function* () {
+      const teammateId = yield* openAccount;
+
+      yield* joinWorkspace(workspaceId, teammateId);
+      yield* saveSlackConfigToken(ring, {
+        organizationId: workspaceId,
+        userId: teammateId,
+        accessToken: Redacted.make(TEAMMATE_ACCESS_TOKEN),
+        refreshToken: Redacted.make("teammate-config-refresh-fixture-token"),
+        accessTokenExpiresAt: new Date(Date.UTC(2100, 0, 1)),
+      });
+
+      return teammateId;
+    });
+
+    const creatorLeaves = leaveWorkspace(workspaceId, userId);
+
+    return { workspaceId, agentId: agent.id, create, list, renamed, teammate, creatorLeaves };
   });
 
 it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
@@ -347,6 +380,40 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
         ]),
         [["Releases", "release-bot"]],
       );
+    }),
+  );
+
+  it.effect(
+    "pushes a teammate's save with the creator's config token, which Slack lets change the app",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi();
+        const manager = yield* openManagerWithToken(slack.layer);
+
+        yield* manager.create();
+        yield* manager.renamed("Releases", yield* manager.teammate);
+
+        assert.deepEqual(
+          slack.updated.map((manifest, index) => [
+            manifest.display_information.name,
+            slack.updatedBy[index],
+          ]),
+          [["Releases", `Bearer ${ACCESS_TOKEN}`]],
+        );
+      }),
+  );
+
+  it.effect("never pushes with the config token of a creator who left the workspace", () =>
+    Effect.gen(function* () {
+      const slack = slackApi();
+      const manager = yield* openManagerWithToken(slack.layer);
+
+      yield* manager.create();
+      const teammateId = yield* manager.teammate;
+      yield* manager.creatorLeaves;
+      yield* manager.renamed("Releases", teammateId);
+
+      assert.deepEqual(slack.updatedBy, []);
     }),
   );
 });

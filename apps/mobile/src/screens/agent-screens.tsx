@@ -203,6 +203,7 @@ import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
+import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
@@ -1413,6 +1414,7 @@ const AgentConversation = memo(function AgentConversation({
   });
 
   const reminders = useChatReminders({ agentId: id, chatMessages });
+  const editHistory = useChatEditHistory(id);
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
@@ -1590,6 +1592,7 @@ const AgentConversation = memo(function AgentConversation({
     status,
     readerId,
     hostLost: transcript?.word?.hostLost,
+    hostAsleep: transcript?.word?.hostAsleep,
     taskId,
     archived,
     loaded: (transcript?.pages ?? 0) > 0,
@@ -1690,6 +1693,7 @@ const AgentConversation = memo(function AgentConversation({
             writers={chat ? undefined : writers}
             onOpenChatThread={chat ? openChatThread : undefined}
             onReact={chat ? reacting.react : undefined}
+            onOpenEditHistory={chat ? editHistory.open : undefined}
             chatAsk={chat ? askDrawing.chatAsk : undefined}
             chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
             threadAsk={askDrawing.threadAsk}
@@ -1720,6 +1724,7 @@ const AgentConversation = memo(function AgentConversation({
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
       {reminders.sheet}
+      {editHistory.sheet}
       <ConfirmAsk
         title={actions.archiveAsk.question.title}
         message={actions.archiveAsk.question.message}

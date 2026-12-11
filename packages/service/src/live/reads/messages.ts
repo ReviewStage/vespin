@@ -67,6 +67,8 @@ import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   replierNameOf,
+  SHOWN_AUTHOR_USER_ID,
+  SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
@@ -272,10 +274,10 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
           string | null
         >`case when ${inboxMessage.agentId} is not null or ${inboxMessage.userId} = ${userId} then ${inboxMessage.clientKey} end`,
         author: inboxMessage.author,
-        userId: inboxMessage.userId,
+        userId: SHOWN_AUTHOR_USER_ID,
         name: sql<
           string | null
-        >`coalesce(${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
+        >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
         text: inboxMessage.text,
         itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,

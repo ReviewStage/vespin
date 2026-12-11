@@ -151,7 +151,7 @@ export function inboxRunMark(message: InboxMessage): ChatRunMark {
   return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
     ? {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: message.member?.userId ?? null,
+        authorUserId: message.slackAuthor === undefined ? (message.member?.userId ?? null) : null,
         createdAt: message.createdAt,
       }
     : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
@@ -319,6 +319,8 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_NONE: "No earlier versions were kept for this message.",
   HISTORY_ORIGINAL: "Original",
   HISTORY_CLOSE: "Close",
+  HISTORY_OLDER: "Older version",
+  HISTORY_NEWER: "Newer version",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";

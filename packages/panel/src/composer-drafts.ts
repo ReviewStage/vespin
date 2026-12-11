@@ -1,4 +1,4 @@
-import { type AgentAttachment, DIFF_SIDE } from "@repo/features/agent-wire";
+import { DIFF_SIDE, type MessageAttachment } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
 import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
 import {
@@ -145,7 +145,7 @@ type Owner = string | null;
 
 export interface Draft {
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choices: readonly string[];
   readonly values: readonly InboxFormValue[];
   readonly steps?: readonly number[] | undefined;

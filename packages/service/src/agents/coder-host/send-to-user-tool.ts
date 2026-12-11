@@ -18,9 +18,15 @@ import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
   inboxSandboxPicturePaths,
-  withoutPictures,
+  type PicturesCut,
+  trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
-import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_TOOL,
+  type InboxAskPosted,
+  inboxThreadPostInputSchema,
+} from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
@@ -182,12 +188,18 @@ function titleOf(text: string): string {
   return cutLine(line.trim(), INBOX_BOUNDS.MAX_TITLE_CHARS);
 }
 
-function chatWordsOf(text: string): string {
-  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+function chatWordsOf(text: string, cut: ReadonlySet<string>): PicturesCut {
+  return cut.size === 0
+    ? { text, places: new Map() }
+    : trimmedWithoutPictures(text, (destination) => cut.has(destination));
+}
 
-  return read.size === 0
-    ? text
-    : withoutPictures(text, (destination) => read.has(destination)).trim();
+function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
+  const at = places.get(picture.path);
+
+  return at === undefined || !("id" in picture.attachment)
+    ? picture.attachment
+    : { ...picture.attachment, at };
 }
 
 function altsOf(text: string): ReadonlyMap<string, string> {
@@ -370,6 +382,19 @@ export function runSendToUser(
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
+  return sentToUser(call, read.success, input, sandbox);
+}
+
+export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
+  readonly ask?: InboxAskPosted | undefined;
+};
+
+export function sentToUser(
+  call: AgentCall,
+  send: ChatSend,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   const manager = callerAgent(call.caller);
 
   if (manager?.kind !== AGENT_KIND.MANAGER) {
@@ -377,7 +402,7 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces } = read.success;
+  const { text, thread_ts: threadTs, ask, to, title, replaces } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -450,15 +475,16 @@ export function runSendToUser(
     if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
-    const attachments = pictures.map((each) => each.attachment);
-    const kept = new Set(pictures.map((each) => each.path));
 
-    const words =
+    const cut = chatWordsOf(
+      text,
       asked === undefined
-        ? kept.size === 0
-          ? text
-          : withoutPictures(text, (destination) => kept.has(destination)).trim()
-        : chatWordsOf(text);
+        ? new Set(pictures.map((each) => each.path))
+        : new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]),
+    );
+
+    const attachments = pictures.map((each) => placedAttachment(each, cut.places));
+    const words = cut.text;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 

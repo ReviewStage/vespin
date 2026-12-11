@@ -3,6 +3,7 @@ import { accountScheduledAutomations } from "@repo/database/models/automation-st
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { Effect, Redacted } from "effect";
 import type { HttpClient } from "effect/http";
+import { accountHostVmsDeleted } from "../agents/device-discard.js";
 import { retireSessions, retiringReach } from "../agents/retire-sessions.js";
 import { type SignInGrant, SignInRevocation } from "../auth/sign-in-revocation.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
@@ -49,6 +50,7 @@ export const beforeAccountDeletion = /* @__PURE__ */ Effect.fn("web/beforeAccoun
   function* (userId: string) {
     const retiring = yield* retiringReach(userId);
     yield* retireSessions(retiring, yield* standingSessionsOf(userId));
+    yield* accountHostVmsDeleted(userId);
     yield* forgetAnalytics(userId);
     const grants = yield* readIntegrationConnections(userId);
     const signIns = yield* (yield* SignInRevocation).grantsOf(userId);

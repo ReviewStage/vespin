@@ -143,8 +143,9 @@ component, or add the component or variant there.
   integration trigger's event (a Sentry issue or alert as Vespin's Sentry
   integration delivers it), may reach that run's agent task, transcript and
   traces. And a workspace environment variable, which the workspace's owners
-  and admins set, may reach that workspace's cloud agents: their sandbox's
-  environment, the model, and the agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
+  and admins set, may reach that workspace's cloud agents and its agents in a VM on a
+  member's own Mac: their sandbox's or VM's environment, the model, and the
+  agent's transcript and traces. And a Slack message a member addresses to Vespin's Slack bot (an
   @Vespin mention or a DM), or writes as a reply in a channel thread an agent
   was started from or posts to, with the earlier messages of the Slack thread it
   stands in, may reach the agent it starts or is sent to: that agent's task,
@@ -166,7 +167,9 @@ component, or add the component or variant there.
   Slack are posted to that Slack thread as their own message and files
   (`packages/service/src/slack/slack-chat-mirror.ts`), readable by whoever can
   read that channel; a later edit or delete in Vespin leaves Slack's copy as it
-  stands, and none of it goes into a trace, a counted event, or a fixture. And
+  stands, but an answer to an ask, posted there as its answerer's message with
+  the ask's options or steps, follows its edits in Vespin, marked "(edited)";
+  none of it goes into a trace, a counted event, or a fixture. And
   an automation webhook secret may be shown once, in the window that
   minted it, at creation or rotation; never anywhere else. And a voice call's audio goes only between the caller's panel and the GPT-Live session the service opens on the caller's own OpenAI key, which never leaves the service, and is never stored. What the caller and the voice said is kept as text in the agent's conversation, one message to each utterance: the caller's words reach the agent as its messages, transcript, and traces, as a typed line does, and the voice's words stand in that transcript but are never handed to the agent's model. Nothing else of a call is kept past its end but its seconds on the member's day: while a call stands, the service keeps one row of who is calling which agent and the state of its session, deleted when the call closes; a counted event carries only its length, and none of it goes into a fixture. And an agent's cloud
   browser, a

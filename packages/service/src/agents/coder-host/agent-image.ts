@@ -6,6 +6,7 @@ import { Context, Data, Effect, Layer } from "effect";
 export const AGENT_IMAGE_REPOSITORY = "agent-image";
 
 export const AGENT_IMAGE_FILE = "agent-image.txt";
+export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
 
 export const AGENT_RUNNER_FOLDER = "agent-runner";
 

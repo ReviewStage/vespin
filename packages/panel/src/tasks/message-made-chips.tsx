@@ -4,16 +4,8 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
-import {
-  GLYPH_INK,
-  GlyphSlot,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-  TextButton,
-} from "@repo/ui";
-import { CornerDownRightIcon, ICON_SIZE } from "@repo/ui/icons";
+import { CaptionChips, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, TextButton } from "@repo/ui";
+import { CornerDownRightIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
@@ -52,6 +44,17 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
 
       return number === undefined ? undefined : { href: thing.url, words: `#${number}` };
     }
+
+    case MADE_KIND.THREAD: {
+      const link = placeLink(
+        thing.taskId === null
+          ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId: thing.agentId, itemId: thing.itemId }
+          : { kind: LINK_DESTINATION.INBOX_ITEM, taskId: thing.taskId, itemId: thing.itemId },
+        stepOf(thing.workspaceId),
+      );
+
+      return link === undefined ? undefined : { ...link, words: thing.title };
+    }
   }
 }
 
@@ -63,13 +66,17 @@ function thingKey(thing: MadeThing): string {
       return thing.agentId;
     case MADE_KIND.PULL_REQUEST:
       return thing.url;
+    case MADE_KIND.THREAD:
+      return thing.itemId;
   }
 }
 
 const NOTHING_UNDER: readonly MadeThing[] = [];
 
 function underOf(thing: MadeThing): readonly MadeThing[] {
-  return thing.kind === MADE_KIND.PULL_REQUEST ? NOTHING_UNDER : (thing.under ?? NOTHING_UNDER);
+  return thing.kind === MADE_KIND.PULL_REQUEST || thing.kind === MADE_KIND.THREAD
+    ? NOTHING_UNDER
+    : (thing.under ?? NOTHING_UNDER);
 }
 
 function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors): ReactNode {
@@ -79,6 +86,7 @@ function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors):
 }
 
 const SHOWN_BEFORE_MORE = 3;
+const SHOW_LESS_WORDS = "Show less";
 
 function everyUnder(thing: MadeThing): readonly MadeThing[] {
   return underOf(thing).flatMap((each) => [each, ...everyUnder(each)]);
@@ -106,14 +114,14 @@ function MadeChips({
   const [open, setOpen] = useState(false);
   const hidden = every.length - SHOWN_BEFORE_MORE;
 
-  if (open || hidden <= 1) return chipsOf(every, stepOf, doors);
+  if (hidden <= 1) return chipsOf(every, stepOf, doors);
 
   return (
     <>
-      {chipsOf(every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
+      {chipsOf(open ? every : every.slice(0, SHOWN_BEFORE_MORE), stepOf, doors)}
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        <TextButton aria-expanded={false} onClick={() => setOpen(true)}>
-          <ReplayUnmask>{`+${hidden} more`}</ReplayUnmask>
+        <TextButton aria-expanded={open} onClick={() => setOpen(!open)}>
+          <ReplayUnmask>{open ? SHOW_LESS_WORDS : `+${hidden} more`}</ReplayUnmask>
         </TextButton>
       </Text>
     </>
@@ -131,16 +139,12 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
   if (every.length === 0) return null;
 
   return (
-    <div className="flex min-w-0 items-start gap-ui-4" data-message-made="">
-      <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
-        <CornerDownRightIcon />
-      </GlyphSlot>
-      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap">
-        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          <ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>
-        </Text>
-        <MadeChips every={every} stepOf={stepOf} doors={doors} />
-      </div>
-    </div>
+    <CaptionChips
+      glyph={<CornerDownRightIcon />}
+      lead={<ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>}
+      data-message-made=""
+    >
+      <MadeChips every={every} stepOf={stepOf} doors={doors} />
+    </CaptionChips>
   );
 }
