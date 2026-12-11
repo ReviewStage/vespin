@@ -32,6 +32,7 @@ const ring = Result.getOrThrow(
 );
 
 const COMMAND_ID = "6f1c2b4e-8d3a-4f5b-9c7e-0a1b2c3d4e5f";
+const WRITE_ID = "2d7e9a41-3b6c-4f08-a5d2-7c1e9b0f4a63";
 
 const LATER = new Date("2026-12-08T00:00:00Z");
 
@@ -144,9 +145,9 @@ const CASES: readonly KindCase[] = [
   {
     request: {
       kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-      args: { commandId: COMMAND_ID, data: new TextEncoder().encode("hi") },
+      args: { commandId: COMMAND_ID, writeId: WRITE_ID, data: new TextEncoder().encode("hi") },
     },
-    wireArgs: { commandId: COMMAND_ID, data: "aGk=" },
+    wireArgs: { commandId: COMMAND_ID, writeId: WRITE_ID, data: "aGk=" },
     answer: { kind: SANDBOX_REQUEST_KIND.WRITE_STDIN },
   },
   {

@@ -13,6 +13,14 @@ export const SANDBOX_REQUEST_BOUNDS = {
   MAX_LISTED: 1_000,
   PATH_CHARS: 4_096,
   CREATE_DEADLINE_MS: 30 * 60_000,
+  MAX_FILES_DECODED_BYTES: 64 * 1024 * 1024,
+  STDIN_FRAME_BYTES: 512 * 1024,
+} as const;
+
+const LONE_SURROGATE = /\p{Cs}/u;
+
+export const SANDBOX_FILE_ENCODING = {
+  ZSTD: "zstd",
 } as const;
 
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/reviewstage/agent-image";
@@ -68,6 +76,7 @@ const vmPath = EffectSchema.String.check(
   EffectSchema.isMinLength(1),
   EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.PATH_CHARS),
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
+  EffectSchema.makeFilter((path: string) => !LONE_SURROGATE.test(path) || "well-formed UTF-16"),
 );
 
 const userNameSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[a-z_][a-z0-9_-]*$/u));
@@ -112,6 +121,7 @@ function answer<const Kind extends SandboxRequestKind, Fields extends EffectSche
 const sandboxFileSchema = EffectSchema.Struct({
   path: vmPath,
   contents: EffectSchema.Uint8ArrayFromBase64,
+  encoding: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SANDBOX_FILE_ENCODING))),
   mode: EffectSchema.Int,
   owner: userNameSchema,
 });
@@ -129,6 +139,13 @@ function listedAtMost<S extends EffectSchema.Top>(item: S) {
     EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_LISTED),
   );
 }
+
+export type SandboxFile = typeof sandboxFileSchema.Type;
+
+const filesBytes = (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
+  files.reduce((total, file) => total + file.contents.length, 0);
+
+const FILES_OVER_LIMIT = "files over the claim's size limit";
 
 const heldVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
@@ -173,7 +190,10 @@ export const sandboxRequestSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.WRITE_STDIN, {
     ...commandIdField,
-    data: EffectSchema.Uint8ArrayFromBase64,
+    writeId: wireUuidSchema,
+    data: EffectSchema.Uint8ArrayFromBase64.check(
+      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES),
+    ),
   }),
   request(SANDBOX_REQUEST_KIND.COMMAND_EXIT, {
     ...commandIdField,
@@ -187,8 +207,7 @@ export const sandboxRequestSchema = EffectSchema.Union([
       EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.MAX_LISTED),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<{ readonly contents: Uint8Array }>) =>
-          files.reduce((total, file) => total + file.contents.length, 0) <=
-            SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || "files over the claim's size limit",
+          filesBytes(files) <= SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES || FILES_OVER_LIMIT,
       ),
       EffectSchema.makeFilter(
         (files: ReadonlyArray<typeof sandboxFileSchema.Type>) =>
@@ -227,6 +246,15 @@ const sandboxAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.REPORT, { wanted: listedAtMost(wantedVmSchema) }),
 ]);
 
+const unsupportedSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED),
+});
+
+const failedSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
+  reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
+});
+
 export type SandboxAnswer = typeof sandboxAnswerSchema.Type;
 
 export const sandboxOutcomeSchema = EffectSchema.Union([
@@ -234,13 +262,8 @@ export const sandboxOutcomeSchema = EffectSchema.Union([
     outcome: EffectSchema.Literal(SANDBOX_OUTCOME.DONE),
     answer: sandboxAnswerSchema,
   }),
-  EffectSchema.Struct({ outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED) }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
-    reason: EffectSchema.String.check(
-      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS),
-    ),
-  }),
+  unsupportedSchema,
+  failedSchema,
 ]);
 
 export type SandboxOutcome = typeof sandboxOutcomeSchema.Type;

@@ -1,27 +1,32 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import path from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
+  SANDBOX_FILE_ENCODING,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
   type SandboxOutcome,
   type SandboxRequestKind,
+  type WaitingSandboxRequest,
 } from "@repo/features/sandbox-request-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { Deferred, Duration, Effect, Layer, Logger, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
+import { SMOLVM_STREAM } from "./node/smolvm-client.js";
 
 const DEVICE_ID = "8d0f6a52-58d8-4d6b-9d1f-0e8e1d3f6c11";
 const REQUEST_ID = "0b6c1c55-5e0e-4b8e-9a41-3a6f1c9c2f10";
 const OTHER_REQUEST_ID = "5f1d2e3c-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+const THIRD_REQUEST_ID = "9c2e4a61-3b5d-4f7e-8a1c-6d0b2f4e8a13";
 const SANDBOX = "agent-7f3a";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const DEFAULT_GROUP = "ubuntu";
@@ -33,8 +38,38 @@ const MACHINES = `${SMOLVM_API}/v1/machines`;
 interface SmolvmCall {
   readonly method: string;
   readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
   readonly body: unknown;
 }
+
+interface FakeChunk {
+  readonly stream: (typeof SMOLVM_STREAM)[keyof typeof SMOLVM_STREAM];
+  readonly offset: number;
+  readonly data: string;
+}
+
+interface FakeSession {
+  readonly output: FakeChunk[];
+  stdin: string;
+  stdinApplied: number;
+  exitCode: number | undefined;
+  readonly moved: (() => void)[];
+}
+
+interface FakeVm {
+  readonly machines: Map<string, string>;
+  readonly sessions: Map<string, FakeSession>;
+}
+
+const COMMAND_ID = "5a1c3d0e-7b2f-4e8a-9c6d-2f4b1e3a7c90";
+const UNKNOWN_OWNER = "ghost";
+
+const WRITE_ID = "9e2b7c14-6a3d-4f1e-8b5c-0d7a2e9f3c61";
+const NEXT_WRITE_ID = "1f6a8d3b-2c9e-4b7a-9d4f-5e0c8a1b7d22";
+const LAST_WRITE_ID = "6b3e9f12-8d4a-4c7b-a5e1-2f0d9c8b7a34";
+const AGENT_UID = 1001;
+const AGENT_GID = 1002;
+const ENDING_COMMAND = ["sh", "-c", "echo out; echo boom >&2; exit 7"];
 
 const decodeNamed = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }));
 
@@ -47,14 +82,39 @@ type FakeSmolvmAnswer =
   | FakeMachine
   | { readonly error: string; readonly code: string }
   | { readonly deleted: string }
-  | { readonly exitCode: number; readonly stdout: string; readonly stderr: string };
+  | { readonly exitCode: number; readonly stdout: string; readonly stderr: string }
+  | {
+      readonly execId: string;
+      readonly done: boolean;
+      readonly exitCode: number | null;
+      readonly next: number;
+      readonly output: readonly FakeChunk[];
+    }
+  | { readonly stdinApplied: number }
+  | { readonly path: string; readonly size: number };
+
+const ExecAskSchema = Schema.Struct({
+  command: Schema.Array(Schema.String),
+  execId: Schema.optionalKey(Schema.String),
+});
+
+const decodeExecAsk = Schema.decodeUnknownSync(ExecAskSchema);
+
+const decodeExecAskText = Schema.decodeUnknownSync(Schema.fromJsonString(ExecAskSchema));
+
+const decodeFrameText = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ seq: Schema.Int, data: Schema.String })),
+);
 
 const bodyOf = (request: IncomingMessage) =>
   new Promise<unknown>((resolve) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      const text = Buffer.concat(chunks).toString("utf8");
+      const bytes = Buffer.concat(chunks);
+
+      if (request.headers["content-type"] === "application/octet-stream") return resolve(bytes);
+      const text = bytes.toString("utf8");
       resolve(text === "" ? undefined : JSON.parse(text));
     });
   });
@@ -66,25 +126,147 @@ interface FakeSmolvmOptions {
   readonly createHeld?: (made: () => void) => void;
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
+  readonly stdinReplyLostAt?: number;
+  readonly stdinUntaken?: string;
+  readonly readsFailed?: number;
 }
 
-const fakeSmolvm = (
-  socket: string,
-  machines: Map<string, string>,
-  options: FakeSmolvmOptions = {},
-) =>
+const chunkOf = (
+  output: readonly FakeChunk[],
+  stream: FakeChunk["stream"],
+  text: string,
+): FakeChunk => {
+  const last = output.at(-1);
+  const offset = last === undefined ? 0 : last.offset + Buffer.from(last.data, "base64").length;
+
+  return { stream, offset, data: Buffer.from(text).toString("base64") };
+};
+
+const startedSession = (command: readonly string[]): FakeSession => {
+  const session: FakeSession = {
+    output: [],
+    stdin: "",
+    stdinApplied: 0,
+    exitCode: undefined,
+    moved: [],
+  };
+
+  if (command.join(" ") !== ENDING_COMMAND.join(" ")) return session;
+  session.output.push(chunkOf(session.output, SMOLVM_STREAM.STDOUT, "out\n"));
+  session.output.push(chunkOf(session.output, SMOLVM_STREAM.STDERR, "boom\n"));
+  session.exitCode = 7;
+
+  return session;
+};
+
+const execAnswer = (command: readonly string[]): FakeSmolvmAnswer => {
+  if (command[0] === "git") return { exitCode: 3, stdout: "said\n", stderr: "failed\n" };
+
+  if (command[2]?.includes("id -u") === true && command[4] === UNKNOWN_OWNER) {
+    return { exitCode: 1, stdout: "", stderr: "no such user\n" };
+  }
+
+  if (command[2]?.includes("id -u") === true) {
+    return { exitCode: 0, stdout: `${AGENT_UID}\n${AGENT_GID}\n`, stderr: "" };
+  }
+
+  return { exitCode: 0, stdout: `${DEFAULT_GROUP}\n`, stderr: "" };
+};
+
+const sessionAnswer = (
+  vm: FakeVm,
+  method: string,
+  rest: readonly string[],
+  query: URLSearchParams,
+  body: string,
+  untaken?: string,
+): readonly [number, FakeSmolvmAnswer] => {
+  const [execId, sub] = rest;
+
+  if (execId === undefined && method === "POST") {
+    const ask = decodeExecAskText(body);
+    const id = ask.execId ?? "generated";
+    const standing = vm.sessions.has(id);
+
+    if (!standing) vm.sessions.set(id, startedSession(ask.command));
+
+    return [standing ? 200 : 201, { stdinApplied: 0 }];
+  }
+
+  const session = execId === undefined ? undefined : vm.sessions.get(execId);
+
+  if (session === undefined || execId === undefined) {
+    return [404, { error: "no such exec", code: "NOT_FOUND" }];
+  }
+
+  if (sub === "stdin") {
+    const frame = decodeFrameText(body);
+
+    if (Buffer.from(frame.data, "base64").toString("utf8") === untaken) {
+      return [
+        503,
+        { error: "the command did not take its input within 30 s", code: "UNAVAILABLE" },
+      ];
+    }
+
+    if (frame.seq > session.stdinApplied + 1) {
+      return [409, { error: "a stdin frame is missing before this one", code: "CONFLICT" }];
+    }
+
+    if (frame.seq === session.stdinApplied + 1) {
+      session.stdin += Buffer.from(frame.data, "base64").toString("utf8");
+      session.stdinApplied = frame.seq;
+    }
+
+    return [200, { stdinApplied: session.stdinApplied }];
+  }
+
+  if (method === "DELETE") {
+    vm.sessions.delete(execId);
+
+    for (const wake of session.moved.splice(0)) wake();
+
+    return [204, { stdinApplied: session.stdinApplied }];
+  }
+
+  const after = Number(query.get("after") ?? "0");
+  const output = session.output.filter((chunk) => chunk.offset >= after);
+  const last = session.output.at(-1);
+  const end = last === undefined ? 0 : last.offset + Buffer.from(last.data, "base64").length;
+
+  return [
+    200,
+    {
+      execId,
+      done: session.exitCode !== undefined,
+      exitCode: session.exitCode ?? null,
+      next: end,
+      output,
+    },
+  ];
+};
+
+const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {}) =>
   Effect.acquireRelease(
     Effect.callback<{ readonly calls: SmolvmCall[]; readonly server: Server }>((resume) => {
       const calls: SmolvmCall[] = [];
       const reserved = new Set<string>();
+      let stdinLostAt = options.stdinReplyLostAt;
+      let readsFailing = options.readsFailed ?? 0;
 
       const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? "/", "http://smolvm");
         const body = await bodyOf(request);
         const method = request.method ?? "";
-        calls.push({ method, path: url.pathname, body });
+        const { machines } = vm;
+        calls.push({
+          method,
+          path: url.pathname,
+          query: Object.fromEntries(url.searchParams),
+          body,
+        });
 
-        const [name, action] = url.pathname.slice(MACHINES.length + 1).split("/");
+        const [name, action, ...rest] = url.pathname.slice(MACHINES.length + 1).split("/");
 
         const answer = (status: number, value: FakeSmolvmAnswer) => {
           response.writeHead(status, { "content-type": "application/json" });
@@ -160,8 +342,52 @@ const fakeSmolvm = (
 
         if (action === "stop") machines.set(decoded, "stopped");
 
-        if (action === "exec") {
-          return answer(200, { exitCode: 0, stdout: `${DEFAULT_GROUP}\n`, stderr: "" });
+        if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
+
+        if (action === "execs" && method === "GET" && rest.length === 1 && readsFailing > 0) {
+          readsFailing -= 1;
+
+          return answer(500, { error: "busy", code: "INTERNAL" });
+        }
+
+        const held = rest[0] === undefined ? undefined : vm.sessions.get(rest[0]);
+
+        if (
+          action === "execs" &&
+          method === "GET" &&
+          held !== undefined &&
+          held.exitCode === undefined &&
+          rest.length === 1
+        ) {
+          await new Promise<void>((resolve) => {
+            held.moved.push(resolve);
+            request.on("close", resolve);
+          });
+        }
+
+        if (action === "execs") {
+          const [status, value] = sessionAnswer(
+            vm,
+            method,
+            rest,
+            url.searchParams,
+            JSON.stringify(body),
+            options.stdinUntaken,
+          );
+
+          const framed = rest[1] === "stdin" ? decodeFrameText(JSON.stringify(body)).seq : 0;
+
+          if (framed > 0 && framed === stdinLostAt) {
+            stdinLostAt = undefined;
+
+            return response.destroy();
+          }
+
+          return status === 204 ? response.writeHead(204).end() : answer(status, value);
+        }
+
+        if (action === "files") {
+          return answer(200, { path: `/${rest.join("/")}`, size: Buffer.byteLength(String(body)) });
         }
 
         return answer(200, { name: decoded, state: machines.get(decoded) });
@@ -176,33 +402,60 @@ const fakeSmolvm = (
       }),
   );
 
-const answering = (
-  machines: Map<string, string>,
-  kind: SandboxRequestKind,
-  args: ClaimedSandboxRequest["args"] = {},
+interface Asked {
+  readonly kind: SandboxRequestKind;
+  readonly args?: ClaimedSandboxRequest["args"];
+}
+
+interface AnsweringOptions extends FakeSmolvmOptions {
+  readonly heard?: string[];
+}
+
+const answeringAll = (
+  vm: FakeVm,
+  asked: readonly Asked[],
   standing?: string,
+  options: AnsweringOptions = {},
 ) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
     const socket = path.join(folder, "s.sock");
-    const smolvm = yield* fakeSmolvm(socket, machines);
-    const answered = yield* Deferred.make<SandboxOutcome>();
-    const asked = yield* Deferred.make<void>();
-    let waiting = true;
+    const smolvm = yield* fakeSmolvm(socket, vm, options);
+    const answered = yield* Deferred.make<readonly SandboxOutcome[]>();
+    const opened = yield* Deferred.make<void>();
+    const outcomes: SandboxOutcome[] = [];
+    let turn = opened;
+
+    const idOf = (index: number) => `${REQUEST_ID.slice(0, -2)}${String(index).padStart(2, "0")}`;
+
+    const waiting = () => {
+      const index = outcomes.length;
+      const next = asked[index];
+
+      return next === undefined ? [] : [{ id: idOf(index), sandboxName: SANDBOX, kind: next.kind }];
+    };
 
     const client = {
-      sandboxRequests: () =>
-        Effect.as(
-          Deferred.await(asked),
-          waiting ? [{ id: REQUEST_ID, sandboxName: SANDBOX, kind }] : [],
-        ),
+      sandboxRequests: () => Effect.suspend(() => Effect.map(Deferred.await(turn), waiting)),
       claimSandboxRequest: () => {
-        waiting = false;
+        const index = outcomes.length;
+        const next = asked[index];
+        turn = Deferred.makeUnsafe<void>();
 
-        return Effect.succeed({ id: REQUEST_ID, sandboxName: SANDBOX, kind, args });
+        return Effect.succeed(
+          next === undefined
+            ? undefined
+            : { id: idOf(index), sandboxName: SANDBOX, kind: next.kind, args: next.args ?? {} },
+        );
       },
       answerSandboxRequest: (_deviceId: string, _id: string, outcome: SandboxOutcome) =>
-        Effect.as(Deferred.succeed(answered, outcome), true),
+        Effect.suspend(() => {
+          outcomes.push(outcome);
+
+          return outcomes.length === asked.length
+            ? Effect.as(Deferred.succeed(answered, outcomes), true)
+            : Effect.as(Deferred.succeed(turn, undefined), true);
+        }),
     };
 
     const composer = yield* composeSandboxRequests({
@@ -217,21 +470,44 @@ const answering = (
     yield* composer.lifetime;
     const startCalls = smolvm.calls.length;
 
-    if (standing !== undefined) machines.set(SANDBOX, standing);
-    yield* Deferred.succeed(asked, undefined);
-    const outcome = yield* Deferred.await(answered);
+    if (standing !== undefined) vm.machines.set(SANDBOX, standing);
+    yield* Deferred.succeed(opened, undefined);
+    const all = yield* Deferred.await(answered);
 
-    return { outcome, calls: smolvm.calls.slice(startCalls) };
+    return { outcomes: all, calls: smolvm.calls.slice(startCalls) };
   }).pipe(
     Effect.scoped,
     Effect.provide(
       Layer.mergeAll(
         NodeFileSystem.layer,
-        reporterLayer(() => undefined),
+        reporterLayer((message, attributes) => {
+          options.heard?.push(JSON.stringify({ message, attributes }));
+        }),
+        Logger.layer([
+          Logger.make(({ message }) => {
+            options.heard?.push(JSON.stringify(message));
+          }),
+        ]),
         recordingHttpClient(() => jsonResponse({}, 500)).layer,
       ),
     ),
   );
+
+const fakeVm = (machines = new Map<string, string>()): FakeVm => ({
+  machines,
+  sessions: new Map(),
+});
+
+const answering = (
+  machines: Map<string, string>,
+  kind: SandboxRequestKind,
+  args: ClaimedSandboxRequest["args"] = {},
+  standing?: string,
+) =>
+  Effect.map(answeringAll(fakeVm(machines), [{ kind, args }], standing), ({ outcomes, calls }) => ({
+    outcome: outcomes[0],
+    calls,
+  }));
 
 interface Queued {
   readonly id: string;
@@ -261,47 +537,77 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
   Effect.gen(function* () {
     const folder = yield* temporaryDirectoryScoped();
     const socket = path.join(folder, "s.sock");
-    const machines = new Map<string, string>(options.machines);
+    const vm = fakeVm(new Map<string, string>(options.machines));
 
-    if (options.standing !== undefined) machines.set(SANDBOX, options.standing);
-    const smolvm = yield* fakeSmolvm(socket, machines, options);
+    if (options.standing !== undefined) vm.machines.set(SANDBOX, options.standing);
+    const smolvm = yield* fakeSmolvm(socket, vm, options);
     const settled = yield* Deferred.make<void>();
     const firstAnswer = yield* Deferred.make<void>();
     const events: string[] = [];
     const outcomes: SandboxOutcome[] = [];
-    const claimed = new Set<string>();
+    const queue = [...queued];
+    const listed = new Set<string>();
     const saved = new Set<string>();
     let unsaved = options.unsavedAnswers ?? 0;
-    const byId = new Map(queued.map((request) => [request.id, request]));
+    let grown = Deferred.makeUnsafe<void>();
+    const answers = new Map<string, Deferred.Deferred<void>>();
+    const outcomesById = new Map<string, SandboxOutcome>();
+    const byId = (id: string) => queue.find((request) => request.id === id);
+
+    const unlisted = (): Effect.Effect<readonly WaitingSandboxRequest[]> =>
+      Effect.suspend(() => {
+        const fresh = queue.filter(({ id }) => !listed.has(id));
+
+        if (fresh.length === 0) return Effect.andThen(Deferred.await(grown), unlisted);
+
+        for (const { id } of fresh) listed.add(id);
+
+        return Effect.succeed(fresh.map(({ id, kind }) => ({ id, kind, sandboxName: SANDBOX })));
+      });
+
+    const more = (...requests: readonly Queued[]) =>
+      Effect.suspend(() => {
+        queue.push(...requests);
+        const was = grown;
+        grown = Deferred.makeUnsafe<void>();
+
+        return Deferred.succeed(was, undefined);
+      });
+
+    const answerOf = (key: string) => {
+      const standing = answers.get(key) ?? Deferred.makeUnsafe<void>();
+      answers.set(key, standing);
+
+      return standing;
+    };
 
     const client = {
-      sandboxRequests: () =>
-        Effect.succeed(
-          queued.flatMap(({ id, kind }) =>
-            claimed.has(id) ? [] : [{ id, kind, sandboxName: SANDBOX }],
-          ),
-        ),
+      sandboxRequests: unlisted,
       claimSandboxRequest: (_deviceId: string, id: string) =>
         Effect.sync(() => {
-          const request = byId.get(id);
+          const request = byId(id);
 
           if (request === undefined) return undefined;
-          claimed.add(id);
           events.push(`claim ${request.kind}`);
 
           return { ...request, sandboxName: SANDBOX };
         }),
       answerSandboxRequest: (_deviceId: string, id: string, outcome: SandboxOutcome) =>
         Effect.gen(function* () {
-          events.push(`answer ${byId.get(id)?.kind}`);
+          outcomesById.set(id, outcome);
+          const kind = byId(id)?.kind;
+          events.push(`answer ${kind}`);
           outcomes.push(outcome);
           yield* Deferred.succeed(firstAnswer, undefined);
+
+          if (kind !== undefined) yield* Deferred.succeed(answerOf(kind), undefined);
+          yield* Deferred.succeed(answerOf(id), undefined);
           const kept = unsaved === 0;
           unsaved = Math.max(0, unsaved - 1);
 
           if (kept) saved.add(id);
 
-          if (saved.size === queued.length) yield* Deferred.succeed(settled, undefined);
+          if (saved.size === queue.length) yield* Deferred.succeed(settled, undefined);
 
           return kept;
         }),
@@ -320,7 +626,18 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
 
     yield* Effect.forkScoped(composer.lifetime);
 
-    return { events, outcomes, machines, calls: smolvm.calls, settled, firstAnswer };
+    return {
+      events,
+      outcomes,
+      vm,
+      machines: vm.machines,
+      calls: smolvm.calls,
+      settled,
+      firstAnswer,
+      answerOf,
+      more,
+      outcomesById,
+    };
   });
 
 const hostLayer = Layer.mergeAll(
@@ -721,5 +1038,461 @@ describe("composeSandboxRequests", () => {
       expect(host.outcomes.map(({ outcome }) => outcome)).toEqual([SANDBOX_OUTCOME.FAILED]);
       expect(host.machines.has(SANDBOX)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("writes a command's stdin while a wait on that command's exit stands", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting(
+        [
+          {
+            id: REQUEST_ID,
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+          },
+        ],
+        { standing: "running" },
+      );
+
+      yield* Deferred.await(host.firstAnswer);
+
+      yield* host.more(
+        {
+          id: OTHER_REQUEST_ID,
+          kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+          args: { commandId: COMMAND_ID, waitMs: 60_000 },
+        },
+        {
+          id: THIRD_REQUEST_ID,
+          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+          args: {
+            commandId: COMMAND_ID,
+            writeId: WRITE_ID,
+            data: Buffer.from("{}\n").toString("base64"),
+          },
+        },
+      );
+
+      yield* Deferred.await(host.answerOf(SANDBOX_REQUEST_KIND.WRITE_STDIN));
+
+      expect(host.vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n");
+      expect(host.events).not.toContain(`answer ${SANDBOX_REQUEST_KIND.COMMAND_EXIT}`);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("follows a command again once smolvm reads after the follow gave up", () =>
+    Effect.gen(function* () {
+      const host = yield* hosting(
+        [
+          {
+            id: REQUEST_ID,
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ENDING_COMMAND, user: "agent", env: {} },
+          },
+          {
+            id: OTHER_REQUEST_ID,
+            kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+            args: { commandId: COMMAND_ID, waitMs: 86_400_000 },
+          },
+        ],
+        { standing: "running", readsFailed: 61 },
+      );
+
+      yield* TestClock.adjust(Duration.seconds(1)).pipe(
+        Effect.repeat({ while: () => !host.outcomesById.has(OTHER_REQUEST_ID) }),
+      );
+
+      expect(host.outcomesById.get(OTHER_REQUEST_ID)).toEqual({
+        outcome: SANDBOX_OUTCOME.FAILED,
+        reason: "the command's output stopped reading",
+      });
+
+      yield* host.more({
+        id: THIRD_REQUEST_ID,
+        kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+        args: { commandId: COMMAND_ID, waitMs: 5_000 },
+      });
+
+      yield* Deferred.await(host.answerOf(THIRD_REQUEST_ID));
+
+      expect(host.outcomesById.get(THIRD_REQUEST_ID)).toEqual(
+        done({ kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT, exitCode: 7 }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("runs a command to its end as the user it names", () =>
+    Effect.gen(function* () {
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.RUN,
+            args: {
+              command: ["git", "status"],
+              user: "agent",
+              env: { GIT_TERMINAL_PROMPT: "0" },
+              cwd: "/vercel/sandbox",
+              timeoutMs: 1_500,
+            },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.RUN, exitCode: 3, stdout: "said\n", stderr: "failed\n" }),
+      ]);
+
+      expect(calls.map((call) => call.body)).toEqual([
+        {
+          command: ["git", "status"],
+          autoStart: false,
+          user: "agent",
+          env: { GIT_TERMINAL_PROMPT: "0" },
+          cwd: "/vercel/sandbox",
+          timeoutSeconds: 2,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("puts a command's env only in smolvm's exec body, never a URL, report, or create", () =>
+    Effect.gen(function* () {
+      const marker = "vespin-env-marker-7c41";
+      const env = { ANTHROPIC_API_KEY: marker };
+      const heard: string[] = [];
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          { kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS },
+          {
+            kind: SANDBOX_REQUEST_KIND.RUN,
+            args: { command: ["git", "status"], user: "agent", env, timeoutMs: 1_000 },
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env },
+          },
+        ],
+        undefined,
+        { heard },
+      );
+
+      const carrying = calls.filter((call) => JSON.stringify(call).includes(marker));
+
+      expect(carrying.map((call) => `${call.method} ${call.path}`)).toEqual([
+        `POST ${MACHINES}/${SANDBOX}/exec`,
+        `POST ${MACHINES}/${SANDBOX}/execs`,
+      ]);
+      expect(carrying.map((call) => call.body)).toEqual([
+        expect.objectContaining({ env }),
+        expect.objectContaining({ env }),
+      ]);
+
+      for (const call of carrying) {
+        expect(JSON.stringify({ path: call.path, query: call.query })).not.toContain(marker);
+        expect(JSON.stringify(call.body).split(marker)).toHaveLength(2);
+      }
+
+      expect(JSON.stringify(outcomes)).not.toContain(marker);
+      expect(heard.join("\n")).not.toContain(marker);
+    }),
+  );
+
+  it.effect("finds the session a retried start made rather than starting a second", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const start = {
+        kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+        args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env: {} },
+      };
+
+      const { outcomes, calls } = yield* answeringAll(vm, [start, start], "running");
+
+      expect(outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
+        done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND }),
+      ]);
+      expect([...vm.sessions.keys()]).toEqual([COMMAND_ID]);
+
+      expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
+        expect.objectContaining({
+          execId: COMMAND_ID,
+          interactive: true,
+          tty: false,
+          user: "agent",
+        }),
+        expect.objectContaining({
+          execId: COMMAND_ID,
+          interactive: true,
+          tty: false,
+          user: "agent",
+        }),
+      ]);
+    }),
+  );
+
+  it.effect("applies a resent stdin write once, and the next write after it", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const write = (writeId: string, line: string) => ({
+        kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+      });
+
+      const { outcomes } = yield* answeringAll(
+        vm,
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+          },
+          write(WRITE_ID, "{}\n"),
+          write(WRITE_ID, "{}\n"),
+          write(NEXT_WRITE_ID, "[]\n"),
+        ],
+        "running",
+      );
+
+      expect(outcomes.slice(1)).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
+        done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
+        done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }),
+      ]);
+      expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n");
+    }),
+  );
+
+  it.effect("sends a write whose reply was lost under its own number before the next", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const write = (writeId: string, line: string) => ({
+        kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+      });
+
+      const { outcomes } = yield* answeringAll(
+        vm,
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+          },
+          write(WRITE_ID, "{}\n"),
+          write(NEXT_WRITE_ID, "[]\n"),
+          write(LAST_WRITE_ID, "1\n"),
+        ],
+        "running",
+        { stdinReplyLostAt: 2 },
+      );
+
+      expect(outcomes[2]).toEqual({ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) });
+      expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
+      expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n1\n");
+    }),
+  );
+
+  it.effect(
+    "sends the next write in place of one smolvm refused, never the refused one again",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        const write = (writeId: string, line: string) => ({
+          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+          args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+        });
+
+        const { outcomes } = yield* answeringAll(
+          vm,
+          [
+            {
+              kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+              args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+            },
+            write(WRITE_ID, "{}\n"),
+            write(NEXT_WRITE_ID, "untaken\n"),
+            write(LAST_WRITE_ID, "1\n"),
+          ],
+          "running",
+          { stdinUntaken: "untaken\n" },
+        );
+
+        expect(outcomes[2]).toEqual({
+          outcome: SANDBOX_OUTCOME.FAILED,
+          reason: expect.any(String),
+        });
+        expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
+        expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n1\n");
+      }),
+  );
+
+  it.effect("answers a detached command's exit code, then the tail of its stderr alone", () =>
+    Effect.gen(function* () {
+      const { outcomes } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ENDING_COMMAND, user: "agent", env: {} },
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT,
+            args: { commandId: COMMAND_ID, waitMs: 5_000 },
+          },
+          { kind: SANDBOX_REQUEST_KIND.STDERR_TAIL, args: { commandId: COMMAND_ID, maxBytes: 3 } },
+        ],
+        "running",
+      );
+
+      expect(outcomes.slice(1)).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.COMMAND_EXIT, exitCode: 7 }),
+        done({ kind: SANDBOX_REQUEST_KIND.STDERR_TAIL, stderr: "om\n" }),
+      ]);
+    }),
+  );
+
+  it.effect("fails a stderr tail of a command that does not run", () =>
+    Effect.gen(function* () {
+      const { outcomes } = yield* answeringAll(
+        fakeVm(),
+        [{ kind: SANDBOX_REQUEST_KIND.STDERR_TAIL, args: { commandId: COMMAND_ID, maxBytes: 3 } }],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        { outcome: SANDBOX_OUTCOME.FAILED, reason: "no command by this id runs in this VM" },
+      ]);
+    }),
+  );
+
+  it.effect("kills a detached command", () =>
+    Effect.gen(function* () {
+      const vm = fakeVm();
+
+      const { outcomes } = yield* answeringAll(
+        vm,
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["sleep", "infinity"], user: "agent", env: {} },
+          },
+          { kind: SANDBOX_REQUEST_KIND.KILL, args: { commandId: COMMAND_ID } },
+        ],
+        "running",
+      );
+
+      expect(outcomes[1]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.KILL }));
+      expect(vm.sessions.size).toBe(0);
+    }),
+  );
+
+  it.effect("writes each file decompressed, with its mode, owned by the user it names", () =>
+    Effect.gen(function* () {
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: {
+              files: [
+                {
+                  path: "/opt/runner/runner.js",
+                  contents: Buffer.from("run()").toString("base64"),
+                  mode: 0o755,
+                  owner: "agent",
+                },
+                {
+                  path: "/opt/runner/package.json",
+                  contents: zstdCompressSync(Buffer.from("{}")).toString("base64"),
+                  encoding: SANDBOX_FILE_ENCODING.ZSTD,
+                  mode: 0o644,
+                  owner: "agent",
+                },
+              ],
+            },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([done({ kind: SANDBOX_REQUEST_KIND.WRITE_FILES })]);
+
+      expect(
+        calls
+          .filter((call) => call.method === "PUT")
+          .map((call) => ({ path: call.path, query: call.query, body: String(call.body) })),
+      ).toEqual([
+        {
+          path: `${MACHINES}/${SANDBOX}/files/opt/runner/runner.js`,
+          query: { mode: "0755", uid: String(AGENT_UID), gid: String(AGENT_GID) },
+          body: "run()",
+        },
+        {
+          path: `${MACHINES}/${SANDBOX}/files/opt/runner/package.json`,
+          query: { mode: "0644", uid: String(AGENT_UID), gid: String(AGENT_GID) },
+          body: "{}",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("writes none of a request's files when one's owner cannot be read", () =>
+    Effect.gen(function* () {
+      const file = (where: string, owner: string) => ({
+        path: where,
+        contents: Buffer.from("x").toString("base64"),
+        mode: 0o644,
+        owner,
+      });
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: { files: [file("/opt/a.txt", "agent"), file("/opt/b.txt", UNKNOWN_OWNER)] },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) }]);
+      expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses files whose decoded total passes the request's budget, writing none", () =>
+    Effect.gen(function* () {
+      const half = zstdCompressSync(Buffer.alloc(33 * 1024 * 1024)).toString("base64");
+
+      const file = (where: string) => ({
+        path: where,
+        contents: half,
+        encoding: SANDBOX_FILE_ENCODING.ZSTD,
+        mode: 0o644,
+        owner: "agent",
+      });
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
+            args: { files: [file("/opt/a.bin"), file("/opt/b.bin")] },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        { outcome: SANDBOX_OUTCOME.FAILED, reason: expect.stringContaining("64 MiB") },
+      ]);
+      expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+    }),
   );
 });
