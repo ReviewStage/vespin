@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { Sandbox } from "../sandbox.js";
 import { type SandboxError, SNAPSHOTS_KEPT } from "../vocabulary.js";
 import {
