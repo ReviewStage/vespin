@@ -293,6 +293,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   const naming = yield* managerNaming(agent);
   const token = yield* memberConfigToken(ring, organizationId, userId);
   const fallback = slackManagerFallbackHandle(naming.title);
+
   const generated =
     handle === null || handle === slackManagerBotName(naming.title, naming.memberNames);
 
