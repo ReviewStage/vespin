@@ -2,7 +2,7 @@ import { INBOX_FEED_WORDS } from "./inbox-feed-model.js";
 import { LATER_LIST_WORDS } from "./later-list-words.js";
 
 export const IOS_PLACE_WORDS = {
-  AGENTS: "Agents",
+  DMS: "DMs",
   ACTIVITY: "Activity",
   HOME: "Home",
   TASKS: "Tasks",

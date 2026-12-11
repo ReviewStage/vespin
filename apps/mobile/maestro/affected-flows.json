@@ -40,6 +40,7 @@
           "apps/mobile/maestro/automations.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/description-comment.yaml",
+          "apps/mobile/maestro/dms.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/feedback.yaml",
           "apps/mobile/maestro/following.yaml",
@@ -70,6 +71,7 @@
           "apps/mobile/maestro/tasks-view.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/screens/dms-screens.tsx",
           "apps/mobile/src/settings-button.tsx",
           "apps/mobile/src/stack-bar-menu.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
@@ -704,10 +706,11 @@
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
         "apps/mobile/src/sidebar-folds.ts",
+        "packages/features/src/dms-model.ts",
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx"
       ],
-      "flows": ["managers", "ipad-sidebar"]
+      "flows": ["dms", "managers", "ipad-sidebar"]
     },
     {
       "paths": [

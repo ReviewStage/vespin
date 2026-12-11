@@ -1,0 +1,59 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 30000
+      - assertVisible:
+          id: "agents-tab"
+          text: "DMs.*"
+      - assertNotVisible: "Pinned(, [0-9]+)?"
+      - assertNotVisible: "Managers(, [0-9]+)?"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-list
+      - scrollUntilVisible:
+          element: "Docs manager"
+          direction: DOWN
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-list-scrolled
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "New Manager"
+          timeout: 10000
+      - tapOn: "Show"
+      - extendedWaitUntil:
+          visible: "Unread only"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-menu-show
+      - tapOn: "Unread only"
+      - scrollUntilVisible:
+          element: "Chief of Staff"
+          direction: UP
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-unread-only
+      - tapOn: "More"
+      - tapOn: "Show"
+      - tapOn: "All"
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+      - tapOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-opened

@@ -12,63 +12,40 @@ env:
     env:
       TAB: Agents
 - extendedWaitUntil:
-    visible: "Docs manager"
+    visible: "Chief of Staff"
     timeout: 30000
-- assertVisible:
-    text: "Docs manager"
-    below:
-      text: "Chief of Staff"
-- assertVisible:
-    text: "Alerts manager"
-    below:
-      text: "Docs manager"
-- assertVisible:
-    text: "Triage manager"
-    below:
-      text: "Alerts manager"
-- assertVisible: "Pinned(, 2)?"
-- assertVisible: "Experiments(, 1)?"
-- assertVisible: "Ideas"
-- waitForAnimationToEnd
-- takeScreenshot: agents-list
-- scrollUntilVisible:
-    element: "Send the weekly digest"
-    direction: DOWN
-- assertVisible: "Managers(, 1)?"
-- assertVisible:
-    text: "Send the weekly digest"
-    below:
-      text: "Release manager"
-- assertVisible: "Build teammate invitations"
-- waitForAnimationToEnd
-- takeScreenshot: agents-list-managers
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - longPressOn:
-          text: "Managers"
-          childOf: "Managers, [0-9]+"
-      - assertVisible: "New Manager"
-      - assertVisible: "New section"
-      - tapOn: "View options"
-      - extendedWaitUntil:
-          visible: "Sort by"
-          timeout: 10000
+      - assertVisible:
+          text: "Docs manager"
+          below:
+            text: "Chief of Staff"
+      - assertVisible:
+          text: "Alerts manager"
+          below:
+            text: "Docs manager"
+      - assertVisible:
+          text: "Triage manager"
+          below:
+            text: "Alerts manager"
+      - assertVisible: "Pinned(, 2)?"
+      - assertVisible: "Experiments(, 1)?"
+      - assertVisible: "Ideas"
       - waitForAnimationToEnd
-      - takeScreenshot: agents-managers-menu
-      - runFlow:
-          file: subflows/dismiss.yaml
+      - takeScreenshot: agents-list
       - scrollUntilVisible:
-          element: "Docs manager"
-          direction: UP
-      - tapOn: "Pinned(, 2)?"
+          element: "Send the weekly digest"
+          direction: DOWN
+      - assertVisible: "Managers(, 1)?"
+      - assertVisible:
+          text: "Send the weekly digest"
+          below:
+            text: "Release manager"
+      - assertVisible: "Build teammate invitations"
       - waitForAnimationToEnd
-      - assertNotVisible: "Docs manager"
-      - takeScreenshot: agents-pinned-folded
-      - tapOn: "Pinned(, 2)?"
-      - waitForAnimationToEnd
-      - assertVisible: "Docs manager"
+      - takeScreenshot: agents-list-managers
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -83,51 +60,8 @@ env:
     env:
       TAB: Agents
 - extendedWaitUntil:
-    visible: "Docs manager"
+    visible: "Chief of Staff"
     timeout: 30000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-      notVisible: "No agent selected"
-    commands:
-      - scrollUntilVisible:
-          element: "Release manager"
-          direction: DOWN
-      - longPressOn: "Release manager"
-      - extendedWaitUntil:
-          visible: "Hide agents"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-menu-pin
-      - tapOn:
-          text: "Pin"
-          below: "Hide agents"
-          above: "Copy link"
-      - runFlow:
-          when:
-            true: ${SIDE_RAIL == 'true'}
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Pinned, 3"
-            DIRECTION: UP
-      - extendedWaitUntil:
-          visible: "Pinned, 3"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-pinned
-      - scrollUntilVisible:
-          element: "Release manager"
-          direction: UP
-      - longPressOn: "Release manager"
-      - extendedWaitUntil:
-          visible: "Unpin"
-          timeout: 10000
-      - tapOn: "Unpin"
-      - extendedWaitUntil:
-          visible: "Pinned, 2"
-          timeout: 10000
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-unpinned
 - scrollUntilVisible:
     element: "Release manager"
     direction: DOWN
@@ -168,7 +102,7 @@ env:
     commands:
       - tapOn: "More"
       - extendedWaitUntil:
-          visible: "Sort by"
+          visible: "New Manager"
           timeout: 10000
 - runFlow:
     when:
@@ -460,8 +394,11 @@ env:
     env:
       TAB: Agents
 - extendedWaitUntil:
-    visible: "Triage manager"
+    visible: "Chief of Staff"
     timeout: 30000
+- scrollUntilVisible:
+    element: "Triage manager"
+    direction: DOWN
 - tapOn: "Triage manager"
 - extendedWaitUntil:
     visible: "(Send a follow-up|Reply…)"

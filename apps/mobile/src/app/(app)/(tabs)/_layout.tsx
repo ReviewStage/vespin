@@ -113,11 +113,11 @@ function AppTabs() {
         ) : null}
         <NativeTabs.Trigger
           name="(agents)"
-          accessibilityLabel={IOS_PLACE_WORDS.AGENTS}
+          accessibilityLabel={IOS_PLACE_WORDS.DMS}
           testID="agents-tab"
         >
           <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.AGENTS}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.DMS}</NativeTabs.Trigger.Label>
           {unreadAgents === 0 ? null : (
             <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
           )}
