@@ -60,6 +60,7 @@ export interface StoredAutomationOrigin {
   readonly firing: AutomationFiring;
   readonly prompt: string;
   readonly body?: string;
+  readonly taskName?: string;
 }
 
 export interface StoredStartedFrom {

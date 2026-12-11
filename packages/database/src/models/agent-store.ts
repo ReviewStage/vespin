@@ -407,6 +407,7 @@ const AutomationOriginColumnSchema = Schema.NullOr(
     firing: automationFiringSchema,
     prompt: Schema.String,
     body: Schema.optionalKey(Schema.String),
+    taskName: Schema.optionalKey(Schema.String),
   }),
 );
 
