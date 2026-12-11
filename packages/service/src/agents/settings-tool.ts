@@ -191,7 +191,9 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
     setting.reach === SETTING_REACH.INTEGRATION ? SETUP_CARD.CONNECT : SETUP_CARD.HAND_OFF;
 
   const title =
-    card === SETUP_CARD.CONNECT ? `Connect ${setting.label}` : `Add your ${setting.label}`;
+    card === SETUP_CARD.CONNECT
+      ? `Connect ${setting.label}`
+      : (setting.handOff ?? `Add your ${setting.label}`);
 
   return {
     ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
@@ -284,7 +286,11 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* cardPosted(call, setting, sandbox);
   }
 
-  if (value === undefined || !settingWritable(setting) || !settingAccepts(setting, value)) {
+  if (
+    value === undefined ||
+    !settingWritable(setting) ||
+    !(yield* settingAccepts(reach, setting, value))
+  ) {
     return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
   }
 
@@ -313,7 +319,7 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
 ) {
   const value = yield* settingRead(reach, setting);
-  const choices = settingChoices(setting);
+  const choices = yield* settingChoices(reach, setting);
 
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,

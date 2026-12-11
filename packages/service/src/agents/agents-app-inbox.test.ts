@@ -54,8 +54,8 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { SOUND_WHEN } from "@repo/settings";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { EXPERIMENT, SOUND_WHEN } from "@repo/settings";
+import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
@@ -1498,6 +1498,24 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       outcome: "their Change applies it",
       key: "agentPermissionMode",
       to: AGENT_PERMISSION_MODE.AUTO,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns their own experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.TURN_CHANGES],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns the workspace's experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.REPLY_BUTTONS],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change sets the default effort new agents start on",
+      key: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
+      to: "low",
       taken: false,
     },
     {
