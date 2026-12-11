@@ -59,7 +59,7 @@ function FoldExample(): React.JSX.Element {
     <CaptionChipsFold
       glyph={<CornerDownRightIcon />}
       lead="Started"
-      summary="2 tasks · 2 agents · 1 PR · 1 ask"
+      summary="2 tasks, 2 agents, 1 PR, 1 ask"
       open={open}
       onToggle={() => setOpen(!open)}
     >

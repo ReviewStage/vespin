@@ -132,7 +132,7 @@ function countsWords(every: readonly MadeThing[]): string {
     const words = KIND_COUNT_WORDS[kind];
 
     return count === 0 ? [] : [`${count} ${count === 1 ? words.one : words.many}`];
-  }).join(" · ");
+  }).join(", ");
 }
 
 function MadeLines({

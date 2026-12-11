@@ -11,7 +11,7 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const SUMMARY = "3 tasks · 7 agents";
+const SUMMARY = "3 tasks, 7 agents";
 const LINE = "Audit log export";
 
 const roots: Root[] = [];
@@ -48,7 +48,7 @@ test("a caption fold shows its summary alone until pressed, then its lines", () 
   const drawn = draw();
   const toggle = drawn.querySelector("button");
 
-  expect(toggle?.textContent).toBe(SUMMARY);
+  expect(toggle?.textContent?.trim()).toBe(SUMMARY);
   expect(toggle?.getAttribute("aria-expanded")).toBe("false");
   expect(drawn.textContent).not.toContain(LINE);
 
