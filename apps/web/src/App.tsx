@@ -1,6 +1,8 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
+  ANNOUNCE,
+  Announcer,
   ArrowUpRightIcon,
   BUTTON_VARIANT,
   Button,
@@ -12,8 +14,9 @@ import {
   TEXT_VARIANT,
   Text,
   TextLink,
+  useAnnounce,
 } from "@repo/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   SITE_PAGE,
   SiteDownload,
@@ -70,7 +73,10 @@ const RELEASE = [
 ] as const;
 
 function ReleaseExample(): React.JSX.Element {
+  const descriptionId = useId();
+  const logId = useId();
   const [stage, setStage] = useState<(typeof RELEASE)[number]>(RELEASE[0]);
+  useAnnounce(ANNOUNCE.POLITE, stage.title);
 
   return (
     <section className="flight-width flight-example" aria-label="Example workflow">
@@ -80,6 +86,7 @@ function ReleaseExample(): React.JSX.Element {
             <Button
               key={step.action}
               variant={step === stage ? BUTTON_VARIANT.INK : BUTTON_VARIANT.QUIET}
+              aria-controls={`${descriptionId} ${logId}`}
               pressed={step === stage}
               onClick={() => setStage(step)}
             >
@@ -87,12 +94,14 @@ function ReleaseExample(): React.JSX.Element {
             </Button>
           ))}
         </div>
-        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
-          {stage.title}
-        </Text>
-        <p>{stage.detail}</p>
+        <div id={descriptionId}>
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+            {stage.title}
+          </Text>
+          <p>{stage.detail}</p>
+        </div>
       </div>
-      <div className="flight-log">
+      <div id={logId} className="flight-log">
         <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.INHERIT}>
           Example task / Invoice export
         </Text>
@@ -110,6 +119,7 @@ function ReleaseExample(): React.JSX.Element {
 export function App(): React.JSX.Element {
   return (
     <div className="flight">
+      <Announcer />
       <div className="flight-mast">
         <header className="flight-width">
           <SiteNavigation current={{ page: SITE_PAGE.HOME }} />

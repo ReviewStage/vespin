@@ -1,4 +1,12 @@
 [data-ui-profile="web"] {
+  --ui-flight-title: clamp(4rem, 7.45vw, 10rem);
+  --ui-flight-title-narrow: clamp(3.25rem, 14.5vw, 5.5rem);
+  --ui-flight-subtitle: clamp(3rem, 4.6vw, 5rem);
+  --ui-flight-lead: clamp(1rem, 1.35vw, 1.4rem);
+  --ui-flight-label: 0.75rem;
+  --ui-flight-brand: 1.45rem;
+  --ui-flight-max: 100rem;
+
   --ui-display-hero-size: 2.25rem;
   --ui-display-hero-size-narrow: 1.75rem;
   --ui-display-hero-leading: 1.1;

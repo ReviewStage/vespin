@@ -1,18 +1,6 @@
 @import "@fontsource/instrument-serif/latin-400.css";
 @import "@fontsource/instrument-serif/latin-400-italic.css";
 
-:root {
-  --ui-flight-paper: #faf4e8;
-  --ui-flight-sky: #feecd1;
-  --ui-flight-sun: #e74016;
-  --ui-flight-title: clamp(4rem, 7.45vw, 10rem);
-  --ui-flight-subtitle: clamp(3rem, 4.6vw, 5rem);
-  --ui-flight-lead: clamp(1rem, 1.35vw, 1.4rem);
-  --ui-flight-label: 0.75rem;
-  --ui-flight-brand: 1.45rem;
-  --ui-flight-max: 100rem;
-}
-
 .flight {
   --ui-color-ground: var(--ui-flight-paper);
   --ui-display-wordmark-size: var(--ui-flight-brand);
@@ -28,7 +16,7 @@
   margin-inline: auto;
 }
 
-.flight header,
+.flight-mast,
 .flight footer {
   container-type: inline-size;
 }
@@ -198,7 +186,7 @@
   }
 
   .flight-poster {
-    --ui-flight-title: clamp(3.25rem, 14.5vw, 5.5rem);
+    --ui-flight-title: var(--ui-flight-title-narrow);
     padding-bottom: calc(84vw + var(--ui-space-32));
     text-align: center;
     overflow: hidden;
