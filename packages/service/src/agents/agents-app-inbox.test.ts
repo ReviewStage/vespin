@@ -1537,7 +1537,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       if (row.taken) {
         const other = yield* openWorkspace(owner);
-        yield* db.update(organization).set({ slug: row.to }).where(eq(organization.id, other));
+        yield* db
+          .update(organization)
+          .set({ slug: String(row.to) })
+          .where(eq(organization.id, other));
       }
 
       const items = yield* db
